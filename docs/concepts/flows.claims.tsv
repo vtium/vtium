@@ -42,11 +42,11 @@ picture: the flow head's isolated field	crates/vtium-config-core/src/flow.rs	Hea
 pictures: the Flow view's screen goldens each picture is drawn from	crates/vtium-config/tests/screens/provisional.tsv	flow-kiosk-admin-120x32
 picture of the kiosk: the machine it is drawn on	crates/vtium-config/tests/screens/flow-kiosk-admin-120x32.txt	KIOSK00001 · by EDID
 picture of the stations: the machine it is drawn on	crates/vtium-config/tests/screens/flow-stations-120x32.txt	MON0000001 · by EDID
-picture of the default: the built-in default's sentence	crates/vtium-config/tests/screens/flow-default-120x32.txt	This is vtium's built-in default
-picture of the kiosk: kiosk's row has no roaming line	crates/vtium-config/tests/screens/flow-kiosk-admin-120x32.txt	policy closed: vtium ignores a keyboard that no rule names
+picture of the default: the built-in default's sentence	crates/vtium-config/tests/screens/flow-default-120x32.txt	vtium's built-in default: all displays show the console
+picture of the kiosk: kiosk's row has no roaming line	crates/vtium-config/tests/screens/flow-kiosk-admin-120x32.txt	policy closed: vtium ignores a keyboard no rule names
 picture of the stations: three stations, each on its port	crates/vtium-config/tests/screens/flow-stations-120x32.txt	station-3
-picture of two heads on two VTs: desk on VT 3	crates/vtium-config/tests/screens/flow-shared-vts-120x32.txt	font set proof · VT 3
-picture of two heads on two VTs: panel on VT 4	crates/vtium-config/tests/screens/flow-shared-vts-120x32.txt	default font set · VT 4
+picture of two heads on two VTs: desk, with the look big, on VT 3	crates/vtium-config/tests/screens/flow-shared-vts-120x32.txt	look big · VT 3
+picture of two heads on two VTs: panel, with the default look, on VT 4	crates/vtium-config/tests/screens/flow-shared-vts-120x32.txt	default look · VT 4
 under open, the anti-lockout guard makes every keyboard roam while none reaches a lit head, and makes a lit head the active head	crates/vtium-settings/src/place.rs	Config::place_at
 the anti-lockout guard's notice, word for word, on the active head	crates/vtium/src/notice.rs	anti_lockout
 the guard runs again as devices and displays change, and stops once a keyboard reaches a lit head	crates/vtium/src/app/guard.rs	App::guard
