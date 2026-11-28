@@ -1763,6 +1763,7 @@ dependencies = [
  "imara-diff",
  "nix",
  "rustix",
+ "vtium-config-macro",
  "vtium-config-widgets",
  "vtium-devices",
  "vtium-font",

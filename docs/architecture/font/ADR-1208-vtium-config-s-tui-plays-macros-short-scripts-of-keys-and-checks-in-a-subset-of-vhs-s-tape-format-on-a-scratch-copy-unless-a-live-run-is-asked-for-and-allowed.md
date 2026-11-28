@@ -254,6 +254,12 @@ These use the same player and need nothing more from this record. Each waits for
 
 > Edited 2026-11-28: the maintainer's decision on the sides of the modifiers (D2) added the player's second sentence, on the side a key keeps.
 
+### D11: a fix plays as a macro in the open session
+
+> Added 2026-11-28: the maintainer decided that a problem's fix uses the macro system, because a macro reliably gets the person to the right place and saves building a navigation event for each fix.
+
+Each kind of problem in ADR-1403 D11's table of fixes maps to a short macro in this record's format, kept as data beside the table. `[f] Fix` hands the loop the problem's fix, and the loop plays its macro through the player as a second source of events, ahead of any macro the command line plays. A fix plays on the open document: the run is not live, it makes no scratch copy, and the top row says nothing of a macro. The table's macros never press Save, so the change waits for Save as any other does, and Undo takes it back. A macro starts from a tab with nothing open over it, because the fix closes what is open first, and it ends with an `Expect` at the screen it promises. A macro that needs the problem's item, such as a look's name, holds a placeholder that the fix fills; an item with a quote, a space or a control character would break the macro's quoted text, so the fix refuses it and says why. A key from the terminal stops a fix as it stops any macro. Each macro is checked as D8's macros are: it parses, it plays against the fixtures in a test, and its last `Expect` holds.
+
 ## Consequences
 
 ### Positive
