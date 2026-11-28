@@ -1,0 +1,28 @@
+# Claims of scenario-jetbrains-mono.svg, a font set whose fonts are not active and its fix, in docs/change-the-configuration.md.
+element	file	symbol
+jetbrains-mono names JetBrains Mono by its family	crates/vtium-config/frits/code/jetbrains-mono.vtfrit	source=font:JetBrains Mono
+jetbrains-mono's layers name Symbols Nerd Font Mono and Noto Color Emoji	crates/vtium-config/frits/code/jetbrains-mono.vtfrit	layer=noto-emoji
+the emoji layer names Noto Color Emoji	crates/vtium-config/frits/layers/noto-emoji.vtlayer	source=font:Noto Color Emoji
+the card's Fonts by role marks each font active, not active or missing	crates/vtium-config-tab-looks/src/missing.rs	RoleRow
+the marks: ● active, ○ not active, ✗ missing	crates/vtium-config-core/src/fontuse/states.rs	mark
+[Alt+P] lists the problems	docs/architecture/platform/ADR-1403-keys.tsv	alt-p.view
+the Problems line: Fonts, N fonts the configuration uses are not active	crates/vtium-config-core/src/fontuse/activate.rs	problem
+a warning: Save still works	crates/vtium-config-tui/src/sheets/problems.rs	WARNING_ONE
+transition [f] Fix on the look's card	docs/architecture/platform/ADR-1403-keys.tsv	f.layer.look
+transition [f] Fix on the Problems list	docs/architecture/platform/ADR-1403-keys.tsv	f.layer.problems
+the look's fix activates its fonts that are not active	crates/vtium-config-core/src/fixes/mod.rs	Kind::LookFontsNotActive
+the look's fix is a macro that ends in the card's [A]	crates/vtium-config-core/src/fixes/look-fonts-not-active.vtmacro	Expect "Activated"
+the fonts activated are those installed and trusted, as one change	crates/vtium-config-tab-looks/src/missing.rs	activate
+Activated 3 fonts the configuration uses. [Ctrl+Z] undoes it.	crates/vtium-config-core/src/fontuse/activate.rs	activated
+a font that is not installed is never activated	crates/vtium-config-core/src/fontuse/activate.rs	Activated::of
+the review lists Fonts it activates or deactivates	crates/vtium-config-tui/src/save/review.rs	lines
+the activations wait beside the draft, in NAME.batch	crates/vtium-config-core/src/batch/mod.rs	Changes
+Save writes batch.conf, then vtium.conf	crates/vtium-config-core/src/drafts.rs	install
+batch.conf, /etc/vtium/batch.conf	crates/vtium-settings/src/batch.rs	BATCH_FILE
+batch.conf lists one absolute path on each line, and a font it does not list is not active	crates/vtium-settings/src/batch.rs	Batch::holds
+with no batch.conf, the first Save writes one from the list of a fresh install, with the change	crates/vtium-config-core/src/batch/installed.rs	applied
+vtium-config activate PATH... --install	crates/vtium-config-core/src/batch/command.rs	command
+activate checks the trust rule of each file first	crates/vtium-config-core/src/batch/resource.rs	rule_user
+check-config names each line of batch.conf that vtium ignores	crates/vtium/src/check/resources.rs	batch_findings
+check-config names a font a set needs whose file is not active	crates/vtium/src/check/resources.rs	refused_font
+check-config exits 6 when its only warnings are missing fonts	crates/vtium/src/notice.rs	check_config

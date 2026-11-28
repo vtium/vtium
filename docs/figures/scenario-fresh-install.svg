@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="842" viewBox="0 0 960 842" font-family="DejaVu Sans Mono, monospace">
+<title>The first Save on a fresh install</title>
+<rect width="960" height="842" fill="#ffffff"/>
+<defs>
+<marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" fill="#1f2933"/></marker>
+</defs>
+<!-- the panels -->
+<rect x="16" y="16" width="448" height="656" fill="#fbecd0" stroke="#9aa5b1" stroke-width="1"/>
+<text x="32" y="40" font-size="14" fill="#1f2933">a fresh install, then you in vtium-config</text>
+<rect x="480" y="16" width="464" height="656" fill="#eef0f2" stroke="#9aa5b1" stroke-width="1"/>
+<text x="496" y="40" font-size="14" fill="#1f2933">the files it changes</text>
+<rect x="16" y="696" width="928" height="86" fill="#fbecd0" stroke="#9aa5b1" stroke-width="1"/>
+<text x="32" y="720" font-size="14" fill="#1f2933">or by hand, at a shell</text>
+<!-- you, in vtium-config -->
+<rect x="32" y="56" width="416" height="160" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="44" y="76" font-size="13" fill="#1f2933">No /etc/vtium/vtium.conf, no batch.conf</text>
+<text x="44" y="92" font-size="12" fill="#1f2933">vtium starts with its built-in configuration:</text>
+<text x="44" y="108" font-size="12" fill="#3e4c59">"all displays show the console, and every input</text>
+<text x="44" y="124" font-size="12" fill="#3e4c59">types into it." Its font is the one vconsole.conf</text>
+<text x="44" y="140" font-size="12" fill="#1f2933">names, or else the font set terminus. It draws</text>
+<text x="44" y="156" font-size="12" fill="#1f2933">from the list of a fresh install, which activates</text>
+<text x="44" y="172" font-size="12" fill="#1f2933">vtium's fonts in /usr/share/vtium/fonts, the</text>
+<text x="44" y="188" font-size="12" fill="#1f2933">console font vconsole.conf names, the color</text>
+<text x="44" y="204" font-size="12" fill="#1f2933">schemes vtium ships, and its pointer file.</text>
+<rect x="32" y="238" width="416" height="80" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="44" y="258" font-size="13" fill="#2f6fb0">vtium-config tui</text>
+<text x="44" y="274" font-size="12" fill="#1f2933">opens a draft named for the machine's hostname,</text>
+<text x="44" y="290" font-size="12" fill="#1f2933">which holds only the comment at the top of every</text>
+<text x="44" y="306" font-size="12" fill="#1f2933">vtium.conf. A Save now writes that comment alone.</text>
+<rect x="32" y="340" width="416" height="96" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="44" y="360" font-size="13" fill="#2f6fb0">Settings: font-name = cullet-mono</text>
+<text x="44" y="376" font-size="12" fill="#1f2933">[Ctrl+F] font-name, [Enter], [Enter], type the</text>
+<text x="44" y="392" font-size="12" fill="#1f2933">name, [Enter]. The top row counts 1 problem:</text>
+<text x="44" y="408" font-size="12" xml:space="preserve" fill="#3e4c59">"Fonts  1 font the configuration uses is not</text>
+<text x="44" y="424" font-size="12" fill="#3e4c59">active". Noto Color Emoji waits to be activated.</text>
+<rect x="32" y="458" width="416" height="112" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="44" y="478" font-size="13" fill="#2f6fb0">[Alt+N] Fonts, then [A] Activate missing (1)</text>
+<text x="44" y="494" font-size="12" fill="#3e4c59">"Activated 1 font the configuration uses.</text>
+<text x="44" y="510" font-size="12" fill="#3e4c59">[Ctrl+Z] undoes it."</text>
+<text x="44" y="526" font-size="12" fill="#1f2933">No problem is left. Symbols Nerd Font Mono, which</text>
+<text x="44" y="542" font-size="12" fill="#1f2933">a layer of the set names, stays ✗ missing: no</text>
+<text x="44" y="558" font-size="12" fill="#1f2933">package installed it, and nothing activates it.</text>
+<rect x="32" y="592" width="416" height="64" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="44" y="612" font-size="13" fill="#2f6fb0">[Ctrl+S], then [Ctrl+S] on the review</text>
+<text x="44" y="628" font-size="12" fill="#1f2933">The first Save writes both files. sudo asks</text>
+<text x="44" y="644" font-size="12" fill="#1f2933">for your password once.</text>
+<!-- root's files -->
+<rect x="496" y="56" width="432" height="112" fill="#e6eef7" stroke="#2f6fb0" stroke-width="2"/>
+<text x="508" y="76" font-size="13" fill="#1f2933">/etc/vtium/vtium.conf</text>
+<text x="508" y="92" font-size="12" fill="#3b8f5a">+# This is vtium's configuration file,</text>
+<text x="508" y="108" font-size="12" fill="#3b8f5a">+# /etc/vtium/vtium.conf. It holds only the</text>
+<text x="508" y="124" font-size="12" fill="#3b8f5a">+# settings you change, … (five comment lines)</text>
+<text x="508" y="140" font-size="12" fill="#3b8f5a">+</text>
+<text x="508" y="156" font-size="12" fill="#3b8f5a">+font-name=cullet-mono</text>
+<rect x="496" y="186" width="432" height="128" fill="#e6eef7" stroke="#2f6fb0" stroke-width="2"/>
+<text x="508" y="206" font-size="13" fill="#1f2933">/etc/vtium/batch.conf</text>
+<text x="508" y="222" font-size="12" fill="#3b8f5a">+# vtium uses only the resources this file lists:</text>
+<text x="508" y="238" font-size="12" fill="#3b8f5a">+# … vtium-config wrote this file from the list</text>
+<text x="508" y="254" font-size="12" fill="#3b8f5a">+# of a fresh install, … (eight comment lines)</text>
+<text x="508" y="270" font-size="12" fill="#3b8f5a">+/usr/share/vtium/fonts/ter-u12n.bdf.gz</text>
+<text x="508" y="286" font-size="12" xml:space="preserve" fill="#3b8f5a">+…   (the rest of the list of a fresh install)</text>
+<text x="508" y="302" font-size="12" fill="#3b8f5a">+/usr/share/fonts/noto/NotoColorEmoji.ttf</text>
+<text x="496" y="344" font-size="12" fill="#1f2933">batch.conf keeps every font the fresh install</text>
+<text x="496" y="360" font-size="12" fill="#1f2933">activated, and adds the one you activated. With</text>
+<text x="496" y="376" font-size="12" fill="#1f2933">nothing to activate, Activate missing says</text>
+<text x="496" y="392" font-size="12" fill="#3e4c59">"Every font the configuration uses is active."</text>
+<text x="496" y="408" font-size="12" fill="#1f2933">and Save writes no batch.conf.</text>
+<line x1="56" y1="216" x2="56" y2="236" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<line x1="56" y1="318" x2="56" y2="338" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<line x1="56" y1="436" x2="56" y2="456" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<line x1="56" y1="570" x2="56" y2="590" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 448 624 L 472 624 L 472 250 L 494 250" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<!-- by hand -->
+<text x="32" y="740" font-size="12" fill="#2f6fb0">$ vtium check-config</text>
+<text x="343" y="740" font-size="12" fill="#1f2933">with no vtium.conf, it says so:</text>
+<text x="32" y="756" font-size="12" fill="#3e4c59">"There is no vtium.conf here, so vtium starts with its built-in configuration and shows no notice."</text>
+<text x="32" y="772" font-size="12" fill="#1f2933">It reads the installed vtium.conf and batch.conf after the first Save, as vtium does at start.</text>
+<!-- legend -->
+<rect x="24" y="806" width="24" height="14" fill="#fbecd0" stroke="#9aa5b1" stroke-width="1"/>
+<text x="56" y="818" font-size="13" fill="#1f2933">as you</text>
+<rect x="128" y="806" width="24" height="14" fill="#e6eef7" stroke="#9aa5b1" stroke-width="1"/>
+<text x="160" y="818" font-size="13" fill="#1f2933">as root</text>
+<text x="240" y="818" font-size="13" fill="#2f6fb0">[Ctrl+S]</text>
+<text x="312" y="818" font-size="13" fill="#1f2933">a key or a command</text>
+<text x="528" y="818" font-size="13" fill="#3b8f5a">+line</text>
+<text x="576" y="818" font-size="13" fill="#1f2933">added</text>
+<text x="636" y="818" font-size="13" fill="#3e4c59">-line</text>
+<text x="684" y="818" font-size="13" fill="#1f2933">removed</text>
+<line x1="760" y1="813" x2="796" y2="813" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="804" y="818" font-size="13" fill="#1f2933">the next step</text>
+</svg>
