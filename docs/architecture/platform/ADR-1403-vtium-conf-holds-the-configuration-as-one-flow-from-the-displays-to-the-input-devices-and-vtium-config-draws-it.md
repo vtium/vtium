@@ -2275,8 +2275,32 @@ The words are the approved catalog's, which the steering session took on 2026-11
 - **Activate missing.** The Fonts tab's action bar shows `[A] Activate missing (3)`, with the count, while the configuration uses a font that is installed and trusted but not active. The Fonts list shows the same action as its first item, `Activate missing fonts (3)`, and Enter on that item does what `A` does. Activate missing puts every such font into the document's batch as one change, through the normal path of activation, which Undo takes back and Save makes real. Nothing is activated outside Save. The message line says what it did, as in "Activated 3 fonts the configuration uses. [Ctrl+Z] undoes it."
 - **Fonts turned off on purpose stay off.** A font that root turned off, with a `-PATH` line in batch.conf or a file in `/etc/vtium/batch.d/` that turns off its list, is never turned on by Activate missing. The action's count leaves such fonts out, and its message and Save's review name them apart, as in "1 turned off on purpose stays off". Space on such a font in the Fonts list, the normal activation, turns it on by itself, so turning it back on is a knowing choice. A look that uses such a font shows it as turned off on purpose, and the Problems list gives it no warning. This is the steering session's call, for the morning list (ADR-1205 D4; added 2026-11-28).
 - **On a look's card.** A look's card whose fonts are not all active shows a line `2 fonts not active · [A] Activate`. `A` there activates that look's fonts only, as one change.
-- **In the Problems list.** A configuration that uses fonts that are not active shows one warning line, such as "3 fonts the configuration uses are not active". Enter on that line offers Activate missing, as the maintainer asked: a question counts the fonts, as in "Activate the 3 fonts the configuration uses that are not active?", and `y` activates them as one change, after which the line leaves the list. Esc leaves them as they are. A warning does not stop Save (changed 2026-11-28; Enter activated them at once).
+- **In the Problems list.** A configuration that uses fonts that are not active shows one warning line, such as "3 fonts the configuration uses are not active". The line's fix is Activate missing: `[f] Fix` or Enter on the line activates them as one change, after which the line leaves the list. A warning does not stop Save (changed 2026-11-28 twice: Enter activated them at once, then asked first; it now plays the line's fix, which Problems and their fixes describes).
 - **Fonts that cannot be activated.** An installed font that fails the trust rule is never activated by this action. The Fonts list marks it `not active · fails trust`, or `not usable yet` in the person's own folders, with its reason, such as "on removable storage", and the Problems list gives it a warning line of its own with the reason, where Enter goes to the font in the Fonts tab. When Activate missing leaves such fonts behind, its message ends "2 more cannot be activated (F1)", and F1 lists each one with its reason.
+
+#### Problems and their fixes
+
+Every problem offers its fix, as the maintainer decided on 2026-11-28 after trying the rebuilt TUI on padnoir: a look's font set changed to jetbrains-mono was reported as not active, with nothing to do about it on that screen. vtium-config-core keeps one table from each kind of problem that the check and the walk of the fonts in use report to the macro that resolves it. A fix is a macro in vtium-config-macro's format (ADR-1208 D11): keys, `Click`, `Type` and `Expect` steps that take the person to the place of the problem and, where vtium-config can resolve the problem itself, make the change. The macros are data beside the table, one file for each kind.
+
+| Kind of problem | The fix |
+|---|---|
+| Fonts the configuration uses that are not active | Activate missing, on the Fonts tab, as one change |
+| A look's own fonts that are not active | the look's card activates them, as one change |
+| A font that fails the trust rule | goes to the Fonts tab; its owner or mode must change |
+| A font in the person's own fonts folder | goes to the Fonts tab, where the font's detail installs it as a system font |
+| A font that a font set needs and that is not installed | goes to the font set in the Looks tab |
+| A look that names a font set this machine lacks | opens the look's card, to pick another |
+| A head that names a look vtium.conf does not have | goes to the Flow tab |
+| A configuration that wires no complete route | goes to the Flow tab |
+| A setting with a value vtium cannot take | Find goes to the key in Settings |
+| Any other problem on a line of vtium.conf | opens Show changes, where `[e]` edits the file |
+| A problem in a font set's own file | goes to the Looks tab |
+| A problem in a file vtium-config does not edit | reopens the Problems list, where F1 names the file |
+
+- **Where it is offered.** On the Problems list, `[f] Fix`, Enter and a click on a problem play its fix. Choosing it closes what is open over the tab, and the macro plays in the open session, on the open document, so the change is one step that Undo takes back and Save makes real. The macro never presses Save.
+- **A fix that only goes to the place** says on the message row what to do there, such as "No automatic fix: pick a font set this machine has." A fix that cannot run says why in one line, and F1 opens the player's report.
+- **A test** walks every kind of the table and fails on a kind with no row. Each macro parses, plays against both fixtures at 100×30 and 80×25, and ends with an `Expect` at the screen it promises.
+- **Planned.** A look's card, a font set's detail and a setting's row that show a problem offer `[f] Fix` too, through a hook of the `Tab` trait with a default (ADR-1206).
 
 #### The list box
 
@@ -2670,7 +2694,8 @@ The key table's new rows, in its columns, with `status` and `issue` left for the
 | `ctrl-s.layer.changes` | Ctrl-S | `layer:changes` | Opens Save's review. | s and i act in the file view | ADR-1403 D11 | Save |
 | `scroll.layer.changes` | Up, Down, PgUp, PgDn, Home, End, j, k, g, G, Ctrl-D, Ctrl-U | `layer:changes` | Scrolls, as the file view's keys do. | the file view's keys scroll the file view | ADR-1403 D11 | move |
 | `move.layer.problems` | Up, Down, PgUp, PgDn, Home, End | `layer:problems` | Moves through the problems. | no Problems list opens | ADR-1403 D11 | move |
-| `enter.layer.problems` | Enter, Click on a problem | `layer:problems` | Goes to the place of the problem: its tab and item, or its line of vtium.conf in Show changes' whole file, so you can fix it. | no Problems list opens | ADR-1403 D11 | Go to |
+| `f.layer.problems` | f | `layer:problems` | Plays the problem's fix: a macro that goes to the problem's place and, where vtium-config can resolve the problem itself, makes the change as one change. | no Problems list opens | ADR-1403 D11; ADR-1208 D11 | Fix |
+| `enter.layer.problems` | Enter, Click on a problem | `layer:problems` | Plays the problem's fix, as `[f]` does (changed 2026-11-28; it went to the problem's place). | no Problems list opens | ADR-1403 D11 | - |
 | `esc.layer.problems` | Esc | `layer:problems` | Closes the list. | no Problems list opens | ADR-1403 D11 | Close |
 
 The interface tree's new nodes, in its columns. The `now` column of each says what the TUI does today:
