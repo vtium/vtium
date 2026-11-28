@@ -20,7 +20,12 @@ vtium.conf, the frits and the vtlooks are not resources. They are settings, and 
 
 ## The list of active resources
 
-vtium draws only from the active resources. A resource is active while `/etc/vtium/batch.conf` lists it. The file holds one absolute path on each line, and a line that starts with `#` is a comment. A pointer theme is listed by its folder, such as `/usr/share/icons/Adwaita`, and every file in that folder counts as active.
+vtium draws only from the active resources. A resource is active while the batch lists it. The batch is the file `/etc/vtium/batch.conf` together with the lists in two folders:
+
+- `/usr/share/vtium/batch.d` holds the lists that packages install, one `NAME.conf` file for each package. The `vtium-fonts` package installs `vtium-fonts.conf` there, so an upgrade activates the fonts it newly ships, and removing the package deactivates them.
+- `/etc/vtium/batch.d` holds root's lists. A file there with a package's list's name replaces that list, and an empty one turns it off. A file with any other name is a list of root's own.
+
+Each file holds one absolute path on each line, and a line that starts with `#` is a comment. In `batch.conf` alone, a line of `-` followed by a path turns that path off, whichever list names it. A pointer theme is listed by its folder, such as `/usr/share/icons/Adwaita`, and every file in that folder counts as active. vtium reads each list under the same owner check as `batch.conf`, and a list that fails it activates nothing.
 
 vtium treats a resource that the list leaves out as a file that does not exist:
 
@@ -41,11 +46,11 @@ The package installs no `batch.conf`. While the file does not exist, vtium uses 
 - every color scheme in `/usr/share/vtium/palettes`;
 - vtium's pointer pictures, `/usr/share/vtium/pointers.svg`.
 
-So the default font set, `terminus`, and the color schemes vtium installs work with no setup. The list holds no color map, no shader and no other font. `vtium check-config` notes that the file is missing.
+So the default font set, `terminus`, and the color schemes vtium installs work with no setup. The list holds no color map, no shader and no other font, though the packages' lists can add fonts to it. `vtium check-config` notes that the file is missing.
 
 vtium also uses the list of a fresh install when `batch.conf` fails the owner check that vtium.conf passes, holds more than 64 KiB, or cannot be read. A list that someone other than root could have written says nothing about what root chose. `vtium check-config` names the file and says why vtium ignores it.
 
-Once `batch.conf` exists, vtium uses only the paths it lists. vtium-config writes the file the first time you install a change to what is active. It starts from the list of a fresh install and applies your change, so the default fonts stay active. A file you write by hand replaces that list, so list the fonts, color schemes and pointer file that vtium installs too. [Active fonts](../fonts.md#active-fonts) shows the commands.
+Once `batch.conf` exists, vtium uses the paths it lists, and the lists in the two folders add to them. vtium-config writes the file the first time you save or install a change to what is active. It starts from the list of a fresh install and applies your change, so the default fonts stay active. A file you write by hand replaces that list, so list the fonts, color schemes and pointer file that vtium installs too. vtium-config never copies a package's list into `batch.conf`. To deactivate a path that a list names, it writes a `-` line for that path. [Active fonts](../fonts.md#active-fonts) shows the commands.
 
 ## The trust rule
 
@@ -72,7 +77,7 @@ Second, font files and color tables have complex formats, and the code that read
 
 ## When a change takes effect
 
-vtium reads `batch.conf` when it starts, and again each time a session ends, before the next login on that head. When the list changed, vtium brings each part that draws from it up to date:
+vtium reads `batch.conf` and the lists when it starts, and again each time a session ends, before the next login on that head. When the list changed, vtium brings each part that draws from it up to date:
 
 - The font helpers take the new list, and vtium draws every glyph again.
 - vtium reads each color scheme again at its next use.
@@ -83,7 +88,13 @@ So a resource you activate or deactivate takes effect at the next login, with no
 
 ## Activating a resource
 
-You change the list with vtium-config, which keeps the change in your draft beside vtium.conf and installs both together through sudo. The commands are `vtium config activate`, `vtium config deactivate` and `vtium config active`. vtium-config's Fonts tab activates fonts, its Effects tab activates color maps and shaders, and its Looks tab activates color schemes and pointer themes. [Choosing what vtium may use](../install.md#choosing-what-vtium-may-use) gives the steps.
+You can edit `batch.conf` by hand as root, and `vtium check-config` then reports each path it cannot use. vtium-config is the way these pages show. It keeps the change in your draft beside vtium.conf, and Save installs both together with one sudo. The commands are `vtium config activate`, `vtium config deactivate` and `vtium config active`. In `vtium config tui`, Space activates or deactivates the highlighted resource:
+
+- On the Fonts tab, Space acts on a whole font family or on one style of it. `[A] Activate missing`, followed by its count, activates the fonts that the configuration uses and has not activated. It skips a font that a `-` line turns off on purpose.
+- On the Effects tab, Space acts on a color map or a shader.
+- On the Looks tab, Space acts on a color scheme or a pointer theme. A color scheme you make there with New or Copy is activated in the same change.
+
+See [Change the configuration](../change-the-configuration.md) for both ways, and [Choosing what vtium may use](../install.md#choosing-what-vtium-may-use) for the steps.
 
 A font in your home folder cannot be activated, because root does not own it. vtium-config can install it as a system font first, which copies it into `/usr/local/share/fonts` as root. [Choosing a font with vtium config](../fonts.md#choosing-a-font-with-vtium-config) gives the steps in order.
 

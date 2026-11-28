@@ -91,7 +91,17 @@ $ vtium config head set console --look arabic
 $ vtium config install
 ```
 
-[Configure vtium](configure.md) explains looks, heads and the install step.
+The commands keep their change in your draft, and `vtium config install` writes it to vtium.conf. These are the lines they add:
+
+```
+[look arabic]
+font-name = noto-arabic
+
+[head console]
+look = arabic
+```
+
+In `vtium config tui`, a terminal's card on the Flow tab sets the same `look` line, and Ctrl+S saves it. To make the change by hand, add the lines to `/etc/vtium/vtium.conf` as root, then run `vtium check-config`, which names a look or a font set it cannot find. [Configure vtium](configure.md) explains looks, heads and the install step, and [Change the configuration](change-the-configuration.md) shows a change made both ways.
 
 ## Change the line spacing
 
