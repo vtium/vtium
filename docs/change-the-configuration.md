@@ -227,7 +227,7 @@ On a vtium console, vtium-config can show a look or a font set on the console it
 
 Try live changes no file. After `k`, vtium-config says `The console keeps cullet-mono until you quit. To keep it after, choose it and save.` The Cullet Mono section shows how.
 
-vtium-config says why Try live is off where it cannot run. In a terminal that is not a vtium console, such as one on your desktop, it says `Try live is off: this terminal is not a vtium console.` When the configuration turns `allow-font-ops` off, it says `Try live is off: allow-font-ops is off. Settings › Running vtium turns it on.`
+vtium-config says why Try live is off where it cannot run. In a terminal that is not a vtium console, such as one on your desktop, it says `Try live is off: this terminal is not a vtium console. [F1] says more.` When the configuration turns `allow-font-ops` off, it says `Try live is off: allow-font-ops is off. Settings › Running vtium turns it on.`
 
 On the command line, `vtium config use-frit cullet-mono` switches the console you run it in to a font set until you log out.
 

@@ -34,8 +34,8 @@
 <text x="44" y="408" font-size="12" fill="#3e4c59">"… History keeps the old file."</text>
 <rect x="32" y="442" width="416" height="96" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="462" font-size="13" fill="#2f6fb0">[Ctrl+Z], after the Save</text>
-<text x="44" y="478" font-size="12" fill="#3e4c59">"Undid the version of 2026-11-27 09:00:00 UTC.</text>
-<text x="44" y="494" font-size="12" fill="#3e4c59">[Ctrl+Y] redoes it."</text>
+<text x="44" y="478" font-size="12" fill="#3e4c59">"Undid the version of 2026-11-27 09:00. [Ctrl+Y]</text>
+<text x="44" y="494" font-size="12" fill="#3e4c59">redoes it."</text>
 <text x="44" y="510" font-size="12" fill="#1f2933">Undo goes on past a Save. What it brings back is</text>
 <text x="44" y="526" font-size="12" fill="#1f2933">a change not saved, and the next Save installs it.</text>
 <!-- root's files -->

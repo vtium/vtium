@@ -613,6 +613,24 @@ changes nothing.\n";
         )
     }
 
+    /// The looks of a file with no head, which no head uses, or `None`
+    /// when the file has no look.
+    pub fn looks_unused(looks: &[vtium_settings::Look]) -> Option<String> {
+        let names: Vec<String> = looks.iter().map(|l| format!("`{}`", l.name)).collect();
+        let (first, listed) = match names.as_slice() {
+            [] => return None,
+            [one] => (looks.first()?, format!("the look {one}")),
+            [rest @ .., last] => (
+                looks.first()?,
+                format!("the looks {} and {last}", rest.join(", ")),
+            ),
+        };
+        Some(format!(
+            "No head uses {listed}, because this file has no head. A `[head NAME]` section uses a look by naming it, as in `look = {}`.",
+            first.name
+        ))
+    }
+
     /// A candidate vtium.conf that is not there.
     pub const NO_SUCH_FILE: &str = "does not exist";
 
