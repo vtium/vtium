@@ -1,0 +1,26 @@
+# Claims of scenario-try-live.svg, Try live of a look and where it is refused, in docs/change-the-configuration.md.
+element	file	symbol
+at start vtium-config asks XTVERSION, the OSC 50 query, the kitty graphics query and XTWINOPS 14, then DA1	crates/vtium-config-tui/src/live/mod.rs	start
+it waits at most one second for the answers	crates/vtium-config-tui/src/live/mod.rs	WAIT
+a vtium console answers XTVERSION and names its font: Try live is on	crates/vtium-config-tui/src/live/mod.rs	decide
+transition [t] on a look or its card	docs/architecture/platform/ADR-1403-keys.tsv	t.layer.look
+transition [t] on the Looks tab	docs/architecture/platform/ADR-1403-keys.tsv	t.view.looks
+[t] on a look tries the look's font set	crates/vtium-config-tab-looks/src/act.rs	try_live
+vtium-config sends OSC 50 with the font set's name, then asks which font the console draws	crates/vtium-config-tui/src/live/mod.rs	switch
+the console takes the font that OSC 50 names	crates/vtium-term/src/terminal.rs	Terminal::take_font_request
+the console switches to it	crates/vtium/src/app/fonts.rs	App::switch_font
+the trial lasts ten one-second waits	crates/vtium-config-tui/src/live/trial.rs	TICKS
+Trying console (cullet-mono) on this console: 10 s left.	crates/vtium-config-tui/src/live/words.rs	countdown
+console (cullet-mono): a look and its font set	crates/vtium-config-tui/src/live/words.rs	trial_of
+transition [k] keeps it for the session	docs/architecture/platform/ADR-1403-keys.tsv	k.trial
+The console keeps cullet-mono until you quit.	crates/vtium-config-tui/src/live/words.rs	kept
+The console shows terminus again.	crates/vtium-config-tui/src/live/words.rs	put_back
+the trial is a preview and changes nothing in the document	crates/vtium-config-tui/src/live/trial.rs	Trial
+a size is not tried live yet	crates/vtium-config-tui/src/live/words.rs	size_not_built
+another terminal answers DA1 alone	crates/vtium-config-tui/src/live/mod.rs	decide
+Try live is off: this terminal is not a vtium console.	crates/vtium-config-tab-looks/src/words.rs	TRY_NOT_VTIUM
+Try live is off: the console's allow-font-ops is off.	crates/vtium-config-tab-looks/src/words.rs	TRY_OPS_OFF
+Save still works there, and each terminal uses the change at its next login	crates/vtium-config-tui/src/save/mod.rs	TAKES_EFFECT
+on a scratch copy: Try live would try console (cullet-mono), but a scratch copy changes nothing.	crates/vtium-config-tui/src/live/words.rs	scratch_trial
+a font the console does not trust: The console refused ...	crates/vtium-config-tui/src/live/words.rs	refused
+allow-font-ops, on by default, lets programs switch the console's font with OSC 50	crates/vtium-settings/src/keys.rs	key allow-font-ops
