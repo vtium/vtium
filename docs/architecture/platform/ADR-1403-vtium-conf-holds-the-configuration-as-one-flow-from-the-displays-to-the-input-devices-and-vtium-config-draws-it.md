@@ -621,6 +621,9 @@ considered:
   - operator: aaronsb
     said: "I'd like to figure out if we can keep the mockup content in a way that lets worktrees access and review it. this way you can manage the mockups, they have a reference - not goldens, but a coherent narrative - and this way it can be built out so we can keep a coherent story throughout the use of vtium-config. I kind of like to think about it as chapters in a book. structured, but the content itself also has to have continuity"
     via: the maintainer in conversation with the steering session, 2026-11-27, on keeping the accepted catalog
+  - operator: aaronsb
+    said: "There's no reason to retain old letters for backwards compatibility. No users need to adapt to changes"
+    via: the steering session's list of decision 149 (C29), 2026-11-28, on whether the Flow view keeps the draft's letters r, n, v and o
 status: accepted
 date: 2026-11-04
 deciders:
@@ -1809,6 +1812,8 @@ The two nodes that the code review of the generated key lines split out of the F
 
 > Note 2026-11-28: a fresh review of the alpha.13 records found passages that differ from the maintainer's decisions, and the steering session settled them. The draft's letters `r`, `n`, `v` and `o` keep working in the Flow view ("The keys that change"). Ctrl+F opens Find on every screen. The Problems line offers Activate missing in a question rather than acting at once. The fonts' marks are the approved catalog's words, stated once ("Fonts the configuration uses but has not activated"). The Manage sheet deletes on Delete and on `d`. Alt letters match regardless of case. `[.] More` and the compact buttons of the steering session's overnight call join "The action bar". The calls the steering session made in the maintainer's absence, for the morning list, are marked where they stand: undo across a Save, Find's opening over a menu or a level, the several words of a search pattern, `vtium config draft rename`, the compact buttons and More, and fonts turned off on purpose staying off.
 
+> Note 2026-11-28, later: the maintainer decided that the Flow view's letters `r`, `n`, `v` and `o` go (`considered`). Only the File menu's keys act on the document now, so the first settlement of the note above no longer holds ("The keys that change").
+
 The maintainer tried to set Cullet Mono at 11 pt on the test laptop on 2026-11-27, and found the draft's life the broken part of vtium-config: "the actual screens we have: fonts, effects, looks, flow, settings, help - they're fine. but there's something broken in the way that we save install revert, new view etc." Today a change passes through three places: the TUI's memory, where it is "not saved", then the draft, which `s` writes, then `/etc/vtium/vtium.conf`, which `i` installs. Each of the six actions has a letter and a question of its own, and Install refuses a draft made before the installed file changed and sends the person to shell commands. The maintainer asked for vtium-config to behave like a familiar application ("treating vtium-config tui as more of a typical 'application' inside of it would be likely a good direction"), and then set the rule this section follows: "too many differing processes for updating, saving, reverting etc cause confusion. one flow for all changes basically - if someone can use ms word or photoshop or emacs, then they should be comfy with this".
 
 A research report for the steering session on 2026-11-27 compared how well-known terminal programs and system-configuration tools keep, preview, apply, discard and roll back changes: menuconfig and nconfig, aptitude, nmtui, YaST, htop, Midnight Commander, vim, nano, visudo, `crontab -e`, `systemctl edit`, Junos, Cisco IOS XR, `netplan try`, KDE's and GNOME's settings, and lazygit. Every one of them but lazygit keeps one layer of pending changes between the person's edits and the applied state. Where a tool has a second layer, the layer adds something: git's index chooses which changes go into a commit, and visudo's check and `commit check` validate. None of the tools has a Save that only copies the same edits to disk before the real apply, and vtium-config's Save is such a step. The report also found that a tool shows the changes themselves before it applies them (aptitude's `g`, Junos's `show | compare`), and that the tools that meet a target changed underneath either lock it, warn and let the person write anyway (vim), or merge the other change in (Junos's `update`). None of them only refuses and sends the person to another program.
@@ -1886,20 +1891,22 @@ The File menu holds what a person does with the configuration as a document:
 
 | Item | Its letter in the menu | Shortcut | What it does |
 |---|---|---|---|
-| New… | N | n | Asks for a name, offers the machine's hostname as D8 says, and asks where the new document starts: from what is saved, or from vtium's defaults (below). The document that was open stays under Open. |
+| New… | N | | Asks for a name, offers the machine's hostname as D8 says, and asks where the new document starts: from what is saved, or from vtium's defaults (below). The document that was open stays under Open. |
 | Open › | O | | Lists the configurations, the open one marked, and opens the one chosen. Its last item, Manage configurations…, renames and deletes them (below). |
 | Undo | U | Ctrl+Z | Undoes the last change, one from before the last save included, and names it, as in "Undo font-size = 11 in My-Look" (below). |
 | Redo | D | Ctrl+Y | Makes again the change the last Undo took back, and names it (below). |
 | Save… | S | Ctrl+S | Opens Save's review, then saves through sudo (D8). |
-| Show changes | C | v | Shows the document's changes against the installed file (below). |
+| Show changes | C | | Shows the document's changes against the installed file (below). |
 | Edit as text… | E | | Opens the document in the person's editor (below). |
-| Revert to saved… | R | r | Asks, then drops every change since the last save. |
-| History › | H | o | Lists the versions installed before, newest first, and loads the one chosen into the document as a change. |
+| Revert to saved… | R | | Asks, then drops every change since the last save. |
+| History › | H | | Lists the versions installed before, newest first, and loads the one chosen into the document as a change. |
 | Quit | Q | q | Quits at once (below). |
 
 Separators sit after Open, after Redo, after Edit as text and after History.
 
-The shortcuts `n`, `v`, `r` and `o` act in the Flow view, where they acted on the draft before, because the maintainer asked that the draft's letters keep working once its actions gathered in one menu. The menu shows them in its shortcut column while the Flow tab is open, since on the Looks tab `n` and `r` make and remove a look (added 2026-11-28). The figures of the File menu below show the menu as the approved mock-up drew it, without these four.
+New…, Show changes, Revert to saved… and History have no shortcut. The Flow view's letters for them went, because nobody relies on the old letters yet, as the maintainer said (changed 2026-11-28, later).
+
+> Edited 2026-11-28, later: the maintainer decided that the Flow view's letters go (`considered`). The table's shortcut column gave `n` to New…, `v` to Show changes, `r` to Revert to saved… and `o` to History ›. The paragraph read: "The shortcuts `n`, `v`, `r` and `o` act in the Flow view, where they acted on the draft before, because the maintainer asked that the draft's letters keep working once its actions gathered in one menu. The menu shows them in its shortcut column while the Flow tab is open, since on the Looks tab `n` and `r` make and remove a look (added 2026-11-28). The figures of the File menu below show the menu as the approved mock-up drew it, without these four."
 
 > Edited 2026-11-27, later the same night: the maintainer asked for undo and redo over the one document, and chose that New offers what is saved or vtium's defaults (`considered`). The table gained Undo and Redo, and the separator after Redo. New's row read: "Asks for a name, offers the machine's hostname as D8 says, and opens a new document that holds vtium-config's short header and one look, as New does today. The document that was open stays under Open." Open's row read: "Lists the drafts, the current one marked, and opens the one chosen.", and gained Manage configurations… with the maintainer's notes on the catalog. The figure below shows the menu as it was before Undo and Redo; "Undo and redo" has a figure of the menu with them.
 
@@ -1974,7 +1981,10 @@ Every screen takes clicks (the maintainer: "since we have a mouse, let's make it
 
 The maintainer asked for both on 2026-11-27: "viewing the config file could show the diffs (because we technically have the original) and using typical nice tui diff engine (git has a good one for example). there's probably no reason to not allow it to be fully edited in an editor too."
 
-- **Show changes** replaces the file view of D7, on File › Show changes and on `v` in the Flow view, where the file view was. It shows the document's vtium.conf against the installed file as hunks, each with its line numbers and a little context. Removed lines are red, added lines green, and the words that changed inside a line are marked. The font set changes and the active fonts the document changes follow the hunks. A checked pair at the top right, Changes only and Whole file, switches to the whole file, which reads as D7's file view does, with each line the check complains about marked; `w` or a click toggles the pair. The view scrolls with D7's file-view keys. Its action bar holds `w Whole file`, `e Edit as text`, `Esc Back` and `Ctrl+S Save`. The diff engine is the build's choice between the crates `similar` and `imara-diff`, each checked against `deny.toml`. This record picks neither.
+- **Show changes** replaces the file view of D7, on File › Show changes. It shows the document's vtium.conf against the installed file as hunks, each with its line numbers and a little context. Removed lines are red, added lines green, and the words that changed inside a line are marked. The font set changes and the active fonts the document changes follow the hunks. A checked pair at the top right, Changes only and Whole file, switches to the whole file, which reads as D7's file view does, with each line the check complains about marked; `w` or a click toggles the pair. The view scrolls with D7's file-view keys. Its action bar holds `w Whole file`, `e Edit as text`, `Esc Back` and `Ctrl+S Save`. The diff engine is the build's choice between the crates `similar` and `imara-diff`, each checked against `deny.toml`. This record picks neither.
+
+  > Edited 2026-11-28, later: the Flow view's `v` went (`considered`). The bullet's first sentence read: "**Show changes** replaces the file view of D7, on File › Show changes and on `v` in the Flow view, where the file view was."
+
 - **Edit as text** runs the path `vtium config edit` already has (D8): it opens a copy of the document in the editor `$VISUAL` names, else `$EDITOR`, else `vi`, and runs `vtium check-config` on the copy when the editor exits. While the editor runs, the TUI steps aside: it turns mouse reporting off, leaves its alternate screen and gives the terminal its own mode back, as it does for sudo (ADR-1201 D5). When the copy has problems, the TUI asks whether to edit again, and the document keeps the text either way, since it may be unfinished. An editor widget inside the TUI waits unless this path falls short.
 
 The figure shows Show changes on the Looks tab, with Changes only checked, as in the mock-up the maintainer approved. Its title row reads "Changes not saved", then "against /etc/vtium/vtium.conf", and at the right the checked pair, ✓ Changes only and Whole file. Three hunks follow, each headed by `@@` and the part of the file it is in. The settings hunk adds lines 7 to 9, `font-size=11`, `font-name=unifont` and `osd=full`. The `[look My-Look]` hunk shows lines 13, 14 and 16 as context, with line 15 changed from `font-size = 10` to `font-size = 11`. The `[head console]` hunk adds lines 18 and 19. Under the hunks, Active fonts adds the JetBrains Mono file. The action bar reads w Whole file, e Edit as text, Esc Back and Ctrl+S Save.
@@ -2034,10 +2044,10 @@ The six tabs, their order and the screens inside them stay as D10 and ADR-1205 s
 |---|---|
 | `s` saves the changes into the draft, on every tab but Help | goes: every change is in the draft as it is made |
 | `i` saves, then asks whether to install | Ctrl+S opens Save's review, and Ctrl+S again saves |
-| `r` reverts, in the Flow view | File › Revert to saved…, and `r` in the Flow view |
-| `n` starts a new configuration, in the Flow view | File › New…, and `n` in the Flow view |
-| `v` views the file, in the Flow view | File › Show changes, and `v` in the Flow view |
-| `o` lists the installed history, in the Flow view | File › History ›, and `o` in the Flow view |
+| `r` reverts, in the Flow view | File › Revert to saved… |
+| `n` starts a new configuration, in the Flow view | File › New… |
+| `v` views the file, in the Flow view | File › Show changes |
+| `o` lists the installed history, in the Flow view | File › History › |
 | `d` reads the devices again, in the Flow view | stays, and Actions › Read devices again |
 | `t` tries live, or says why it cannot | stays, and Actions › Try live, greyed out with its reason where it cannot |
 | `q` asks the quit question while changes are not saved | quits at once |
@@ -2052,9 +2062,11 @@ The six tabs, their order and the screens inside them stay as D10 and ADR-1205 s
 
 > Note 2026-11-27, later the same night: the table's last six rows were added with "Undo and redo", "F1, help for what is highlighted", "Find, on Ctrl+F", "The tabs' layouts", "Search, on ?" and "The action bar".
 
-In the Looks tab, `n` and `r` keep their meanings, a new look or font set and removing one, because they act on the highlighted item rather than on the document. In the Flow view, `r`, `n`, `v` and `o` keep working, as the maintainer asked when the draft's actions gathered in one menu. They open File › Revert to saved…, New…, Show changes and History ›, and the File menu shows them in its shortcut column (changed 2026-11-28).
+In the Looks tab, `n` and `r` keep their meanings, a new look or font set and removing one, because they act on the highlighted item rather than on the document. The letters the Flow view frees, `r`, `n`, `v` and `o`, do nothing there, and the File menu shows no shortcut for its four items. The maintainer decided this because nobody relies on the old letters yet (changed 2026-11-28, later).
 
 > Edited 2026-11-28: a fresh review found that the record had dropped the draft's letters, which the maintainer asked to keep working. The paragraph's last sentence read: "The letters the Flow view frees, `r`, `n`, `v` and `o`, do nothing there." The table's four rows named only the menu items.
+
+> Edited 2026-11-28, later: the maintainer decided that the old letters go (`considered`), so the four rows name only the menu items again. Each row's right-hand cell ended with the letter in the Flow view, as in "File › Revert to saved…, and `r` in the Flow view". The paragraph's last two sentences read: "In the Flow view, `r`, `n`, `v` and `o` keep working, as the maintainer asked when the draft's actions gathered in one menu. They open File › Revert to saved…, New…, Show changes and History ›, and the File menu shows them in its shortcut column (changed 2026-11-28)."
 
 #### Undo and redo
 
