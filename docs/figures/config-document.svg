@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="768" viewBox="0 0 960 768" font-family="DejaVu Sans Mono, monospace">
+<title>vtium-config's document, as a state machine</title>
+<rect width="960" height="768" fill="#ffffff"/>
+<defs>
+<marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" fill="#1f2933"/></marker>
+</defs>
+<!-- the start -->
+<text x="24" y="30" font-size="12" fill="#1f2933">vtium-config opens the current draft, or makes one from the installed vtium.conf</text>
+<circle cx="28" cy="144" r="7" fill="#1f2933"/>
+<line x1="35" y1="144" x2="78" y2="144" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<!-- while vtium-config runs -->
+<rect x="56" y="48" width="888" height="600" rx="14" fill="#eef0f2" stroke="#9aa5b1" stroke-width="1"/>
+<text x="72" y="72" font-size="14" fill="#1f2933">while vtium-config runs</text>
+<!-- same as installed -->
+<rect x="80" y="96" width="180" height="96" rx="10" fill="#ffffff" stroke="#2f6fb0" stroke-width="2"/>
+<text x="170" y="120" font-size="14" text-anchor="middle" fill="#1f2933">same as installed</text>
+<text x="170" y="140" font-size="12" text-anchor="middle" fill="#1f2933">the draft is the</text>
+<text x="170" y="156" font-size="12" text-anchor="middle" fill="#1f2933">installed file;</text>
+<text x="170" y="172" font-size="12" text-anchor="middle" fill="#1f2933">nothing to save</text>
+<!-- changed, not saved -->
+<line x1="260" y1="120" x2="398" y2="120" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="330" y="112" font-size="12" text-anchor="middle" fill="#1f2933">a change</text>
+<line x1="400" y1="170" x2="262" y2="170" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="330" y="186" font-size="12" text-anchor="middle" fill="#1f2933">Undo back to it,</text>
+<text x="330" y="202" font-size="12" text-anchor="middle" fill="#1f2933">or Revert to saved</text>
+<rect x="400" y="96" width="200" height="96" rx="10" fill="#ffffff" stroke="#2f6fb0" stroke-width="2"/>
+<text x="500" y="120" font-size="14" text-anchor="middle" fill="#1f2933">changed, not saved</text>
+<text x="500" y="140" font-size="12" text-anchor="middle" fill="#1f2933">the top row counts the</text>
+<text x="500" y="156" font-size="12" text-anchor="middle" fill="#1f2933">changes, and the draft</text>
+<text x="500" y="172" font-size="12" text-anchor="middle" fill="#1f2933">on disk holds them</text>
+<path d="M 600 120 L 640 120 L 640 170 L 602 170" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="648" y="124" font-size="12" fill="#1f2933">another change,</text>
+<text x="648" y="140" font-size="12" fill="#1f2933">Undo (Ctrl+Z) or</text>
+<text x="648" y="156" font-size="12" fill="#1f2933">Redo (Ctrl+Y):</text>
+<text x="648" y="172" font-size="12" fill="#1f2933">each writes</text>
+<text x="648" y="188" font-size="12" fill="#1f2933">the draft</text>
+<!-- to Save's review and back -->
+<line x1="480" y1="192" x2="480" y2="318" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="472" y="236" font-size="12" text-anchor="end" fill="#1f2933">Ctrl+S: reads the</text>
+<text x="472" y="252" font-size="12" text-anchor="end" fill="#1f2933">installed file again</text>
+<line x1="560" y1="320" x2="560" y2="194" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="520" y="290" font-size="12" text-anchor="middle" fill="#1f2933">Esc</text>
+<!-- to the screen for a file changed on disk -->
+<path d="M 580 192 L 580 256 L 780 256 L 780 318" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="592" y="276" font-size="12" fill="#1f2933">Ctrl+S, when the</text>
+<text x="592" y="292" font-size="12" fill="#1f2933">file changed on disk</text>
+<text x="592" y="308" font-size="12" fill="#1f2933">and so did yours</text>
+<!-- Save's review -->
+<rect x="400" y="320" width="200" height="96" rx="10" fill="#ffffff" stroke="#2f6fb0" stroke-width="2"/>
+<text x="500" y="344" font-size="14" text-anchor="middle" fill="#1f2933">Save's review</text>
+<text x="500" y="364" font-size="12" text-anchor="middle" fill="#1f2933">what saving changes,</text>
+<text x="500" y="380" font-size="12" text-anchor="middle" fill="#1f2933">and the problems</text>
+<text x="500" y="396" font-size="12" text-anchor="middle" fill="#1f2933">the check finds</text>
+<!-- installing -->
+<line x1="400" y1="368" x2="262" y2="368" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="330" y="360" font-size="12" text-anchor="middle" fill="#1f2933">Ctrl+S or Enter</text>
+<rect x="80" y="320" width="180" height="104" rx="10" fill="#ffffff" stroke="#2f6fb0" stroke-width="2"/>
+<text x="170" y="344" font-size="14" text-anchor="middle" fill="#1f2933">installing</text>
+<text x="170" y="364" font-size="12" text-anchor="middle" fill="#1f2933">sudo vtium-config</text>
+<text x="170" y="380" font-size="12" text-anchor="middle" fill="#1f2933">apply, once; History</text>
+<text x="170" y="396" font-size="12" text-anchor="middle" fill="#1f2933">keeps the file it</text>
+<text x="170" y="412" font-size="12" text-anchor="middle" fill="#1f2933">replaced</text>
+<line x1="170" y1="320" x2="170" y2="194" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="180" y="240" font-size="12" fill="#1f2933">installed;</text>
+<text x="180" y="256" font-size="12" fill="#1f2933">Undo and Redo</text>
+<text x="180" y="272" font-size="12" fill="#1f2933">go on past it</text>
+<!-- changed on disk -->
+<rect x="716" y="320" width="220" height="112" rx="10" fill="#ffffff" stroke="#2f6fb0" stroke-width="2"/>
+<text x="826" y="344" font-size="14" text-anchor="middle" fill="#1f2933">changed on disk</text>
+<text x="826" y="364" font-size="12" text-anchor="middle" fill="#1f2933">the installed file's own</text>
+<text x="826" y="380" font-size="12" text-anchor="middle" fill="#1f2933">change, beside yours</text>
+<text x="826" y="400" font-size="12" text-anchor="middle" fill="#2f6fb0">[u] Update [o] Overwrite</text>
+<text x="826" y="416" font-size="12" text-anchor="middle" fill="#2f6fb0">[r] Revert</text>
+<line x1="716" y1="376" x2="602" y2="376" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="658" y="352" font-size="12" text-anchor="middle" fill="#1f2933">[u] Update or</text>
+<text x="658" y="368" font-size="12" text-anchor="middle" fill="#1f2933">[o] Overwrite:</text>
+<text x="658" y="392" font-size="12" text-anchor="middle" fill="#1f2933">one change</text>
+<path d="M 916 320 L 916 82 L 200 82 L 200 94" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="908" y="232" font-size="12" text-anchor="end" fill="#1f2933">[r] Revert:</text>
+<text x="908" y="248" font-size="12" text-anchor="end" fill="#1f2933">asks, then</text>
+<text x="908" y="264" font-size="12" text-anchor="end" fill="#1f2933">takes the file</text>
+<text x="908" y="280" font-size="12" text-anchor="end" fill="#1f2933">on disk, as</text>
+<text x="908" y="296" font-size="12" text-anchor="end" fill="#1f2933">one change</text>
+<!-- settling -->
+<line x1="800" y1="432" x2="800" y2="526" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="792" y="470" font-size="12" text-anchor="end" fill="#1f2933">[u] Update, where</text>
+<text x="792" y="486" font-size="12" text-anchor="end" fill="#1f2933">you both changed</text>
+<text x="792" y="502" font-size="12" text-anchor="end" fill="#1f2933">the same lines</text>
+<line x1="880" y1="528" x2="880" y2="434" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="888" y="486" font-size="12" fill="#1f2933">Esc</text>
+<rect x="716" y="528" width="220" height="96" rx="10" fill="#ffffff" stroke="#2f6fb0" stroke-width="2"/>
+<text x="826" y="552" font-size="14" text-anchor="middle" fill="#1f2933">settling</text>
+<text x="826" y="572" font-size="12" text-anchor="middle" fill="#1f2933">the lines you both</text>
+<text x="826" y="588" font-size="12" text-anchor="middle" fill="#1f2933">changed, one at a time:</text>
+<text x="826" y="608" font-size="12" text-anchor="middle" fill="#2f6fb0">[m] Mine [i] Installed</text>
+<path d="M 716 580 L 520 580 L 520 418" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="532" y="572" font-size="12" fill="#1f2933">the last lines settled:</text>
+<text x="532" y="596" font-size="12" fill="#1f2933">the merge, one change</text>
+<!-- what counts as one change -->
+<rect x="80" y="480" width="340" height="144" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="96" y="502" font-size="13" fill="#1f2933">a change, one step of Undo</text>
+<text x="96" y="524" font-size="12" fill="#1f2933">an edit on a tab; [f] Fix on a problem;</text>
+<text x="96" y="540" font-size="12" fill="#1f2933">Activate missing; Use this version in</text>
+<text x="96" y="556" font-size="12" fill="#1f2933">File › History; Revert to saved;</text>
+<text x="96" y="572" font-size="12" fill="#1f2933">Update, Overwrite and Revert.</text>
+<text x="96" y="594" font-size="12" fill="#1f2933">Each writes the draft at once, and</text>
+<text x="96" y="610" font-size="12" fill="#1f2933">only Save writes /etc/vtium.</text>
+<!-- quit -->
+<line x1="240" y1="648" x2="240" y2="678" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="250" y="668" font-size="12" fill="#1f2933">[q] Quit</text>
+<rect x="80" y="680" width="340" height="68" rx="10" fill="#ffffff" stroke="#2f6fb0" stroke-width="2"/>
+<text x="250" y="704" font-size="14" text-anchor="middle" fill="#1f2933">closed</text>
+<text x="250" y="724" font-size="12" text-anchor="middle" fill="#1f2933">the draft keeps its text, and the</text>
+<text x="250" y="740" font-size="12" text-anchor="middle" fill="#1f2933">next start opens it as it was</text>
+</svg>

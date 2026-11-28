@@ -1,0 +1,34 @@
+# Claims of config-document.svg: vtium-config's document as a state machine.
+element	file	symbol
+start: vtium-config opens the current draft, or makes one from the installed vtium.conf	crates/vtium-config-core/src/drafts.rs	Session::current
+start: the document holds the draft, its font set, color scheme and active resource changes, and its base	crates/vtium-config-core/src/document/desk.rs	OnDisk::open
+same as installed: nothing to save	crates/vtium-config-tui/src/save/mod.rs	open
+changed, not saved: the top row counts the changes, as Save's review counts them	crates/vtium-config-core/src/document/mod.rs	Document::count
+transition a change: made on a copy, written as the draft, then one step of the history	crates/vtium-config-core/src/document/mod.rs	Documents::change
+transition Undo (Ctrl+Z) writes the draft	crates/vtium-config-core/src/document/mod.rs	Documents::undo
+transition Redo (Ctrl+Y) writes the draft	crates/vtium-config-core/src/document/mod.rs	Documents::redo
+transition Revert to saved, one change	crates/vtium-config-core/src/versions/revert.rs	revert
+transition Ctrl+S reads the installed file again	crates/vtium-config-tui/src/save/mod.rs	read
+transition Esc leaves Save's review and changes nothing	crates/vtium-config-tui/src/save/mod.rs	Save::key
+transition Ctrl+S, when the installed file changed on disk and so did the document	crates/vtium-config-core/src/versions/base.rs	Disk::Changed
+Save's review: what saving changes, and the problems the check finds	crates/vtium-config-tui/src/save/review.rs	Review
+transition Ctrl+S or Enter on the review installs	crates/vtium-config-tui/src/save/mod.rs	install
+installing: sudo vtium-config apply, once	crates/vtium-config-tui/src/save/privileged.rs	save
+installing: History keeps the file the install replaced	crates/vtium-config-core/src/drafts.rs	Session::install
+transition installed: Undo and Redo go on past the Save	crates/vtium-config-core/src/document/mod.rs	Documents::saved
+changed on disk: the installed file's own change beside the document's	crates/vtium-config-tui/src/save/changed.rs	Changed
+transition [u] Update: the three-way merge, one change, then the review	crates/vtium-config-core/src/versions/merge.rs	merge
+transition [o] Overwrite: one change, then the review	crates/vtium-config-core/src/versions/overwrite.rs	overwrite
+transition [o] Overwrite and [r] Revert on the screen for a file changed on disk	crates/vtium-config-tui/src/save/mod.rs	Press::Overwrite
+transition [r] Revert asks, then takes the file on disk as one change	crates/vtium-config-tui/src/save/mod.rs	Press::Reverted
+transition [u] Update, where both changed the same lines	crates/vtium-config-core/src/versions/merge.rs	Merge::touches
+settling: the lines both changed, one at a time	crates/vtium-config-tui/src/save/settle.rs	Settle
+settling: [m] Mine or [i] Installed	crates/vtium-config-core/src/versions/merge.rs	Side
+transition Esc while settling goes back to the screen for a file changed on disk	crates/vtium-config-tui/src/save/settle.rs	Settle::back
+transition the last lines settled: the merge, one change	crates/vtium-config-tui/src/save/settle.rs	Settle::update
+a change: [f] Fix on a problem	crates/vtium-config-core/src/fixes/mod.rs	Fix
+a change: Activate missing	crates/vtium-config-core/src/fontuse/activate.rs	activate
+a change: Use this version in File › History	crates/vtium-config-core/src/versions/history.rs	use_version
+only Save writes /etc/vtium	crates/vtium-config-tui/src/save/privileged.rs	TARGET
+closed: the undo history lives only while vtium-config runs	crates/vtium-config-core/src/document/undo.rs	History
+closed: the draft keeps its text, and the next start opens it	crates/vtium-config-core/src/document/desk.rs	OnDisk

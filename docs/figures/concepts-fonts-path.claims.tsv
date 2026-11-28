@@ -1,18 +1,37 @@
 # Claims of concepts-fonts-path.svg and the paragraphs around it in docs/concepts/fonts.md.
 element	file	symbol
-you, at a terminal: vtium config runs as you, and refuses root but for apply	crates/vtium-config/src/cli.rs	root_refusal
-vtium config preview draws a sample of each font, and writes nothing	crates/vtium-config/src/preview.rs	command
-transition you pick fonts: preview names the fonts new-frit takes	crates/vtium-config-core/src/commands.rs	name_from
-vtium config new-frit makes a font set of the fonts you name	crates/vtium-config-core/src/commands.rs	frit_from
-vtium config new-frit --template prints a frit with each key explained	crates/vtium-config-core/src/commands.rs	TEMPLATE
-vtium config new-frit --from takes a file you wrote from its template	crates/vtium-config-core/src/commands.rs	new
-by hand: the file you write is read as strictly as any frit	crates/vtium-font-helper/src/frit.rs	FritError
-transition installing it asks for sudo once	crates/vtium-config-core/src/apply.rs	Route::Sudo
+you, in vtium-config: vtium-config runs as you, and refuses root but for apply	crates/vtium-config/src/cli.rs	root_refusal
+the Fonts tab's tree: bitmap or outline, then the class, the family and its styles	crates/vtium-config-tab-fonts/src/tree.rs	Level
+the tree's layout is built when the scan changes, never on a key	crates/vtium-config-tab-fonts/src/tree.rs	Layout
+Space on a family activates every trusted file of it, as one change	crates/vtium-config-tab-fonts/src/act.rs	family
+Space on a style activates its one file	crates/vtium-config-tab-fonts/src/act.rs	one
+[A] Activate missing: the Fonts tab's key	crates/vtium-config-tab-fonts/src/act.rs	activate_missing
+Activate missing: the fonts the configuration uses that are installed and trusted but not active, as one change	crates/vtium-config-core/src/fontuse/activate.rs	activate
+Activate missing leaves a font turned off on purpose off	crates/vtium-config-core/src/fontuse/activate.rs	Activated::turned_off
+the Looks tab: [n] New font set	crates/vtium-config-tab-looks/src/forms/new_frit.rs	NewFrit
+the text font brings its family's Bold and Italic, each with its style= line	crates/vtium-config-tab-looks/src/forms/new_frit.rs	text_pick
+the new font set offers only active fonts	crates/vtium-config-tab-looks/src/forms/new_frit.rs	active_fonts
+a look's Font set line	crates/vtium-config-tab-looks/src/words.rs	LINE_FONT_SET
+the Font set line sets the look's font-name	crates/vtium-config-tab-looks/src/card.rs	Line::key
+Save (Ctrl+S) installs it all, with one sudo	crates/vtium-config-tui/src/save/privileged.rs	save
+transition Save runs sudo vtium-config apply	crates/vtium-config-core/src/apply.rs	Route::Sudo
+batch.conf: the fonts you activated, one path a line	crates/vtium-settings/src/batch.rs	Batch::parse
+batch.conf's path	crates/vtium-settings/src/batch.rs	BATCH_FILE
 the frit: the directory of frits, /etc/vtium/fonts/	crates/vtium/src/font.rs	frits
 the frit: NAME.vtfrit	crates/vtium/src/font/frits.rs	frit
 the frit names the sources in order	crates/vtium-font-helper/src/frit.rs	Frit
+source=outline: names an outline font file by its path	crates/vtium-config-core/src/discover.rs	source_of
+style=bold, style=italic and style=bold-italic name the style a source draws	crates/vtium-font-helper/src/frit.rs	style
+transition names it: a look's font-name names the font set	crates/vtium-settings/src/keys.rs	key font-name
+vtium.conf: [look desk] is a look's section	crates/vtium-settings/src/parse.rs	Section
+a package's list in /usr/share/vtium/batch.d	crates/vtium-settings/src/batch.rs	Places::package_lists
+a package's list names the fonts it activates	crates/vtium-settings/src/batch/lists.rs	List
+font files: each active while a list or batch.conf names it	crates/vtium-settings/src/batch.rs	Batch::holds
+transition the font helper opens active files only	crates/vtium-settings/src/cullet.rs	Gate::open
+transition read at start, and the batch again at each new login	crates/vtium/src/app/batch.rs	App::reread_batch
+vtium reads the batch with both lists	crates/vtium-settings/src/batch.rs	Batch::system
+vtium reads the look's frit, once the frit passes the ownership check that vtium.conf passes	crates/vtium/src/font/frits.rs	frit_text
 the frit: root owns it, and vtium reads it only after the ownership check	crates/vtium/src/font/frits.rs	trust
-vtium reads the frit, once the frit passes the ownership check that vtium.conf passes	crates/vtium/src/font/frits.rs	frit_text
 vtium, the console, as root, starts the font helper	crates/vtium/src/helper/launcher.rs	Launcher::process
 the built-in fonts, Unifont and Unscii-8, compiled into vtium	crates/vtium-font/src/set/builtin.rs	builtin
 Unscii-8 draws character cells under 16 pixels high	crates/vtium-font/src/set/builtin.rs	builtin_name
@@ -21,6 +40,7 @@ the glyph store, in vtium's memory; nothing goes to disk	crates/vtium/src/deferr
 the glyph store's limit, set by the machine's memory	crates/vtium/src/deferred.rs	store_limit
 a full store makes room only for a request for characters on the screen	crates/vtium/src/deferred.rs	Generated::make_room
 transition the frit's text goes to the font helper in each request	crates/vtium/src/helper/wire.rs	encode
+transition the active fonts go to the font helper first	crates/vtium/src/helper/launcher.rs	active_request
 transition the characters to draw: the screen's, asked first	crates/vtium/src/helper.rs	Helper::ask
 transition the characters to draw: the fill, while nothing is asked	crates/vtium/src/helper.rs	Helper::fill
 transition glyphs at the character cell's size; vtium checks each one	crates/vtium/src/helper/answers.rs	Helper::glyphs
@@ -28,6 +48,8 @@ transition vtium checks each answer's length before it reads it	crates/vtium/src
 vtium-config serve, the font helper	crates/vtium-font-helper/src/serve.rs	SERVE_ARG
 the font helper runs as nobody	crates/vtium/src/helper/launcher.rs	nobody
 the font helper runs in a sandbox	crates/vtium-font-helper/src/serve/sandbox.rs	lock_out
+the font helper opens only the active font files	crates/vtium-font-helper/src/sources.rs	family_missing
+the font helper draws each style from its own file: an ask carries its style	crates/vtium-font-helper/src/serve/wire.rs	style_code
 the font helper exits when it has nothing to do	crates/vtium-font-helper/src/serve.rs	HELPER_IDLE_MS
 vtium starts a crashed font helper again a limited number of times per boot	crates/vtium/src/helper.rs	RESTARTS_MAX
 font files: the directories where the font helper finds installed fonts	crates/vtium/src/helper/launcher.rs	font_dirs

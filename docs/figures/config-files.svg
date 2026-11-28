@@ -1,0 +1,139 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="788" viewBox="0 0 960 788" font-family="DejaVu Sans Mono, monospace">
+<title>The configuration's files, who owns each, and what reads each</title>
+<rect width="960" height="788" fill="#ffffff"/>
+<defs>
+<marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" fill="#1f2933"/></marker>
+</defs>
+<!-- you, with vtium-config -->
+<rect x="16" y="16" width="280" height="268" fill="#fbecd0" stroke="#9aa5b1" stroke-width="1"/>
+<text x="32" y="40" font-size="14" fill="#1f2933">you, with vtium-config</text>
+<rect x="32" y="56" width="248" height="68" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="156" y="78" font-size="13" text-anchor="middle" fill="#1f2933">vtium-config</text>
+<text x="156" y="98" font-size="12" text-anchor="middle" fill="#1f2933">the TUI, or vtium config</text>
+<text x="156" y="114" font-size="12" text-anchor="middle" fill="#1f2933">each change writes the draft</text>
+<line x1="156" y1="124" x2="156" y2="146" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="32" y="148" width="248" height="120" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="156" y="170" font-size="13" text-anchor="middle" fill="#1f2933">your draft</text>
+<text x="156" y="190" font-size="12" text-anchor="middle" fill="#1f2933">~/.config/vtium/drafts/</text>
+<text x="44" y="212" font-size="12" fill="#2f6fb0">NAME.conf</text>
+<text x="160" y="212" font-size="12" fill="#1f2933">vtium.conf</text>
+<text x="44" y="228" font-size="12" fill="#2f6fb0">NAME.frits/</text>
+<text x="160" y="228" font-size="12" fill="#1f2933">font sets</text>
+<text x="44" y="244" font-size="12" fill="#2f6fb0">NAME.palettes/</text>
+<text x="160" y="244" font-size="12" fill="#1f2933">color schemes</text>
+<text x="44" y="260" font-size="12" fill="#2f6fb0">NAME.batch</text>
+<text x="160" y="260" font-size="12" fill="#1f2933">what is active</text>
+<line x1="156" y1="284" x2="156" y2="334" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="166" y="304" font-size="12" fill="#1f2933">Save: the review,</text>
+<text x="166" y="320" font-size="12" fill="#1f2933">then sudo once</text>
+<rect x="32" y="336" width="248" height="116" fill="#e6eef7" stroke="#2f6fb0" stroke-width="2"/>
+<text x="156" y="358" font-size="13" text-anchor="middle" fill="#1f2933">sudo vtium-config apply</text>
+<text x="156" y="378" font-size="12" text-anchor="middle" fill="#1f2933">checks every file as vtium</text>
+<text x="156" y="394" font-size="12" text-anchor="middle" fill="#1f2933">will read it, then writes</text>
+<text x="156" y="410" font-size="12" text-anchor="middle" fill="#1f2933">vtium.conf, batch.conf,</text>
+<text x="156" y="426" font-size="12" text-anchor="middle" fill="#1f2933">the frits and the schemes</text>
+<text x="156" y="442" font-size="12" text-anchor="middle" fill="#1f2933">into /etc/vtium</text>
+<line x1="280" y1="394" x2="334" y2="394" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<!-- by hand, as root -->
+<rect x="32" y="480" width="248" height="118" fill="#e6eef7" stroke="#9aa5b1" stroke-width="1"/>
+<text x="156" y="502" font-size="13" text-anchor="middle" fill="#1f2933">by hand, as root</text>
+<text x="156" y="522" font-size="12" text-anchor="middle" fill="#1f2933">an editor on any file in</text>
+<text x="156" y="538" font-size="12" text-anchor="middle" fill="#1f2933">/etc/vtium, then</text>
+<text x="156" y="554" font-size="12" text-anchor="middle" fill="#1f2933">vtium check-config, which</text>
+<text x="156" y="570" font-size="12" text-anchor="middle" fill="#1f2933">reads it as vtium will and</text>
+<text x="156" y="586" font-size="12" text-anchor="middle" fill="#1f2933">names each problem</text>
+<path d="M 280 522 L 318 522 L 318 424 L 334 424" fill="none" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+<!-- root owns: /etc/vtium -->
+<rect x="336" y="16" width="290" height="440" fill="#e6eef7" stroke="#9aa5b1" stroke-width="1"/>
+<text x="352" y="40" font-size="14" fill="#1f2933">root owns: /etc/vtium</text>
+<rect x="352" y="56" width="258" height="68" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="481" y="78" font-size="13" text-anchor="middle" fill="#1f2933">vtium.conf</text>
+<text x="481" y="98" font-size="12" text-anchor="middle" fill="#1f2933">settings, then the [look],</text>
+<text x="481" y="114" font-size="12" text-anchor="middle" fill="#1f2933">[head] and [rules] sections</text>
+<rect x="352" y="132" width="258" height="52" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="481" y="154" font-size="13" text-anchor="middle" fill="#1f2933">batch.conf</text>
+<text x="481" y="174" font-size="12" text-anchor="middle" fill="#1f2933">the active resources, by path</text>
+<rect x="352" y="192" width="258" height="68" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="481" y="214" font-size="13" text-anchor="middle" fill="#1f2933">batch.d/NAME.conf</text>
+<text x="481" y="234" font-size="12" text-anchor="middle" fill="#1f2933">root's own lists, and entries</text>
+<text x="481" y="250" font-size="12" text-anchor="middle" fill="#1f2933">that turn a package's list off</text>
+<rect x="352" y="268" width="258" height="52" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="481" y="290" font-size="13" text-anchor="middle" fill="#1f2933">fonts/NAME.vtfrit</text>
+<text x="481" y="310" font-size="12" text-anchor="middle" fill="#1f2933">the font sets (frits)</text>
+<rect x="352" y="328" width="258" height="52" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="481" y="350" font-size="13" text-anchor="middle" fill="#1f2933">looks/NAME.vtlook</text>
+<text x="481" y="370" font-size="12" text-anchor="middle" fill="#1f2933">frame filters, written by hand</text>
+<rect x="352" y="388" width="258" height="52" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="481" y="410" font-size="13" text-anchor="middle" fill="#1f2933">palettes/NAME.palette</text>
+<text x="481" y="430" font-size="12" text-anchor="middle" fill="#1f2933">your own color schemes</text>
+<!-- the packages own -->
+<rect x="336" y="472" width="290" height="240" fill="#eef0f2" stroke="#9aa5b1" stroke-width="1"/>
+<text x="352" y="496" font-size="14" fill="#1f2933">the packages own</text>
+<rect x="352" y="512" width="258" height="68" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="481" y="534" font-size="13" text-anchor="middle" fill="#1f2933">/usr/share/vtium/batch.d/</text>
+<text x="481" y="554" font-size="12" text-anchor="middle" fill="#1f2933">NAME.conf: a package's list</text>
+<text x="481" y="570" font-size="12" text-anchor="middle" fill="#1f2933">of the fonts it activates</text>
+<rect x="352" y="588" width="258" height="52" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="481" y="610" font-size="13" text-anchor="middle" fill="#1f2933">/usr/share/vtium/</text>
+<text x="481" y="630" font-size="12" text-anchor="middle" fill="#1f2933">its fonts, palettes and looks</text>
+<rect x="352" y="648" width="258" height="52" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="481" y="670" font-size="13" text-anchor="middle" fill="#1f2933">/usr/share/fonts</text>
+<text x="481" y="690" font-size="12" text-anchor="middle" fill="#1f2933">the font packages' files</text>
+<!-- vtium, the console -->
+<rect x="664" y="16" width="280" height="460" fill="#e6eef7" stroke="#2f6fb0" stroke-width="2"/>
+<text x="680" y="40" font-size="14" fill="#1f2933">vtium, the console, as root</text>
+<rect x="680" y="56" width="248" height="174" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="804" y="78" font-size="13" text-anchor="middle" fill="#1f2933">it checks each file first</text>
+<text x="692" y="100" font-size="12" fill="#2f6fb0">settings files:</text>
+<text x="692" y="116" font-size="12" fill="#1f2933">vtium.conf, batch.conf, the</text>
+<text x="692" y="132" font-size="12" fill="#1f2933">lists and the frits: root owns</text>
+<text x="692" y="148" font-size="12" fill="#1f2933">each, and only root writes it</text>
+<text x="692" y="170" font-size="12" fill="#2f6fb0">each resource, the trust rule:</text>
+<text x="692" y="186" font-size="12" fill="#1f2933">the batch lists it, root owns</text>
+<text x="692" y="202" font-size="12" fill="#1f2933">it and its folders, and its</text>
+<text x="692" y="218" font-size="12" fill="#1f2933">filesystem stays mounted</text>
+<rect x="680" y="240" width="248" height="68" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="804" y="262" font-size="13" text-anchor="middle" fill="#1f2933">when it starts on a VT</text>
+<text x="804" y="282" font-size="12" text-anchor="middle" fill="#1f2933">vtium.conf, then the frits</text>
+<text x="804" y="298" font-size="12" text-anchor="middle" fill="#1f2933">and the vtlooks it names</text>
+<rect x="680" y="316" width="248" height="84" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="804" y="338" font-size="13" text-anchor="middle" fill="#1f2933">at each new login</text>
+<text x="804" y="358" font-size="12" text-anchor="middle" fill="#1f2933">vtium.conf's four font keys,</text>
+<text x="804" y="374" font-size="12" text-anchor="middle" fill="#1f2933">and the batch: batch.conf</text>
+<text x="804" y="390" font-size="12" text-anchor="middle" fill="#1f2933">with both batch.d folders</text>
+<rect x="680" y="408" width="248" height="52" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="804" y="430" font-size="13" text-anchor="middle" fill="#1f2933">a color scheme</text>
+<text x="804" y="450" font-size="12" text-anchor="middle" fill="#1f2933">when a look first uses it</text>
+<line x1="626" y1="150" x2="662" y2="150" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 626 546 L 648 546 L 648 358 L 678 358" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 626 674 L 654 674 L 654 560 L 662 560" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<!-- the font helper -->
+<line x1="804" y1="476" x2="804" y2="494" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<rect x="664" y="496" width="280" height="108" fill="#e5f1e8" stroke="#9aa5b1" stroke-width="1"/>
+<text x="804" y="518" font-size="14" text-anchor="middle" fill="#1f2933">vtium-config serve</text>
+<text x="804" y="538" font-size="13" text-anchor="middle" fill="#1f2933">the font helper, as nobody</text>
+<text x="804" y="558" font-size="12" text-anchor="middle" fill="#1f2933">vtium hands it a frit and the</text>
+<text x="804" y="574" font-size="12" text-anchor="middle" fill="#1f2933">active fonts; it opens only</text>
+<text x="804" y="590" font-size="12" text-anchor="middle" fill="#1f2933">those font files</text>
+<!-- your session -->
+<rect x="664" y="628" width="280" height="96" fill="#fbecd0" stroke="#9aa5b1" stroke-width="1"/>
+<text x="680" y="652" font-size="14" fill="#1f2933">your session, at the console</text>
+<text x="804" y="674" font-size="13" text-anchor="middle" fill="#1f2933">vtium config use-frit NAME</text>
+<text x="804" y="694" font-size="12" text-anchor="middle" fill="#1f2933">asks with OSC 50, and vtium</text>
+<text x="804" y="710" font-size="12" text-anchor="middle" fill="#1f2933">reads that frit and uses it</text>
+<path d="M 944 676 L 952 676 L 952 36 L 946 36" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<!-- legend -->
+<text x="24" y="764" font-size="13" fill="#1f2933">owned or run by</text>
+<rect x="152" y="752" width="24" height="14" fill="#e6eef7" stroke="#9aa5b1" stroke-width="1"/>
+<text x="184" y="764" font-size="13" fill="#1f2933">root</text>
+<rect x="232" y="752" width="24" height="14" fill="#eef0f2" stroke="#9aa5b1" stroke-width="1"/>
+<text x="264" y="764" font-size="13" fill="#1f2933">a package</text>
+<rect x="352" y="752" width="24" height="14" fill="#fbecd0" stroke="#9aa5b1" stroke-width="1"/>
+<text x="384" y="764" font-size="13" fill="#1f2933">you</text>
+<rect x="424" y="752" width="24" height="14" fill="#e5f1e8" stroke="#9aa5b1" stroke-width="1"/>
+<text x="456" y="764" font-size="13" fill="#1f2933">nobody, sandboxed</text>
+<line x1="616" y1="759" x2="656" y2="759" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="666" y="764" font-size="13" fill="#1f2933">writes or reads</text>
+<line x1="806" y1="759" x2="846" y2="759" stroke="#1f2933" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+<text x="856" y="764" font-size="13" fill="#1f2933">by hand</text>
+</svg>
