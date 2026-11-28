@@ -72,13 +72,19 @@ fn commands(w: &mut Writer) {
     }
 }
 
-/// The paragraphs of a usage text: its `Usage:` line left out, its
-/// paragraphs split at blank lines, and each paragraph's lines joined.
+/// The paragraphs of a usage text: its `Usage:` line left out with the
+/// indented lines that continue it, its paragraphs split at blank lines,
+/// and each paragraph's lines joined.
 fn help_paragraphs(text: &str) -> Vec<String> {
-    let body = match text.split_once('\n') {
+    let mut body = match text.split_once('\n') {
         Some((first, rest)) if first.starts_with("Usage:") => rest,
         _ => text,
     };
+    if text.starts_with("Usage:") {
+        while body.starts_with(' ') {
+            body = body.split_once('\n').map_or("", |(_, rest)| rest);
+        }
+    }
     body.split("\n\n")
         .map(|p| p.split_whitespace().collect::<Vec<_>>().join(" "))
         .filter(|p| !p.is_empty())
@@ -98,6 +104,10 @@ mod tests {
         assert_eq!(
             help_paragraphs("Usage: vtium blank --vt N\nTurns off.\n"),
             ["Turns off."]
+        );
+        assert_eq!(
+            help_paragraphs("Usage: vtium x [A]\n       [B]\n       [C]\n\nOne.\n"),
+            ["One."]
         );
     }
 }

@@ -317,7 +317,9 @@ pub(super) const LOOK_INSTEAD: &str = "draw the color scheme that vtium.conf's t
 /// first list counts against the file, and the second is notes.
 ///
 /// It reads each named file once from `folders` through `gate`, as the
-/// start reads it: a file the trust rule refuses, or one the batch does not
+/// start reads it, with the color schemes the draft `draft` adds and
+/// removes counted in place of the first folder's, the administrator's: a
+/// file the trust rule refuses, or one the batch does not
 /// list, names the file and why, as a file with errors does. A name no folder holds is a warning, since the heads
 /// that name it draw the palette below it. A file with errors lists each
 /// error with its file and line, then each place in vtium.conf that names
@@ -332,6 +334,7 @@ pub(super) fn palette_findings(
     conf: &Path,
     looks: &[(String, String, usize)],
     folders: &[&Path],
+    draft: &super::DraftPalettes,
     gate: &vtium_settings::cullet::Gate,
 ) -> (Vec<String>, Vec<String>) {
     use vtium_settings::palette;
@@ -360,7 +363,7 @@ pub(super) fn palette_findings(
                     });
             top.chain(looks).collect::<Vec<_>>()
         };
-        match palette::read(name, folders, gate) {
+        match draft.read(name, folders, gate) {
             Ok(Some(scheme)) => {
                 notes.extend(scheme.ignored.iter().map(|i| {
                     let follows = matches!(i.key.as_str(), "config-file" | "theme");
