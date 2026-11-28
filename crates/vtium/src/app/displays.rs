@@ -259,6 +259,16 @@ impl App {
         laid
     }
 
+    /// Lays head `h` out again, as [`App::relayout`] does, for a font
+    /// set's cell that came after the wait ([`App::late_cell`]), and then
+    /// logs the display line again for each of its displays, moved or not
+    /// ([`App::layout_told`]). Returns what [`App::lay_out`] returns.
+    pub(super) fn relayout_told(&mut self, h: usize) -> bool {
+        let laid = self.lay_out(h);
+        self.layout_told(h);
+        laid
+    }
+
     /// Sets each of head `h`'s displays' font and its grid from the base
     /// height, as [`layout::layout`] decides, and its terminal and its pty
     /// at the grid. Returns false, changing nothing, when the base font

@@ -63,13 +63,8 @@ impl App {
     /// - ADR-1303 D10: the display line names the path that draws the display.
     /// - ADR-1310 D12, "vtium logs it": the line on the pixels left over, again at a mode change.
     pub(super) fn layout_moved(&self, h: usize, before: &Layout) {
-        let Some(head) = self.heads.get(h) else {
+        let Some((head, path)) = self.told_path(h) else {
             return;
-        };
-        let path = match &head.painter {
-            Some(p) if !p.known() => return,
-            Some(p) => p.path(),
-            None => crate::painter::Path::default(),
         };
         let regrid = head.grid != before.grid;
         for (key, cell, orientation) in &before.displays {
@@ -83,6 +78,40 @@ impl App {
                 display_line_fit(&video.name(key.1), video.backend(), path, view, fit);
             }
         }
+    }
+
+    /// Logs the display line again for each of head `h`'s displays,
+    /// whether or not the last layout moved it. A font set's cell that
+    /// comes after the wait is logged by the cell or the strike the font
+    /// gives, which is not always the cell a display draws in: Terminus's
+    /// 16x32 strike draws in a 16x40 cell at 40 pixels, the cell the
+    /// built-in font drew in while the console waited. So the display line
+    /// follows the late answer's line and names the cell each display
+    /// draws in from the next frame, as it follows the line of an answer
+    /// that came in time. While the head's render thread has not yet said
+    /// which path draws it, vtium logs nothing here, as
+    /// [`App::layout_moved`] does not.
+    ///
+    /// References:
+    /// - ADR-1200 D17: an answer that comes after the wait, and its line.
+    /// - ADR-1303 D10: the display line names the path that draws the display.
+    pub(super) fn layout_told(&self, h: usize) {
+        let Some((head, _)) = self.told_path(h) else {
+            return;
+        };
+        display_lines(head, &self.videos);
+    }
+
+    /// Head `h` and the path that draws it, once its render thread has
+    /// said which path that is, or the loop draws it.
+    fn told_path(&self, h: usize) -> Option<(&Head, crate::painter::Path)> {
+        let head = self.heads.get(h)?;
+        let path = match &head.painter {
+            Some(p) if !p.known() => return None,
+            Some(p) => p.path(),
+            None => crate::painter::Path::default(),
+        };
+        Some((head, path))
     }
 
     /// What `render-timer` asks for: whether the console writes each
