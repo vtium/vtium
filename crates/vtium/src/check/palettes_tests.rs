@@ -146,9 +146,9 @@ fn a_look_naming_a_scheme_the_draft_adds_passes_with_the_option() {
     };
     let out = outcome_on(&["--no-devices", f.as_str()], &host);
     let missing = scheme_lines(&out);
-    assert_eq!(missing.len(), 1, "{missing:#?}");
+    let said = format!("{f}:3: The color scheme {name} does not exist.");
     assert!(
-        missing[0].starts_with(&format!("{f}:3: The color scheme {name} does not exist.")),
+        matches!(missing.as_slice(), [line] if line.starts_with(&said)),
         "{missing:#?}"
     );
     let out = outcome_on(&["--no-devices", WITH_PALETTE, &mine, f.as_str()], &host);
