@@ -40,13 +40,13 @@
 <rect x="496" y="56" width="432" height="96" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="508" y="76" font-size="13" fill="#1f2933">another terminal: it answers DA1 alone</text>
 <text x="508" y="92" font-size="12" fill="#3e4c59">"Try live is off: this terminal is not a vtium</text>
-<text x="508" y="108" font-size="12" fill="#3e4c59">console."</text>
+<text x="508" y="108" font-size="12" fill="#3e4c59">console. [F1] says more."</text>
 <text x="508" y="124" font-size="12" fill="#1f2933">Save still works there; vtium reads the saved</text>
 <text x="508" y="140" font-size="12" fill="#1f2933">vtium.conf when it starts.</text>
 <rect x="496" y="170" width="432" height="64" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="508" y="190" font-size="13" fill="#1f2933">a vtium console with allow-font-ops off</text>
-<text x="508" y="206" font-size="12" fill="#3e4c59">"Try live is off: the console's allow-font-ops is</text>
-<text x="508" y="222" font-size="12" fill="#3e4c59">off."</text>
+<text x="508" y="206" font-size="12" fill="#3e4c59">"Try live is off: allow-font-ops is off. Settings ›</text>
+<text x="508" y="222" font-size="12" fill="#3e4c59">Running vtium turns it on."</text>
 <rect x="496" y="252" width="432" height="64" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="508" y="272" font-size="13" fill="#1f2933">a macro played on a scratch copy, without --live</text>
 <text x="508" y="288" font-size="12" fill="#3e4c59">"Try live would try console (cullet-mono), but a</text>
@@ -57,7 +57,7 @@
 <text x="508" y="386" font-size="12" fill="#3e4c59">system fonts. [F1] says more."</text>
 <rect x="496" y="416" width="432" height="96" fill="#e6eef7" stroke="#2f6fb0" stroke-width="2"/>
 <text x="508" y="436" font-size="13" fill="#1f2933">/etc/vtium/vtium.conf</text>
-<text x="508" y="452" font-size="12" fill="#3b8f5a">+allow-font-ops = off</text>
+<text x="508" y="452" font-size="12" fill="#3b8f5a">+allow-font-ops=off</text>
 <text x="508" y="468" font-size="12" fill="#1f2933">turns Try live off. The key is on by default, and</text>
 <text x="508" y="484" font-size="12" fill="#1f2933">lets programs switch the console's font with</text>
 <text x="508" y="500" font-size="12" fill="#1f2933">OSC 50, as vtium-config's trial does.</text>
