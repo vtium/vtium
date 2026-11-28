@@ -1,0 +1,287 @@
+# Change vtium's configuration
+
+vtium reads its configuration from files that root owns, most of them under `/etc/vtium`. You can change those files with any editor as root, and vtium reads the result. This guide shows how to make the common changes with vtium-config, vtium's setup tool. It keeps your changes in a draft, shows you what they do to the files before you save, and installs them with one sudo. Each section names the files and the exact lines a change writes, and gives the same change by hand, checked with `vtium check-config`.
+
+[Configure vtium](configure.md) describes the configuration file and `vtium config`'s commands. [vtium-config's screens and keys](reference/vtium-config-keys.md) lists every screen of the TUI and its keys.
+
+## The files vtium reads
+
+| File | What it holds | Who writes it |
+|---|---|---|
+| `/etc/vtium/vtium.conf` | the settings, and the looks, heads and rules | you, through vtium-config's Save or as root |
+| `/etc/vtium/batch.conf` | the active resources: one absolute path a line, for each font, color scheme, color map, shader or pointer theme vtium may use | you, through vtium-config's Save or as root |
+| `/usr/share/vtium/batch.d/NAME.conf` | a package's list of the resources it activates, such as `vtium-fonts.conf` | the package manager |
+| `/etc/vtium/batch.d/NAME.conf` | lists of your own, and a file that turns off the package's list of the same name | root |
+| `/etc/vtium/fonts/NAME.vtfrit` | the font sets (frits), each a font and the fonts that fill in the characters it lacks | the packages, and Save for a font set you make |
+| `/etc/vtium/looks/NAME.vtlook` | vtlooks, the frame filters a look applies | root |
+| `/etc/vtium/palettes/NAME.palette` | color schemes of your own | Save, or root |
+
+A resource is active only while one of the lists names it, and only when it passes the trust rule. The rule asks that root owns the file and every folder above it, that nobody else can write them, and that the file lives on a filesystem that stays mounted. See [Active resources and the trust rule](concepts/resources.md) for details.
+
+![The configuration files: who owns each, where it lives, what reads it and when, and vtium-config's draft beside them with the one sudo of Save](figures/config-files.svg)
+
+## How vtium-config changes them
+
+Run `vtium config tui` in a terminal. The TUI is laid out for 100×30 and works from 80×25. A machine whose own console is smaller can be set up over ssh from a larger terminal. vtium-config opens on the Flow tab. Alt and the underlined letter go to each tab: Alt+N for Fonts, Alt+E for Effects, Alt+L for Looks, Alt+O for Flow, Alt+S for Settings and Alt+H for Help. The keys 1 to 6 do the same while nothing is open.
+
+vtium-config treats the configuration as one document, the way an editor treats a file:
+
+- Each change you make writes your draft at once, in `~/.config/vtium/drafts/`. The top row counts the changes not saved, as in `● 2 not saved`, and the problems the check finds.
+- Ctrl+Z undoes the last change and Ctrl+Y redoes it. Both keep working after a save.
+- Ctrl+S opens Save's review, titled `Save to /etc/vtium/vtium.conf`. It shows the lines of vtium.conf that change, the fonts that the save activates or deactivates, and the problems the check reports. Ctrl+S again saves, and Esc cancels.
+- To save, vtium-config runs sudo once, so sudo asks for your password on the terminal. It then asks whether to start or restart vtium on the VTs your terminals use. Most changes apply when vtium next starts on a VT, and a restart keeps the sessions running.
+- `q` quits. The draft keeps every change, and vtium-config opens it again next time.
+- Alt+P lists the problems. Each one offers `[f] Fix`, which takes you to the place and, where it can, makes the change as one change that Ctrl+Z takes back. A fix never saves.
+
+![The configuration as a document: the installed files, the draft, changes, Undo and Redo, Save's review and its install, a file changed on disk, History, Revert, and quitting](figures/config-document.svg)
+
+This is Save's review of one change, the size 11 pt added to the look `big`:
+
+![Save's review: the title Save to /etc/vtium/vtium.conf, the line the look big gains, the warning the check reports, and the action bar with Ctrl+S Save, w Whole file and Esc Cancel](figures/howto-save.png)
+
+To make the same change by hand, edit the file as root, then check it the way vtium reads it when it starts:
+
+```
+$ sudoedit /etc/vtium/vtium.conf
+$ vtium check-config
+```
+
+`vtium check-config` prints each problem it finds, with its line. It exits 0 when it finds none, and 6 when the only problems are fonts that a font set needs and the machine lacks. See [Check a file](configure.md#check-a-file) for details.
+
+## A fresh install
+
+On a fresh install there is no `/etc/vtium/vtium.conf`, so vtium runs its defaults: one terminal on every display, in the font set `terminus`. There is no `/etc/vtium/batch.conf` either, so vtium uses the list of a fresh install. That list activates the fonts in `/usr/share/vtium/fonts`, and the lists that packages install in `/usr/share/vtium/batch.d` add to it.
+
+The first time you open vtium-config, it makes a draft from a short header. The header says what the file is, and the top row counts its six lines as `● 6 not saved`. These steps give the console the font set `cullet-mono` and save the first configuration:
+
+1. Press Alt+S for the Settings tab, and Enter to open Fonts and text.
+2. Press Enter on `font-name`, type `cullet-mono`, and press Enter.
+3. Press Esc, then Alt+N for the Fonts tab, and press `A` for Activate missing. It activates each font that the configuration uses and that is installed but not active. Here that is Noto Color Emoji, which the font set's emoji layer names. Activate missing skips a font you turned off on purpose.
+4. Press Alt+P. The Problems list says `No problems`. Press Esc.
+5. Press Ctrl+S, read the review, and press Ctrl+S to save.
+
+![The Settings tab with Fonts and text open, a value being typed for font-name](figures/howto-fresh-install.png)
+
+When vtium-fonts' list already activates every font of the set, Activate missing says `Every font the configuration uses is active.` and changes nothing.
+
+The save writes `/etc/vtium/vtium.conf` for the first time: the header, then this line.
+
+```
+font-name=cullet-mono
+```
+
+It writes `/etc/vtium/batch.conf` for the first time too. The file starts with the list of a fresh install, so the fonts vtium ships stay active, and adds the font that Activate missing activated:
+
+```
+/usr/share/fonts/noto/NotoColorEmoji.ttf
+```
+
+To make the same change by hand, write the line into vtium.conf, and give the font a list of its own in `/etc/vtium/batch.d`. A list there only adds to what is active, so you need not copy the list of a fresh install:
+
+```
+$ echo font-name=cullet-mono | sudo tee /etc/vtium/vtium.conf
+$ sudo mkdir -p /etc/vtium/batch.d
+$ echo /usr/share/fonts/noto/NotoColorEmoji.ttf | sudo tee /etc/vtium/batch.d/emoji.conf
+$ vtium check-config
+$ vtium config active
+```
+
+`vtium config active` lists each active resource and the file that activates it.
+
+![A fresh install: what vtium uses with no files, font-name set in Settings, Activate missing, and the first Save writing vtium.conf and batch.conf](figures/scenario-fresh-install.svg)
+
+## Cullet Mono at 11 pt
+
+A look says what a terminal renders with: its font set, size, color scheme and vtlook. This section starts from a configuration with one look, `my-look`, which the terminal `console` uses:
+
+```
+[look my-look]
+font-name = terminus
+
+[head console]
+look = my-look
+```
+
+These steps give the look the font set `cullet-mono` at 11 pt:
+
+1. Press Alt+L for the Looks tab. The looks come first in its list. Press Enter on `my-look` to open its card.
+2. Press Down to `Font set` and Enter. A list box opens under the line.
+3. Type `?` to search the list box, type `cullet`, and press Enter to keep the search. Press Enter again to pick `cullet-mono`.
+4. Press Down to `Size` and Enter. Pick `11 pt` and press Enter. Left and Right also step a line through its choices, where the line shows ◂ ▸.
+5. Press Esc to go back to the list, with the changes kept. Press Ctrl+S, read the review, and press Ctrl+S to save.
+
+![A look's card with the list box of its font sets open under the Font set line](figures/howto-cullet-mono-11.png)
+
+The card lists the fonts the look draws, by role. With `cullet-mono` it says `1 font not active` when Noto Color Emoji, for the emoji layer, is not active. Save still works with that warning. `[A] Activate` on the card activates the font, as the next section shows.
+
+The save changes the look's section of `/etc/vtium/vtium.conf`:
+
+```
+[look my-look]
+font-size = 11
+font-name = cullet-mono
+```
+
+The card says `A size applies when vtium starts again.` A look's font set and size apply when vtium next starts on the VT, or when you let Save restart vtium.
+
+To make the same change by hand, edit the look's section with `sudoedit /etc/vtium/vtium.conf`, then run `vtium check-config`. The `font-name` and `font-size` keys at the top of vtium.conf set the font of every terminal whose look does not set it. See [Choose a font](fonts.md) for those keys.
+
+![Cullet Mono at 11 pt: the look's card, the font set and size lines, and Save writing the look's section](figures/scenario-cullet-mono-11.svg)
+
+## JetBrains Mono, whose fonts are not active
+
+vtium renders a font only while it is active. The vtium-fonts package activates the fonts of the catalog's font sets with its list, `/usr/share/vtium/batch.d/vtium-fonts.conf`. On a machine without vtium-fonts, nothing activates JetBrains Mono, even when Arch's `ttf-jetbrains-mono` package installed it.
+
+These steps give the look `my-look` the font set `jetbrains-mono`, and activate its fonts:
+
+1. Press Alt+L, Enter on `my-look`, Down to `Font set` and Enter.
+2. Type `?`, type `^jetbrains-mono` and press Enter. A search that starts with `^` matches names that start with what follows. Press Enter to pick `jetbrains-mono`.
+3. The card's fonts read `3 fonts not active · [A] Activate`. Press `f` for `[f] Fix`. It activates the fonts and says `Activated 3 fonts the configuration uses. [Ctrl+Z] undoes it.`
+4. Press Esc, then Ctrl+S. The review lists the fonts under `Fonts it activates or deactivates`. Press Ctrl+S to save.
+
+![A look's card with the font set jetbrains-mono: two fonts not active, one missing, and [f] Fix on the action bar](figures/howto-jetbrains-mono.png)
+
+A font that is not installed shows as `✗ missing`, and Enter on its line says why. Fix and Activate missing activate only fonts that are installed and pass the trust rule. A missing font in a layer, such as Symbols Nerd Font Mono, is no problem: the font set renders without it.
+
+The save changes one line of the look in `/etc/vtium/vtium.conf`:
+
+```
+[look my-look]
+font-name = jetbrains-mono
+```
+
+It adds a line to `/etc/vtium/batch.conf` for each font file it activates, such as these:
+
+```
+/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf
+/usr/share/fonts/TTF/JetBrainsMono-Bold.ttf
+/usr/share/fonts/noto/NotoColorEmoji.ttf
+```
+
+To make the same change by hand, edit the look with `sudoedit /etc/vtium/vtium.conf`, and list the fonts in a file of your own:
+
+```
+$ ls /usr/share/fonts/TTF/JetBrainsMono-*.ttf /usr/share/fonts/noto/NotoColorEmoji.ttf | sudo tee /etc/vtium/batch.d/jetbrains-mono.conf
+$ vtium check-config
+```
+
+`vtium check-config` names each font a font set uses that is not active. vtium reads the lists again when a session ends, so the fonts render from the next login.
+
+![JetBrains Mono: the look's font set changed, the problem on its card, [f] Fix, and the batch.conf lines it writes](figures/scenario-jetbrains-mono.svg)
+
+## Activate a font family
+
+The Fonts tab lists every font on the machine as a tree: bitmap or outline fonts, then a class such as Monospace, then each family, then its styles. Right or Enter opens a branch. Space activates or deactivates a family, with every style of it, or one style. On the groups above a family, Space activates nothing, so you never activate every font of a kind by accident. Activating the whole family lets a font set render the family's real bold and italic instead of making them up.
+
+These steps activate the family JetBrains Mono:
+
+1. Press Alt+N for the Fonts tab.
+2. Press Down to `Monospace`, under `Outline`, and Right to open it.
+3. Press Down to `JetBrains Mono` and Space. The row reads `● active`.
+4. Press Ctrl+S, read the review, and press Ctrl+S to save.
+
+![The Fonts tab's tree: Bitmap and Outline, Monospace open, the family DejaVu Sans Mono open on its style Regular, and the style's detail beside the list](figures/howto-activate-family.png)
+
+The save adds a line to `/etc/vtium/batch.conf` for each file of the family that is installed and passes the trust rule, such as:
+
+```
+/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf
+/usr/share/fonts/TTF/JetBrainsMono-Bold.ttf
+```
+
+Space on an active family deactivates it. When a package's list activates the family, vtium-config writes a line that starts with `-`, such as `-/usr/share/fonts/TTF/JetBrainsMono-Bold.ttf`, which turns that file off whichever list names it.
+
+To make the same change by hand, list the family's files in a file of your own in `/etc/vtium/batch.d`, as the previous section shows. `vtium config active` then lists them as active.
+
+![Activate a font family: Space on a family in the Fonts tree, every trusted style activated, and the batch.conf lines](figures/scenario-activate-family.svg)
+
+## Fix a problem with [f] Fix
+
+vtium-config checks the document after each change, and Alt+P lists what the check finds. Problems that stop Save come first, then warnings, which Save allows. Each line offers `[f] Fix`. A fix plays a short sequence of keys on the open document: it goes to the place of the problem and, where vtium-config can resolve it, makes the change. A problem it cannot resolve, such as a font that is not installed, is only shown, with what to do there.
+
+These steps set `font-name` to `jetbrains-mono`, whose fonts are not active, and fix the problem:
+
+1. Press Alt+S, Enter on Fonts and text, Enter on `font-name`, type `jetbrains-mono`, and press Enter. Press Esc.
+2. Press Alt+P. The Problems list reads `Fonts  3 fonts the configuration uses are not active`.
+3. Press `f`. The fix opens the Fonts tab and runs Activate missing: `Activated 3 fonts the configuration uses. [Ctrl+Z] undoes it.`
+4. Ctrl+Z takes the fix back, as `Undid Activate missing, 3 fonts.` says, and Ctrl+Y makes it again.
+5. Press Ctrl+S, read the review, and press Ctrl+S to save.
+
+![The Problems list over the Fonts tab: one warning, a font set that needs a font that is not installed, Save still works, and [f] Fix on the action bar](figures/howto-fix.png)
+
+The save writes `font-name=jetbrains-mono` at the top of `/etc/vtium/vtium.conf`, and the three font lines of the previous section to `/etc/vtium/batch.conf`.
+
+By hand, `vtium check-config` lists the same problems, each with its file and line. Change the line it names with `sudoedit`, and run `vtium check-config` again until it exits 0.
+
+![Fix a problem: the Problems list, [f] Fix playing on the open document, Undo taking it back, and Save making it real](figures/scenario-fix.svg)
+
+## Try a look live
+
+On a vtium console, vtium-config can show a look or a font set on the console itself for 10 seconds, before you save anything:
+
+1. Press Alt+L for the Looks tab. Type `?`, type `cullet`, press Enter, then Esc. The search leaves `cullet-mono` highlighted.
+2. Press `t` for Try live. A sheet says `Trying cullet-mono on this console: 10 s left.`
+3. Press `k` to keep the font set until you quit vtium-config. Any other key, or the end of the 10 seconds, puts the old font back.
+
+![The Try live sheet over the Fonts tab: the font tried, the seconds left, and [k] Keep](figures/howto-try-live.png)
+
+Try live changes no file. After `k`, vtium-config says `The console keeps cullet-mono until you quit. To keep it after, choose it and save.` The Cullet Mono section shows how.
+
+vtium-config says why Try live is off where it cannot run. In a terminal that is not a vtium console, such as one on your desktop, it says `Try live is off: this terminal is not a vtium console.` When the configuration turns `allow-font-ops` off, it says `Try live is off: allow-font-ops is off. Settings › Running vtium turns it on.`
+
+On the command line, `vtium config use-frit cullet-mono` switches the console you run it in to a font set until you log out.
+
+![Try a look live: t on a look on a vtium console, the console's font for 10 seconds, and why Try live is refused elsewhere](figures/scenario-try-live.svg)
+
+## A hand edit while a draft is open
+
+Root can edit `/etc/vtium/vtium.conf` with any editor while your draft holds changes. vtium-config notices when you save: the installed file is no longer the one your draft started from.
+
+Say you set `my-look`'s size to 12 pt, and meanwhile someone adds `dpms-timeout = 300` to the installed file with `sudoedit`. When you press Ctrl+S, Save shows `The file changed on disk since you opened it.` with that change, then yours, and says whether the two touch the same lines. You then have three choices:
+
+- `[u] Update` brings the file's change into your document, then shows the review again. Press Ctrl+S there to save both.
+- `[o] Overwrite` saves your document over the file's change. The file it replaces stays in History.
+- `[r] Revert` asks first, then reloads the file from disk and drops your changes.
+
+![Save's screen for a file changed on disk: the file's change, your change, and Update, Overwrite and Revert](figures/howto-hand-edit-draft.png)
+
+Where both sides changed the same lines, Update lists those lines one by one. `[m]` keeps yours and `[i]` keeps the installed file's, and Save appears once each is settled.
+
+After Update and Save, `/etc/vtium/vtium.conf` holds both changes, among its other lines:
+
+```
+dpms-timeout = 300
+version = 1
+
+[look my-look]
+font-size = 12
+font-name = terminus
+```
+
+The command line has the same choices. `vtium config update` merges the file's change into the draft, and `vtium config install --overwrite` installs the draft over it. `vtium config revert` starts the draft again from the installed file.
+
+Whoever edits the file by hand checks the edit with `vtium check-config` before vtium next starts. vtium reads vtium.conf only when root owns it and nobody else can write it, and `sudoedit` keeps both true.
+
+![A hand edit while a draft is open: Save's changed-on-disk screen, Update by a three-way merge or Overwrite, and vtium check-config on the hand edit](figures/scenario-hand-edit-draft.svg)
+
+## Restore an earlier version
+
+Each save keeps the file it replaces, in `~/.config/vtium/installed/`. These steps bring one back:
+
+1. Press Alt+F for the File menu, then `h` for History. It lists the earlier versions by the time a save replaced each one.
+2. Pick a version and press Enter. A sheet names the version and offers `[v] View changes`, which shows what it would change, and `[a] Use this version`.
+3. Press `a`. vtium-config loads the version as one change: `Using the version of 2026-11-27 09:00: one change, not saved. [Ctrl+Z] takes it back.`
+4. Press Ctrl+S, read the review, and press Ctrl+S to save.
+
+![The sheet of an earlier version: when a save replaced it, [v] View changes and [a] Use this version](figures/howto-restore-version.png)
+
+The save writes the earlier version as `/etc/vtium/vtium.conf`, and the file it replaces joins History in turn.
+
+On the command line, `vtium config history` lists the same versions, newest first, and `vtium config restore N` copies one into the draft. By hand, `sudo vtium-config apply` keeps the file each save replaced as `/etc/vtium/vtium.conf.bak`, so this puts back the previous file:
+
+```
+$ sudo cp /etc/vtium/vtium.conf.bak /etc/vtium/vtium.conf
+$ vtium check-config
+```
+
+![Restore an earlier version: History, a version loaded as one change, Save installing it, and Undo](figures/scenario-restore-version.svg)

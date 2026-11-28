@@ -50,6 +50,15 @@ The figures of vtium's documentation pages outside the decision records, which k
 | `concepts-osd-full.png` | [concepts/osd-and-notices.md](../concepts/osd-and-notices.md): vtium's on-screen display under `osd = full` on the active head, over a shell session | Converted from tier 2's golden `osd-full-800x480`, below |
 | `concepts-osd-minimal.png` | [concepts/osd-and-notices.md](../concepts/osd-and-notices.md): vtium's on-screen display under `osd = minimal` on the active head, over a shell session | Converted from tier 2's golden `osd-minimal-800x480`, below |
 | `concepts-panic.png` | [concepts/start-up.md](../concepts/start-up.md): vtium's panic screen for a closed vtium.conf whose errors leave no head, alone on the boot display, with the ASCII drawing of a panicked Tux beside the report | Converted from tier 2's golden `panic-800x480`, below |
+| `howto-save.png` | [change-the-configuration.md](../change-the-configuration.md): Save's review of one change, the size 11 pt added to the look big, with the warning the check reports | Drawn from the TUI golden `save-100x30`, provisional, below |
+| `howto-fresh-install.png` | [change-the-configuration.md](../change-the-configuration.md): the Settings tab with Fonts and text open and a value typed for font-name | Drawn from the TUI golden `settings-typing-100x30`, provisional, below |
+| `howto-cullet-mono-11.png` | [change-the-configuration.md](../change-the-configuration.md): a look's card with the list box of its font sets open under the Font set line | Drawn from the TUI golden `looks-card-list-100x30`, provisional, below |
+| `howto-jetbrains-mono.png` | [change-the-configuration.md](../change-the-configuration.md): the look my-look's card on a fresh machine with the font set jetbrains-mono, whose fonts are not active, and [f] Fix | Drawn from the TUI golden `fresh-look-fix-100x30`, provisional, below |
+| `howto-activate-family.png` | [change-the-configuration.md](../change-the-configuration.md): the Fonts tab's tree, Monospace and the family DejaVu Sans Mono open, its style Regular highlighted | Drawn from the TUI golden `fonts-list-100x30`, provisional, below |
+| `howto-fix.png` | [change-the-configuration.md](../change-the-configuration.md): the Problems list with one warning and [f] Fix | Drawn from the TUI golden `problems-100x30`, provisional, below |
+| `howto-try-live.png` | [change-the-configuration.md](../change-the-configuration.md): the Try live sheet: the font tried, the seconds left, and [k] Keep | Drawn from the TUI golden `fonts-trial-100x30`, provisional, below |
+| `howto-hand-edit-draft.png` | [change-the-configuration.md](../change-the-configuration.md): Save's screen when the installed vtium.conf changed on disk, with Update, Overwrite and Revert | Drawn from the TUI golden `save-changed-100x30`, provisional, below |
+| `howto-restore-version.png` | [change-the-configuration.md](../change-the-configuration.md): the sheet of an earlier version from History, with [v] View changes and [a] Use this version | Drawn from the TUI golden `history-version-100x30`, provisional, below |
 
 The showcase shows its own figures, `showcase-*.svg`, and borrows figures that other pages already show. `showcase-borrowed.tsv` lists each borrowed figure with its category, the page that shows it and the caption the showcase gives it, and the showcase uses the figure as it is, with no copy.
 
@@ -109,5 +118,14 @@ The two pictures of the on-screen display are tier 2's own goldens too, settled 
 ```sh
 for n in osd-full osd-minimal; do
   magick tools/tier2/goldens/$n-800x480.ppm -strip docs/figures/concepts-$n.png
+done
+```
+
+The pictures of the how-to guide "Change vtium's configuration" are vtium-config's own screen goldens in `crates/vtium-config/tests/screens/`, drawn the same way as the Flow view's. Two of them, `save-changed` and `fresh-look-fix`, exist for the guide. The guide's steps are macros in `docs/scenarios/`, which `crates/vtium-config/tests/doc_scenarios.rs` plays. From the repository's root:
+
+```sh
+make tui-shots OUT=DIR
+for p in save:save fresh-install:settings-typing cullet-mono-11:looks-card-list jetbrains-mono:fresh-look-fix activate-family:fonts-list fix:problems try-live:fonts-trial hand-edit-draft:save-changed restore-version:history-version; do
+  cp DIR/${p#*:}-100x30.png docs/figures/howto-${p%%:*}.png
 done
 ```
