@@ -19,7 +19,7 @@ an input no rule names roams under open and is ignored under closed	crates/vtium
 a head is isolated as its isolated key says, else as the policy leaves it	crates/vtium-settings/src/place.rs	Config::isolated
 the policy's answer for an unset isolated key: no under open, yes under closed	crates/vtium-settings/src/outcome.rs	Policy::unset
 the vt key	crates/vtium-settings/src/keys.rs	key vt
-the Flow view states the policy on its third line	crates/vtium-config-tab-flow/src/words.rs	policy
+the Flow tab states the policy on its CONFIGURATION line	crates/vtium-config-tab-flow/src/words.rs	policy
 with no sections vtium runs its built-in configuration	crates/vtium-settings/src/config.rs	Config::builtin
 the built-in configuration's lines	crates/vtium-settings/src/config.rs	TEMPLATE
 the built-in configuration ignores every input its classes do not name	crates/vtium-settings/templates/heads.conf	input * -> ignore
@@ -58,3 +58,5 @@ the rescue key's notice on a VT where no head runs, word for word	crates/vtium/s
 check-config notes when the rules ignore every keyboard, and when a head's only keyboard is one device	crates/vtium/src/check/conf.rs	device_findings
 the built-in configuration sends every keyboard to roaming	crates/vtium-settings/templates/heads.conf	input class:keyboard -> roaming
 a head can be the active head only when it is not isolated and runs on this VT	crates/vtium-settings/src/place.rs	Config::can_be_active
+picture of two heads on two VTs: the port pci-0:3.3 is not connected	crates/vtium-config/tests/screens/flow-shared-vts-120x32.txt	not connected
+picture of the default: a head with no look reads default look	crates/vtium-config/tests/screens/flow-default-120x32.txt	default look · every VT

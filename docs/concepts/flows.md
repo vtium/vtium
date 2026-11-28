@@ -1,13 +1,13 @@
 # From keyboards to displays
 
-vtium can drive several displays and many keyboards from one VT. You decide which keyboard types into which display in vtium's configuration file, `/etc/vtium/vtium.conf`. This page explains the idea behind those lines. Each picture draws one configuration as a flow, from the displays on the left to the keyboards and mice on the right. The pictures come from the Flow view of vtium-config, vtium's configuration tool. See [Configure vtium](../configure.md) for the tool itself.
+vtium can drive several displays and many keyboards from one VT. You decide which keyboard types into which display in vtium's configuration file, `/etc/vtium/vtium.conf`. This page explains the idea behind those lines. Each picture draws one configuration as a flow, from the displays on the left to the keyboards and mice on the right. The pictures come from the Flow tab of vtium-config, vtium's configuration tool. The file is what vtium reads, so you can write these lines by hand or let vtium-config write them. See [Change the configuration](../change-the-configuration.md) for both ways, and [Configure vtium](../configure.md) for the tool itself.
 
 ## The parts of a path
 
 On a desktop computer, the monitor shows a window, and the keyboard types into that window. vtium joins the same kinds of things on the console:
 
 - A **display** is a monitor or a panel, on one connector of a graphics card.
-- A **head** is a terminal for one or more displays. The Flow view calls a head a terminal. Each head has its own grid of character cells and its own consoles.
+- A **head** is a terminal for one or more displays. The Flow tab calls a head a terminal. Each head has its own grid of character cells and its own consoles.
 - A **console** is one login session of a head, with its own screen and scrollback. A head shows one of its consoles at a time.
 - A **look** is the font set and the font size that a head renders with. A head that names no look uses the default look.
 - An **input** is a keyboard, a mouse, or another input device.
@@ -37,7 +37,7 @@ The **policy** decides what happens to a device that no rule names. It is `polic
 - Under the open policy, an input that no rule names roams. A head is not isolated unless its section says `isolated = yes`.
 - Under the closed policy, vtium ignores an input that no rule names. Every head is isolated unless its section says `isolated = no`.
 
-The Flow view states the policy on its third line. Under the open policy, two guards also keep you from locking yourself out. See [Two policies: open and closed](heads.md#two-policies-open-and-closed) for details.
+The Flow tab states the policy on its CONFIGURATION line. Under the open policy, two guards also keep you from locking yourself out. See [Two policies: open and closed](heads.md#two-policies-open-and-closed) for details.
 
 ## The default: one head on every display
 
@@ -61,11 +61,11 @@ input class:key -> roaming
 input * -> ignore
 ```
 
-![vtium-config's Flow view of the built-in configuration. The first row joins the box All displays with a solid arrow to the head console, default font set, every VT, and a dotted line from the words roaming inputs reaches console. The row ROAMING joins All keyboards and All mice and touchpads with dotted arrows to a dotted box, Active terminal. The last row joins All input devices with a solid arrow to Nowhere: displays off, inputs ignored.](../figures/concepts-flow-default.png)
+![vtium-config's Flow tab, showing the built-in configuration. The first row joins the box All displays with a solid arrow to the head console, default look, every VT, and a dotted line from the words roaming inputs reaches console. The row ROAMING joins All keyboards and All mice and touchpads with dotted arrows to a dotted box, Active terminal. The last row joins All input devices with a solid arrow to Nowhere: displays off, inputs ignored.](../figures/concepts-flow-default.png)
 
 The picture shows three rows:
 
-- The first row is the head `console`. The rule `display * -> console` puts every display in it, connected now or later. The head names no look, so it renders with the default font set. It has no `vt` key, so it runs on every VT.
+- The first row is the head `console`. The rule `display * -> console` puts every display in it, connected now or later. The head names no look, so it renders with the default look, and the picture reads default look. It has no `vt` key, so it runs on every VT.
 - The row ROAMING holds the inputs that roam. The rules for the keyboard and key classes show as one box, All keyboards. The rules for the pointer classes show as All mice and touchpads. Their dotted box, Active terminal, stands for whichever head is active. The words roaming inputs beside `console` say that the roaming inputs reach it. Here, `console` is the only head, so it is always the active head.
 - The last row is `input * -> ignore`, drawn as a path to Nowhere. vtium ignores every other input, such as a joystick or a tablet.
 
@@ -95,7 +95,7 @@ input path:pci-0000:15:00.0-usb-0:3.2 -> admin
 input path:pci-0000:15:00.0-usb-0:3.3 -> roaming
 ```
 
-![vtium-config's Flow view of the kiosk file, under policy closed. The first row joins the monitor DP-1, KIOSK00001 by EDID, to the head kiosk, default font set, every VT, and the keyboards on USB 3.1 to kiosk, with no roaming inputs line. The second row joins the monitor HDMI-A-1, ADMIN00001 by EDID, to the head admin, and the keyboards on USB 3.2 to admin, with a dotted line from the words roaming inputs. The row ROAMING joins the inputs on USB 3.3 to the dotted box Active terminal.](../figures/concepts-flow-kiosk-admin.png)
+![vtium-config's Flow tab, showing the kiosk file, under policy closed. The first row joins the monitor DP-1, KIOSK00001 by EDID, to the head kiosk, default look, every VT, and the keyboards on USB 3.1 to kiosk, with no roaming inputs line. The second row joins the monitor HDMI-A-1, ADMIN00001 by EDID, to the head admin, and the keyboards on USB 3.2 to admin, with a dotted line from the words roaming inputs. The row ROAMING joins the inputs on USB 3.3 to the dotted box Active terminal.](../figures/concepts-flow-kiosk-admin.png)
 
 The picture shows the file on a machine with both monitors and two keyboards connected. Port 3.3 is empty.
 
@@ -131,7 +131,7 @@ input path:pci-0000:15:00.0-usb-0:3.2 -> station-2
 input path:pci-0000:15:00.0-usb-0:3.3 -> station-3
 ```
 
-![vtium-config's Flow view of the stations file, under policy closed. Three rows each join one monitor, DP-1, DP-2 and HDMI-A-1, with the serials MON0000001, MON0000002 and MON0000003 by EDID, to the heads station-1, station-2 and station-3, each with the default font set on every VT. Each head takes the inputs on its own USB port, 3.1, 3.2 or 3.3. There is no ROAMING row.](../figures/concepts-flow-stations.png)
+![vtium-config's Flow tab, showing the stations file, under policy closed. Three rows each join one monitor, DP-1, DP-2 and HDMI-A-1, with the serials MON0000001, MON0000002 and MON0000003 by EDID, to the heads station-1, station-2 and station-3, each with the default look on every VT. Each head takes the inputs on its own USB port, 3.1, 3.2 or 3.3. There is no ROAMING row.](../figures/concepts-flow-stations.png)
 
 The picture shows three paths, one for each station. Each station's port carries a USB hub, with the station's keyboard and mouse plugged into it. A `path:` rule that ends at a port also takes every device on a hub in that port, so the picture reads "inputs on USB 3.1".
 
@@ -158,12 +158,12 @@ input path:pci-0:3.3 -> panel
 input class:keyboard -> roaming
 ```
 
-![vtium-config's Flow view of two heads on two VTs, under policy open. The first row joins All displays to the head desk, font set proof, VT 3, and a dotted line from roaming inputs reaches desk. The second row joins All displays to the head panel, default font set, VT 4, and the keyboard kbd on pci-0:3.3 to panel, with a dotted line from roaming inputs. The row ROAMING joins every keyboard to the dotted box Active terminal.](../figures/concepts-flow-two-vts.png)
+![vtium-config's Flow tab, showing two heads on two VTs, under policy open. The first row joins All displays to the head desk, look big, VT 3, and a dotted line from roaming inputs reaches desk. The second row joins All displays to the head panel, default look, VT 4, and the port pci-0:3.3, not connected, to panel, with a dotted line from roaming inputs. The row ROAMING joins every keyboard to the dotted box Active terminal.](../figures/concepts-flow-two-vts.png)
 
-The picture shows the file with one keyboard connected, `kbd`, on port 3.3.
+The picture shows the file with no keyboard on port 3.3, so that port's box reads not connected.
 
-- The first row is the head `desk`. It renders with the look `big`, whose font set is proof. It runs on VT 3, where every display shows it.
-- The second row is the head `panel`. It names no look, so it renders with the default font set. It runs on VT 4, where every display shows it. The keyboard on port 3.3 belongs to it.
+- The first row is the head `desk`. It renders with the look `big`, whose font set is `proof`. It runs on VT 3, where every display shows it.
+- The second row is the head `panel`. It names no look, so it renders with the default look. It runs on VT 4, where every display shows it. The keyboard on port 3.3 belongs to it.
 - The row ROAMING holds every other keyboard. On VT 3 they type into `desk`, and on VT 4 they type into `panel`, since each is the only head on its VT.
 
 On VT 3, the keyboard on port 3.3 types into nothing, because its head runs only on VT 4. Its `Ctrl-Alt-F4` still switches to VT 4, where it types into `panel`. With `switch-on-enter = yes` in `panel`'s section, Enter on that keyboard switches to VT 4 too. See [Terms](../head-file.md#terms) for details.
@@ -182,7 +182,7 @@ Under the open policy, two guards keep you from locking yourself out. The anti-l
 
 **What to do.** As soon as a keyboard reaches a lit head through its own rule, the guard stops. Each keyboard then goes back to where its rule sends it. For example, the guard stops when you plug the monitor back in.
 
-To send a keyboard somewhere else for good, change its rule in vtium.conf. Then restart vtium or reboot.
+To send a keyboard somewhere else for good, change its rule in vtium.conf. Then restart vtium or reboot. See [Change the configuration](../change-the-configuration.md) for how.
 
 **How to avoid it.** Before you install a file, run `vtium check-config` with your keyboards and displays connected. It notes when the rules ignore every keyboard, and when a head's only keyboard is one device. Keep a rule below your own rules that sends every keyboard somewhere you can use it, such as `input class:keyboard -> roaming`, as the built-in configuration does.
 
