@@ -99,23 +99,9 @@ pub fn locate(path: &Path) -> Located {
 }
 
 /// The file names of a cursor theme that may serve `shape`, in the order
-/// vtium tries them: the cursor specification's name first, then the X
-/// cursor font's. `move` takes the four-headed `all-scroll`, since the
-/// specification names no move cursor, and `hand1` is left out, since
-/// themes link it to an open hand.
+/// vtium tries them ([`PointerShape::theme_names`]).
 pub fn theme_names(shape: PointerShape) -> &'static [&'static str] {
-    match shape {
-        PointerShape::Default => &["default", "left_ptr"],
-        PointerShape::Text => &["text", "xterm"],
-        PointerShape::Pointer => &["pointer", "hand2"],
-        PointerShape::Crosshair => &["crosshair", "cross"],
-        PointerShape::Wait => &["wait", "watch"],
-        PointerShape::Progress => &["progress", "left_ptr_watch"],
-        PointerShape::NotAllowed => &["not-allowed", "crossed_circle"],
-        PointerShape::Move => &["all-scroll", "fleur"],
-        PointerShape::EwResize => &["ew-resize", "sb_h_double_arrow", "col-resize"],
-        PointerShape::NsResize => &["ns-resize", "sb_v_double_arrow", "row-resize"],
-    }
+    shape.theme_names()
 }
 
 /// The bytes of the SVG pointer file at `path`, opened through `gate`,
