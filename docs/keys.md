@@ -39,7 +39,7 @@ By default, no key reboots, powers off or suspends the machine. To get such a ke
 
 You change vtium's keys in vtium.conf. It is the one place where they are set. Each key binding in the last column above is an ordinary line of the file. You can edit that line by hand in any text editor. When there is no vtium.conf, or the file sets none of these keys, vtium uses the keys in the table.
 
-vtium-config, vtium's configuration tool, edits the same lines through its Settings view and its `set` command. vtium reads the file the same way, whichever of the two wrote it. In vtium-config, an empty value binds no key. The word `default` returns a key binding to its default.
+vtium-config, vtium's configuration tool, edits the same lines through its Settings tab and its `set` command. vtium reads the file the same way, whichever of the two wrote it. In vtium-config, an empty value binds no key. The word `default` returns a key binding to its default. The Settings tab's Changed settings section lists each key you changed since the configuration was loaded, and Ctrl+S saves them. [Change the configuration](change-the-configuration.md) shows a change made both ways.
 
 A line names one or more key combinations, separated by commas. A combination starts with its modifiers, each in angle brackets: `<Shift>`, `<Ctrl>`, `<Alt>`, or `<Logo>` for Super. The key's name follows. Write the name the way xkb writes it. xkb is the keyboard layout system of Linux desktops. Examples are `Delete`, `Prior` for Page Up, and `equal`. For example, the lines below make three changes:
 

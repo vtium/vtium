@@ -1,0 +1,16 @@
+# Claims of docs/concepts/using-vtium.md: the configuration files and vtium-config's draft.
+element	file	symbol
+vtium reads the font sets from /etc/vtium/fonts as NAME.vtfrit	crates/vtium-settings/src/keys.rs	FRITS
+your own vtlooks live in /etc/vtium/looks	crates/vtium-settings/src/vtlook/mod.rs	LOOKS
+the list of active resources is /etc/vtium/batch.conf, with the lists in batch.d	crates/vtium-settings/src/batch.rs	LISTS_FOLDER
+the draft is a copy of vtium.conf in ~/.config/vtium/drafts	crates/vtium-config-core/src/store.rs	Store::draft_path
+the draft keeps its changes to the active resources in NAME.batch	crates/vtium-config-core/src/store.rs	Store::batch_path
+the draft keeps its font sets in NAME.frits/	crates/vtium-config-core/src/store.rs	Store::frits_path
+the draft keeps its color schemes in NAME.palettes/	crates/vtium-config-core/src/schemes/session.rs	Session::schemes_dir
+Save's review is titled with the file it saves	crates/vtium-config-tui/src/save/mod.rs	title
+a file changed on disk offers Update, Overwrite and Revert	crates/vtium-config-tui/src/save/changed.rs	Changed::lines
+undo goes on past a Save	crates/vtium-config-core/src/document/mod.rs	Documents::saved
+Use this version loads an earlier file as one change	crates/vtium-config-tui/src/history/mod.rs	use_version
+vtium config install checks and installs the draft	crates/vtium-config-core/src/flowcli.rs	Command::install
+vtium config restore copies an earlier file into the draft	crates/vtium-config-core/src/flowcli.rs	Command::restore
+your own color schemes live in /etc/vtium/palettes as NAME.palette, and the shipped ones in the package's folder	crates/vtium-settings/src/palette.rs	FOLDERS

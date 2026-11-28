@@ -36,13 +36,13 @@ There are three ways to write a frit, and all three give the same file:
 - `vtium config new-frit FONT...` makes a frit of the fonts you name, in the order you name them. `vtium config new-frit` with no fonts, run at a terminal, opens vtium config's full-screen tool at the Looks tab's form for a new font set.
 - `vtium config new-frit --template` prints a frit with each key explained. `vtium config new-frit --from FILE` adds the frit you wrote from that template to your draft, and `vtium config install` installs it. This way, a script or a package can make a frit without answering questions.
 
-Installing a frit asks for sudo once. The tool shows you the command before it runs it.
+Installing a frit asks for sudo once. On the command line, `vtium config install` installs the frits of your draft with vtium.conf. In `vtium config tui`, Save shows a review of the font sets it changes before it asks for sudo. See [Change the configuration](../change-the-configuration.md) for both, and for a frit you write by hand.
 
 vtium reads a frit only when it passes the same ownership check as vtium.conf. Root must own the frit, and no other user may be able to change it or any folder above it. When a frit fails that check, vtium does not read it. vtium logs the file and the reason, and draws with its built-in fonts. `vtium check-config` reports the same refusal.
 
 `vtium-config --help about` draws the tool's name in glass. See [the glass banner issue](https://github.com/vtium/vtium/issues/112).
 
-You do not need a frit for every font. When `font-name` names an installed font's family instead of a frit, vtium makes a frit for that font on the fly. The Fonts tab of `vtium config tui` lists the fonts installed on the machine, with what each covers.
+You do not need a frit for every font. When `font-name` names an installed font's family instead of a frit, vtium makes a frit for that font on the fly. The Fonts tab of `vtium config tui` lists the fonts installed on the machine as a tree: bitmap or outline, then the class, such as Monospace, then the family, then each style. Space activates a whole family or one style. With the whole family active, a font set draws the family's real bold and italic styles.
 
 ## The catalog of font sets
 
@@ -59,7 +59,7 @@ vtium ships a catalog of font sets, each named after the font it is based on. Yo
 
 Each set is ready to use. Its own font draws the text, and shared parts called layers add the rest: Nerd Fonts' icons, color emoji, and GNU Unifont for every other character. vtium draws box drawing, blocks and Braille itself. A layer is a file in `/etc/vtium/fonts/layers/`, and a set adds it with a `layer=` line. You can build your own set from the same layers. See [Layers that frits share](../fonts.md#layers-that-frits-share).
 
-vtium ships the sets, not the fonts. Each set names every font it needs, with its version and its web page. When a font is missing, vtium draws those characters from the next font in the set that has them. `vtium config fonts` names each missing font and where to get it. See [Install a missing font](../fonts.md#install-a-missing-font).
+vtium ships the sets, not the fonts. Each set names every font it needs, with its version and its web page. The `vtium-fonts` package installs a list in `/usr/share/vtium/batch.d` that activates every font file its sets name. So a font becomes active as soon as its own package is installed. See [The list of active resources](resources.md#the-list-of-active-resources). When a font is missing, vtium draws those characters from the next font in the set that has them. `vtium config fonts` names each missing font and where to get it. See [Install a missing font](../fonts.md#install-a-missing-font).
 
 The Linux kernel's own console fonts are under the GPL, so vtium ships none of them. Each set named `linux-` uses a console font file from kbd or Terminus whose glyphs match the kernel's font. For example, `linux-ter-16x32` uses Terminus's `ter-i32b`, which holds the same glyphs as the kernel's Terminus 16×32.
 
