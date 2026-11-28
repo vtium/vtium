@@ -138,6 +138,30 @@ impl PointerShape {
             _ => None,
         })
     }
+
+    /// The file names in a desktop cursor theme's `cursors` folder that
+    /// may hold this shape's picture, in the order vtium tries them: the
+    /// cursor specification's name first, then the X cursor font's. `move`
+    /// takes the four-headed `all-scroll`, since the specification names no
+    /// move cursor, and `hand1` is left out, since themes link it to an
+    /// open hand.
+    ///
+    /// References:
+    /// - ADR-1309 D3: which file of a cursor theme serves each shape.
+    pub const fn theme_names(self) -> &'static [&'static str] {
+        match self {
+            PointerShape::Default => &["default", "left_ptr"],
+            PointerShape::Text => &["text", "xterm"],
+            PointerShape::Pointer => &["pointer", "hand2"],
+            PointerShape::Crosshair => &["crosshair", "cross"],
+            PointerShape::Wait => &["wait", "watch"],
+            PointerShape::Progress => &["progress", "left_ptr_watch"],
+            PointerShape::NotAllowed => &["not-allowed", "crossed_circle"],
+            PointerShape::Move => &["all-scroll", "fleur"],
+            PointerShape::EwResize => &["ew-resize", "sb_h_double_arrow", "col-resize"],
+            PointerShape::NsResize => &["ns-resize", "sb_v_double_arrow", "row-resize"],
+        }
+    }
 }
 
 /// The shape stacks, one for the main screen and one for the alternate
