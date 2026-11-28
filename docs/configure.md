@@ -5,7 +5,7 @@ This guide shows how to change the way vtium behaves. vtium reads one configurat
 - with `vtium config`, which keeps your changes in a draft of your own and installs the draft when you are ready, or
 - as root, with any editor.
 
-[config.md](config.md) lists every setting with its default and its bounds. [The sections of vtium.conf](head-file.md) is the reference for the heads, looks and rules. [Set up heads](heads.md) gives a complete file for each common setup.
+[config.md](config.md) lists every setting with its default and its bounds. [The sections of vtium.conf](head-file.md) is the reference for the heads, looks and rules. [Set up heads](heads.md) gives a complete file for each common setup. [Change vtium's configuration](change-the-configuration.md) walks through common changes in vtium-config, step by step, with the lines each one writes.
 
 In the commands below, `#` marks a command that you run as root, for example with sudo. `$` marks a command that you run as your own user.
 
@@ -79,7 +79,7 @@ The tool and this guide use six words, each for one thing:
 | Word | Meaning |
 |---|---|
 | draft | your working copy of vtium.conf, saved after every change you make |
-| install | the one action that writes `/etc/vtium/vtium.conf`: `vtium config install`, or Install in the TUI |
+| install | the one action that writes `/etc/vtium/vtium.conf`: `vtium config install`, or Save in the TUI |
 | restore | copying a file that an install replaced back into your draft |
 | pick | what Space does to a part in the TUI's Flow view: it puts the part into NEW PATH, or takes it out again |
 | path | displays, a terminal, a font set and inputs, joined together. In vtium.conf, a path is one head with its rules. |
@@ -191,7 +191,7 @@ The commands exit with a fixed status, so a script can tell the outcomes apart:
 | 4 | sudo refused or is missing, and nothing is installed |
 | 5 | a file could not be read or written, or the console that checks the draft could not be started; the message names the path |
 
-An install stops with status 3 when someone changed `/etc/vtium/vtium.conf` after your draft was made from it. For example, someone may have edited the file as root with an editor. `vtium config diff` shows what differs. Then you have two choices. `vtium config revert` starts the draft again from the installed file. Or you can copy your changes across by hand.
+An install stops with status 3 when someone changed `/etc/vtium/vtium.conf` after your draft was made from it. For example, someone may have edited the file as root with an editor. `vtium config diff` shows what differs. Then you have three choices. `vtium config update` brings that change into the draft, and `vtium config install --overwrite` installs the draft over it. `vtium config revert` starts the draft again from the installed file. The TUI's Save offers the same three choices, as [A hand edit while a draft is open](change-the-configuration.md#a-hand-edit-while-a-draft-is-open) shows.
 
 ### After an install
 
@@ -215,7 +215,7 @@ Root needs no sudo. When root runs `vtium config`, it keeps root's own drafts un
 
 vtium reads vtium.conf when it starts on a VT, as [The file](#the-file) explains. So an install changes most settings only once vtium starts again. A head with a `vt` line also appears only on the VTs that the line names, and only where vtium runs. For example, a head with `vt = 12` needs vtium running on VT 12. But logind, the systemd service that manages logins, starts vtium by itself only on VTs 1 to 6.
 
-So after `vtium config install` or the TUI's Install writes `/etc/vtium/vtium.conf`, vtium-config takes two more steps:
+So after `vtium config install` or the TUI's Save writes `/etc/vtium/vtium.conf`, vtium-config takes two more steps:
 
 1. **It enables vtium on the VTs your heads name.** vtium-config runs `vtium console status` to see where vtium is enabled. Some VTs that a head's `vt` line names may not have vtium enabled. For each of those VTs, vtium-config runs `sudo vtium console enable --direct N`. It uses seat mode, `--seat N`, instead, when the VTs where vtium is already enabled use seat mode. When they use both modes, or vtium is not enabled on any VT yet, it uses direct mode and says why. See [Direct mode and seat mode](install.md#direct-mode-and-seat-mode) for what the two modes mean. `vtium console` decides whether vtium can have the VT, and vtium-config shows what `vtium console` prints. For example, `vtium console` refuses a VT that a display manager or a graphical session holds. The install stays in place after a refusal. But that head does not appear until the VT is free and you run the `vtium console enable` command that vtium-config shows.
 2. **It offers to start and restart vtium.** vtium-config asks, for example, `Start vtium on VT 12, and restart it on VTs 2 and 3? [y/N]`. When you answer y, it runs `sudo systemctl start vtium@tty12` and `sudo systemctl restart vtium@tty2 vtium@tty3`. The new file then applies at once. A restart keeps each session on those VTs running, as [The file](#the-file) says. Starting vtium on a VT where a login prompt runs stops that login prompt, and the question says so. When you answer anything else, vtium-config starts and restarts nothing, and prints the commands to run later. The new file then applies on each VT when vtium next starts there, for example at the next boot.
@@ -224,36 +224,42 @@ So after `vtium config install` or the TUI's Install writes `/etc/vtium/vtium.co
 
 ## The TUI
 
-`vtium config tui` opens the TUI, vtium-config's full-screen view of the configuration, in the terminal you run it in. It needs a terminal of at least 80×25 character cells. In a smaller terminal, it shows only the size it needs and the commands, which work at any size. When a font or size you tried leaves the console too small, press `u` there to put back the font and size the console started with. The TUI has six tabs: Fonts, Effects, Looks, Flow, Settings, and Help. It opens on Flow. Tab moves to the next tab and Shift-Tab to the one before, and the keys `1` to `6` go straight to a tab. The key line at the bottom of the screen lists the keys that act where you are. When they do not fit on one row, the key line shows them in pages. The first page holds the keys you use most, and the line ends with the page number, as in `. more 1/5`. Press `.` (period) to see the next page. The Help view says what each key does in each view. [vtium-config's screens and keys](reference/vtium-config-keys.md) lists every screen of the TUI, how you open and leave it, and its keys.
+`vtium config tui` opens the TUI, vtium-config's full-screen view of the configuration, in the terminal you run it in. It is laid out for 100×30 and works from 80×25. A machine whose console is smaller can be set up over ssh, from a larger terminal. In a terminal below 80×25, it shows only the size it needs and the commands, which work at any size. When a font or size you tried leaves the console too small, press `u` there to put back the font and size the console started with.
+
+The TUI has six tabs: Fonts, Effects, Looks, Flow, Settings, and Help. It opens on Flow. Alt and a tab's underlined letter go straight to it: Alt+N, Alt+E, Alt+L, Alt+O, Alt+S and Alt+H. The keys `1` to `6` do the same while nothing is open, and Tab and Shift-Tab move to the next tab and the one before. Left of the tabs, the File menu, on Alt+F, holds what you do with the configuration as a document. It offers New, Open, Undo and Redo, Save, Show changes, Edit as text, Revert to saved, and History. The Actions menu, on Alt+A, holds what acts at once on this machine or on the console, such as Try live.
+
+The top row counts the changes not saved and the problems the check finds, as in `● 1 not saved · 1 problem`. The action bar at the bottom shows a button for each action of the screen, its key in brackets, such as `[Enter] Open` or `[Ctrl+S] Save`. Where they do not fit, it ends with `[.] More`, and `.` opens the rest as a small menu. F1 opens help for what is highlighted, and `?` filters the list on the screen as you type. Ctrl+F finds a setting, font, look or effect by name in every tab. [vtium-config's screens and keys](reference/vtium-config-keys.md) lists every screen of the TUI, how you open and leave it, and its keys.
+
+The TUI treats the configuration as one document. Each change writes your draft at once, Ctrl+Z and Ctrl+Y undo and redo it, and Ctrl+S opens Save's review before the one sudo that installs it. [How vtium-config changes them](change-the-configuration.md#how-vtium-config-changes-them) describes the document and Save.
 
 ### The Fonts tab
 
-The Fonts tab lists the font files that vtium-config finds on this machine, grouped by folder. The groups are the system's fonts in `/usr/share/fonts` and `/usr/local/share/fonts`, vtium's own fonts, and kbd's console fonts. Then come the folders that the `font-paths` key names, and last your own fonts in `~/.local/share/fonts` and `~/.fonts`. Each font shows its family and style, whether it is active, and whether it passes the trust rule. A font is active when vtium may use it. [Active resources and the trust rule](concepts/resources.md) explains the list of active fonts and the rule each font file must pass.
+The Fonts tab lists the fonts that vtium-config finds on this machine as a tree. The first level splits bitmap fonts from outline fonts. The next level is a class, such as Monospace, Symbols and glyphs, or Built into vtium. Under a class come the families, such as Terminus or JetBrains Mono, and under each family its styles, such as Regular and Bold. A last group, Not installed, lists the fonts that a font set names and this machine lacks. Right or Enter opens a branch. Each family and style shows whether it is active and whether it passes the trust rule, and each group counts its fonts and how many are active. A font is active when vtium may use it. [Active resources and the trust rule](concepts/resources.md) explains the list of active fonts and the rule each font file must pass.
 
 The line above the list is a filter. Enter on the filter line lists the filters: bitmap or outline fonts, monospaced or proportional fonts, groups such as Nerd Fonts and color emoji, and a filter for each script. A filter other than All fonts leaves out each font that the font helper has not described yet.
 
-- Space activates the highlighted font, or deactivates it when it is active. vtium-config refuses to activate a font that fails the trust rule. Before it deactivates a font that a look uses, it asks, and names those looks.
-- Enter opens the font's detail: its file and folder, its face and version, the characters and scripts it covers, its sizes, its trust mark, and the looks that use it.
+- Space on a family activates every file of it that passes the trust rule, or deactivates them where they are all active, as one change. Space on a style activates or deactivates its one file. On bitmap or outline fonts and on a class, Space does nothing, because a whole group is too wide to activate. Before it deactivates a font that a look uses, vtium-config asks, and names those looks.
+- `A`, Activate missing, activates every font the configuration uses that is installed and trusted but not active, as one change. While there are such fonts, the action bar shows the count, as in `[A] Activate missing (3)`. Activate missing skips a font that a `-` line of `batch.conf` turns off on purpose.
+- Enter on a style opens the font's detail: its file and folder, its face and version, and the characters and scripts it covers. The detail also shows its sizes, its trust mark, and the looks that use it.
 - `p` switches the preview under the list between the sample characters and a picture of the console in the font.
 - In a vtium console, `t` tries the highlighted font on the console for 10 seconds. Press `k` to keep it until you quit vtium-config, or any other key to put the console's font back. The console takes only a font that root has installed, activated and trusted, so on any other font `t` says why it cannot try it. To keep the font after you quit, make a font set from it in the Looks tab.
-- `n` and `r` do nothing here. You make and remove font sets in the Looks tab.
 
 vtium cannot use a font in your own folder, because root does not own the file. Enter in that font's detail offers to install it as a system font. vtium-config shows the exact command, which copies the file into `/usr/local/share/fonts` through sudo, and asks before it runs the command. Installing the font does not activate it, so press Space on the installed font afterwards. [Choosing a font with vtium config](fonts.md#choosing-a-font-with-vtium-config) gives every step in order, from a font in your own folder to a look that renders in it.
 
 A font in `/usr/local/share/fonts` that a package also installed in `/usr/share/fonts` is marked as a duplicate. While the package's file is active, vtium uses that file.
 
-An activation or a deactivation waits beside the draft, and Install writes it into `/etc/vtium/batch.conf` with the draft. It takes effect at the next login after the install, as [When a change takes effect](concepts/resources.md#when-a-change-takes-effect) explains. See [Choose a font](fonts.md#choosing-a-font-with-vtium-config) for how the fonts become a font set.
+An activation or a deactivation waits beside the draft, and Save writes it into `/etc/vtium/batch.conf` with the draft. It takes effect at the next login after the install, as [When a change takes effect](concepts/resources.md#when-a-change-takes-effect) explains. See [Choose a font](fonts.md#choosing-a-font-with-vtium-config) for how the fonts become a font set.
 
 ### The Effects tab
 
 The Effects tab lists the effects that a look can use, in four groups. The vtlooks come first. A vtlook is a file of frame filters that change the picture before the display shows it, such as an amber phosphor. The group starts with No filter, the vtlook built into vtium, which changes no pixel. The presets that vtium installs follow, then the vtlooks in `/etc/vtium/looks`. A vtlook there that has a preset's name hides that preset. After the vtlooks come the color maps, the `.cube` files that a vtlook's `cube` filter reads, and the shaders. Each color map and shader shows whether it is active and whether it passes the trust rule. The last group lists the filters themselves: the color filters vtium draws, and the spatial filters it plans, such as scanlines. A vtlook can already name a planned filter, and vtium reads it and does nothing with it yet. [Looks and effects](concepts/looks.md) explains vtlooks and color maps.
 
-The line above the list is a filter, which shows one group or all three. Enter on the filter line lists the groups.
+The line above the list is a filter, which shows one group or all four. Enter on the filter line lists the groups.
 
 - Space activates the highlighted color map or shader, or deactivates it when it is active. Before it deactivates one that a look uses, vtium-config asks, and names those looks.
 - Enter opens the detail of a vtlook, a color map or a shader. A vtlook's detail shows its file, its first error if it has one, and its filters with their settings. It also lists the color maps and shaders the vtlook names, each marked active or not. Each detail lists the looks that use the effect.
 
-Under the list, the tab shows a picture of the console in the draft's font and size, with the highlighted effect applied. The live console stays as it is. Where vtium cannot use the effect, such as a color map that is not active, the picture shows the console without the effect. The line beside the picture then says why. The picture needs a terminal that shows images. An activation or a deactivation takes effect at the next login after you install the draft, as for a font.
+Under the list, the tab shows a picture of the console in the draft's font and size, with the highlighted effect applied. The live console stays as it is. Where vtium cannot use the effect, such as a color map that is not active, the picture shows the console without the effect. The line beside the picture then says why. The picture needs a terminal that shows images. An activation or a deactivation takes effect at the next login after you save, as for a font.
 
 ### The Looks tab
 
@@ -273,19 +279,19 @@ While the size list is open, a preview of the highlighted size draws below the l
 
 Under its lines, the card shows the fonts of the look's font set by role, such as the text font and box drawing, and the fonts this machine lacks. Esc closes the card and keeps its changes for Save. Among the looks, `n` makes a new look and lets you type its name, and `r` deletes a look after a question.
 
-`t` on a font set tries the font set on the console for 10 seconds. `t` on a look tries the whole look: its font set, its color scheme and, with `allow-window-ops` on, its size. With `allow-window-ops` off, the countdown says that the size takes effect when vtium next starts. When a font set's fonts or a look's color scheme file are not active, `t` asks whether to activate them in the draft first. Press `k` to keep what you tried until you quit vtium-config. Any other key puts back the font, colors and size the console had before, and so does the end of the 10 seconds. The colors come back as they were, including colors a program set before you started vtium-config. When no terminal of the draft uses the look, vtium-config offers the look to the console's terminal. To keep a font set after you quit, choose it on a look's card, then save and install. To keep a look, the console's terminal must use it in the draft that you save and install. The trial works only in a vtium console with `allow-font-ops` on.
+`t` on a font set tries the font set on the console for 10 seconds. `t` on a look tries the whole look: its font set, its color scheme and, with `allow-window-ops` on, its size. With `allow-window-ops` off, the countdown says that the size takes effect when vtium next starts. When a font set's fonts or a look's color scheme file are not active, `t` asks whether to activate them in the draft first. Press `k` to keep what you tried until you quit vtium-config. Any other key puts back the font, colors and size the console had before, and so does the end of the 10 seconds. The colors come back as they were, including colors a program set before you started vtium-config. When no terminal of the draft uses the look, vtium-config offers the look to the console's terminal. To keep a font set after you quit, choose it on a look's card, then save. To keep a look, the console's terminal must use it in the configuration that you save. The trial works only in a vtium console with `allow-font-ops` on.
 
-Enter on a font set opens its detail: its fonts by role, the fonts it still misses, and the looks that use it. Among the font sets, `n` opens the form for a new font set. The form has a row for each role, from the text font to the fallback, then the font set's name, and Enter on its last row adds the font set. `r` marks a font set to be removed, and a second `r` keeps it. vtium-config refuses to remove a font set that vtium.conf names. A new font set and a removal wait in the draft's folder until the next Install, so quitting loses neither.
+Enter on a font set opens its detail: its fonts by role, the fonts it still misses, and the looks that use it. Among the font sets, `n` opens the form for a new font set. The form has a row for each role, from the text font to the fallback, then the font set's name, and Enter on its last row adds the font set. `r` marks a font set to be removed, and a second `r` keeps it. vtium-config refuses to remove a font set that vtium.conf names. A new font set and a removal wait in the draft's folder until the next Save, so quitting loses neither.
 
 Enter on a color scheme or a pointer theme opens its detail. Space activates or deactivates a color scheme file, a color scheme that only the draft adds, or a pointer theme, and asks first when a look uses it. A pointer theme is activated by its folder, with every file in it. Space does nothing on a color scheme built into vtium. On a color scheme, `n`, `c`, `e`, `F2` and `r` make a new scheme, copy it, edit it, rename it and remove it. They do nothing on a pointer theme, and `t` and `p` do nothing on either. See [Color schemes](palettes.md) for details.
 
-A change to a look is a change to vtium.conf, so it takes effect when vtium next starts on the VT. An activation or a deactivation takes effect sooner, at the next login after you install the draft. [When a change takes effect](concepts/looks.md#when-a-change-takes-effect) says more.
+A change to a look is a change to vtium.conf, so it takes effect when vtium next starts on the VT. An activation or a deactivation takes effect sooner, at the next login after you save. [When a change takes effect](concepts/looks.md#when-a-change-takes-effect) says more.
 
 ### The Flow tab
 
 The Flow view shows the draft as paths. A path is how vtium joins things when it runs. One or more displays show a terminal. The terminal renders with a font set. Inputs, such as keyboards and mice, type into the terminal. In vtium.conf, a path is one head with its rules.
 
-The view is one document with three sections. From the top, they are CONFIGURATION, NEW PATH and PARTS. You build a path from the bottom up. You pick parts in PARTS into NEW PATH, and then you add the finished path to CONFIGURATION. The document scrolls as a whole under the tab bar, the status line and the key line. It always keeps the highlighted box in sight.
+The view is one document with three sections. From the top, they are CONFIGURATION, NEW PATH and PARTS. You build a path from the bottom up. You pick parts in PARTS into NEW PATH, and then you add the finished path to CONFIGURATION. The document scrolls as a whole between the top row and the action bar. It always keeps the highlighted box in sight.
 
 - **CONFIGURATION** shows the paths the draft holds, one row each, under the column titles DISPLAYS, TERMINALS and INPUTS. Each row reads displays → terminal ← inputs. A terminal's box shows the terminal's name. Under the name, it shows the font set and the VTs the terminal runs on, such as `font set proof · VT 3` or `default font set · every VT`.
 - **NEW PATH** shows the path you are building, with dashed borders. An empty place in it reads `Choose… [Enter]`. The line beside the section's title says what the path still needs.
@@ -305,7 +311,7 @@ The box's title color shows the kind of part: displays are cyan, terminals yello
 - A grey border marks a part you cannot pick.
 - A check mark `✓` marks a part you picked into NEW PATH.
 
-With `NO_COLOR` set, or in a terminal without color, the view draws the same text and borders without color. You can choose the colors in `$XDG_CONFIG_HOME/vtium/vtium-config.conf`.
+With `NO_COLOR` set, or in a terminal without color, the view draws the same text and borders without color.
 
 #### Making a part
 
@@ -383,36 +389,27 @@ Press `e` on a path in CONFIGURATION to revise it. Revising takes the path out o
 
 Enter on a display or an input in PARTS opens its detail, whose first line is `Label`. A label is a name of your own for the part. A labelled part shows the label as its box's title. Under the label, it shows the name that the system gives the device. Clear the field to remove the label. vtium-config writes each label into the `[labels]` section of the draft.
 
-#### Saving and installing
+#### Saving
 
-Each change you make goes into a set of unsaved changes. The status line counts them, such as `draft north · 3 changes · 1 not saved · no problems`. The line under it says what the policy does with a keyboard that no rule names, such as `policy open: a keyboard that no rule names types into the active terminal`.
+The top row counts the changes not saved, and the line under the tab bar says what the policy does with a keyboard that no rule names, such as `policy open: a keyboard no rule names types into the active terminal`. Ctrl+S, from any tab, opens Save's review of the whole configuration, and Ctrl+S there saves it. While a card or a list is open, Esc closes it first, with its changes kept. [How vtium-config changes them](change-the-configuration.md#how-vtium-config-changes-them) describes the review and the sudo step, and [How an install reaches the VTs](#how-an-install-reaches-the-vts) the steps after it.
 
-The tab bar shows the Flow view's actions beside the views' names: `v View file`, `s Save`, `i Install`, `r Revert` and `n New`. Each one acts on the whole draft. Beside the Fonts, Effects, Looks and Settings tabs, the tab bar shows only Save and Install, which work the same way there.
+The File menu holds the rest of the document's actions. Show changes lists what is not saved, Edit as text opens the configuration in your editor, and Revert to saved drops the changes after a question. History loads a version that an earlier save replaced, as one change. New starts a configuration from what is saved or from vtium's defaults.
 
-- **View file**, on `v`, shows the draft's vtium.conf with the unsaved changes applied. This is what Install would write. It opens at the line of the highlighted box, and marks each line that the check complains about. Its key line has three pages, and the first reads `j k ↑↓ lines  h l ←→ sideways  Esc back  q quit  . more 1/3`. The other pages hold `g` and `G` for the top and the bottom, Ctrl-D and Ctrl-U for half a page, `s` to save and `i` to install. Esc goes back to the configuration, and `q` quits as it does everywhere.
-- **Save**, on `s`, writes the unsaved changes into the draft. It asks nothing, because a draft can be unfinished.
-- **Install**, on `i`, saves first and runs the check. When the check fails, Install refuses and lists what fails. Otherwise it asks `Install the draft? 3 lines added, 1 removed.` and installs as [above](#when-vtium-config-asks-for-sudo). When the only problem is that no complete route exists, it asks before it installs anyway. The TUI leaves its screen while sudo asks for your password. It also leaves its screen while it enables vtium on the VTs your heads name and asks whether to restart vtium. [How an install reaches the VTs](#how-an-install-reaches-the-vts) describes those steps.
-- **Revert**, on `r`, asks `Throw away the draft's changes? 3 lines added and 1 removed will be lost.` and then copies the installed file back over the draft.
-- **Restore**, on `o`, lists the installed history. It copies the file you choose into the draft after asking, for example, `Replace the draft with earlier file 1? 2 lines added and 5 removed will be lost.` Esc closes the list, and `q` quits.
-- **New**, on `n`, asks `Start a new configuration? The draft's heads, rules and looks will be lost.` It then empties the draft to the short comment, `version = 1` and one look, `[look default]`, so that it sets no setting.
-
-When you press `q` with changes that are not saved, the view asks whether to save them first, for example `2 changes are not saved. Save them before you quit? y saves them and quits, n quits without them, and Esc goes back.` With nothing unsaved, `q` quits at once. The font sets that you made or removed in the Looks tab stay in the draft's folder, so `q` asks nothing about them.
-
-Ctrl-C saves the changes that are not saved and quits, without a question. At a question, Ctrl-C goes back, as Esc does.
+`q` quits vtium-config, and Ctrl-C does too. The draft keeps every change, so vtium-config opens them again next time.
 
 #### The keys
 
-The key line lists the keys of the Flow view and of what you open over it, such as a card or the file view. Esc closes what is open, and while something is open the action keys, such as `s` and `i`, do nothing. `q` quits from any screen, except while you type a value, and asks first when changes are not saved. [vtium-config's screens and keys](reference/vtium-config-keys.md) lists what each key does on each screen.
+Esc closes what is open, such as a card or a list box. Esc on NEW PATH clears it, and when you were revising a path, the path leaves the configuration. `d` reads the connected displays and input devices again. [vtium-config's screens and keys](reference/vtium-config-keys.md) lists what each key does on each screen.
 
 The mouse selects a box with a click and opens it with a second click.
 
 ### The Settings tab
 
-The Settings tab groups the settings into sections, such as Fonts and text, Colors and Key bindings, in the order the example vtium.conf uses. Enter opens a section, which shows its settings under the titles of their groups, each with its value. Esc goes back to the sections. On a setting that takes a fixed set of values, such as on and off, Enter opens a list of the values, and Enter there picks one. On any other setting, Enter lets you type the value. While you type, Enter keeps the value and Esc drops it.
+The Settings tab groups the settings into sections, such as Fonts and text, Colors and Key bindings, in the order the example vtium.conf uses. Below a divider, Changed settings lists each setting whose value differs from the configuration as vtium-config last loaded it, with its old value and its new one. Enter opens a section, which shows its settings under the titles of their groups, each with its value. Esc goes back to the sections. On a setting that takes a fixed set of values, such as on and off, Enter opens a list of the values, and Enter there picks one. On any other setting, Enter lets you type the value. While you type, Enter keeps the value and Esc drops it.
 
 ### The Help tab
 
-The Help tab lists the keys of each tab, and the commands. Left and Right switch to its About page. Its tab bar shows no action, so `s` and `i` do nothing there.
+The Help tab has a page for each tab, for the menus and Save, for the mouse, and for the commands, and an About page. Each tab's page lists its keys and what each one does there.
 
 ## Edit the file as root
 
