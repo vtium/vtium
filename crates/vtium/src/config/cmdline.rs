@@ -3,15 +3,20 @@
 //! `--login -- COMMAND...`, whose words after `--` are the session's
 //! command, and the subcommand `check-config` wherever it stands among
 //! the options, with the vtium.conf it checks in place of the installed
-//! one, its `--no-devices`, and the draft's font sets that `--with-frit`
-//! and `--without-frit` name. Each name is matched whole.
+//! one, its `--no-devices`, the draft's font sets that `--with-frit` and
+//! `--without-frit` name, and the draft's color schemes that
+//! `--with-palette` and `--without-palette` name. Each name is matched
+//! whole.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
 
 use super::keys::{self, Kind, Scope};
 use super::{Assignment, Origin, Problem, Reports, Value, value};
-use crate::check::{DraftFrits, NO_DEVICES, SUBCOMMAND, WITH_FRIT, WITHOUT_FRIT};
+use crate::check::{
+    DraftFrits, DraftPalettes, NO_DEVICES, SUBCOMMAND, WITH_FRIT, WITH_PALETTE, WITHOUT_FRIT,
+    WITHOUT_PALETTE,
+};
 
 /// What the command line gives.
 pub(super) struct Parsed {
@@ -27,14 +32,19 @@ pub(super) struct Parsed {
     /// `check-config --with-frit` and `--without-frit`: the font sets a
     /// draft adds, replaces and removes (ADR-1403 D8).
     pub(super) draft_frits: DraftFrits,
+    /// `check-config --with-palette` and `--without-palette`: the color
+    /// schemes a draft adds, replaces and removes.
+    pub(super) draft_palettes: DraftPalettes,
 }
 
 /// The values `args` gives, in order, with what they could not give
 /// reported. A word that is no option is the subcommand when it is
 /// [`SUBCOMMAND`], wherever it stands before `--`, and the first such word
 /// after the subcommand is the vtium.conf it checks (ADR-1403 D3).
-/// [`NO_DEVICES`], [`WITH_FRIT`] and [`WITHOUT_FRIT`] belong to the
-/// subcommand, wherever they stand, and are unknown options without it.
+/// [`NO_DEVICES`] and the options of a draft's files, [`WITH_FRIT`],
+/// [`WITHOUT_FRIT`], [`WITH_PALETTE`] and [`WITHOUT_PALETTE`], belong to
+/// the subcommand, wherever they stand, and are unknown options without
+/// it.
 pub(super) fn parse(args: &[OsString], reports: &mut Reports) -> Parsed {
     let mut out = Vec::new();
     // A key binding given by its old name goes first, so the new name
@@ -43,12 +53,12 @@ pub(super) fn parse(args: &[OsString], reports: &mut Reports) -> Parsed {
     let mut check = false;
     let mut candidate = None;
     let mut no_devices = None;
-    // each `--with-frit` and `--without-frit` with its value, in order,
-    // taken only when the subcommand is given
-    let mut frit_values = Vec::new();
-    // the first `--with-frit` or `--without-frit`, which is an unknown
-    // option where the subcommand is not given
-    let mut frit_option = None;
+    // each option of a draft's files with its value, in order, taken only
+    // when the subcommand is given
+    let mut draft_values = Vec::new();
+    // the first option of a draft's files, which is an unknown option
+    // where the subcommand is not given
+    let mut draft_option = None;
     let mut login = false;
     // `--login`'s command is the words after `--`.
     let mut dashes = false;
@@ -67,8 +77,8 @@ pub(super) fn parse(args: &[OsString], reports: &mut Reports) -> Parsed {
             no_devices = Some(origin);
             continue;
         }
-        if let Some((option, value)) = frit_option_of(word) {
-            frit_option.get_or_insert((origin.clone(), option));
+        if let Some((option, value)) = draft_option_of(word) {
+            draft_option.get_or_insert((origin.clone(), option));
             let value = match value {
                 Some(v) => v.to_owned(),
                 None => match words.next().map(|(_, w)| w.to_str()) {
@@ -83,7 +93,7 @@ pub(super) fn parse(args: &[OsString], reports: &mut Reports) -> Parsed {
                     }
                 },
             };
-            frit_values.push((origin, option, value));
+            draft_values.push((origin, option, value));
             continue;
         }
         if word == "--" {
@@ -217,21 +227,31 @@ pub(super) fn parse(args: &[OsString], reports: &mut Reports) -> Parsed {
     if let Some(origin) = no_devices.clone().filter(|_| !check) {
         reports.push(origin, Problem::UnknownKey(NO_DEVICES.to_owned()));
     }
-    if let Some((origin, option)) = frit_option.filter(|_| !check) {
+    if let Some((origin, option)) = draft_option.filter(|_| !check) {
         reports.push(origin, Problem::UnknownKey(option.to_owned()));
     }
     // A start without the subcommand reports the options as unknown above,
     // and never reads the files they name.
     let mut draft_frits = DraftFrits::default();
-    for (origin, option, value) in frit_values.into_iter().filter(|_| check) {
-        if option == WITHOUT_FRIT {
-            draft_frits.remove(value);
-            continue;
-        }
-        let file = PathBuf::from(&value);
-        match crate::check::with_frit_name(&file) {
-            Some(name) => draft_frits.add(name, file),
-            None => reports.push(origin, Problem::NotAFritFile(value)),
+    let mut draft_palettes = DraftPalettes::default();
+    for (origin, option, value) in draft_values.into_iter().filter(|_| check) {
+        match option {
+            WITHOUT_FRIT => draft_frits.remove(value),
+            WITHOUT_PALETTE => draft_palettes.remove(value),
+            WITH_PALETTE => {
+                let file = PathBuf::from(&value);
+                match crate::check::with_palette_name(&file) {
+                    Some(name) => draft_palettes.add(name, file),
+                    None => reports.push(origin, Problem::NotAPaletteFile(value)),
+                }
+            }
+            _ => {
+                let file = PathBuf::from(&value);
+                match crate::check::with_frit_name(&file) {
+                    Some(name) => draft_frits.add(name, file),
+                    None => reports.push(origin, Problem::NotAFritFile(value)),
+                }
+            }
         }
     }
     Parsed {
@@ -240,17 +260,21 @@ pub(super) fn parse(args: &[OsString], reports: &mut Reports) -> Parsed {
         candidate,
         no_devices: check && no_devices.is_some(),
         draft_frits,
+        draft_palettes,
     }
 }
 
-/// `word` as [`WITH_FRIT`] or [`WITHOUT_FRIT`]: the option, and the value
-/// given in the same word after `=`, if any.
-fn frit_option_of(word: &str) -> Option<(&'static str, Option<&str>)> {
-    [WITH_FRIT, WITHOUT_FRIT].into_iter().find_map(|option| {
-        let rest = word.strip_prefix(option)?;
-        match rest.strip_prefix('=') {
-            Some(value) => Some((option, Some(value))),
-            None => rest.is_empty().then_some((option, None)),
-        }
-    })
+/// `word` as one of the options of a draft's files, [`WITH_FRIT`],
+/// [`WITHOUT_FRIT`], [`WITH_PALETTE`] or [`WITHOUT_PALETTE`]: the option,
+/// and the value given in the same word after `=`, if any.
+fn draft_option_of(word: &str) -> Option<(&'static str, Option<&str>)> {
+    [WITH_FRIT, WITHOUT_FRIT, WITH_PALETTE, WITHOUT_PALETTE]
+        .into_iter()
+        .find_map(|option| {
+            let rest = word.strip_prefix(option)?;
+            match rest.strip_prefix('=') {
+                Some(value) => Some((option, Some(value))),
+                None => rest.is_empty().then_some((option, None)),
+            }
+        })
 }

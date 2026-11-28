@@ -127,7 +127,7 @@ These commands change the draft. `vtium config --help` lists every command, and 
 | Command | What it does |
 |---|---|
 | `vtium config flow [--json]` | prints the draft's flow, from the displays to the input devices. It places the devices plugged in now on the flow, and numbers each rule. `--json` prints the flow for scripts. |
-| `vtium config diff` | prints the difference between the installed file and the draft, then each font set change the draft holds |
+| `vtium config diff` | prints the difference between the installed file and the draft, then each font set and color scheme change the draft holds |
 | `vtium config get KEY` | prints a setting's value in the draft, or its default |
 | `vtium config set KEY VALUE`, `set --unset KEY` | sets a setting at the top of the draft, or leaves it at its default |
 | `vtium config rule add [--before N] 'KIND SELECTOR -> TARGET'` | adds a rule, such as `'input path:pci-0000:15:00.0-usb-0:3.3 -> desk'` |
@@ -136,7 +136,7 @@ These commands change the draft. `vtium config --help` lists every command, and 
 | `vtium config look add NAME [--frit F] [--size PT]`, `look set NAME ...`, `look rm NAME [--force]` | adds a look, changes its keys or its name, or deletes it |
 | `vtium config edit [--install]` | opens the draft in your editor, as `visudo` opens sudoers |
 | `vtium config install` | checks the draft and installs it as `/etc/vtium/vtium.conf` |
-| `vtium config revert` | throws away the draft's changes, its font set changes among them, and copies the installed file back over it |
+| `vtium config revert` | throws away the draft's changes, its font set and color scheme changes among them, and copies the installed file back over it |
 | `vtium config new` | empties the draft to the short comment, `version = 1` and one look, `[look default]`, so that it sets no setting |
 | `vtium config history`, `restore [N]` | lists the files earlier installs replaced, newest first, and copies one into the draft |
 | `vtium config draft list`, `draft new [NAME]`, `draft switch NAME`, `draft rm [NAME]` | lists the drafts, makes one, makes another the one you work on, or deletes one |
@@ -175,6 +175,8 @@ A draft is a complete vtium.conf. So you can build a configuration on one machin
 3. Install it there.
 
 A draft also keeps its font set changes: the font sets (frits) it adds or replaces, and the installed font sets it removes. They wait in a folder beside the draft, `~/.config/vtium/drafts/NAME.frits/`, so they survive when you leave vtium-config before an install. The TUI writes each font set you make or remove there at once. The folder holds `FRIT.vtfrit` for each font set the draft adds or replaces, and an empty `FRIT.removed` for each one it removes. `vtium config flow` counts these changes in its first line, as in `draft desk: 2 font set changes`. `vtium config diff` prints each one under its file in `/etc/vtium/fonts`. When vtium-config checks the draft, it passes `vtium check-config` a `--with-frit` for each font set the folder adds or replaces and a `--without-frit` for each one it removes. A look that names a font set only the draft adds then gets no warning that the font set is missing. A look that names a removed font set gets that warning. `vtium config install` writes the new font sets first, then vtium.conf, and then removes the removed ones. Copy the folder along with the draft when you carry the draft to another machine. A font set the folder holds with the same text as the installed one is no change. A removal of a font set the other machine does not have removes nothing.
+
+A draft keeps its color scheme changes the same way, in `~/.config/vtium/drafts/NAME.palettes/`. The folder holds `SCHEME.palette` for each color scheme of your own that the draft adds or replaces, and an empty `SCHEME.removed` for each one it removes. `vtium config flow` counts them, as in `draft desk: 1 color scheme change`, and `vtium config diff` prints each one under its file in `/etc/vtium/palettes`. When vtium-config checks the draft, it passes `vtium check-config` a `--with-palette` for each scheme the draft adds or replaces and a `--without-palette` for each one it removes. A look that names a color scheme only the draft adds then gets no warning.
 
 On the machine that built the draft, `vtium check-config --no-devices` checks the draft by its rules alone.
 
@@ -275,7 +277,7 @@ Under its lines, the card shows the fonts of the look's font set by role, such a
 
 Enter on a font set opens its detail: its fonts by role, the fonts it still misses, and the looks that use it. Among the font sets, `n` opens the form for a new font set. The form has a row for each role, from the text font to the fallback, then the font set's name, and Enter on its last row adds the font set. `r` marks a font set to be removed, and a second `r` keeps it. vtium-config refuses to remove a font set that vtium.conf names. A new font set and a removal wait in the draft's folder until the next Install, so quitting loses neither.
 
-Enter on a color scheme or a pointer theme opens its detail. Space activates or deactivates a color scheme file or a pointer theme, and asks first when a look uses it. A pointer theme is activated by its folder, with every file in it. Space does nothing on a color scheme built into vtium. Among the color schemes and the pointer themes, `n`, `r`, `t` and `p` do nothing. See [Color schemes](palettes.md) for details.
+Enter on a color scheme or a pointer theme opens its detail. Space activates or deactivates a color scheme file, a color scheme that only the draft adds, or a pointer theme, and asks first when a look uses it. A pointer theme is activated by its folder, with every file in it. Space does nothing on a color scheme built into vtium. On a color scheme, `n`, `c`, `e`, `F2` and `r` make a new scheme, copy it, edit it, rename it and remove it. They do nothing on a pointer theme, and `t` and `p` do nothing on either. See [Color schemes](palettes.md) for details.
 
 A change to a look is a change to vtium.conf, so it takes effect when vtium next starts on the VT. An activation or a deactivation takes effect sooner, at the next login after you install the draft. [When a change takes effect](concepts/looks.md#when-a-change-takes-effect) says more.
 

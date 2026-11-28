@@ -33,6 +33,7 @@ mod conf;
 mod drawer;
 mod frits;
 mod notes;
+mod palettes;
 mod resources;
 use resources::{
     batch_findings, font_files, font_needs, palette_findings, pointer_findings, vtlook_findings,
@@ -48,6 +49,7 @@ pub use frits::{CONSOLE_FONT_FOLDERS, DraftFrits, with_frit_name};
 use frits::{font_name_frit, font_name_not_found, frit_layers, named_frit};
 use notes::{counts, warnings_of};
 pub use notes::{notes, semantics, warnings};
+pub use palettes::{DraftPalettes, with_palette_name};
 
 /// The subcommand's name, which stands among the options.
 pub const SUBCOMMAND: &str = "check-config";
@@ -63,6 +65,15 @@ pub const WITH_FRIT: &str = "--with-frit";
 /// The subcommand's option that counts the font set it names as not
 /// installed.
 pub const WITHOUT_FRIT: &str = "--without-frit";
+
+/// The subcommand's option that counts the color scheme file it names,
+/// `NAME.palette`, as the active color scheme NAME in the administrator's
+/// palette folder.
+pub const WITH_PALETTE: &str = "--with-palette";
+
+/// The subcommand's option that counts the color scheme it names as
+/// removed from the administrator's palette folder.
+pub const WITHOUT_PALETTE: &str = "--without-palette";
 
 /// The subcommand's help.
 pub const HELP: &str = check_config::HELP;
@@ -339,8 +350,14 @@ fn outcome_with(
         .map(|(value, origin)| (value, origin.to_string()));
     let pointers = pointer_findings(top_pointer, path, &heads.pointers, &gate);
     let folders = vtium_settings::palette::FOLDERS.map(Path::new);
-    let (schemes, scheme_notes) =
-        palette_findings(top_palette, path, &heads.palettes, &folders, &gate);
+    let (schemes, scheme_notes) = palette_findings(
+        top_palette,
+        path,
+        &heads.palettes,
+        &folders,
+        &loaded.draft_palettes,
+        &gate,
+    );
     let stderr: Vec<String> = stderr
         .into_iter()
         .chain(not_found)
@@ -458,5 +475,7 @@ pub fn main(
 
 #[cfg(test)]
 mod lists_tests;
+#[cfg(test)]
+mod palettes_tests;
 #[cfg(test)]
 mod tests;
