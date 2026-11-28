@@ -1,0 +1,47 @@
+# Claims of config-files.svg: the configuration's files, who owns each, and what reads each.
+element	file	symbol
+you, with vtium-config: vtium config runs as you, and refuses root but for apply	crates/vtium-config/src/cli.rs	root_refusal
+each change writes the draft	crates/vtium-config-core/src/document/mod.rs	Documents::change
+your draft, ~/.config/vtium/drafts/	crates/vtium-config-core/src/store.rs	Store::drafts_dir
+NAME.conf: the draft's whole vtium.conf	crates/vtium-config-core/src/store.rs	Store::draft_path
+NAME.frits/: the draft's font set changes	crates/vtium-config-core/src/store.rs	Store::frits_path
+NAME.palettes/: the draft's color scheme changes	crates/vtium-config-core/src/schemes/store.rs	Store::schemes_path
+NAME.batch: the draft's changes to what is active	crates/vtium-config-core/src/store.rs	Store::batch_changes
+transition Save: the review	crates/vtium-config-tui/src/save/mod.rs	review
+transition then sudo once	crates/vtium-config-tui/src/save/privileged.rs	save
+sudo vtium-config apply: the privileged step	crates/vtium-config-core/src/apply.rs	Route::Sudo
+apply checks every file as vtium will read it, then writes them	crates/vtium-config-core/src/apply.rs	apply
+apply writes vtium.conf	crates/vtium-config-tui/src/save/privileged.rs	TARGET
+by hand, as root: vtium check-config reads the files as vtium will and names each problem	crates/vtium/src/check.rs	run
+vtium.conf, in /etc/vtium	crates/vtium-settings/src/file.rs	CONF_FILE
+vtium.conf: settings, then the [look], [head] and [rules] sections	crates/vtium-settings/src/parse.rs	Section
+batch.conf: the active resources, by path	crates/vtium-settings/src/batch.rs	BATCH_FILE
+batch.d/NAME.conf: root's own lists, beside the batch file	crates/vtium-settings/src/batch.rs	Places::admin_lists
+batch.d: an entry in root's folder turns a package's list off or replaces it	crates/vtium-settings/src/batch/lists.rs	Folder
+fonts/NAME.vtfrit: the font sets	crates/vtium-settings/src/keys.rs	FRITS
+looks/NAME.vtlook: the vtlooks, the frame filters	crates/vtium-settings/src/vtlook/mod.rs	LOOKS
+palettes/NAME.palette: your own color schemes	crates/vtium-settings/src/palette.rs	PALETTES
+the packages own /usr/share/vtium/batch.d/NAME.conf, a package's list	crates/vtium-settings/src/batch.rs	Places::package_lists
+/usr/share/vtium/: its fonts	crates/vtium-settings/src/batch.rs	PACKAGE_FONTS
+/usr/share/vtium/: its palettes	crates/vtium-settings/src/palette.rs	PACKAGE_PALETTES
+/usr/share/vtium/: its looks	crates/vtium-settings/src/vtlook/mod.rs	PACKAGE_LOOKS
+/usr/share/fonts: the folders where the font helper finds installed fonts	crates/vtium/src/helper/launcher.rs	font_dirs
+settings files: root owns each, and only root writes it	crates/vtium-settings/src/file.rs	Trust
+each resource, the trust rule: root owns it and its folders	crates/vtium-settings/src/cullet.rs	Rule
+each resource, the trust rule: the batch lists it	crates/vtium-settings/src/cullet.rs	Gate::open
+each resource, the trust rule: its filesystem stays mounted	crates/vtium-settings/src/mounts.rs	NETWORK
+when it starts on a VT: vtium.conf	crates/vtium/src/main.rs	main
+when it starts on a VT: the frits vtium.conf names	crates/vtium/src/font/frits.rs	frit_text
+when it starts on a VT: the vtlooks vtium.conf names	crates/vtium-settings/src/vtlook/read.rs	read
+at each new login: vtium.conf's four font keys	crates/vtium/src/app/fonts.rs	App::reread_font_keys
+at each new login: the batch	crates/vtium/src/app/batch.rs	App::reread_batch
+the batch: batch.conf with both batch.d folders	crates/vtium-settings/src/batch.rs	Batch::system
+transition the packages' lists join the batch	crates/vtium-settings/src/batch/lists.rs	Read::add_lists
+a color scheme, read when a look first uses it	crates/vtium/src/config/palette.rs	Schemes::get
+vtium-config serve, the font helper	crates/vtium-font-helper/src/serve.rs	SERVE_ARG
+the font helper runs as nobody	crates/vtium/src/helper/launcher.rs	nobody
+transition vtium hands the font helper the active fonts	crates/vtium/src/helper/launcher.rs	active_request
+transition vtium hands the font helper a frit	crates/vtium/src/helper/wire.rs	encode
+the font helper opens only the active font files	crates/vtium-font-helper/src/sources.rs	family_missing
+your session: vtium config use-frit NAME asks with OSC 50	crates/vtium-config-core/src/switch.rs	switch
+transition vtium reads that frit and uses it	crates/vtium/src/app/fonts.rs	App::switch_font
