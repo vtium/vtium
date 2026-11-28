@@ -1,0 +1,257 @@
+# The fonts the vtium-fonts package activates on Arch Linux: for each font source that a set or layer of vtium's catalog names, the package that installs the font and each file of it. README.md explains the columns.
+# source	package	file
+bdf:/usr/share/fonts/vtium/Tiny5Mono.bdf	vtium-fonts	/usr/share/fonts/vtium/Tiny5Mono.bdf
+bdf:/usr/share/fonts/vtium/unscii-8.bdf	vtium-fonts	/usr/share/fonts/vtium/unscii-8.bdf
+font:Cascadia Code	ttf-cascadia-code	/usr/share/fonts/TTF/CascadiaCode.ttf
+font:Cascadia Code	ttf-cascadia-code	/usr/share/fonts/TTF/CascadiaCodeItalic.ttf
+font:CaskaydiaCove Nerd Font Mono	ttf-cascadia-code-nerd	/usr/share/fonts/TTF/CaskaydiaCoveNerdFontMono-Bold.ttf
+font:CaskaydiaCove Nerd Font Mono	ttf-cascadia-code-nerd	/usr/share/fonts/TTF/CaskaydiaCoveNerdFontMono-BoldItalic.ttf
+font:CaskaydiaCove Nerd Font Mono	ttf-cascadia-code-nerd	/usr/share/fonts/TTF/CaskaydiaCoveNerdFontMono-ExtraLight.ttf
+font:CaskaydiaCove Nerd Font Mono	ttf-cascadia-code-nerd	/usr/share/fonts/TTF/CaskaydiaCoveNerdFontMono-ExtraLightItalic.ttf
+font:CaskaydiaCove Nerd Font Mono	ttf-cascadia-code-nerd	/usr/share/fonts/TTF/CaskaydiaCoveNerdFontMono-Italic.ttf
+font:CaskaydiaCove Nerd Font Mono	ttf-cascadia-code-nerd	/usr/share/fonts/TTF/CaskaydiaCoveNerdFontMono-Light.ttf
+font:CaskaydiaCove Nerd Font Mono	ttf-cascadia-code-nerd	/usr/share/fonts/TTF/CaskaydiaCoveNerdFontMono-LightItalic.ttf
+font:CaskaydiaCove Nerd Font Mono	ttf-cascadia-code-nerd	/usr/share/fonts/TTF/CaskaydiaCoveNerdFontMono-Regular.ttf
+font:CaskaydiaCove Nerd Font Mono	ttf-cascadia-code-nerd	/usr/share/fonts/TTF/CaskaydiaCoveNerdFontMono-SemiBold.ttf
+font:CaskaydiaCove Nerd Font Mono	ttf-cascadia-code-nerd	/usr/share/fonts/TTF/CaskaydiaCoveNerdFontMono-SemiBoldItalic.ttf
+font:CaskaydiaCove Nerd Font Mono	ttf-cascadia-code-nerd	/usr/share/fonts/TTF/CaskaydiaCoveNerdFontMono-SemiLight.ttf
+font:CaskaydiaCove Nerd Font Mono	ttf-cascadia-code-nerd	/usr/share/fonts/TTF/CaskaydiaCoveNerdFontMono-SemiLightItalic.ttf
+font:DejaVu Sans Mono	ttf-dejavu	/usr/share/fonts/TTF/DejaVuSansMono-Bold.ttf
+font:DejaVu Sans Mono	ttf-dejavu	/usr/share/fonts/TTF/DejaVuSansMono-BoldOblique.ttf
+font:DejaVu Sans Mono	ttf-dejavu	/usr/share/fonts/TTF/DejaVuSansMono-Oblique.ttf
+font:DejaVu Sans Mono	ttf-dejavu	/usr/share/fonts/TTF/DejaVuSansMono.ttf
+font:Fira Code	ttf-fira-code	/usr/share/fonts/TTF/FiraCode-Bold.ttf
+font:Fira Code	ttf-fira-code	/usr/share/fonts/TTF/FiraCode-Light.ttf
+font:Fira Code	ttf-fira-code	/usr/share/fonts/TTF/FiraCode-Medium.ttf
+font:Fira Code	ttf-fira-code	/usr/share/fonts/TTF/FiraCode-Regular.ttf
+font:Fira Code	ttf-fira-code	/usr/share/fonts/TTF/FiraCode-Retina.ttf
+font:Fira Code	ttf-fira-code	/usr/share/fonts/TTF/FiraCode-SemiBold.ttf
+font:FiraCode Nerd Font Mono	ttf-firacode-nerd	/usr/share/fonts/TTF/FiraCodeNerdFontMono-Bold.ttf
+font:FiraCode Nerd Font Mono	ttf-firacode-nerd	/usr/share/fonts/TTF/FiraCodeNerdFontMono-Light.ttf
+font:FiraCode Nerd Font Mono	ttf-firacode-nerd	/usr/share/fonts/TTF/FiraCodeNerdFontMono-Medium.ttf
+font:FiraCode Nerd Font Mono	ttf-firacode-nerd	/usr/share/fonts/TTF/FiraCodeNerdFontMono-Regular.ttf
+font:FiraCode Nerd Font Mono	ttf-firacode-nerd	/usr/share/fonts/TTF/FiraCodeNerdFontMono-Retina.ttf
+font:FiraCode Nerd Font Mono	ttf-firacode-nerd	/usr/share/fonts/TTF/FiraCodeNerdFontMono-SemiBold.ttf
+font:Glass TTY VT220	vtium-fonts	/usr/share/fonts/vtium/Glass_TTY_VT220.ttf
+font:Hack	ttf-hack	/usr/share/fonts/TTF/Hack-Bold.ttf
+font:Hack	ttf-hack	/usr/share/fonts/TTF/Hack-BoldItalic.ttf
+font:Hack	ttf-hack	/usr/share/fonts/TTF/Hack-Italic.ttf
+font:Hack	ttf-hack	/usr/share/fonts/TTF/Hack-Regular.ttf
+font:Hack Nerd Font Mono	ttf-hack-nerd	/usr/share/fonts/TTF/HackNerdFontMono-Bold.ttf
+font:Hack Nerd Font Mono	ttf-hack-nerd	/usr/share/fonts/TTF/HackNerdFontMono-BoldItalic.ttf
+font:Hack Nerd Font Mono	ttf-hack-nerd	/usr/share/fonts/TTF/HackNerdFontMono-Italic.ttf
+font:Hack Nerd Font Mono	ttf-hack-nerd	/usr/share/fonts/TTF/HackNerdFontMono-Regular.ttf
+font:IBM Plex Mono	ttf-ibm-plex	/usr/share/fonts/TTF/IBMPlexMono-Bold.ttf
+font:IBM Plex Mono	ttf-ibm-plex	/usr/share/fonts/TTF/IBMPlexMono-BoldItalic.ttf
+font:IBM Plex Mono	ttf-ibm-plex	/usr/share/fonts/TTF/IBMPlexMono-ExtraLight.ttf
+font:IBM Plex Mono	ttf-ibm-plex	/usr/share/fonts/TTF/IBMPlexMono-ExtraLightItalic.ttf
+font:IBM Plex Mono	ttf-ibm-plex	/usr/share/fonts/TTF/IBMPlexMono-Italic.ttf
+font:IBM Plex Mono	ttf-ibm-plex	/usr/share/fonts/TTF/IBMPlexMono-Light.ttf
+font:IBM Plex Mono	ttf-ibm-plex	/usr/share/fonts/TTF/IBMPlexMono-LightItalic.ttf
+font:IBM Plex Mono	ttf-ibm-plex	/usr/share/fonts/TTF/IBMPlexMono-Medium.ttf
+font:IBM Plex Mono	ttf-ibm-plex	/usr/share/fonts/TTF/IBMPlexMono-MediumItalic.ttf
+font:IBM Plex Mono	ttf-ibm-plex	/usr/share/fonts/TTF/IBMPlexMono-Regular.ttf
+font:IBM Plex Mono	ttf-ibm-plex	/usr/share/fonts/TTF/IBMPlexMono-SemiBold.ttf
+font:IBM Plex Mono	ttf-ibm-plex	/usr/share/fonts/TTF/IBMPlexMono-SemiBoldItalic.ttf
+font:IBM Plex Mono	ttf-ibm-plex	/usr/share/fonts/TTF/IBMPlexMono-Text.ttf
+font:IBM Plex Mono	ttf-ibm-plex	/usr/share/fonts/TTF/IBMPlexMono-TextItalic.ttf
+font:IBM Plex Mono	ttf-ibm-plex	/usr/share/fonts/TTF/IBMPlexMono-Thin.ttf
+font:IBM Plex Mono	ttf-ibm-plex	/usr/share/fonts/TTF/IBMPlexMono-ThinItalic.ttf
+font:JetBrains Mono	ttf-jetbrains-mono	/usr/share/fonts/TTF/JetBrainsMono-Bold.ttf
+font:JetBrains Mono	ttf-jetbrains-mono	/usr/share/fonts/TTF/JetBrainsMono-BoldItalic.ttf
+font:JetBrains Mono	ttf-jetbrains-mono	/usr/share/fonts/TTF/JetBrainsMono-ExtraBold.ttf
+font:JetBrains Mono	ttf-jetbrains-mono	/usr/share/fonts/TTF/JetBrainsMono-ExtraBoldItalic.ttf
+font:JetBrains Mono	ttf-jetbrains-mono	/usr/share/fonts/TTF/JetBrainsMono-ExtraLight.ttf
+font:JetBrains Mono	ttf-jetbrains-mono	/usr/share/fonts/TTF/JetBrainsMono-ExtraLightItalic.ttf
+font:JetBrains Mono	ttf-jetbrains-mono	/usr/share/fonts/TTF/JetBrainsMono-Italic.ttf
+font:JetBrains Mono	ttf-jetbrains-mono	/usr/share/fonts/TTF/JetBrainsMono-Light.ttf
+font:JetBrains Mono	ttf-jetbrains-mono	/usr/share/fonts/TTF/JetBrainsMono-LightItalic.ttf
+font:JetBrains Mono	ttf-jetbrains-mono	/usr/share/fonts/TTF/JetBrainsMono-Medium.ttf
+font:JetBrains Mono	ttf-jetbrains-mono	/usr/share/fonts/TTF/JetBrainsMono-MediumItalic.ttf
+font:JetBrains Mono	ttf-jetbrains-mono	/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf
+font:JetBrains Mono	ttf-jetbrains-mono	/usr/share/fonts/TTF/JetBrainsMono-SemiBold.ttf
+font:JetBrains Mono	ttf-jetbrains-mono	/usr/share/fonts/TTF/JetBrainsMono-SemiBoldItalic.ttf
+font:JetBrains Mono	ttf-jetbrains-mono	/usr/share/fonts/TTF/JetBrainsMono-Thin.ttf
+font:JetBrains Mono	ttf-jetbrains-mono	/usr/share/fonts/TTF/JetBrainsMono-ThinItalic.ttf
+font:JetBrainsMono Nerd Font Mono	ttf-jetbrains-mono-nerd	/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-Bold.ttf
+font:JetBrainsMono Nerd Font Mono	ttf-jetbrains-mono-nerd	/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-BoldItalic.ttf
+font:JetBrainsMono Nerd Font Mono	ttf-jetbrains-mono-nerd	/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-ExtraBold.ttf
+font:JetBrainsMono Nerd Font Mono	ttf-jetbrains-mono-nerd	/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-ExtraBoldItalic.ttf
+font:JetBrainsMono Nerd Font Mono	ttf-jetbrains-mono-nerd	/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-ExtraLight.ttf
+font:JetBrainsMono Nerd Font Mono	ttf-jetbrains-mono-nerd	/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-ExtraLightItalic.ttf
+font:JetBrainsMono Nerd Font Mono	ttf-jetbrains-mono-nerd	/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-Italic.ttf
+font:JetBrainsMono Nerd Font Mono	ttf-jetbrains-mono-nerd	/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-Light.ttf
+font:JetBrainsMono Nerd Font Mono	ttf-jetbrains-mono-nerd	/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-LightItalic.ttf
+font:JetBrainsMono Nerd Font Mono	ttf-jetbrains-mono-nerd	/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-Medium.ttf
+font:JetBrainsMono Nerd Font Mono	ttf-jetbrains-mono-nerd	/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-MediumItalic.ttf
+font:JetBrainsMono Nerd Font Mono	ttf-jetbrains-mono-nerd	/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-Regular.ttf
+font:JetBrainsMono Nerd Font Mono	ttf-jetbrains-mono-nerd	/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-SemiBold.ttf
+font:JetBrainsMono Nerd Font Mono	ttf-jetbrains-mono-nerd	/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-SemiBoldItalic.ttf
+font:JetBrainsMono Nerd Font Mono	ttf-jetbrains-mono-nerd	/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-Thin.ttf
+font:JetBrainsMono Nerd Font Mono	ttf-jetbrains-mono-nerd	/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-ThinItalic.ttf
+font:Monoid	ttf-monoid	/usr/share/fonts/TTF/Monoid-Bold.ttf
+font:Monoid	ttf-monoid	/usr/share/fonts/TTF/Monoid-Italic.ttf
+font:Monoid	ttf-monoid	/usr/share/fonts/TTF/Monoid-Regular.ttf
+font:Monoid	ttf-monoid	/usr/share/fonts/TTF/Monoid-Retina.ttf
+font:Monoid Nerd Font Mono	ttf-monoid-nerd	/usr/share/fonts/TTF/MonoidNerdFontMono-Bold.ttf
+font:Monoid Nerd Font Mono	ttf-monoid-nerd	/usr/share/fonts/TTF/MonoidNerdFontMono-Italic.ttf
+font:Monoid Nerd Font Mono	ttf-monoid-nerd	/usr/share/fonts/TTF/MonoidNerdFontMono-Regular.ttf
+font:Monoid Nerd Font Mono	ttf-monoid-nerd	/usr/share/fonts/TTF/MonoidNerdFontMono-Retina.ttf
+font:Noto Color Emoji	noto-fonts-emoji	/usr/share/fonts/noto/NotoColorEmoji.ttf
+font:Noto Sans Arabic	noto-fonts	/usr/share/fonts/noto/NotoSansArabic-Black.ttf
+font:Noto Sans Arabic	noto-fonts	/usr/share/fonts/noto/NotoSansArabic-Bold.ttf
+font:Noto Sans Arabic	noto-fonts	/usr/share/fonts/noto/NotoSansArabic-Light.ttf
+font:Noto Sans Arabic	noto-fonts	/usr/share/fonts/noto/NotoSansArabic-Medium.ttf
+font:Noto Sans Arabic	noto-fonts	/usr/share/fonts/noto/NotoSansArabic-Regular.ttf
+font:Noto Sans Arabic	noto-fonts	/usr/share/fonts/noto/NotoSansArabic-Thin.ttf
+font:Noto Sans Bengali	noto-fonts	/usr/share/fonts/noto/NotoSansBengali-Black.ttf
+font:Noto Sans Bengali	noto-fonts	/usr/share/fonts/noto/NotoSansBengali-Bold.ttf
+font:Noto Sans Bengali	noto-fonts	/usr/share/fonts/noto/NotoSansBengali-Light.ttf
+font:Noto Sans Bengali	noto-fonts	/usr/share/fonts/noto/NotoSansBengali-Medium.ttf
+font:Noto Sans Bengali	noto-fonts	/usr/share/fonts/noto/NotoSansBengali-Regular.ttf
+font:Noto Sans Bengali	noto-fonts	/usr/share/fonts/noto/NotoSansBengali-Thin.ttf
+font:Noto Sans CJK JP	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Black.ttc
+font:Noto Sans CJK JP	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc
+font:Noto Sans CJK JP	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-DemiLight.ttc
+font:Noto Sans CJK JP	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Light.ttc
+font:Noto Sans CJK JP	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Medium.ttc
+font:Noto Sans CJK JP	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc
+font:Noto Sans CJK JP	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Thin.ttc
+font:Noto Sans CJK KR	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Black.ttc
+font:Noto Sans CJK KR	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc
+font:Noto Sans CJK KR	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-DemiLight.ttc
+font:Noto Sans CJK KR	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Light.ttc
+font:Noto Sans CJK KR	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Medium.ttc
+font:Noto Sans CJK KR	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc
+font:Noto Sans CJK KR	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Thin.ttc
+font:Noto Sans CJK SC	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Black.ttc
+font:Noto Sans CJK SC	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc
+font:Noto Sans CJK SC	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-DemiLight.ttc
+font:Noto Sans CJK SC	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Light.ttc
+font:Noto Sans CJK SC	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Medium.ttc
+font:Noto Sans CJK SC	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc
+font:Noto Sans CJK SC	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Thin.ttc
+font:Noto Sans CJK TC	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Black.ttc
+font:Noto Sans CJK TC	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc
+font:Noto Sans CJK TC	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-DemiLight.ttc
+font:Noto Sans CJK TC	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Light.ttc
+font:Noto Sans CJK TC	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Medium.ttc
+font:Noto Sans CJK TC	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc
+font:Noto Sans CJK TC	noto-fonts-cjk	/usr/share/fonts/noto-cjk/NotoSansCJK-Thin.ttc
+font:Noto Sans Devanagari	noto-fonts	/usr/share/fonts/noto/NotoSansDevanagari-Black.ttf
+font:Noto Sans Devanagari	noto-fonts	/usr/share/fonts/noto/NotoSansDevanagari-Bold.ttf
+font:Noto Sans Devanagari	noto-fonts	/usr/share/fonts/noto/NotoSansDevanagari-Light.ttf
+font:Noto Sans Devanagari	noto-fonts	/usr/share/fonts/noto/NotoSansDevanagari-Medium.ttf
+font:Noto Sans Devanagari	noto-fonts	/usr/share/fonts/noto/NotoSansDevanagari-Regular.ttf
+font:Noto Sans Devanagari	noto-fonts	/usr/share/fonts/noto/NotoSansDevanagari-Thin.ttf
+font:Noto Sans Gujarati	noto-fonts	/usr/share/fonts/noto/NotoSansGujarati-Black.ttf
+font:Noto Sans Gujarati	noto-fonts	/usr/share/fonts/noto/NotoSansGujarati-Bold.ttf
+font:Noto Sans Gujarati	noto-fonts	/usr/share/fonts/noto/NotoSansGujarati-Light.ttf
+font:Noto Sans Gujarati	noto-fonts	/usr/share/fonts/noto/NotoSansGujarati-Medium.ttf
+font:Noto Sans Gujarati	noto-fonts	/usr/share/fonts/noto/NotoSansGujarati-Regular.ttf
+font:Noto Sans Gujarati	noto-fonts	/usr/share/fonts/noto/NotoSansGujarati-Thin.ttf
+font:Noto Sans Gurmukhi	noto-fonts	/usr/share/fonts/noto/NotoSansGurmukhi-Black.ttf
+font:Noto Sans Gurmukhi	noto-fonts	/usr/share/fonts/noto/NotoSansGurmukhi-Bold.ttf
+font:Noto Sans Gurmukhi	noto-fonts	/usr/share/fonts/noto/NotoSansGurmukhi-Light.ttf
+font:Noto Sans Gurmukhi	noto-fonts	/usr/share/fonts/noto/NotoSansGurmukhi-Medium.ttf
+font:Noto Sans Gurmukhi	noto-fonts	/usr/share/fonts/noto/NotoSansGurmukhi-Regular.ttf
+font:Noto Sans Gurmukhi	noto-fonts	/usr/share/fonts/noto/NotoSansGurmukhi-Thin.ttf
+font:Noto Sans Hebrew	noto-fonts	/usr/share/fonts/noto/NotoSansHebrew-Black.ttf
+font:Noto Sans Hebrew	noto-fonts	/usr/share/fonts/noto/NotoSansHebrew-Bold.ttf
+font:Noto Sans Hebrew	noto-fonts	/usr/share/fonts/noto/NotoSansHebrew-Light.ttf
+font:Noto Sans Hebrew	noto-fonts	/usr/share/fonts/noto/NotoSansHebrew-Medium.ttf
+font:Noto Sans Hebrew	noto-fonts	/usr/share/fonts/noto/NotoSansHebrew-Regular.ttf
+font:Noto Sans Hebrew	noto-fonts	/usr/share/fonts/noto/NotoSansHebrew-Thin.ttf
+font:Noto Sans Kannada	noto-fonts	/usr/share/fonts/noto/NotoSansKannada-Black.ttf
+font:Noto Sans Kannada	noto-fonts	/usr/share/fonts/noto/NotoSansKannada-Bold.ttf
+font:Noto Sans Kannada	noto-fonts	/usr/share/fonts/noto/NotoSansKannada-Light.ttf
+font:Noto Sans Kannada	noto-fonts	/usr/share/fonts/noto/NotoSansKannada-Medium.ttf
+font:Noto Sans Kannada	noto-fonts	/usr/share/fonts/noto/NotoSansKannada-Regular.ttf
+font:Noto Sans Kannada	noto-fonts	/usr/share/fonts/noto/NotoSansKannada-Thin.ttf
+font:Noto Sans Lao	noto-fonts	/usr/share/fonts/noto/NotoSansLao-Black.ttf
+font:Noto Sans Lao	noto-fonts	/usr/share/fonts/noto/NotoSansLao-Bold.ttf
+font:Noto Sans Lao	noto-fonts	/usr/share/fonts/noto/NotoSansLao-Light.ttf
+font:Noto Sans Lao	noto-fonts	/usr/share/fonts/noto/NotoSansLao-Medium.ttf
+font:Noto Sans Lao	noto-fonts	/usr/share/fonts/noto/NotoSansLao-Regular.ttf
+font:Noto Sans Lao	noto-fonts	/usr/share/fonts/noto/NotoSansLao-Thin.ttf
+font:Noto Sans Malayalam	noto-fonts	/usr/share/fonts/noto/NotoSansMalayalam-Black.ttf
+font:Noto Sans Malayalam	noto-fonts	/usr/share/fonts/noto/NotoSansMalayalam-Bold.ttf
+font:Noto Sans Malayalam	noto-fonts	/usr/share/fonts/noto/NotoSansMalayalam-Light.ttf
+font:Noto Sans Malayalam	noto-fonts	/usr/share/fonts/noto/NotoSansMalayalam-Medium.ttf
+font:Noto Sans Malayalam	noto-fonts	/usr/share/fonts/noto/NotoSansMalayalam-Regular.ttf
+font:Noto Sans Malayalam	noto-fonts	/usr/share/fonts/noto/NotoSansMalayalam-Thin.ttf
+font:Noto Sans Mono	noto-fonts	/usr/share/fonts/noto/NotoSansMono-Black.ttf
+font:Noto Sans Mono	noto-fonts	/usr/share/fonts/noto/NotoSansMono-Bold.ttf
+font:Noto Sans Mono	noto-fonts	/usr/share/fonts/noto/NotoSansMono-Light.ttf
+font:Noto Sans Mono	noto-fonts	/usr/share/fonts/noto/NotoSansMono-Medium.ttf
+font:Noto Sans Mono	noto-fonts	/usr/share/fonts/noto/NotoSansMono-Regular.ttf
+font:Noto Sans Mono	noto-fonts	/usr/share/fonts/noto/NotoSansMono-Thin.ttf
+font:Noto Sans Oriya	noto-fonts	/usr/share/fonts/noto/NotoSansOriya-Black.ttf
+font:Noto Sans Oriya	noto-fonts	/usr/share/fonts/noto/NotoSansOriya-Bold.ttf
+font:Noto Sans Oriya	noto-fonts	/usr/share/fonts/noto/NotoSansOriya-Regular.ttf
+font:Noto Sans Oriya	noto-fonts	/usr/share/fonts/noto/NotoSansOriya-Thin.ttf
+font:Noto Sans Sinhala	noto-fonts	/usr/share/fonts/noto/NotoSansSinhala-Black.ttf
+font:Noto Sans Sinhala	noto-fonts	/usr/share/fonts/noto/NotoSansSinhala-BlackCondensed.ttf
+font:Noto Sans Sinhala	noto-fonts	/usr/share/fonts/noto/NotoSansSinhala-Bold.ttf
+font:Noto Sans Sinhala	noto-fonts	/usr/share/fonts/noto/NotoSansSinhala-Light.ttf
+font:Noto Sans Sinhala	noto-fonts	/usr/share/fonts/noto/NotoSansSinhala-Medium.ttf
+font:Noto Sans Sinhala	noto-fonts	/usr/share/fonts/noto/NotoSansSinhala-Regular.ttf
+font:Noto Sans Sinhala	noto-fonts	/usr/share/fonts/noto/NotoSansSinhala-Thin.ttf
+font:Noto Sans Sinhala	noto-fonts	/usr/share/fonts/noto/NotoSansSinhala-ThinCondensed.ttf
+font:Noto Sans Tamil	noto-fonts	/usr/share/fonts/noto/NotoSansTamil-Black.ttf
+font:Noto Sans Tamil	noto-fonts	/usr/share/fonts/noto/NotoSansTamil-Bold.ttf
+font:Noto Sans Tamil	noto-fonts	/usr/share/fonts/noto/NotoSansTamil-Light.ttf
+font:Noto Sans Tamil	noto-fonts	/usr/share/fonts/noto/NotoSansTamil-Medium.ttf
+font:Noto Sans Tamil	noto-fonts	/usr/share/fonts/noto/NotoSansTamil-Regular.ttf
+font:Noto Sans Tamil	noto-fonts	/usr/share/fonts/noto/NotoSansTamil-Thin.ttf
+font:Noto Sans Telugu	noto-fonts	/usr/share/fonts/noto/NotoSansTelugu-Black.ttf
+font:Noto Sans Telugu	noto-fonts	/usr/share/fonts/noto/NotoSansTelugu-Bold.ttf
+font:Noto Sans Telugu	noto-fonts	/usr/share/fonts/noto/NotoSansTelugu-Light.ttf
+font:Noto Sans Telugu	noto-fonts	/usr/share/fonts/noto/NotoSansTelugu-Medium.ttf
+font:Noto Sans Telugu	noto-fonts	/usr/share/fonts/noto/NotoSansTelugu-Regular.ttf
+font:Noto Sans Telugu	noto-fonts	/usr/share/fonts/noto/NotoSansTelugu-Thin.ttf
+font:Noto Sans Thai	noto-fonts	/usr/share/fonts/noto/NotoSansThai-Black.ttf
+font:Noto Sans Thai	noto-fonts	/usr/share/fonts/noto/NotoSansThai-Bold.ttf
+font:Noto Sans Thai	noto-fonts	/usr/share/fonts/noto/NotoSansThai-Light.ttf
+font:Noto Sans Thai	noto-fonts	/usr/share/fonts/noto/NotoSansThai-Medium.ttf
+font:Noto Sans Thai	noto-fonts	/usr/share/fonts/noto/NotoSansThai-Regular.ttf
+font:Noto Sans Thai	noto-fonts	/usr/share/fonts/noto/NotoSansThai-Thin.ttf
+font:Px437 IBM VGA 9x16	vtium-fonts	/usr/share/fonts/vtium/Px437_IBM_VGA_9x16.ttf
+font:SauceCodePro Nerd Font Mono	ttf-sourcecodepro-nerd	/usr/share/fonts/TTF/SauceCodeProNerdFontMono-Black.ttf
+font:SauceCodePro Nerd Font Mono	ttf-sourcecodepro-nerd	/usr/share/fonts/TTF/SauceCodeProNerdFontMono-BlackItalic.ttf
+font:SauceCodePro Nerd Font Mono	ttf-sourcecodepro-nerd	/usr/share/fonts/TTF/SauceCodeProNerdFontMono-Bold.ttf
+font:SauceCodePro Nerd Font Mono	ttf-sourcecodepro-nerd	/usr/share/fonts/TTF/SauceCodeProNerdFontMono-BoldItalic.ttf
+font:SauceCodePro Nerd Font Mono	ttf-sourcecodepro-nerd	/usr/share/fonts/TTF/SauceCodeProNerdFontMono-ExtraLight.ttf
+font:SauceCodePro Nerd Font Mono	ttf-sourcecodepro-nerd	/usr/share/fonts/TTF/SauceCodeProNerdFontMono-ExtraLightItalic.ttf
+font:SauceCodePro Nerd Font Mono	ttf-sourcecodepro-nerd	/usr/share/fonts/TTF/SauceCodeProNerdFontMono-Italic.ttf
+font:SauceCodePro Nerd Font Mono	ttf-sourcecodepro-nerd	/usr/share/fonts/TTF/SauceCodeProNerdFontMono-Light.ttf
+font:SauceCodePro Nerd Font Mono	ttf-sourcecodepro-nerd	/usr/share/fonts/TTF/SauceCodeProNerdFontMono-LightItalic.ttf
+font:SauceCodePro Nerd Font Mono	ttf-sourcecodepro-nerd	/usr/share/fonts/TTF/SauceCodeProNerdFontMono-Medium.ttf
+font:SauceCodePro Nerd Font Mono	ttf-sourcecodepro-nerd	/usr/share/fonts/TTF/SauceCodeProNerdFontMono-MediumItalic.ttf
+font:SauceCodePro Nerd Font Mono	ttf-sourcecodepro-nerd	/usr/share/fonts/TTF/SauceCodeProNerdFontMono-Regular.ttf
+font:SauceCodePro Nerd Font Mono	ttf-sourcecodepro-nerd	/usr/share/fonts/TTF/SauceCodeProNerdFontMono-SemiBold.ttf
+font:SauceCodePro Nerd Font Mono	ttf-sourcecodepro-nerd	/usr/share/fonts/TTF/SauceCodeProNerdFontMono-SemiBoldItalic.ttf
+font:Source Code Pro	adobe-source-code-pro-fonts	/usr/share/fonts/adobe-source-code-pro/SourceCodePro-Black.otf
+font:Source Code Pro	adobe-source-code-pro-fonts	/usr/share/fonts/adobe-source-code-pro/SourceCodePro-BlackIt.otf
+font:Source Code Pro	adobe-source-code-pro-fonts	/usr/share/fonts/adobe-source-code-pro/SourceCodePro-Bold.otf
+font:Source Code Pro	adobe-source-code-pro-fonts	/usr/share/fonts/adobe-source-code-pro/SourceCodePro-BoldIt.otf
+font:Source Code Pro	adobe-source-code-pro-fonts	/usr/share/fonts/adobe-source-code-pro/SourceCodePro-ExtraLight.otf
+font:Source Code Pro	adobe-source-code-pro-fonts	/usr/share/fonts/adobe-source-code-pro/SourceCodePro-ExtraLightIt.otf
+font:Source Code Pro	adobe-source-code-pro-fonts	/usr/share/fonts/adobe-source-code-pro/SourceCodePro-It.otf
+font:Source Code Pro	adobe-source-code-pro-fonts	/usr/share/fonts/adobe-source-code-pro/SourceCodePro-Light.otf
+font:Source Code Pro	adobe-source-code-pro-fonts	/usr/share/fonts/adobe-source-code-pro/SourceCodePro-LightIt.otf
+font:Source Code Pro	adobe-source-code-pro-fonts	/usr/share/fonts/adobe-source-code-pro/SourceCodePro-Medium.otf
+font:Source Code Pro	adobe-source-code-pro-fonts	/usr/share/fonts/adobe-source-code-pro/SourceCodePro-MediumIt.otf
+font:Source Code Pro	adobe-source-code-pro-fonts	/usr/share/fonts/adobe-source-code-pro/SourceCodePro-Regular.otf
+font:Source Code Pro	adobe-source-code-pro-fonts	/usr/share/fonts/adobe-source-code-pro/SourceCodePro-Semibold.otf
+font:Source Code Pro	adobe-source-code-pro-fonts	/usr/share/fonts/adobe-source-code-pro/SourceCodePro-SemiboldIt.otf
+font:Symbols Nerd Font Mono	ttf-nerd-fonts-symbols-mono	/usr/share/fonts/TTF/SymbolsNerdFontMono-Regular.ttf
+font:Terminess Nerd Font Mono	ttf-terminus-nerd	/usr/share/fonts/TTF/TerminessNerdFontMono-Bold.ttf
+font:Terminess Nerd Font Mono	ttf-terminus-nerd	/usr/share/fonts/TTF/TerminessNerdFontMono-BoldItalic.ttf
+font:Terminess Nerd Font Mono	ttf-terminus-nerd	/usr/share/fonts/TTF/TerminessNerdFontMono-Italic.ttf
+font:Terminess Nerd Font Mono	ttf-terminus-nerd	/usr/share/fonts/TTF/TerminessNerdFontMono-Regular.ttf
+kbd:cp865-8x16	kbd	/usr/share/kbd/consolefonts/cp865-8x16.psfu.gz
+kbd:cp865-8x8	kbd	/usr/share/kbd/consolefonts/cp865-8x8.psfu.gz
+kbd:default8x16	kbd	/usr/share/kbd/consolefonts/default8x16.psfu.gz
+kbd:sun12x22	kbd	/usr/share/kbd/consolefonts/sun12x22.psfu.gz
+kbd:ter-i32b	terminus-font	/usr/share/kbd/consolefonts/ter-i32b.psf.gz

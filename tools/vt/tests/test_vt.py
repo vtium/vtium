@@ -4710,7 +4710,10 @@ class Package(Case):
         files = sorted(os.path.join(d, f) for d in os.listdir(catalog) for f in os.listdir(os.path.join(catalog, d))
                        if os.path.join(d, f) not in console)
         self.assertEqual(len(files), 41)
-        self.assertEqual(self.staged(), ["etc/vtium/fonts/" + f for f in files])
+        # and the package's list of the fonts it activates, which
+        # tools/fonts/test_list.py tests (ADR-1205 D4)
+        self.assertEqual(self.staged(), ["etc/vtium/fonts/" + f for f in files]
+                         + ["usr/share/vtium/batch.d/vtium-fonts.conf"])
         for f in files:
             self.assertEqual(read(os.path.join(self.dest, "etc/vtium/fonts", f)), read(os.path.join(catalog, f)), f)
         self.assertEqual(self.s.calls_of("cargo"), [])

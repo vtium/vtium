@@ -1,0 +1,109 @@
+#!/bin/sh
+# The list of the fonts the vtium-fonts package activates, a file in
+# vtium's batch format that the package installs in
+# /usr/share/vtium/batch.d/vtium-fonts.conf and pacman owns. vtium reads
+# it beside /etc/vtium/batch.conf, so the fonts it names are active while
+# the package is installed.
+#
+#   list write OUT FILE...   write the list of the sets and layers FILE... to OUT
+#   list arch-check          check packages.tsv against pacman's file lists
+#
+# write reads each font source that the sets and layers name, in their
+# source= lines, and looks it up in packages.tsv, which names, for each
+# source, the Arch package that installs the font and each file of it. A
+# family's row names every face file of the family, since the font helper
+# may pick any of them. The list holds each of those files once, sorted,
+# after a comment that says what wrote it. A source in vtium's own font
+# folder, /usr/share/vtium/fonts, has no row: every vtium build installs
+# those files, and the list of a fresh install activates them. Any other
+# source with no row stops write with a line that names the set and the
+# source, and OUT is left as it was. make install-fonts runs write over
+# the whole catalog.
+#
+# arch-check needs pacman's file database (pacman -Fy). It fails on each
+# row whose package does not install its file, so a package that renames
+# a file fails before a release. The rows of vtium-fonts itself name the
+# four fonts the recipe carries, which no repository lists; the check
+# leaves them to the recipe.
+#
+# References:
+# - ADR-1205 D4, as amended on 2026-11-27: what vtium-fonts's list holds,
+#   how it is made from a table in vtium's tree, and the check of the
+#   table on an Arch machine.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+table=$here/packages.tsv
+
+die() { echo "fonts: $*" >&2; exit 1; }
+
+# The files of the sources the sets and layers $@ name, one per line, or a
+# line on stderr and status 1 for a source with no row. A line's body ends
+# at its first #, and its key and value are trimmed, as the frit reader
+# reads them.
+files_of() {
+    awk -F'\t' -v own=/usr/share/vtium/fonts/ '
+        FNR == NR { if ($0 !~ /^#/ && NF == 3) rows[$1] = rows[$1] $3 "\n"; next }
+        {
+            body = $0; sub(/#.*/, "", body)
+            eq = index(body, "="); if (!eq) next
+            key = substr(body, 1, eq - 1); gsub(/^[ \t]+|[ \t]+$/, "", key)
+            if (key != "source" && key !~ /^glyph-source-/) next
+            value = substr(body, eq + 1); gsub(/^[ \t]+|[ \t]+$/, "", value)
+            if (value in rows) printf "%s", rows[value]
+            else if (index(value, own) == 0) {
+                printf "fonts: %s names %s, which tools/fonts/packages.tsv has no row for; add the package that installs it and its files\n", FILENAME, value > "/dev/stderr"
+                bad = 1
+            }
+        }
+        END { exit bad }
+    ' "$table" "$@"
+}
+
+write() {
+    [ $# -ge 2 ] || die "usage: list write OUT FILE..."
+    out=$1; shift
+    part=$out.part
+    trap 'rm -f "$part"' EXIT
+    paths=$(files_of "$@") || exit 1
+    {
+        echo "# The fonts the vtium-fonts package activates: each file of every font"
+        echo "# that vtium's font sets and layers name. make install-fonts wrote it with"
+        echo "# tools/fonts/list, from tools/fonts/packages.tsv. pacman owns this file"
+        echo "# and replaces it at each upgrade. To turn the list off, or put a list of"
+        echo "# your own in its place, write a file of the same name in /etc/vtium/batch.d."
+        echo
+        [ -z "$paths" ] || printf '%s\n' "$paths" | LC_ALL=C sort -u
+    } > "$part"
+    chmod 644 "$part"
+    mv "$part" "$out"
+    trap - EXIT
+}
+
+arch_check() {
+    command -v pacman >/dev/null || die "arch-check needs pacman"
+    bad=0
+    pkgs=$(awk -F'\t' '!/^#/ && $2 != "vtium-fonts" { print $2 }' "$table" | LC_ALL=C sort -u)
+    for pkg in $pkgs; do
+        if ! have=$(pacman -Fl "$pkg" 2>/dev/null); then
+            echo "fonts: pacman lists no files of $pkg; run pacman -Fy, or the package is gone" >&2
+            bad=1
+            continue
+        fi
+        missing=$(printf '%s\n' "$have" | awk -F'\t' -v p="$pkg" '
+            FNR == NR { sub(/^[^ ]+ /, "/"); has[$0] = 1; next }
+            !/^#/ && $2 == p && !($3 in has) { print $3 }
+        ' - "$table")
+        if [ -n "$missing" ]; then
+            printf '%s\n' "$missing" | sed "s|^|fonts: $pkg does not install |" >&2
+            bad=1
+        fi
+    done
+    [ "$bad" = 0 ] || exit 1
+    echo "fonts: every row's package installs its file"
+}
+
+case ${1:-} in
+    write) shift; write "$@" ;;
+    arch-check) arch_check ;;
+    *) die "usage: list write OUT FILE... | list arch-check" ;;
+esac
