@@ -17,6 +17,33 @@ max-dpi = any
 min-fps = any       # any, refresh or 1 to 1000: the frame rate to keep
 gpu = any           # any; yes for the GPU path only; no for the CPU path only
 
+# Spatial filters are planned: vtium reads their sections and checks their
+# values, and does nothing with them yet. Once built, they run on the GPU
+# path only, before the turn.
+
+# [spatial scanlines]
+# Planned. Darkens the last row of every period rows of the picture.
+# period = 3        # integer, 2 to 8: rows from one line to the next
+# strength = 0.3    # number, 0 to 1: how much each line darkens
+
+# [spatial sharpen]
+# Planned. Sharpens edges against the four nearest pixels.
+# amount = 0.5      # number, 0 to 2: how strongly
+
+# [spatial mask]
+# Planned. Multiplies the picture by a CRT's phosphor pattern.
+# kind = grille     # grille, grille-lite, slot or shadow: the pattern
+# strength = 0.3    # number, 0 to 1: how much the pattern darkens
+# size = 1          # integer, 1 to 4: the pattern's scale on the panel
+
+# [spatial curvature]
+# Planned. Bends the picture as a CRT's glass did.
+
+# [spatial crt]
+# Planned. Draws the picture as a CRT: scanlines, a phosphor mask and a warp.
+# pitch-x = 1       # integer, 1 to 8: pixels across one beam texel
+# pitch-y = 3       # integer, 1 to 8: pixels down one beam texel
+
 # Color filters run on both paths, merged into one table, after the turn.
 
 # [color gamma]
