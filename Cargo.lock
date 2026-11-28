@@ -1749,7 +1749,6 @@ dependencies = [
  "vtium-font",
  "vtium-font-helper",
  "vtium-platform",
- "vtium-render",
  "vtium-settings",
  "vtium-term",
  "vtium-testfont",
@@ -2108,6 +2107,9 @@ version = "0.1.0-alpha.12"
 dependencies = [
  "rustix",
  "vtium-config",
+ "vtium-config-core",
+ "vtium-config-tui",
+ "vtium-config-widgets",
  "vtium-specimens",
  "vtium-term",
  "vtium-tier2",
