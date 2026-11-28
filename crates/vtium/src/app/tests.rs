@@ -2565,6 +2565,65 @@ fn a_late_cell_lays_out_only_the_heads_that_take_it() {
     assert_eq!(after.get(1).unwrap(), b_before, "b is not laid out");
 }
 
+// ADR-1200 D17 and ADR-1303 D10: a late answer for a font set with
+// strikes names the strike's cell, which is not the cell the display
+// draws in at the head's height, so the display line of each display
+// that takes the answer follows it and names the cell the display draws
+// in from the next frame. It follows when that cell is the one drawn
+// before, as when Terminus's 16x32 strike comes late at 40 pixels and
+// takes the 16x40 cell the built-in font drew in, and it follows once
+// when the cell moves.
+#[test]
+fn a_late_strike_logs_the_display_line_of_each_display_that_takes_it() {
+    let display = |cell: (u32, u32)| {
+        format!(
+            "Display A with backend [still] text renderer [cpu], cell size {}x{}",
+            cell.0, cell.1
+        )
+    };
+    for wider in [0, 2] {
+        crate::getty::tests::logged();
+        let (_lp, mut app, _dir) = struck_seat(&format!("late-named-{wider}"));
+        let at = app.heads.first().map(|h| h.font_size).unwrap();
+        let (width, height) = app.heads.first().unwrap().cell;
+        // The display's line comes once the render thread has told the
+        // loop which path draws the head; the deadline keeps the test
+        // from hanging when the thread never tells.
+        let end = Instant::now() + std::time::Duration::from_secs(10);
+        let mut setup = crate::getty::tests::logged();
+        while !setup.contains(&display((width, height))) && Instant::now() < end {
+            std::thread::yield_now();
+            app.turn(Instant::now());
+            setup.extend(crate::getty::tests::logged());
+        }
+        assert!(
+            setup.contains(&display((width, height))),
+            "the display's line names the cell it draws in before the answer: {setup:?}"
+        );
+        let strike = vtium_font::Cell {
+            width: width + wider,
+            height,
+        };
+        app.late_cell("t", at, Ok(helper::OwnCell::Bitmap(strike)));
+        let lines: Vec<String> = crate::getty::tests::logged()
+            .into_iter()
+            .filter(|l| l.starts_with("Display ") || l.contains("came after the wait"))
+            .filter(|l| !l.contains(" left over."))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                format!(
+                    "the frit t's own {}x{height} cell came after the wait: it draws in it from the next frame",
+                    strike.width
+                ),
+                display((strike.width, height)),
+            ],
+            "a strike {wider} pixels wider"
+        );
+    }
+}
+
 // ADR-1200 D17: a late answer takes the place of a missing answer
 // alone. Where an OSC 50 switch back asked again at the same height
 // and its answer came in time, the helper hands on the first query's

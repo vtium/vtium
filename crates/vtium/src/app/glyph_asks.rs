@@ -411,7 +411,9 @@ impl App {
     /// and the late one is dropped. A cell taken lays out again each head
     /// drawing the frit that takes it: for a bitmap first source's cell
     /// every such head, whatever its height, and for an outline source's
-    /// those drawing at `height` alone, so the next frame draws in it.
+    /// those drawing at `height` alone, so the next frame draws in it,
+    /// and each of its displays logs its display line again, naming the
+    /// cell it draws in.
     pub(super) fn late_cell(
         &mut self,
         name: &str,
@@ -472,12 +474,14 @@ impl App {
                         .is_some_and(|f| f.wants_own_cell(at, head.sized()))
             });
             // The cell's width can change at the height a view already
-            // draws at, so each view is rebuilt with the new face.
+            // draws at, so each view is rebuilt with the new face. The
+            // line above names the font's cell, so each display's line
+            // follows it, naming the cell the display draws in.
             if takes {
                 if let Some(head) = self.heads.get_mut(h) {
                     head.refont = true;
                 }
-                self.relayout(h);
+                self.relayout_told(h);
             }
         }
     }
