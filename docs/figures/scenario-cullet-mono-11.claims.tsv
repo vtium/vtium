@@ -2,7 +2,7 @@
 element	file	symbol
 [Enter] on a look opens its card: Name, Font set, Size, Color scheme, vtlook and Pointer theme	crates/vtium-config-tab-looks/src/card.rs	font_set
 [Enter] on a look in the Looks tab opens its card	docs/architecture/platform/ADR-1403-keys.tsv	enter.view.looks
-a line with choices opens a list box under it, which [?] searches	crates/vtium-config-widgets/src/listbox.rs	ListBox
+a line with choices opens a list box under it, which [?] searches	crates/vtium-config-widgets/src/list_box/mod.rs	ListBox
 the card says a size applies when vtium starts again	crates/vtium-config-tab-looks/src/words.rs	SIZE_APPLIES
 each step writes the draft through one function	crates/vtium-config-core/src/document/mod.rs	Document::change
 the draft lives in ~/.config/vtium/drafts/NAME.conf	crates/vtium-config-core/src/store.rs	Store::draft_path

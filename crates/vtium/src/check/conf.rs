@@ -280,6 +280,13 @@ pub fn conf_file(
     let trusted = reading.trusted();
     let runs = vtium_settings::resolve(&Read::Trusted(trusted)).runs;
     findings(&mut out, path, &reading.parsed, machine, settings, runs);
+    // a file of looks with no head and no rule starts the built-in flow,
+    // whose heads use none of the file's looks
+    if trusted.rest == vtium_settings::Rest::Empty
+        && let Some(unused) = check_config::looks_unused(&reading.parsed.config.looks)
+    {
+        out.notes.push(at(path, None, unused).to_string());
+    }
     if runs_file(runs) {
         let route = vtium_settings::complete_route(&reading.parsed.config, machine.devices);
         if let Some(missing) = &route.missing {

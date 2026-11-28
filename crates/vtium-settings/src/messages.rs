@@ -913,7 +913,7 @@ impl fmt::Display for AtStart {
                     isolated = ISOLATED,
                 ),
                 (Runs::Builtin, Policy::Open | Policy::Closed, None) => f.write_str(
-                    "This file sets up no head, look or rule, so vtium starts with its built-in configuration and shows no notice.",
+                    "This file has no head or rule, so vtium uses its settings with the built-in looks, heads and rules, and shows no notice.",
                 ),
                 (Runs::Builtin, Policy::Open | Policy::Closed, Some(_)) => write!(
                     f,

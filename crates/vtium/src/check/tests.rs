@@ -1524,6 +1524,45 @@ fn the_outcome_and_the_policy_close_the_report() {
     }
 }
 
+// ADR-1401 D7: a file with sections but no head and no rule starts the
+// built-in looks, heads and rules, and the report says so of each such
+// file: one with looks says that no head uses them
+#[test]
+fn a_file_with_no_head_or_rule_says_what_vtium_starts_and_what_goes_unused() {
+    const BUILT_IN: &str = "This file has no head or rule, so vtium uses its settings with the built-in looks, heads and rules, and shows no notice.";
+    let rows: [(&str, &[&str]); 4] = [
+        ("version = 1\n[rules]\n", &[BUILT_IN]),
+        (
+            "version = 1\n[labels]\ndisplay name:x = Left\n",
+            &[BUILT_IN],
+        ),
+        (
+            "version = 1\n[look console]\nfont-size = 14\n",
+            &[
+                "No head uses the look `console`, because this file has no head. A `[head NAME]` section uses a look by naming it, as in `look = console`.",
+                BUILT_IN,
+            ],
+        ),
+        (
+            "version = 1\n[look console]\n[look big]\nfont-size = 14\n",
+            &[
+                "No head uses the looks `console` and `big`, because this file has no head. A `[head NAME]` section uses a look by naming it, as in `look = console`.",
+                BUILT_IN,
+            ],
+        ),
+    ];
+    for (n, (text, want)) in rows.iter().enumerate() {
+        let (out, f) = checked(&format!("unused-{n}"), text, true);
+        let notes: Vec<String> = want
+            .iter()
+            .chain(&[UNSET])
+            .map(|w| format!("{f}: {w}"))
+            .collect();
+        assert_eq!(out.notes, notes, "{text}");
+        assert!(out.counted.is_empty(), "{text}: {:?}", out.counted);
+    }
+}
+
 // ADR-1401 D7: a line that is not UTF-8 drops only its rule, and the
 // file runs what survives
 // covers: platform.heads.rules
