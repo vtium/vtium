@@ -1,14 +1,18 @@
 //! The report of one error in a vtlook, which vtium's log, `vtium
-//! check-config` and vtium-config all write from the same fields.
+//! check-config` and vtium-config all write from the same fields, and
+//! what vtium's log and `vtium check-config` say of a vtlook that names a
+//! planned filter.
 //!
 //! References:
 //! - ADR-1304 D6: what the report holds, and the log line that names the first error.
+//! - ADR-1304 D3, its note of 2026-11-28: a planned filter reads, does nothing yet, and is logged once for the head.
 
 use std::fmt;
 use std::path::PathBuf;
 
 use vtium_render::filter::Layer;
 
+use super::read::Vtlook;
 use crate::bounds::{ERRORS_MAX, QUOTE_MAX};
 
 /// The stage at which a vtlook fails.
@@ -200,6 +204,48 @@ pub fn log_line(failure: &Failure, head: &str) -> Option<String> {
     ))
 }
 
+/// What `vtium check-config` says of each planned filter that `look`
+/// names: one note for each, at the file and line of its section, which
+/// says that vtium reads the filter and does nothing with it yet. The
+/// vtlook reads, so these are notes and not errors.
+pub fn planned_notes(look: &Vtlook) -> Vec<String> {
+    look.planned
+        .iter()
+        .map(|f| {
+            format!(
+                "{}:{}: The {} filter {} is planned: vtium reads it and does nothing with it yet.",
+                look.file.display(),
+                f.line,
+                f.declaration.layer.word(),
+                f.declaration.name
+            )
+        })
+        .collect()
+}
+
+/// vtium's one log line for head `head` when its vtlook `look` names
+/// planned filters: their names, and that the head draws the vtlook
+/// without them. `None` when `look` names none.
+pub fn planned_line(look: &Vtlook, head: &str) -> Option<String> {
+    let names: Vec<&str> = look.planned.iter().map(|f| f.declaration.name).collect();
+    let (last, rest) = names.split_last()?;
+    let said = if rest.is_empty() {
+        format!(
+            "the planned filter {last} does nothing yet, so head {head} draws the vtlook without it"
+        )
+    } else {
+        format!(
+            "the planned filters {} and {last} do nothing yet, so head {head} draws the vtlook without them",
+            rest.join(", ")
+        )
+    };
+    Some(format!(
+        "vtlook {} ({}): {said}",
+        look.name,
+        look.file.display()
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -272,6 +318,42 @@ mod tests {
                 "/etc/vtium/looks/crt.vtlook:5: requires: checking: min-depth = 12, needs any, 1, 8, 16 or 24".to_owned()
             )
         );
+    }
+
+    // A vtlook that names planned filters gets one note for each in the
+    // check, at its section's line, and one log line for the head that
+    // names them all; a vtlook that names none gets neither.
+    #[test]
+    fn a_planned_filter_is_a_note_and_one_log_line() {
+        let text = "version = 1\n[spatial scanlines]\n[color gamma]\n[spatial sharpen]\n";
+        let file = std::path::Path::new("/etc/vtium/looks/crt.vtlook");
+        let read = super::super::read_text("crt", file, text.as_bytes());
+        assert!(read.is_ok(), "{read:?}");
+        let Ok(look) = read else { return };
+        assert_eq!(
+            planned_notes(&look),
+            [
+                "/etc/vtium/looks/crt.vtlook:2: The spatial filter scanlines is planned: vtium reads it and does nothing with it yet.",
+                "/etc/vtium/looks/crt.vtlook:4: The spatial filter sharpen is planned: vtium reads it and does nothing with it yet.",
+            ]
+        );
+        assert_eq!(
+            planned_line(&look, "console").as_deref(),
+            Some(
+                "vtlook crt (/etc/vtium/looks/crt.vtlook): the planned filters scanlines and sharpen do nothing yet, so head console draws the vtlook without them"
+            )
+        );
+        let mut one = look.clone();
+        one.planned.truncate(1);
+        assert_eq!(
+            planned_line(&one, "desk").as_deref(),
+            Some(
+                "vtlook crt (/etc/vtium/looks/crt.vtlook): the planned filter scanlines does nothing yet, so head desk draws the vtlook without it"
+            )
+        );
+        one.planned.clear();
+        assert_eq!(planned_line(&one, "desk"), None);
+        assert!(planned_notes(&one).is_empty());
     }
 
     // A quote from the file is cut at its bound and escapes what would

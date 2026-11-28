@@ -1,4 +1,5 @@
-//! Frame filters: the declarations of the color filters vtium builds in.
+//! Frame filters: the declarations of the color filters vtium builds in,
+//! and of the spatial filters it plans.
 //!
 //! A frame filter is a step that changes the finished frame before the
 //! display shows it. A color filter maps each pixel's color to a new color
@@ -21,12 +22,18 @@
 //! file: vtium-settings reads the file into a [`Cube`], and [`Map::cube`]
 //! makes the filter from it.
 //!
+//! [`PLANNED`] is the list of the spatial filters vtium plans and does not
+//! draw yet: `scanlines`, `sharpen`, `mask`, `curvature` and `crt`. A
+//! vtlook may name one, and the reader checks its section against its
+//! declaration, but nothing draws it.
+//!
 //! References:
 //! - ADR-1304 D1: a filter's declaration and the kinds a parameter takes.
 //! - ADR-1304 D2: the color layer's contract, and the one table it merges into.
 //! - ADR-1304 D8: the first color filters.
 //! - ADR-1304 D9: the `cube` filter, a color table from a file.
 //! - ADR-1304 D10: the color filters live here, behind the `filters` feature.
+//! - ADR-1304 D3, its note of 2026-11-28: a planned filter reads in a vtlook and does nothing until its slice builds it.
 
 use std::sync::Arc;
 
@@ -35,11 +42,13 @@ mod contrast;
 mod cube;
 mod gamma;
 mod math;
+mod planned;
 mod slot;
 mod table;
 mod tint;
 
 pub use cube::{Cube, SIDES_3D, SIZES_1D, Shape};
+pub use planned::{PLANNED, planned};
 pub(crate) use slot::Colored;
 pub use table::{Lookup, Table};
 
