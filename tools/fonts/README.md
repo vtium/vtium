@@ -45,10 +45,31 @@ Another gzip may compress the same file into other bytes. The check then fails o
 
 Terminus Font is under the SIL Open Font License 1.1, with the Reserved Font Name "Terminus Font". vtium installs its files unchanged apart from the gzip, under their upstream names, and each file states its copyright and license in its `COPYRIGHT` and `NOTICE` properties. vtium takes GNU Unifont under the SIL Open Font License 1.1. A `.hex` file holds glyphs alone, so Unifont's copyright line is in vtium's `COPYING`. Both licenses' text is the `OFL-1.1.txt` that vtium installs beside `COPYING`. Cullet Mono's notices, `NOTICES.txt` and the license texts it names, install in `cullet-mono/` in the package's license directory.
 
+## The list of fonts vtium-fonts activates
+
+vtium draws a font only while it is active. The `vtium-fonts` package activates the fonts of vtium's font sets with a list it installs, `/usr/share/vtium/batch.d/vtium-fonts.conf`. pacman owns the list, so an upgrade activates a newly shipped font, and removing the package deactivates its fonts.
+
+`make install-fonts` writes the list under `DESTDIR`, in `share/vtium/batch.d/` under `PREFIX`. The list is in the batch file's format, one absolute path on each line. It names each file of every font that a set or layer of the catalog names, the console packages' sets included. That covers the four fonts the package carries in `/usr/share/fonts/vtium/`, and the files of the Arch packages it depends on, or optionally depends on. A listed file that is not installed, such as a Noto Sans CJK file, counts as missing until its package arrives.
+
+`list` writes the list from `packages.tsv`, which has one row for each file, with three tab-separated columns:
+
+| Column | What it holds |
+|---|---|
+| `source` | the font as a set's `source=` line names it, such as `font:Fira Code` or `kbd:sun12x22` |
+| `package` | the Arch package that installs the file, or `vtium-fonts` for a font the package carries |
+| `file` | the file's absolute path |
+
+A font named by its family has a row for each face file of the family, because the font helper may pick any of them. A console font named by kbd's name has a row for each file of that name in kbd's folders. A font in `/usr/share/vtium/fonts/` has no row: every vtium build installs those files, and the list of a fresh install activates them.
+
+A new set that names a font with no row stops `make install-fonts`, with a line that names the set and the font. Add the font's rows to `packages.tsv` then, from `pacman -Fl PACKAGE`. On an Arch machine, `tools/fonts/list arch-check` checks that each row's package installs its file. It needs pacman's file database, which `pacman -Fy` fetches. The four carried fonts' rows are left to the recipe, which installs them.
+
 ## Files
 
 | Path | What it is |
 |---|---|
 | `files` | the script: `files fetch OUT` stages the Terminus and Unifont files in OUT, and `files check OUT CULLET` checks them and Cullet Mono's faces |
 | `pins.tsv` | the pinned archive and files |
+| `list` | the script: `list write OUT FILE...` writes the list of the fonts that the sets and layers FILE... name, and `list arch-check` checks `packages.tsv` against pacman |
+| `packages.tsv` | each font's Arch package and files |
 | `test_files.py` | the tests, which `make test-tools` runs with no network |
+| `test_list.py` | the tests of `list` and `packages.tsv`, and of the list that `make install-fonts` stages, which `make test-tools` runs |
