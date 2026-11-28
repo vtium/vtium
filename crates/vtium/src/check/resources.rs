@@ -42,7 +42,10 @@ pub(super) const TOP_HEADS: &str = "the heads whose look names no vtlook of its 
 /// it lists the vtlook's errors, each starting with the file and line at
 /// fault, the vtlook's or a `.cube` file's, and then each place in
 /// vtium.conf that names the vtlook. It also reports a file named
-/// `default.vtlook` in any of `folders`, which vtium never reads.
+/// `default.vtlook` in any of `folders`, which vtium never reads. These
+/// are the first list, which counts against the file. The second list is
+/// notes: for each vtlook that reads, one note for each planned filter it
+/// names, which vtium reads and does nothing with yet.
 ///
 /// References:
 /// - ADR-1304 D4: vtium refuses a file named default.vtlook, and its note of 2026-11-19 gives the two folders and the administrator's file winning on a name.
@@ -50,6 +53,7 @@ pub(super) const TOP_HEADS: &str = "the heads whose look names no vtlook of its 
 /// - ADR-1304 D6: check-config lists every error of the reading and checking stages, each report whole.
 /// - ADR-1304 D9: a `.cube` file sits beside the administrator's vtlooks.
 /// - ADR-1205 D4: a `.cube` file counts as missing unless the batch lists it and it passes the trust rule.
+/// - ADR-1304 D3, its note of 2026-11-28: a planned filter reads, so check-config notes it and never counts it as an error.
 #[cfg(feature = "filters")]
 pub(super) fn vtlook_findings(
     top: Option<(&str, String)>,
@@ -58,7 +62,7 @@ pub(super) fn vtlook_findings(
     folders: &[&Path],
     trust: &Trust,
     gate: &vtium_settings::cullet::Gate,
-) -> Vec<String> {
+) -> (Vec<String>, Vec<String>) {
     use vtium_settings::vtlook::{self, DEFAULT, SUFFIX};
     // a `.cube` file sits in the administrator's folder, the first one
     let cubes = vtlook::Cubes {
@@ -71,12 +75,15 @@ pub(super) fn vtlook_findings(
             names.push(name);
         }
     }
-    let mut out = Vec::new();
+    let (mut out, mut notes) = (Vec::new(), Vec::new());
     for name in names {
         let failure = match vtlook::find(name, folders, trust) {
             Err(failure) => failure,
             Ok(look) => match vtlook::table_with(&look, &cubes) {
-                Ok(_) => continue,
+                Ok(_) => {
+                    notes.extend(vtlook::planned_notes(&look));
+                    continue;
+                }
                 Err(failure) => failure,
             },
         };
@@ -125,12 +132,12 @@ pub(super) fn vtlook_findings(
                 .map(|r| format!("{}: {r}", r.at())),
         );
     }
-    out
+    (out, notes)
 }
 
 /// [`vtlook_findings`] in a build without frame filters, which reads no
 /// vtlook: for each place that names one, it says that the heads that
-/// place chooses for draw the built-in vtlook.
+/// place chooses for draw the built-in vtlook. It has no notes.
 ///
 /// References:
 /// - ADR-1304 D10: check-config warns of a vtlook in a build without `filters`, as it warns of `hwaccel` in a build without `gpu`.
@@ -142,7 +149,7 @@ pub(super) fn vtlook_findings(
     _folders: &[&Path],
     _trust: &Trust,
     _gate: &vtium_settings::cullet::Gate,
-) -> Vec<String> {
+) -> (Vec<String>, Vec<String>) {
     let none = |heads: &str, name: &str| {
         format!(
             "This build of vtium has no frame filters, so {heads} draw the built-in vtlook instead of vtlook {name}."
@@ -153,7 +160,7 @@ pub(super) fn vtlook_findings(
         let heads = format!("the heads that use look {look}");
         at(conf, Some(*line), none(&heads, name)).to_string()
     });
-    top.into_iter().chain(looks).collect()
+    (top.into_iter().chain(looks).collect(), Vec::new())
 }
 
 /// What check-config says of the pointer files that `pointer-theme` names:

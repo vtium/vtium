@@ -131,11 +131,13 @@ fuzz_target!(|data: &[u8]| {
             assert_eq!(look.name, "fuzz");
             if !fixed {
                 // vtium's own color filters build their table from any
-                // values the reader accepts, and it has no spatial filter.
+                // values the reader accepts, and it draws no spatial
+                // filter: a spatial section names a planned filter.
                 // A cube filter reads a file, which this call is given no
                 // gate to read, so it counts as missing at the reading
                 // stage and names the .cube file.
                 assert!(look.spatial.is_empty());
+                assert!(look.planned.iter().all(|f| f.declaration.layer == Layer::Spatial));
                 if !look.color.is_empty() {
                     let built = vtium_settings::vtlook::table(&look);
                     let cube = look.color.iter().any(|f| f.declaration.name == "cube");
@@ -151,7 +153,7 @@ fuzz_target!(|data: &[u8]| {
                     }
                 }
             }
-            for f in look.color.iter().chain(&look.spatial) {
+            for f in look.color.iter().chain(&look.spatial).chain(&look.planned) {
                 let names: Vec<&str> = f.values.iter().map(|(n, _)| *n).collect();
                 let declared: Vec<&str> = f.declaration.params.iter().map(|p| p.name).collect();
                 assert_eq!(names, declared);

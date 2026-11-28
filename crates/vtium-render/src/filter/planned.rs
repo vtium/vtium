@@ -1,0 +1,178 @@
+//! The declarations of the planned spatial filters: `scanlines`,
+//! `sharpen`, `mask`, `curvature` and `crt`. vtium draws none of them
+//! yet. A vtlook may still name one, and the vtlook reader checks its
+//! section against the declaration here, so a vtlook written today keeps
+//! its meaning once the filter is built. vtium then draws the vtlook
+//! without the planned filters.
+//!
+//! Each declaration takes its parameters from the record's table of the
+//! first filters. `crt` declares only the two pitches the table names,
+//! since the rest of its parameters are its port's to state. `curvature`
+//! has no parameter, since the record names none. When the spatial layer
+//! arrives, each filter's declaration comes from the header of its shader
+//! file, and this list goes away.
+//!
+//! References:
+//! - ADR-1304 D8: the spatial filters, their parameters, ranges and defaults, and curvature after them.
+//! - ADR-1304 D14: the help lines of scanlines and sharpen in the template.
+//! - ADR-1304 D3, its note of 2026-11-28: a planned filter reads in a vtlook and does nothing until its slice builds it.
+
+use super::{Declaration, Fixed, Given, Kind, Layer, Param};
+
+const SCANLINES: Declaration = Declaration {
+    name: "scanlines",
+    layer: Layer::Spatial,
+    help: "Darkens the last row of every period rows of the picture.",
+    params: &[
+        Param {
+            name: "period",
+            kind: Kind::Integer { min: 2, max: 8 },
+            default: Some(Given::Integer(3)),
+            help: "rows from one line to the next",
+        },
+        Param {
+            name: "strength",
+            kind: Kind::Number {
+                min: Fixed::of(0, 0),
+                max: Fixed::of(1, 0),
+            },
+            default: Some(Given::Number(Fixed::of(0, 3000))),
+            help: "how much each line darkens",
+        },
+    ],
+};
+
+const SHARPEN: Declaration = Declaration {
+    name: "sharpen",
+    layer: Layer::Spatial,
+    help: "Sharpens edges against the four nearest pixels.",
+    params: &[Param {
+        name: "amount",
+        kind: Kind::Number {
+            min: Fixed::of(0, 0),
+            max: Fixed::of(2, 0),
+        },
+        default: Some(Given::Number(Fixed::of(0, 5000))),
+        help: "how strongly",
+    }],
+};
+
+const MASKS: &[&str] = &["grille", "grille-lite", "slot", "shadow"];
+
+const MASK: Declaration = Declaration {
+    name: "mask",
+    layer: Layer::Spatial,
+    help: "Multiplies the picture by a CRT's phosphor pattern.",
+    params: &[
+        Param {
+            name: "kind",
+            kind: Kind::Choice(MASKS),
+            default: Some(Given::Choice("grille")),
+            help: "the pattern",
+        },
+        Param {
+            name: "strength",
+            kind: Kind::Number {
+                min: Fixed::of(0, 0),
+                max: Fixed::of(1, 0),
+            },
+            default: Some(Given::Number(Fixed::of(0, 3000))),
+            help: "how much the pattern darkens",
+        },
+        Param {
+            name: "size",
+            kind: Kind::Integer { min: 1, max: 4 },
+            default: Some(Given::Integer(1)),
+            help: "the pattern's scale on the panel",
+        },
+    ],
+};
+
+const CURVATURE: Declaration = Declaration {
+    name: "curvature",
+    layer: Layer::Spatial,
+    help: "Bends the picture as a CRT's glass did.",
+    params: &[],
+};
+
+const CRT: Declaration = Declaration {
+    name: "crt",
+    layer: Layer::Spatial,
+    help: "Draws the picture as a CRT: scanlines, a phosphor mask and a warp.",
+    params: &[
+        Param {
+            name: "pitch-x",
+            kind: Kind::Integer { min: 1, max: 8 },
+            default: Some(Given::Integer(1)),
+            help: "pixels across one beam texel",
+        },
+        Param {
+            name: "pitch-y",
+            kind: Kind::Integer { min: 1, max: 8 },
+            default: Some(Given::Integer(3)),
+            help: "pixels down one beam texel",
+        },
+    ],
+};
+
+/// The planned spatial filters, in the order a template lists them.
+pub const PLANNED: &[&Declaration] = &[&SCANLINES, &SHARPEN, &MASK, &CURVATURE, &CRT];
+
+/// The planned filter named `name`.
+pub fn planned(name: &str) -> Option<&'static Declaration> {
+    PLANNED.iter().copied().find(|d| d.name == name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Every planned declaration is well formed and in the spatial layer,
+    // and the list holds the filters the record names, in its order.
+    #[test]
+    fn each_planned_declaration_is_well_formed() {
+        for d in PLANNED {
+            assert_eq!(super::super::fault(d), None);
+            assert_eq!(d.layer, Layer::Spatial, "{}", d.name);
+        }
+        let names: Vec<&str> = PLANNED.iter().map(|d| d.name).collect();
+        assert_eq!(names, ["scanlines", "sharpen", "mask", "curvature", "crt"]);
+        assert_eq!(planned("mask").map(|d| d.params.len()), Some(3));
+        assert_eq!(planned("gamma"), None);
+    }
+
+    // The defaults are the record's: scanlines every 3 rows at 0.3,
+    // sharpen at 0.5, an aperture grille at 0.3, and crt's 1 by 3 pitch.
+    #[test]
+    fn the_defaults_are_the_record_s() {
+        let defaults = |name: &str| -> Vec<Option<Given>> {
+            planned(name)
+                .map(|d| d.params.iter().map(|p| p.default).collect())
+                .unwrap_or_default()
+        };
+        assert_eq!(
+            defaults("scanlines"),
+            [
+                Some(Given::Integer(3)),
+                Some(Given::Number(Fixed::of(0, 3000)))
+            ]
+        );
+        assert_eq!(
+            defaults("sharpen"),
+            [Some(Given::Number(Fixed::of(0, 5000)))]
+        );
+        assert_eq!(
+            defaults("mask"),
+            [
+                Some(Given::Choice("grille")),
+                Some(Given::Number(Fixed::of(0, 3000))),
+                Some(Given::Integer(1))
+            ]
+        );
+        assert_eq!(defaults("curvature"), []);
+        assert_eq!(
+            defaults("crt"),
+            [Some(Given::Integer(1)), Some(Given::Integer(3))]
+        );
+    }
+}

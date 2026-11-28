@@ -52,7 +52,7 @@ pub use cube::{Cubes, Fault, Faults, read_cube};
 #[cfg(feature = "filters")]
 pub use read::{Filter, Value, Vtlook, find, read, read_text, read_text_with};
 #[cfg(feature = "filters")]
-pub use report::{Failure, Part, Report, Stage, log_line};
+pub use report::{Failure, Part, Report, Stage, log_line, planned_line, planned_notes};
 #[cfg(feature = "filters")]
 pub use requires::{Depth, Fps, Gpu, Requires, Size};
 #[cfg(feature = "filters")]
