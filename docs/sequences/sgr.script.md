@@ -30,6 +30,8 @@ These tests check what vtium does with the sequences on this page.
 - `the_font_captions_say_how_the_font_makes_superscripts` in [crates/vtium-config-core/src/preview/words.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-config-core/src/preview/words.rs)
 - `the_script_caption_names_each_way` in [crates/vtium-config-core/src/preview/words.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-config-core/src/preview/words.rs)
 - `the_script_line_draws_the_glyphs_the_engine_made` in [crates/vtium-config-core/src/specimen.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-config-core/src/specimen.rs)
+- `the_fonts_tab_s_caption_says_how_the_font_makes_superscripts` in [crates/vtium-config-tab-fonts/tests/caption.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-config-tab-fonts/tests/caption.rs)
+- `the_looks_tab_s_caption_says_how_the_font_makes_superscripts` in [crates/vtium-config-tab-looks/tests/caption.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-config-tab-looks/tests/caption.rs)
 - `check_notes_a_script_source_outside_the_range` in [crates/vtium-config/tests/commands.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-config/tests/commands.rs)
 - `away_from_a_terminal_each_font_is_a_line_of_text` in [crates/vtium-config/tests/preview.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-config/tests/preview.rs)
 - `script_source_names_smaller_sizes_of_the_source_above_it` in [crates/vtium-font-helper/src/frit.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-font-helper/src/frit.rs)
