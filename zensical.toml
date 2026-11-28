@@ -35,8 +35,10 @@ nav = [
   ] },
   { "How-to guides" = [
       "managing-vtium.md",
+      { "Set up vtium on an Arch desktop" = "express-setup.md" },
       { "Install vtium and give it VTs" = "install.md" },
       { "Configure vtium" = "configure.md" },
+      { "Change vtium's configuration" = "change-the-configuration.md" },
       { "Choose a font" = "fonts.md" },
       { "Fonts for other scripts" = "fonts-for-scripts.md" },
       { "Set up heads" = "heads.md" },
