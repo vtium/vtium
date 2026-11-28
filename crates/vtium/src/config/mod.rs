@@ -233,6 +233,10 @@ pub enum Problem {
     /// file: no regular file, or one whose name is not `NAME.vtfrit` for
     /// a name a font set can have.
     NotAFritFile(String),
+    /// `check-config --with-palette` names a file that is not a color
+    /// scheme file: no regular file, or one whose name is not
+    /// `NAME.palette` for a name a color scheme of one's own can have.
+    NotAPaletteFile(String),
     /// This many reports more were not kept.
     More(usize),
 }
@@ -258,6 +262,7 @@ impl Problem {
             | Problem::Renamed { new: k, .. } => Some(k),
             Problem::NotSilent => Some(keys::OSD.name),
             Problem::NotAFritFile(_) => Some(crate::check::WITH_FRIT),
+            Problem::NotAPaletteFile(_) => Some(crate::check::WITH_PALETTE),
             Problem::NoKey
             | Problem::Nul
             | Problem::NotUtf8
@@ -375,6 +380,12 @@ impl fmt::Display for Problem {
                 f,
                 "{} {} is not a font set file. It needs a regular file named NAME.vtfrit, where NAME is a font set's name. Because of this error, check-config ignores this option.",
                 crate::check::WITH_FRIT,
+                quote(path)
+            ),
+            Problem::NotAPaletteFile(path) => write!(
+                f,
+                "{} {} is not a color scheme file. It needs a regular file named NAME.palette, where NAME is a color scheme's name that no built-in color scheme has. Because of this error, check-config ignores this option.",
+                crate::check::WITH_PALETTE,
                 quote(path)
             ),
             Problem::More(n) => write!(f, "{n} more warnings"),
@@ -765,6 +776,10 @@ pub struct Loaded {
     /// draft adds, replaces and removes, which the check counts in place
     /// of the frits' directory's (ADR-1403 D8).
     pub draft_frits: crate::check::DraftFrits,
+    /// `check-config --with-palette` and `--without-palette`: the color
+    /// schemes a draft adds, replaces and removes, which the check counts
+    /// in place of the administrator's palette folder's (ADR-1403 D8).
+    pub draft_palettes: crate::check::DraftPalettes,
     /// The vtium.conf read: the candidate, else `vtium.conf` in the
     /// configuration directory.
     pub path: PathBuf,
@@ -820,6 +835,7 @@ pub fn load(
         candidate,
         no_devices,
         draft_frits,
+        draft_palettes,
     } = cmdline::parse(args, &mut reports);
 
     let mut config = Config::default();
@@ -879,6 +895,7 @@ pub fn load(
         candidate,
         no_devices,
         draft_frits,
+        draft_palettes,
         path,
         file: found,
     }

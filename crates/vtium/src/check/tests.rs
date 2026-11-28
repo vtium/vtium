@@ -259,6 +259,7 @@ fn check_config_names_a_color_scheme_the_gate_refuses() {
         conf,
         &looks,
         &[&*dir],
+        &DraftPalettes::default(),
         &gate,
     );
     let batch = vtium_settings::batch::BATCH_FILE;
@@ -548,7 +549,7 @@ fn check_config_names_each_font_file_the_gate_refuses() {
 /// The gate a palette file in the scratch folder `dir` passes: its
 /// owner's files under `dir`, this machine's mount table, and a batch
 /// that lists each file in `dir` now.
-fn palette_gate(dir: &Path) -> vtium_settings::cullet::Gate {
+pub(super) fn palette_gate(dir: &Path) -> vtium_settings::cullet::Gate {
     use std::os::unix::fs::MetadataExt;
     let me = std::fs::metadata(dir).map_or(0, |m| m.uid());
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
@@ -589,6 +590,7 @@ fn check_config_counts_the_ignored_keys_past_the_bound() {
         Path::new("/etc/vtium/vtium.conf"),
         &[],
         &[&*dir],
+        &DraftPalettes::default(),
         &gate,
     );
     assert_eq!(counted, Vec::<String>::new());
@@ -644,6 +646,7 @@ fn check_config_reports_the_color_schemes_vtium_conf_names() {
         conf,
         &looks,
         &[&*dir],
+        &DraftPalettes::default(),
         &gate,
     );
     let (b, l) = (broken.display(), legacy.display());
@@ -685,6 +688,7 @@ fn check_config_reports_the_color_schemes_vtium_conf_names() {
         conf,
         &[("warm".to_owned(), "custom".to_owned(), 4)],
         &[Path::new("/nonexistent/vtium/palettes")],
+        &DraftPalettes::default(),
         &gate,
     );
     assert_eq!(
@@ -1298,7 +1302,7 @@ fn check_config_finds_the_frits_in_font_frits() {
 /// ends, a head file in it, and the trust that reads the file as the
 /// start reads root's files.
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
-fn heads_fixture(name: &str, text: &str, mode: u32) -> (Scratch, PathBuf, Trust) {
+pub(super) fn heads_fixture(name: &str, text: &str, mode: u32) -> (Scratch, PathBuf, Trust) {
     use std::os::unix::fs::PermissionsExt;
     let dir = Scratch::new(&format!("check-heads-{name}"));
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -2759,7 +2763,7 @@ fn a_udev_daemon_runs_where_its_control_socket_is_present() {
 }
 
 /// The subcommand on the command line `args` and a host of fixtures.
-fn outcome_on(args: &[&str], host: &Host) -> Outcome {
+pub(super) fn outcome_on(args: &[&str], host: &Host) -> Outcome {
     let args: Vec<OsString> = [SUBCOMMAND]
         .iter()
         .chain(args)
@@ -3745,7 +3749,7 @@ fn each_documented_head_file_checks_with_exit_0() {
 }
 
 /// Roots under which nothing is listed.
-fn nowhere() -> Roots {
+pub(super) fn nowhere() -> Roots {
     Roots {
         sys: PathBuf::from("/nonexistent/vtium/sys"),
         udev_data: PathBuf::from("/nonexistent/vtium/udev"),
