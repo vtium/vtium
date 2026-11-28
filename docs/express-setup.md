@@ -32,20 +32,19 @@ $ for p in vtium-terminfo vtium vtium-fonts; do git clone https://aur.archlinux.
 $ sudo pacman -S ttf-nerd-fonts-symbols-mono
 ```
 
-The `vtium` package brings Cullet Mono. `vtium-fonts` brings the font sets `monoid` and many more, with JetBrains Mono, Monoid and Noto Color Emoji from Arch's repositories. A font set, or frit, lists a font and the fonts that fill in the characters it lacks.
+The `vtium` package brings Cullet Mono. `vtium-fonts` brings the font sets `monoid` and many more, with JetBrains Mono, Monoid and Noto Color Emoji from Arch's repositories. A font set, or frit, lists a font and the fonts that fill in the characters it lacks. `vtium-fonts` also installs a list, `/usr/share/vtium/batch.d/vtium-fonts.conf`, that activates the fonts its sets name once their packages are installed.
 
 The install gives vtium each VT from 2 to 6 that no other program holds, and starts vtium nowhere yet. VT 1 stays SDDM's, and your desktop's VT stays the desktop's. [VTs that other programs hold](install.md#vts-that-other-programs-hold) gives the full rules.
 
-## Choose the fonts
+## Choose the font
 
-vtium renders only the active fonts, which `/etc/vtium/batch.conf` lists. These two commands activate JetBrains Mono, Monoid, the emoji and the icons, choose Cullet Mono, and install the result:
+vtium renders only the active fonts. vtium's own fonts are active from the start, and the list from `vtium-fonts` activates JetBrains Mono, Monoid, the emoji and the icons. So one command chooses Cullet Mono and installs the result:
 
 ```
-$ vtium config activate /usr/share/fonts/TTF/JetBrainsMono-*.ttf /usr/share/fonts/TTF/Monoid-*.ttf /usr/share/fonts/noto/NotoColorEmoji.ttf /usr/share/fonts/TTF/SymbolsNerdFontMono-Regular.ttf
 $ vtium config set font-name cullet-mono --install
 ```
 
-`vtium config` runs vtium-config, vtium's setup tool, which keeps your changes in a draft in your home directory. `--install` checks the draft, then asks sudo for your password once and writes `/etc/vtium/vtium.conf` and `/etc/vtium/batch.conf`. Every other setting keeps its default: vtium renders through the GPU, picks a font size to suit the display, and lets you switch fonts. [Configuration keys](config.md) describes every key.
+`vtium config` runs vtium-config, vtium's setup tool, which keeps your changes in a draft in your home directory. `--install` checks the draft, then asks sudo for your password once and writes `/etc/vtium/vtium.conf`. Every other setting keeps its default: vtium renders through the GPU, picks a font size to suit the display, and lets you switch fonts. [Configuration keys](config.md) describes every key.
 
 ## Start vtium and log in
 
@@ -69,7 +68,7 @@ $ vtium config use-frit cullet-mono
 
 Ctrl+= zooms in and Ctrl+- zooms out, also until you log out.
 
-To compare font sets side by side, run `vtium config tui`. Press `3` for the Looks tab, highlight a font set, and press `t`. The console shows that font set for 10 seconds. Press `k` to keep it until you quit the tool, or any other key to put the old font back.
+To compare font sets side by side, run `vtium config tui` in a session in vtium. It opens on the Flow tab. Press Alt+L for the Looks tab, highlight a font set, and press `t` for Try live. The console shows that font set for 10 seconds. Press `k` to keep it until you quit the tool, or any other key to put the old font back.
 
 To keep a font set for every login, set it as `font-name` and install the draft:
 
@@ -77,7 +76,9 @@ To keep a font set for every login, set it as `font-name` and install the draft:
 $ vtium config set font-name jetbrains-mono --install
 ```
 
-The next login on each VT uses the new font. Another set from the catalog, such as `fira-code`, needs its font files activated first. [Choosing a font with vtium config](fonts.md#choosing-a-font-with-vtium-config) gives the steps.
+The next login on each VT uses the new font. In the TUI, the Settings tab's `font-name` does the same, and Ctrl+S saves it after a review. [Change vtium's configuration](change-the-configuration.md) shows that and other changes step by step.
+
+Another set from the catalog, such as `fira-code`, needs its font's package first, here `ttf-fira-code`. The list from `vtium-fonts` names that package's files, so they are active once the package is installed.
 
 ## Restore the machine
 
