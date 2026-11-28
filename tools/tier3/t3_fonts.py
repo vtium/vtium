@@ -440,9 +440,11 @@ OUTLINE_CELL = re.compile(r"the frit (\S+) draws in its outline font's (\d+)x(\d
 LATE_OUTLINE_CELL = re.compile(r"the frit ([^\s']+)'s (\d+)x(\d+) cell at \d+ pixels came "
                                r"after the wait: it draws in it from the next frame")
 # Lines that say a set's cell is now known without naming the display's
-# cell. When a late answer moves the console to a new cell, vtium logs the
-# display line again after this line, and that display line names the cell
-# the console draws in. Until it comes, no line names that cell.
+# cell. vtium logs the display line after each of them, and that display
+# line names the cell the console draws in: after a late answer it does so
+# whether or not the cell moved, since a 16x32 strike that comes late at 40
+# pixels keeps the 16x40 cell the built-in font drew in. Until it comes, no
+# line names that cell.
 BITMAP_CELL = (
     re.compile(r"the font set (\S+) draws its \d+x\d+ strike at \d+ pixels"),
     re.compile(r"the frit (\S+) draws in its fonts' own \d+x\d+ cell"),
