@@ -24,7 +24,7 @@ vtium uses a color scheme only when its file passes the trust rule and the color
 - Neither the file nor a folder above it is a symbolic link.
 - The file sits on a filesystem that stays mounted, not on a removable disk, a network share or a FUSE filesystem.
 
-A color scheme is active while `/etc/vtium/batch.conf` lists its file's path, one path on each line. When that file does not exist, vtium uses the list of a fresh install, which holds every color scheme vtium installs. So the installed color schemes work from the first start, and your own work once you add them to the list. vtium reads the list again each time a session ends, so a color scheme you add takes effect at the next login. A file that fails the rule, or that the list leaves out, counts as missing, and `vtium check-config` says why. See [the trust rule issue](https://github.com/vtium/vtium/issues/438) for the work on the trust rule.
+A color scheme is active while `/etc/vtium/batch.conf` lists its file's path, one path on each line, or a list in `/usr/share/vtium/batch.d` or `/etc/vtium/batch.d` names it. When `batch.conf` does not exist, vtium uses the list of a fresh install, which holds every color scheme vtium installs. So the installed color schemes work from the first start, and your own work once you add them to the list. vtium-config adds a scheme you make to the list in the same change. [Active fonts](fonts.md#active-fonts) describes the lists. vtium reads the list again each time a session ends, so a color scheme you add takes effect at the next login. A file that fails the rule, or that the list leaves out, counts as missing, and `vtium check-config` says why. See [the trust rule issue](https://github.com/vtium/vtium/issues/438) for the work on the trust rule.
 
 A palette file holds at most 16 KiB, and a file that sets all 256 colors takes under 7 KiB.
 
@@ -47,7 +47,28 @@ Here a head that uses the look `evening` draws Catppuccin Mocha's colors, and th
 
 You can set a look's color scheme from the command line too: `vtium-config look set evening --palette catppuccin-mocha`.
 
-vtium-config's Looks tab lists the color schemes after the font sets: the built-in ones first, then the palette files. Under the list, the highlighted scheme shows its 16 colors and a line of text in its own colors. Enter opens the scheme's detail, with its file, whether it is active, its trust mark, the looks that use it, and its colors. Space activates or deactivates a palette file, a new scheme of your own that only the draft holds included, and asks first when a look uses it. Space does nothing on a built-in scheme, which is always active. An activation takes effect at the next login after you install the draft, and so does a deactivation. On a look's card, the color scheme line offers the scheme that vtium.conf sets first, then the built-in schemes, then the active palette files.
+## Make and manage color schemes in vtium-config
+
+vtium-config's Looks tab lists the color schemes after the font sets: the built-in ones first, then the palette files. Under the list, the highlighted scheme shows its 16 colors and a line of text in its own colors. Enter opens the scheme's detail, with its file, whether it is active, its trust mark, the looks that use it, and its colors.
+
+On a highlighted color scheme, these keys make and manage your own schemes:
+
+| Key | What it does |
+|---|---|
+| `n` | Makes a new scheme of your own. You type its name, and it starts from the colors of `legacy`. |
+| `c` | Copies the highlighted scheme, built in, shipped or your own, under a name you type. |
+| `e` | Opens the editor of a scheme of your own. On a built-in or shipped scheme, it first makes a copy, so a shipped file is never edited in place. |
+| `F2` | Renames a scheme of your own. Each `palette` line of vtium.conf that named the old name names the new one. |
+| `r` | Removes a scheme of your own, after one question that names the looks that use it. Their `palette` lines go back to vtium.conf's own scheme. |
+| Space | Activates or deactivates a palette file, and asks first when a look uses it. It does nothing on a built-in scheme, which is always active. |
+
+The editor is planned. For now, `e` opens a screen marked planned, which shows the scheme's 16 colors, foreground, background, cursor and selection, each with its swatch. New, Copy, Rename and Remove work now.
+
+Each of these keys makes one change to the configuration, which Ctrl+Z undoes. A scheme you make is written to `/etc/vtium/palettes/NAME.palette` when you save with Ctrl+S, and its path is added to `/etc/vtium/batch.conf`. The save checks the file with vtium's own palette reader first. A new, renamed or removed scheme reaches a VT when vtium next starts there, as the section below says. An activation or a deactivation alone takes effect at the next login after you save. On a look's card, the color scheme line offers the scheme that vtium.conf sets first, then the built-in schemes, then the active palette files.
+
+The files stay the source of truth, so you can make the same change by hand. Write the palette file as root, add its path to `batch.conf`, and set the `palette` line. Then run `vtium check-config`, which reads vtium.conf with the palette files and names a scheme that is missing, not active or has an error. [Change the configuration](change-the-configuration.md) shows both ways for each change.
+
+## When vtium reads a color scheme
 
 vtium reads vtium.conf and the palette files when it starts. So a change to vtium.conf or to a palette file reaches a VT when vtium next starts there, as [The file](configure.md#the-file) describes.
 
@@ -137,4 +158,4 @@ vtium installs these color schemes in `/usr/share/vtium/palettes`. Each comes fr
 
 Ink holds only black, red and white, so a panel that shows those three inks displays every one of its colors. Red, yellow and magenta print in red ink, and the other colors in black, so text a program colors stays readable on white. Colors 7 and 15 are the white of the paper, so text in those colors shows only on a colored background.
 
-Nord and Solarized are built-in palettes, so they need no file. To use a color scheme vtium does not install, copy its Ghostty theme file to `/etc/vtium/palettes/NAME.palette` as root, and add that path to `/etc/vtium/batch.conf`.
+Nord and Solarized are built-in palettes, so they need no file. To use a color scheme vtium does not install, copy its Ghostty theme file to `/etc/vtium/palettes/NAME.palette` as root, and add that path to `/etc/vtium/batch.conf`. In vtium-config, Space on the scheme in the Looks tab activates it.
