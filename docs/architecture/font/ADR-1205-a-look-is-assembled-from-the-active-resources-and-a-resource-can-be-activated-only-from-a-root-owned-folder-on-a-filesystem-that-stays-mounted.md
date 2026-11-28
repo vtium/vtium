@@ -228,6 +228,8 @@ related:
 
 > Edited 2026-11-27: the maintainer asked vtium-config to show and activate the fonts a configuration uses but has not activated (`considered`). D4 gained [fonts a configuration uses but has not activated](#fonts-a-configuration-uses-but-has-not-activated), and the Summary its last sentence.
 
+> Edited 2026-11-28: the maintainer decided that the Fonts tab lists the fonts as a tree, and that Activate and Deactivate act on a family or a single style, never on a whole class, while the batch and its rules stay as they are. D2 gained [how the Fonts tab shows activation](#how-the-fonts-tab-shows-activation).
+
 ## Context
 
 vtium-config has grown its font and look tools one view at a time. A look is a `[look NAME]` section of vtium.conf that names a font set, a size and a vtlook (ADR-1403 D1, ADR-1304 D4). The Looks tab of ADR-1201 D3 took in the Fonts view on 2026-11-16. The Flow view of ADR-1403 D7 makes a look on its own whenever a path's font set or size changes. A person names a font by its family in a frit, or by a path, and `font-paths` adds folders to search (ADR-1200 D25). A user's own font folder can be added there, and the font helper's sandbox leaves reads open, because a frit may name a font anywhere.
@@ -278,6 +280,14 @@ A glassmaker's cullet is broken glass that goes back into the furnace with the r
 The batch of this record is not the batch of ADR-1200 D18, which is a group of 1,024 code points that the font helper fills at once. A record that means D18's batch says "a batch of code points".
 
 The maintainer chose the words on screen on 2026-11-18. A chosen font or effect is active, on screen and in `vtium check-config`'s messages, and the actions are Activate and Deactivate. Font managers such as Adobe Fonts, Extensis Suitcase and FontBase use the same words for the same toggle. The maintainer dislikes "tag", which ADR-1403 once used for picking items with Space in the Flow view and has retired.
+
+#### How the Fonts tab shows activation
+
+The Fonts tab lists the fonts found as a tree of four levels. The first level is bitmap or outline. The second is the class: monospace, sans serif, serif, or symbols and glyphs for an outline font, and the kind of file for a bitmap font, such as a console font. The third is the family, such as Noto Sans Mono or Terminus, and the fourth holds the family's styles, such as Regular, Bold, Italic and Bold Italic, each a file.
+
+Activate and Deactivate act on a family or on a single style. Activating a family activates every file of it that passes the trust rule (D4), so a font set draws the family's own Bold and Italic instead of synthesizing them. Bitmap, outline and a class are there for browsing, and the tab never activates them whole, so the batch never takes in every font of a kind. Each style reads active or not active in the words every screen uses. A family shows its styles, and whether all, some or none of its files are active.
+
+The batch, the trust rule, the package lists, the `-PATH` lines and Activate missing (D4) stay as they are. Activating a family writes the batch changes that activating each of its trusted files writes, as one change that Undo takes back.
 
 ### D3: vtium-config finds the fonts and the effects
 
