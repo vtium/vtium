@@ -5,7 +5,7 @@ the status line	docs/architecture/platform/ADR-1405-vtium-config-opens-each-deep
 the Looks tab underneath, copied from its provisional snapshot at 80×25	docs/architecture/platform/ADR-1405-vtium-config-opens-each-deeper-screen-as-a-window-centered-over-the-screen-below-and-esc-closes-the-top-window.md	The tab underneath is the provisional snapshot of the Looks tab as it reads today
 the terminal of 80×25, the smallest the TUI draws its tabs in	crates/vtium-config-tui/src/app/mod.rs	MIN_SIZE
 the look's card and its lines	crates/vtium-config-tab-looks/src/card.rs	Line
-the font set list, the shared list of choices	crates/vtium-config-widgets/src/listbox.rs	ListBox
+the font set list, the shared list of choices	crates/vtium-config-widgets/src/list_box/mod.rs	ListBox
 each window centered over the work area	docs/architecture/platform/ADR-1405-vtium-config-opens-each-deeper-screen-as-a-window-centered-over-the-screen-below-and-esc-closes-the-top-window.md	Each window is centered over the work area
 the card leaves a margin of the Looks tab around it	docs/architecture/platform/ADR-1405-vtium-config-opens-each-deeper-screen-as-a-window-centered-over-the-screen-below-and-esc-closes-the-top-window.md	with a margin of two columns and one row of the screen below on each side
 only the top window draws a highlight in reverse video	docs/architecture/platform/ADR-1405-vtium-config-opens-each-deeper-screen-as-a-window-centered-over-the-screen-below-and-esc-closes-the-top-window.md	Only the top window draws its highlighted line in reverse video.
