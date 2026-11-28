@@ -4058,7 +4058,8 @@ fn a_build_without_filters_warns_of_each_vtlook_named() {
             &[Path::new("/nonexistent")],
             &font::trust(),
             &palette_gate(Path::new("/nonexistent"))
-        ),
+        )
+        .0,
         [
             "/etc/vtium/vtium.conf:1: This build of vtium has no frame filters, so the heads whose look names no vtlook of its own draw the built-in vtlook instead of vtlook crt.",
             "/etc/vtium/vtium.conf:3: This build of vtium has no frame filters, so the heads that use look warm draw the built-in vtlook instead of vtlook amber.",
@@ -4073,6 +4074,7 @@ fn a_build_without_filters_warns_of_each_vtlook_named() {
             &font::trust(),
             &palette_gate(Path::new("/nonexistent"))
         )
+        .0
         .is_empty()
     );
 }
@@ -4103,7 +4105,7 @@ fn check_config_lists_every_error_of_each_vtlook_once() {
     ];
     let top = Some(("gone", "argument 2".to_owned()));
     assert_eq!(
-        vtlook_findings(top, conf, &looks, &[&dir], &trust, &palette_gate(&dir)),
+        vtlook_findings(top, conf, &looks, &[&dir], &trust, &palette_gate(&dir)).0,
         [
             format!(
                 "{}: reading: There is no file gone.vtlook in {}.",
@@ -4130,6 +4132,7 @@ fn check_config_lists_every_error_of_each_vtlook_once() {
             &trust,
             &palette_gate(&dir)
         )
+        .0
         .is_empty()
     );
     // past the bound, the rest of a vtlook's errors are counted
@@ -4141,7 +4144,8 @@ fn check_config_lists_every_error_of_each_vtlook_once() {
         &[&dir],
         &trust,
         &palette_gate(&dir),
-    );
+    )
+    .0;
     assert_eq!(said.len(), vtium_settings::ERRORS_MAX + 2, "{said:#?}");
     assert_eq!(
         said.get(vtium_settings::ERRORS_MAX).map(String::as_str),
@@ -4157,12 +4161,73 @@ fn check_config_lists_every_error_of_each_vtlook_once() {
             &[&dir],
             &trust,
             &palette_gate(&dir)
-        ),
+        )
+        .0,
         [format!(
             "{}: reading: vtium never reads a file named default.vtlook, because default is the name of the built-in vtlook. Give the file another name.",
             dir.join("default.vtlook").display()
         )]
     );
+}
+
+// A vtlook that names a planned filter reads, so check-config counts
+// nothing against the file and notes each planned filter at its line. A
+// planned filter's value out of range is still an error of the vtlook.
+//
+// References:
+// - ADR-1304 D3, its note of 2026-11-28: a planned filter reads and does nothing yet.
+#[cfg(feature = "filters")]
+#[test]
+fn check_config_notes_each_planned_filter_a_vtlook_names() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Scratch::new("check-vtlook-planned");
+    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755));
+    let trust = Trust::owner(rustix::process::geteuid().as_raw()).below(&dir);
+    let write = |name: &str, text: &str| {
+        let file = dir.join(format!("{name}.vtlook"));
+        let _ = std::fs::write(&file, text);
+        let _ = std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644));
+        file.display().to_string()
+    };
+    let crt = write(
+        "crt",
+        "version = 1\n[spatial scanlines]\n[color tint]\n[spatial crt]\npitch-y = 2\n",
+    );
+    let conf = Path::new("/etc/vtium/vtium.conf");
+    let looks = [("warm".to_owned(), "crt".to_owned(), 3)];
+    let (counted, notes) =
+        vtlook_findings(None, conf, &looks, &[&dir], &trust, &palette_gate(&dir));
+    assert_eq!(counted, Vec::<String>::new());
+    assert_eq!(
+        notes,
+        [
+            format!(
+                "{crt}:2: The spatial filter scanlines is planned: vtium reads it and does nothing with it yet."
+            ),
+            format!(
+                "{crt}:4: The spatial filter crt is planned: vtium reads it and does nothing with it yet."
+            ),
+        ]
+    );
+    let wide = write("wide", "version = 1\n[spatial crt]\npitch-y = 9\n");
+    let (counted, notes) = vtlook_findings(
+        None,
+        conf,
+        &[("wide".to_owned(), "wide".to_owned(), 5)],
+        &[&dir],
+        &trust,
+        &palette_gate(&dir),
+    );
+    assert_eq!(
+        counted,
+        [
+            format!(
+                "{wide}:3: spatial filter 1 of 1, crt: checking: pitch-y = 9, needs an integer from 1 to 8"
+            ),
+            "/etc/vtium/vtium.conf:5: The vtlook wide has errors, so the heads that use look wide draw the built-in vtlook instead.".to_owned(),
+        ]
+    );
+    assert!(notes.is_empty());
 }
 
 // check-config reads a vtlook from the administrator's folder and then
@@ -4194,12 +4259,12 @@ fn check_config_reads_a_preset_and_names_the_administrator_s_copy() {
     let looks = [("warm".to_owned(), "amber".to_owned(), 3)];
     let folders = [etc.as_path(), share.as_path()];
     assert_eq!(
-        vtlook_findings(None, conf, &looks, &folders, &trust, &palette_gate(&etc)),
+        vtlook_findings(None, conf, &looks, &folders, &trust, &palette_gate(&etc)).0,
         Vec::<String>::new()
     );
     let copy = write(&etc, "version = 1\n[color sepia]\n");
     assert_eq!(
-        vtlook_findings(None, conf, &looks, &folders, &trust, &palette_gate(&etc)),
+        vtlook_findings(None, conf, &looks, &folders, &trust, &palette_gate(&etc)).0,
         [
             format!(
                 "{copy}:2: color filter 1 of 1, sepia: checking: found sepia, needs gamma, contrast, tint, color-blind or cube"
@@ -4256,7 +4321,7 @@ fn check_config_names_each_cube_file_a_start_refuses() {
         )
     };
     assert_eq!(
-        vtlook_findings(None, conf, &looks, &[&dir], &trust, &gate),
+        vtlook_findings(None, conf, &looks, &[&dir], &trust, &gate).0,
         [
             format!(
                 "{loose}: color filter 1 of 1, cube: reading: vtium treats the file as missing, because other users can change \"{loose}\" (mode 664). Run `chmod go-w {loose}` so that only its owner can change it."

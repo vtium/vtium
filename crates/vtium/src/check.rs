@@ -315,7 +315,7 @@ fn outcome_with(
         .zip(loaded.config.origin(&keys::VTLOOK))
         .filter(|(_, origin)| !(heads.refused && matches!(origin, Origin::File { .. })))
         .map(|(name, origin)| (name, origin.to_string()));
-    let vtlooks = vtlook_findings(
+    let (vtlooks, vtlook_notes) = vtlook_findings(
         top_vtlook,
         path,
         &heads.vtlooks,
@@ -368,6 +368,7 @@ fn outcome_with(
             .chain(needs.notes)
             .chain(heads.notes)
             .chain(scheme_notes)
+            .chain(vtlook_notes)
             .collect(),
         status,
     }
