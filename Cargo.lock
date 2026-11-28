@@ -1737,6 +1737,7 @@ dependencies = [
  "ratatui-widgets",
  "rustix",
  "vtium-config-core",
+ "vtium-config-macro",
  "vtium-config-tab-effects",
  "vtium-config-tab-flow",
  "vtium-config-tab-fonts",
