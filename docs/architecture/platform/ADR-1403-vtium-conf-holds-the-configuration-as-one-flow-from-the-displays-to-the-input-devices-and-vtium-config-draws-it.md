@@ -1323,12 +1323,14 @@ The research behind D11 found the preview on the same key as the apply in aptitu
 - the lines of the document's vtium.conf that differ from the installed file, as a diff with a few lines of context, or the whole file after `w`;
 - the font sets and active fonts the save changes, or `fonts unchanged`;
 - the problems the check reports, one line each, and whether saving still works with them;
-- where the change takes effect: each terminal uses it at its next login;
-- that sudo asks for the password once.
+- when each part of the change takes effect, one line each: vtium reads vtium.conf, font sets and color schemes when it starts, and after a save of the system's file vtium-config offers to restart vtium where it runs; what the save activates or deactivates takes effect at the next login; a save to another folder that `--configdir` names restarts nothing;
+- that sudo asks for the password once, where vtium-config runs as a user other than root and saves the system's file.
+
+> Edited 2026-11-28: Save's review says when each part of the change takes effect, and names sudo only where sudo runs. These two bullets read: "where the change takes effect: each terminal uses it at its next login;" and "that sudo asks for the password once." A change to vtium.conf, a font set or a color scheme takes effect when vtium starts again, not at the next login, and as root vtium-config writes the files itself with no sudo. The figure's description and its last line changed with them; the line read "Each terminal uses the change at its next login. sudo asks for your password once."
 
 Ctrl+S again, Enter, or a click on Save saves, through the same steps as `vtium config install`: the check, the install bundle built from the draft and its base, and `sudo vtium-config apply DIR` (ADR-1201 D5). Esc cancels and changes nothing. When the check refuses the document, Save on the review screen is greyed out with the reason, and the problems list says what to fix. When the only problem is a missing complete route (D3), the second Ctrl+S asks the question of D7 before it saves, and the install bundle records the answer as it does today. After a save, the document and the installed file are the same, the top row's ● goes, and History holds the file the save replaced.
 
-The figure shows the review screen on the Looks tab, for the look My-Look changed from 10 pt to 11 pt, as in the mock-up the maintainer approved. The title row reads `Save to /etc/vtium/vtium.conf`, and at its right `1 change · fonts unchanged`. Below it, five lines of the file: `[look My-Look]` and `palette = vga` as context, `font-size = 10` removed in red, `font-size = 11` added in green, and `font-name = cullet-mono` as context. Then an amber line, 3 problems the check reports (saving still works), and the three problems, each on a grey line of its own. The last line says that each terminal uses the change at its next login and that sudo asks for the password once. The action bar reads Ctrl+S Save, w Whole file and Esc Cancel.
+The figure shows the review screen on the Looks tab, for the look My-Look changed from 10 pt to 11 pt, as in the mock-up the maintainer approved. The title row reads `Save to /etc/vtium/vtium.conf`, and at its right `1 change · fonts unchanged`. Below it, five lines of the file: `[look My-Look]` and `palette = vga` as context, `font-size = 10` removed in red, `font-size = 11` added in green, and `font-name = cullet-mono` as context. Then an amber line, 3 problems the check reports (saving still works), and the three problems, each on a grey line of its own. The last lines say that vtium reads vtium.conf when it starts, that vtium-config offers to restart vtium after saving, and that sudo asks for the password once. The action bar reads Ctrl+S Save, w Whole file and Esc Cancel.
 
 ```text
  File ▾  Actions ▾ │ Fonts  Effects  Looks  Flow  Settings  Help        ● 35 not saved · 3 problems
@@ -1346,9 +1348,9 @@ The figure shows the review screen on the Looks tab, for the look My-Look change
    · Noto Color Emoji is installed but not active
    · 1 keyboard and 2 pointers are in no path
 
- Each terminal uses the change at its next login. sudo asks for your password once.
-
-
+ vtium reads vtium.conf when it starts.
+ After saving, vtium-config offers to restart vtium where it runs.
+ sudo asks for your password once.
 
 
 
