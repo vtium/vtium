@@ -35,7 +35,7 @@ A vtlook (a file of frame filters) chooses the effects for a head. It is a file,
 - `color-blind` shows the screen as a viewer with a color vision deficiency sees it, or corrects the colors for that viewer.
 - `cube` maps each color through a color map, a `.cube` file that a color grading or calibration tool saves.
 
-vtium applies the filters in the order of their sections, so a vtlook can grade the colors warm and then tint them amber. A vtlook can also hold a `[requires]` section, which names the displays it suits, such as those of 24-bit color. A display that does not meet the requirements draws without the effect, and the head's other displays keep it. Spatial filters, which read the pixels around each pixel, such as scanlines, are not built yet. See [the frame filters issue](https://github.com/vtium/vtium/issues/219).
+vtium applies the filters in the order of their sections, so a vtlook can grade the colors warm and then tint them amber. A vtlook can also hold a `[requires]` section, which names the displays it suits, such as those of 24-bit color. A display that does not meet the requirements draws without the effect, and the head's other displays keep it. Spatial filters, which read the pixels around each pixel, such as scanlines, are not built yet. A vtlook can already name one, and vtium reads it and does nothing with it until the filter is built. See [Planned spatial filters](../looks.md#planned-spatial-filters), and [the frame filters issue](https://github.com/vtium/vtium/issues/219) for the filters as they arrive.
 
 [Vtlook files](../looks.md) gives the syntax, each filter's parameters, the requirements and the errors.
 
