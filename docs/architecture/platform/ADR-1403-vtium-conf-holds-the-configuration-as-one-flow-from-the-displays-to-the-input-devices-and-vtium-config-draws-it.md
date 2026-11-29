@@ -2360,6 +2360,7 @@ A line that holds one of several choices opens a list box under itself, inside t
 - a setting with a fixed set of values (`settings.section.list`);
 - a role in the form for a new font set (`looks.new-frit.list`);
 - a color of the color scheme editor (`looks.scheme-edit.list`; added 2026-11-28, with the editor).
+- the font set and then the role of the Fonts tab's Add to a font set (`fonts.add-to-set`; added 2026-11-29, with the question).
 
 The list box replaces the separate list screens these lines open today, which the screen map shows as screens of their own.
 
@@ -2710,7 +2711,7 @@ The interface tree's new `search` column, for the nodes that offer the search. E
 | `looks`, `looks-resources` | name |
 | `settings`, `settings.section` | key, description |
 | `help` | topic |
-| `flow.card.list`, `looks.look.list`, `settings.section.list`, `looks.new-frit.list`, `looks.scheme-edit.list` (added 2026-11-28, with the color scheme editor) | choice, offered only while the line has more choices than the list box shows at once |
+| `flow.card.list`, `looks.look.list`, `settings.section.list`, `looks.new-frit.list`, `looks.scheme-edit.list` (added 2026-11-28, with the color scheme editor), `fonts.add-to-set` (added 2026-11-29, with Add to a font set) | choice, offered only while the line has more choices than the list box shows at once |
 
 > Edited 2026-11-27, after the mock-up catalog was accepted: the maintainer decided that a screen offers the search only where its node declares it (`considered`). The `search` column's table and the rows `question.view.flow` and `question.layer.menu` were added. `question.layer` read: "Opens the search row on the list open here, such as a card's list of choices or a section's keys. Where what is open shows no list, does nothing." This paragraph said that a level gained `question.layer` "where it shows a list". The delete question of `d.layer.manage` is `any.question.confirm`, whose `node` text gains "deleting a configuration".
 
