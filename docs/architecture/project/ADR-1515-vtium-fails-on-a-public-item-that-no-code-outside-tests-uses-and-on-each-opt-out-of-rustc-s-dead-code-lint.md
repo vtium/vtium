@@ -104,6 +104,8 @@ A library crate is a package of the workspace with a `src/lib.rs`. Its items are
 2. **The deletion.** A card of its own, or one for each crate, deletes each unused item and moves each test hook under `#[cfg(test)]` or a test feature. It ends each opt-out of the lint that it can, and lists what stays in the exemption table with its reason.
 3. **The gate.** Once `make unused` passes on the tree, it joins AGENTS.md's gate line after `make strings-check`, and `make gates` runs it. A change to any crate reaches it in a narrow run, because the check reads every crate.
 
+> Note 2026-11-29: the deletion landed on integration at 5f7b1493d, and `make unused` passes there. One row of the exemption table, `measure_by`, stays until a card in flight removes the item it covers. The check then joined AGENTS.md's gate line after `make strings-check`, and `make gates` runs it in that place.
+
 ### D6: the tool
 
 The tool is a package of its own under `tools/unused/`, vtium-unused, a member of the workspace. It depends on one crate, the words check's vtium-strings, and reuses its lexer and its source tree. The tree gives the module each file is, the package it belongs to, the manifests' dependencies, the `use` declarations and the code that tests cover. It has no other dependency. It reads the source without building any crate, so the whole check takes about half a second. It is a package of its own rather than a second command of vtium-strings, because the two checks hold different rules and fail for different reasons, and each keeps its own tests and its own table.
