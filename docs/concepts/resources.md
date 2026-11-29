@@ -90,7 +90,7 @@ So a resource you activate or deactivate takes effect at the next login, with no
 
 You can edit `batch.conf` by hand as root, and `vtium check-config` then reports each path it cannot use. vtium-config is the way these pages show. It keeps the change in your draft beside vtium.conf, and Save installs both together with one sudo. The commands are `vtium config activate`, `vtium config deactivate` and `vtium config active`. In `vtium config tui`, Space activates or deactivates the highlighted resource:
 
-- On the Fonts tab, Space acts on a whole font family or on one style of it. `[A] Activate needed fonts`, followed by its count, activates the fonts that the configuration uses and has not activated. It skips a font that a `-` line turns off on purpose.
+- On the Fonts tab, Space acts on a whole font family or on one style of it. `[A] Activate needed`, followed by its count, activates the fonts that the configuration uses and has not activated. It skips a font that a `-` line turns off on purpose.
 - On the Effects tab, Space acts on a color map or a shader.
 - On the Looks tab, Space acts on a color scheme or a pointer theme. A color scheme you make there with New or Copy is activated in the same change.
 

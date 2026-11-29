@@ -5,7 +5,7 @@ the Fonts tab's tree: bitmap or outline, then the class, the family and its styl
 the tree's layout is built when the scan changes, never on a key	crates/vtium-config-tab-fonts/src/tree.rs	Layout
 Space on a family activates every trusted file of it, as one change	crates/vtium-config-tab-fonts/src/act.rs	family
 Space on a style activates its one file	crates/vtium-config-tab-fonts/src/act.rs	one
-[A] Activate needed fonts: the Fonts tab's key	crates/vtium-config-tab-fonts/src/act.rs	activate_missing
+[A] Activate needed: the Fonts tab's key	crates/vtium-config-tab-fonts/src/act.rs	activate_missing
 Activate needed fonts: the fonts the configuration uses that are installed and trusted but not active, as one change	crates/vtium-config-core/src/fontuse/activate.rs	activate
 Activate needed fonts leaves a font turned off on purpose off	crates/vtium-config-core/src/fontuse/activate.rs	Activated::turned_off
 the Looks tab: [n] New font set	crates/vtium-config-tab-looks/src/forms/new_frit.rs	NewFrit

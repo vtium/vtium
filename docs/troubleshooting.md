@@ -88,7 +88,7 @@ Check these in turn:
 
     A font in your home folder cannot be activated, because root does not own it. Install it as a system font first, as [Choosing what vtium may use](install.md#choosing-what-vtium-may-use) shows.
 
-    In vtium-config, Alt+P opens the Problems screen, and `[f] Fix` on the problem for such a font activates the fonts the configuration uses. On the Fonts tab, `[A] Activate needed fonts` does the same. It activates each font that the configuration uses and that is installed and trusted, and it leaves a font turned off on purpose off. Each is one change, which Ctrl+Z undoes and Ctrl+S saves to `batch.conf`.
+    In vtium-config, Alt+P opens the Problems screen, and `[f] Fix` on the problem for such a font activates the fonts the configuration uses. On the Fonts tab, `[A] Activate needed` does the same. It activates each font that the configuration uses and that is installed and trusted, and it leaves a font turned off on purpose off. Each is one change, which Ctrl+Z undoes and Ctrl+S saves to `batch.conf`.
 4. Log out of the VT and log in again. vtium reads the list again before the next login, so the font renders from then on, with no restart of vtium.
 
 If the font still does not render, read the log of that VT's vtium:

@@ -34,7 +34,7 @@
 <text x="44" y="408" font-size="12" xml:space="preserve" fill="#3e4c59">"Fonts  1 font the configuration uses is not</text>
 <text x="44" y="424" font-size="12" fill="#3e4c59">active". Noto Color Emoji waits to be activated.</text>
 <rect x="32" y="458" width="416" height="112" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
-<text x="44" y="478" font-size="13" fill="#2f6fb0">[Alt+N] Fonts, then [A] Activate needed fonts (1)</text>
+<text x="44" y="478" font-size="13" fill="#2f6fb0">[Alt+N] Fonts, then [A] Activate needed (1)</text>
 <text x="44" y="494" font-size="12" fill="#3e4c59">"Activated 1 font the configuration uses.</text>
 <text x="44" y="510" font-size="12" fill="#3e4c59">[Ctrl+Z] undoes it."</text>
 <text x="44" y="526" font-size="12" fill="#1f2933">No problem is left. Symbols Nerd Font Mono, which</text>
