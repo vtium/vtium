@@ -123,6 +123,10 @@ vtium-settings = { workspace = true, features = ["test-hooks"] }
 # The stand-in GL, the glyphs a test puts in at a wider reach bound, the
 # cache's bytes and the notice's default colors, which the tests use.
 vtium-render = { workspace = true, features = ["test-hooks"] }
+# A stand-in display's lease on a token, the events a keymap gives for
+# keys and its compose table, the GPU context's pending fences and a fake
+# VT on a logind seat, which the tests use.
+vtium-platform = { workspace = true, features = ["test-hooks"] }
 # The window size and the name of a kept pty, which the tests of the
 # sessions that survive a restart read (ADR-1401 D13); vtium-platform
 # already builds the same version with these features.

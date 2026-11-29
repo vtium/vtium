@@ -2,3 +2,5 @@
 # tests names them: one row each, tab-separated, with the reason it stays.
 # docs/contributing/unused.md says when an item belongs here.
 path	name	reason
+crates/vtium-platform/src/gpu/gbm.rs	Gbm::allocate	No display allocates GPU buffers yet (ADR-1303 D8), so only a test calls it. The GPU path loads libgbm's buffer calls at start, and only this and Bo::export read them: under cfg(test) those calls go unread outside tests, and dropping them changes which libgbm the GPU path starts on.
+crates/vtium-platform/src/gpu/gbm.rs	Bo::export	As Gbm::allocate: the dma-buf of a GPU buffer that no display allocates yet, kept with the libgbm calls the GPU path loads at start.

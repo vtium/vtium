@@ -120,17 +120,11 @@ pub(crate) enum Opening<D> {
     Open(D),
     /// The device is not ready yet. [`Input`] keeps it and tries it again
     /// from the loop's timer after [`Open::retry_every`].
-    #[cfg_attr(
-        not(feature = "libseat"),
-        expect(dead_code, reason = "only the seat manager answers it")
-    )]
+    #[cfg(feature = "libseat")]
     Retry,
     /// The device is refused until the seat is vtium's again. [`Input`]
     /// keeps it and tries it again at its next wake-up.
-    #[cfg_attr(
-        not(any(feature = "libseat", feature = "split")),
-        expect(dead_code, reason = "only the seat manager and the broker answer it")
-    )]
+    #[cfg(any(feature = "libseat", feature = "split"))]
     Wake,
 }
 
@@ -564,12 +558,14 @@ impl<O: Open + 'static> Input<O> {
         };
         let mut dev = match opened {
             Ok(Opening::Open(dev)) => dev,
+            #[cfg(feature = "libseat")]
             Ok(Opening::Retry) => {
                 log::debug!(target: "input", "{} is not ready, trying again", device.node.display());
                 device.waiting = Some(Waiting::Timer);
                 self.arm_retry();
                 return true;
             }
+            #[cfg(any(feature = "libseat", feature = "split"))]
             Ok(Opening::Wake) => {
                 log::debug!(target: "input", "{} waits for the seat", device.node.display());
                 device.waiting = Some(Waiting::Wake);
@@ -920,13 +916,7 @@ impl<O: Open + 'static> Input<O> {
     /// or vtium's broker, in place of the opener (ADR-1400's L2 layer). A
     /// device open already is closed through the opener and opened again
     /// through the seat while the input is awake.
-    #[cfg_attr(
-        not(any(feature = "libseat", feature = "split")),
-        expect(
-            dead_code,
-            reason = "only a build with libseat or the split opens through another process"
-        )
-    )]
+    #[cfg(any(feature = "libseat", feature = "split"))]
     pub(crate) fn open_with(&mut self, seat: impl Open<Device = O::Device> + 'static) {
         let open: Vec<DeviceId> = self
             .devices

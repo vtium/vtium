@@ -25,7 +25,7 @@ use std::time::Duration;
 
 pub use calloop::signals::Signal;
 use calloop::signals::Signals;
-use calloop::{Dispatcher, EventSource, InsertError, LoopHandle, LoopSignal, RegistrationToken};
+use calloop::{Dispatcher, EventSource, InsertError, LoopHandle, RegistrationToken};
 
 thread_local! {
     /// The dispatches of a [`Loop`] running on this thread, and the
@@ -116,7 +116,8 @@ impl<D: 'static> Loop<D> {
     }
 
     /// Stops [`Loop::run`] from any thread or callback.
-    pub fn stopper(&self) -> LoopSignal {
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn stopper(&self) -> calloop::LoopSignal {
         self.inner.get_signal()
     }
 
@@ -140,8 +141,8 @@ impl<D: 'static> Loop<D> {
         Ok(self.inner.dispatch(timeout, data)?)
     }
 
-    /// Handles events until [`Loop::stopper`] stops it, calling `each_turn`
-    /// after each turn.
+    /// Handles events until the loop is stopped, calling `each_turn` after
+    /// each turn.
     pub fn run(&mut self, data: &mut D, mut each_turn: impl FnMut(&mut D)) -> io::Result<()> {
         // Each turn's dispatch is marked as running, and `each_turn` runs
         // outside the mark, as code between two calls of `dispatch` does.
