@@ -1772,6 +1772,7 @@ dependencies = [
  "vtium-font-helper",
  "vtium-platform",
  "vtium-render",
+ "vtium-script-samples",
  "vtium-settings",
  "vtium-term",
 ]
@@ -1815,6 +1816,7 @@ dependencies = [
  "vtium-config-widgets",
  "vtium-font",
  "vtium-font-helper",
+ "vtium-script-samples",
  "vtium-settings",
 ]
 
