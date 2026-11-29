@@ -626,10 +626,14 @@ considered:
     via: the steering session's list of decision 149 (C29), 2026-11-28, on whether the Flow view keeps the draft's letters r, n, v and o
   - operator: aaronsb
     said: "we should probably have a 'save anyway' override too … people don't like to be told they can't save their work. maybe they just need to come back later, etc. … the worst that happens is vitum cant process the config file and it sits at defaults. it's to the peril of the user to save anyway"
-    via: "the maintainer in conversation with the steering session, 2026-11-28, trying install #4 on padnoir (decision 157): Save anyway for every problem the check reports, and the review saying that the draft keeps every change"
+    via: "the maintainer in conversation with the steering session, 2026-11-28, trying the fourth test install on padnoir (decision 157): Save anyway for every problem the check reports, and the review saying that the draft keeps every change"
   - operator: aaronsb
     said: "also 'n problem' 'it stops Save' is also correct, but could be worded better. 'config file would be invalid' seems like it could be worded better."
-    via: "the maintainer in conversation with the steering session, 2026-11-28, trying install #4 on padnoir (decision 156): the words about problems on Save's review say what to do"
+    via: "the maintainer in conversation with the steering session, 2026-11-28, trying the fourth test install on padnoir (decision 156): the words about problems on Save's review say what to do"
+  - operator: aaronsb
+    said: "the other thing is when saving the configuration (control-s) with the offer to restart all the vt channels, it dumps to a screen that shows the application log lines and feels like it's outside of vtium-config. we should ensure that we have an actual screen for that save confirmation and vt reset action. otherwise I'm seeing log lines from the application itself"
+    via: the maintainer, in conversation with the steering session, 2026-11-28, trying the fifth test install on padnoir (decision 164)
+    covers: []
 status: accepted
 date: 2026-11-04
 deciders:
@@ -1377,6 +1381,8 @@ The figure shows the review screen on the Looks tab, for the look My-Look change
 
 On screen, the title is bold, the problems' heading amber, and the top row's letters bold and underlined as in D11's figure of the frame.
 
+> Note 2026-11-28, Save's last screen: the maintainer decided on the test laptop that Save's install and restart are screens of vtium-config (`considered`), after a save dropped to the shell, printed `apply`'s log lines there and asked there whether to restart. For the system's file, Save first reads `vtium console status` as the person, changing nothing, and asks on a screen before sudo whether to restart vtium. A yes starts vtium on each VT it enables for the heads and restarts it where it runs; a no leaves the new file for the next start on each VT; Esc goes back to the review. The install bundle's `MANIFEST` records the answer as `after enable` or `after restart`, as it records Save anyway's yes, and `apply` enables, starts and restarts vtium itself as root once it has written the files, with ADR-1201 D5's commands and words, so sudo asks once. The TUI runs the step with its screen up and sudo as `sudo -n`, and steps aside only where sudo needs the password, for the prompt alone; it never reads the password. What the step prints is captured and never reaches the terminal. Save's last screen says what happened in vtium-config's words: where vtium now runs with the file, that it was not restarted, or what failed and what to do, with `[o]` for the whole output, and Enter leaves the done line on the tab. Run as root, the TUI asks the same question and never steps aside. `vtium config install` keeps its question at the terminal after the install. The tree gains `any.save.restart` and `any.save.done`, and the key table their rows.
+
 #### When the installed file changed on disk
 
 > Note 2026-11-27: this subsection was added on this date with D11. It changes the bullet on `install` above, which refuses a draft made before the installed file changed, and the bullet **Editing by hand stays possible**, which says that Install refuses such a draft until the person reverts or merges by hand. In the TUI, the refusal gives way to the choices below. `vtium config install` keeps refusing such a draft, with its message, and the command line gains the choices' own forms (below).
@@ -1855,7 +1861,7 @@ Every screen of the TUI has three regions, as the maintainer asked: "the menu ba
 - **The viewer** fills the rows between a rule under the top row and a rule over the bottom row, and each tab divides it as it needs. A message, such as what the last action did, takes the viewer's last row, one line long.
 - **The bottom row is the action bar** (below).
 
-> Edited 2026-11-28, in the evening: the maintainer decided, after trying install #4 on padnoir, that Problems is a screen reached from the menu, that a problem's text is shown whole and says what to do, and that a missing font names its package (`considered`). The bullet read: "A click on the problems count, or Alt+P, opens the Problems list: each problem the check finds, on one line with where it is, as its tab and item or its line of vtium.conf. Enter or a click on a problem goes to that place, so the person can fix it, and Esc closes the list." The list was a box at the viewer's top, a line too long for it was cut, and F1 opened the rest.
+> Edited 2026-11-28, in the evening: the maintainer decided, after trying the fourth test install on padnoir, that Problems is a screen reached from the menu, that a problem's text is shown whole and says what to do, and that a missing font names its package (`considered`). The bullet read: "A click on the problems count, or Alt+P, opens the Problems list: each problem the check finds, on one line with where it is, as its tab and item or its line of vtium.conf. Enter or a click on a problem goes to that place, so the person can fix it, and Esc closes the list." The list was a box at the viewer's top, a line too long for it was cut, and F1 opened the rest.
 
 The screens stay as they are inside the viewer: the six tabs, their lists, cards and details, and the Flow page's construction (D7). Their words get shorter, by the rule for strings on TUI screens in `crates/AGENTS.md`, and the draft's letters leave their key lines.
 
