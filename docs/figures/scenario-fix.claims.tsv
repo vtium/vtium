@@ -1,10 +1,10 @@
 # Claims of scenario-fix.svg, a problem fixed with [f] Fix, in docs/change-the-configuration.md.
 element	file	symbol
-[Alt+P] opens the Problems list	docs/architecture/platform/ADR-1403-keys.tsv	alt-p.view
-the Problems list counts its problems, and says a warning lets Save work	crates/vtium-config-tui/src/sheets/problems.rs	WARNING_ONE
+[Alt+P] opens the Problems screen	docs/architecture/platform/ADR-1403-keys.tsv	alt-p.view
+the Problems screen counts its problems, and says a warning lets Save work	crates/vtium-config-tui/src/sheets/problems.rs	warnings
 problems that stop Save come first, then warnings	crates/vtium-config-tui/src/sheets/problems.rs	ORDER
 the line: N fonts the configuration uses are not active	crates/vtium-config-core/src/fontuse/activate.rs	problem
-transition [f] Fix on the Problems list	docs/architecture/platform/ADR-1403-keys.tsv	f.layer.problems
+transition [f] Fix on the Problems screen	docs/architecture/platform/ADR-1403-keys.tsv	f.layer.problems
 the table of fixes, one row for each kind of problem	crates/vtium-config-core/src/fixes/mod.rs	Kind::row
 a problem's kind is found from its line	crates/vtium-config-core/src/fixes/mod.rs	Fix::of_finding
 each fix is a macro	crates/vtium-config-core/src/fixes/mod.rs	Fix::to_macro

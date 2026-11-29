@@ -19,11 +19,11 @@
 <text x="44" y="124" font-size="12" xml:space="preserve" fill="#3e4c59">Text          JetBrains Mono          ○ not active</text>
 <text x="44" y="140" font-size="12" xml:space="preserve" fill="#3e4c59">Nerd-symbols  Symbols Nerd Font Mono  ✗ missing</text>
 <text x="44" y="156" font-size="12" xml:space="preserve" fill="#3e4c59">Noto-emoji    Noto Color Emoji        ○ not active</text>
-<text x="44" y="172" font-size="12" fill="#1f2933">and the top row counts 1 problem. [Alt+P] lists it:</text>
+<text x="44" y="172" font-size="12" fill="#1f2933">and the top row counts 1 problem. [Alt+P] shows it:</text>
 <text x="44" y="188" font-size="12" xml:space="preserve" fill="#3e4c59">"Fonts  3 fonts the configuration uses are not</text>
-<text x="44" y="204" font-size="12" fill="#3e4c59">active", a warning: Save still works.</text>
+<text x="44" y="204" font-size="12" fill="#3e4c59">active", 1 warning: Save still works.</text>
 <rect x="32" y="238" width="416" height="128" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
-<text x="44" y="258" font-size="13" fill="#2f6fb0">[f] Fix, on the card or on the Problems list</text>
+<text x="44" y="258" font-size="13" fill="#2f6fb0">[f] Fix, on the card or on the Problems screen</text>
 <text x="44" y="274" font-size="12" fill="#1f2933">The fix activates the fonts that are installed</text>
 <text x="44" y="290" font-size="12" fill="#1f2933">and trusted, as one change:</text>
 <text x="44" y="306" font-size="12" fill="#3e4c59">"Activated 3 fonts the configuration uses.</text>
