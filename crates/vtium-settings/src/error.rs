@@ -279,6 +279,24 @@ pub enum PolicyFault {
     Value(Quoted),
 }
 
+impl PolicyFault {
+    /// The policy word a value vtium cannot read most likely means, which
+    /// the error names as "did you mean open?": the one word of `open`
+    /// and `closed` at most two edits from the value, letter case aside,
+    /// as `opne` is from `open`. The file stays closed and broken whatever
+    /// it names. `None` for every other fault, for a value far from both
+    /// words, and for a value the quote cuts short, since the quote is not
+    /// all the value says.
+    pub fn meant(&self) -> Option<&'static str> {
+        match self {
+            PolicyFault::Value(value) if !value.cut => {
+                crate::near::nearest(&value.text, &crate::parse::POLICY)
+            }
+            _ => None,
+        }
+    }
+}
+
 /// What one error of a read file drops, as `vtium check-config` reports
 /// it (D7, "The rest"): its [`Scope`], with a line told apart as a rule
 /// or another line.

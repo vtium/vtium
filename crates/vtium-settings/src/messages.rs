@@ -482,12 +482,20 @@ impl fmt::Display for PolicyFault {
                 open = POLICY_OPEN,
                 closed = POLICY_CLOSED,
             ),
-            PolicyFault::Value(value) => write!(
-                f,
-                "`{policy}` cannot be {value}, so vtium treats the file as broken with the closed policy. Change it to one of {choices}.",
-                policy = POLICY,
-                choices = Listed(&crate::parse::POLICY),
-            ),
+            PolicyFault::Value(value) => match self.meant() {
+                Some(word) => write!(
+                    f,
+                    "`{policy}` cannot be {value}, so vtium treats the file as broken with the closed policy. Did you mean `{word}`? Change it to one of {choices}.",
+                    policy = POLICY,
+                    choices = Listed(&crate::parse::POLICY),
+                ),
+                None => write!(
+                    f,
+                    "`{policy}` cannot be {value}, so vtium treats the file as broken with the closed policy. Change it to one of {choices}.",
+                    policy = POLICY,
+                    choices = Listed(&crate::parse::POLICY),
+                ),
+            },
         }
     }
 }
