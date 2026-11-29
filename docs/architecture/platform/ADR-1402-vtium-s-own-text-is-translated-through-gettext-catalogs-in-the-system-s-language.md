@@ -156,6 +156,8 @@ flowchart LR
 
 ### D2: a message is marked where the code uses it
 
+> Edited 2026-11-28: ADR-1514 changes where a marked message sits. At the maintainer's direction of 2026-11-28, every string of more than one word that vtium shows a person lives in a words.rs beside the code that shows it, and a message this record translates is marked inside that words.rs. The marker, the English text as the key and the catalogs stay as this decision says. The sentence "No catalog modules" no longer holds for words.rs files; ADR-1514 says why.
+
 - **The marker.** vtium writes each message it shows a person in English, where the code builds it, inside `tr!`: `tr!("No more consoles: {head} has its limit of {n}.", head = head, n = n)`. The first argument is a string literal holding the whole message, and that English text is also the key a translation is found by, gettext's `msgid`. Each value goes in by name, as `name = value`, the way `format!` takes named arguments. Where one English text needs two translations, `trc!("key name", "Shift")` gives it a context, gettext's `msgctxt`, as the first argument.
 - **vtium's own macros,** declarative (`macro_rules!`) and with no dependency, in vtium-settings, which both the console and vtium-config link. D3 says why vtium writes its own, and D4 what each expands to.
 - **Called by their bare names.** Code imports the markers (`use vtium_settings::tr;`) and calls `tr!(…)`, never `vtium_settings::tr!(…)`, because GNU xgettext does not find a macro called through a path (D5).
