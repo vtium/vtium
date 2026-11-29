@@ -92,6 +92,48 @@ fn a_policy_line_with_an_unknown_value_makes_the_file_closed_and_broken() {
     }
 }
 
+// a policy value one or two edits from a policy word names that word in
+// its error, "did you mean open?", and the file stays closed and broken
+// whatever the error names (decision 168, item 7); a value far from both
+// words, or as near to one as to the other, names neither
+// covers: platform.heads.policy
+#[test]
+fn a_policy_typo_names_the_word_it_likely_means_and_the_file_stays_closed() {
+    for (value, meant) in [
+        ("opne", Some("open")),
+        ("closd", Some("closed")),
+        ("Closed", Some("closed")),
+        ("maybe", None),
+        ("", None),
+    ] {
+        let text = format!("version = 1\npolicy = {value}\n{BODY}");
+        closed_and_broken(
+            text.as_bytes(),
+            2,
+            |f| matches!(f, PolicyFault::Value(v) if v.raw() == value),
+        );
+        let r = reading(text.as_bytes());
+        let error = r
+            .errors
+            .errors
+            .iter()
+            .find(|e| matches!(e.problem, Problem::UnreadablePolicy(_)))
+            .unwrap_or_else(|| panic!("{value:?}: no policy error"));
+        let Problem::UnreadablePolicy(fault) = &error.problem else {
+            unreachable!("found by its kind");
+        };
+        assert_eq!(fault.meant(), meant, "{value:?}");
+        let shown = error.to_string();
+        match meant {
+            Some(word) => assert!(
+                shown.contains(&format!("Did you mean `{word}`?")),
+                "{value:?}: {shown}"
+            ),
+            None => assert!(!shown.contains("Did you mean"), "{value:?}: {shown}"),
+        }
+    }
+}
+
 // covers: platform.heads.policy
 #[test]
 fn a_policy_key_in_another_case_makes_the_file_closed_and_broken() {

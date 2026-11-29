@@ -1524,6 +1524,45 @@ fn the_outcome_and_the_policy_close_the_report() {
     }
 }
 
+// a policy value one or two edits from a policy word: check-config's
+// line on it asks whether the file meant that word, and the report still
+// ends on the file closed and broken (decision 168, item 7)
+// covers: platform.heads.policy
+#[test]
+fn a_policy_typo_asks_for_the_word_and_still_closes_the_file() {
+    const UNREADABLE: [&str; 2] = [
+        "vtium cannot read a `policy` line of this file, so at start it treats the whole file as broken with the closed policy: it takes no input and shows an error screen on the boot display, starting `vtium.conf has errors and counts as closed: all input is off.`.",
+        "vtium cannot read the `policy` line above the first section, so the file's policy is closed. Write that line as `policy = open` or `policy = closed`.",
+    ];
+    let head = "[head a]\n[rules]\ndisplay * -> a\n";
+    for (n, (value, asks)) in [
+        ("opne", Some("Did you mean `open`?")),
+        ("closd", Some("Did you mean `closed`?")),
+        ("maybe", None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (out, f) = checked(
+            &format!("typo-{n}"),
+            &format!("version = 1\npolicy = {value}\n{head}"),
+            true,
+        );
+        let line = out
+            .counted
+            .iter()
+            .find(|l| l.starts_with(&format!("{f}:2: ")))
+            .map(String::as_str)
+            .unwrap_or_default();
+        assert!(!line.is_empty(), "{value}: no line 2 in {:?}", out.counted);
+        match asks {
+            Some(asks) => assert!(line.contains(asks), "{value}: {line}"),
+            None => assert!(!line.contains("Did you mean"), "{value}: {line}"),
+        }
+        assert_eq!(verdict(&out, &f), UNREADABLE, "{value}");
+    }
+}
+
 // ADR-1401 D7: a file with sections but no head and no rule starts the
 // built-in looks, heads and rules, and the report says so of each such
 // file: one with looks says that no head uses them

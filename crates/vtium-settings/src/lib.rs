@@ -83,6 +83,7 @@ pub mod keys;
 mod matching;
 mod messages;
 pub mod mounts;
+mod near;
 mod outcome;
 pub mod palette;
 mod parse;
