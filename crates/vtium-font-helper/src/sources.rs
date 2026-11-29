@@ -446,6 +446,7 @@ pub const FAMILY_FILES_MAX: usize = 4096;
 /// entries fails the search; directories deeper than `FONT_DEPTH_MAX` and
 /// links to directories are not entered. A file is opened only if, its
 /// links resolved, it stays under `dirs`.
+#[cfg(any(test, feature = "test-hooks"))]
 pub fn find_outline_family(family: &str, dirs: &[PathBuf]) -> Result<Option<PathBuf>, String> {
     find_outline_family_capped(family, dirs, FAMILY_FILES_MAX, &Gate::Open, &mut None)
 }
@@ -627,13 +628,9 @@ fn outline_named(family: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
 /// at most [`FAMILY_FILES_MAX`] files, in the order of
 /// [`find_outline_family`], and a file holds at most
 /// [`OUTLINE_BYTES_MAX`] bytes; files past either bound are left out.
-/// `None` when no face covers any of `letters`.
-pub fn font_covering(letters: &[char], dirs: &[PathBuf]) -> Option<String> {
-    font_covering_in(letters, dirs, &Gate::Open)
-}
-
-/// [`font_covering`] among the files `gate` lets the sources read, so the
-/// family it names is one a `source=font:` line can draw.
+/// `None` when no face covers any of `letters`. It reads only the files
+/// `gate` lets the sources read, so the family it names is one a
+/// `source=font:` line can draw.
 pub fn font_covering_in(letters: &[char], dirs: &[PathBuf], gate: &Gate) -> Option<String> {
     if letters.is_empty() {
         return None;

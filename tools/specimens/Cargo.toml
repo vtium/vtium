@@ -42,3 +42,5 @@ vtium-tier2 = { path = "../tier2" }
 [dev-dependencies]
 # an outline font of known glyphs, as vtium-config's tests write theirs
 vtium-testfont = { path = "../testfont" }
+# the family search with no gate, which tests/script_frits.rs runs
+vtium-font-helper = { workspace = true, features = ["test-hooks"] }

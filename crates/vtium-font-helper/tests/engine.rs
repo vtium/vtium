@@ -13,6 +13,7 @@ use std::sync::Arc;
 use vtium_font::set::{PixelFormat, Set, SetFace};
 use vtium_font::{Cell, Face, Format, Psf, Style, Width};
 use vtium_font_helper::serve::{Engine, FritText, OwnCell, Paths};
+use vtium_font_helper::sources::{Gate, font_covering_in};
 
 /// A PSF2 font, `width` by `height`, glyph `g` drawn as its number's bits
 /// in every row, its table mapping `table`'s codepoints.
@@ -1055,7 +1056,7 @@ fn drawn_for(w: &World, text: &str, want: &[u32], clusters: &[&[char]]) -> SetFa
     let bytes = if keys.is_empty() {
         engine.draw(cell(12, 20), want)
     } else {
-        engine.draw_clusters(cell(12, 20), &keys)
+        engine.draw_style(cell(12, 20), Style::default(), &[], (&keys, false))
     }
     .expect("draws")
     .expect("some glyph");
@@ -1157,16 +1158,13 @@ fn a_coverage_query_names_the_installed_font_that_covers_the_most() {
     assert!(engine.coverage().binary_search(&0x2764).is_ok());
     assert!(engine.coverage().binary_search(&0x10fffd).is_err());
     let dirs = [w.path("fonts")];
-    let found = vtium_font_helper::sources::font_covering(&['\u{2764}', '\u{231a}'], &dirs);
+    let found = font_covering_in(&['\u{2764}', '\u{231a}'], &dirs, &Gate::Open);
     assert!(
         matches!(found.as_deref(), Some("Test Color" | "Test Text")),
         "{found:?}"
     );
-    assert_eq!(
-        vtium_font_helper::sources::font_covering(&['\u{10fffd}'], &dirs),
-        None
-    );
-    assert_eq!(vtium_font_helper::sources::font_covering(&[], &dirs), None);
+    assert_eq!(font_covering_in(&['\u{10fffd}'], &dirs, &Gate::Open), None);
+    assert_eq!(font_covering_in(&[], &dirs, &Gate::Open), None);
 }
 
 // ADR-1401 D7: an installed font whose family name holds a control
@@ -1185,7 +1183,7 @@ fn a_family_name_that_does_not_print_as_itself_is_never_named() {
         fs::write(w.path("fonts/Evil-Regular.ttf"), font.build()).expect("font");
         let dirs = [w.path("fonts")];
         assert_eq!(
-            vtium_font_helper::sources::font_covering(&['A'], &dirs),
+            font_covering_in(&['A'], &dirs, &Gate::Open),
             None,
             "{evil:?}"
         );
@@ -1193,7 +1191,7 @@ fn a_family_name_that_does_not_print_as_itself_is_never_named() {
         clean.family = "Clean Mono".to_owned();
         fs::write(w.path("fonts/Clean-Regular.ttf"), clean.build()).expect("font");
         assert_eq!(
-            vtium_font_helper::sources::font_covering(&['A'], &dirs).as_deref(),
+            font_covering_in(&['A'], &dirs, &Gate::Open).as_deref(),
             Some("Clean Mono"),
             "{evil:?}"
         );
@@ -1289,7 +1287,7 @@ fn an_ideograph_behind_a_latin_source_spans_both_its_cells() {
     let ivs = ['\u{4e00}', '\u{e0100}'];
     let key: Vec<u32> = ivs.iter().map(|&c| u32::from(c)).collect();
     let bytes = engine
-        .draw_clusters(cell(9, 16), &[key])
+        .draw_style(cell(9, 16), Style::default(), &[], (&[key], false))
         .expect("draws")
         .expect("a glyph");
     let face =
@@ -1638,7 +1636,9 @@ fn a_character_with_vs16_and_no_color_source_draws_as_its_character() {
         .expect("the frit loads");
     let heart: Vec<u32> = vec![0x2764, 0xfe0f];
     assert_eq!(
-        engine.draw_clusters(cell(12, 20), &[heart]).expect("draws"),
+        engine
+            .draw_style(cell(12, 20), Style::default(), &[], (&[heart], false))
+            .expect("draws"),
         None,
         "no glyph for the cluster"
     );
@@ -1665,7 +1665,10 @@ fn arrow_pieces(test: &str, text: impl Fn(&World) -> String) -> Vec<bool> {
         })
         .collect();
     // no glyph at all when the helper draws neither piece
-    let Some(set) = engine.draw_clusters(cell(8, 16), &keys).expect("draws") else {
+    let Some(set) = engine
+        .draw_style(cell(8, 16), Style::default(), &[], (&keys, false))
+        .expect("draws")
+    else {
         return vec![false; keys.len()];
     };
     let face = SetFace::new(Arc::new(Set::from_bytes(set).expect("a set")), 16).expect("a face");

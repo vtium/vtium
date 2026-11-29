@@ -26,9 +26,13 @@ pub const PARSE_ARG: &str = "--parse";
 pub const PARSER_MEMORY: u64 = 512 << 20;
 /// The parser's CPU time, in seconds: the kernel ends it past this.
 pub const PARSER_SECONDS: u64 = 30;
-/// How long the parser may take by the wall clock: past it, the parser is
-/// killed and its source fails, so `create` never hangs holding the
-/// store's lock. Twice its CPU time, for a loaded machine.
+/// How long the parser may take by the wall clock: past it, the parent the
+/// tests run kills the parser and its source fails, so `create` never
+/// hangs holding the store's lock. Twice its CPU time, for a loaded
+/// machine. Nothing in a shipped binary starts the parser's child, so
+/// only the `test-hooks` feature, which [dev-dependencies] turn on, has
+/// it.
+#[cfg(feature = "test-hooks")]
 pub const PARSER_WALL_SECONDS: u64 = 2 * PARSER_SECONDS;
 
 const REQUEST_MAGIC: &[u8; 8] = b"VTVREQ1\0";

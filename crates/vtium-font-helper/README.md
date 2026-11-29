@@ -68,7 +68,7 @@ A frit and every source file are opened once, never blocking on a FIFO. Each is 
 | vconsole.conf, the kernel command line | 64 KiB | The source is refused |
 | `GLYPHS_BYTES_MAX` | the largest PSF's glyphs and a map of every codepoint | The parser's answer is refused |
 | `PARSER_MEMORY`, `PARSER_SECONDS` | 512 MiB, 30 s | The kernel ends the parser; the source fails |
-| `PARSER_WALL_SECONDS` | 60 s | The parent kills the parser; the source fails |
+| `PARSER_WALL_SECONDS` | 60 s, with the `test-hooks` feature | The parent the tests run kills the parser; the source fails |
 | `FAMILY_ENTRIES_MAX` | 65536 | A `font:` scan of a directory past it fails the source |
 | `FAMILY_FILES_MAX` | 4096 outline font files opened in one `font:` search | The search fails, naming the cap and the family |
 | `FACES_MAX`, `NAME_BYTES_MAX` | 256 faces of a collection, 1 MiB of a `name` table | A face past them is not read for its family |

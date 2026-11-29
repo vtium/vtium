@@ -26,7 +26,9 @@ libfuzzer-sys = "0.4"
 # The TrueType test font writer the shaping target shares with
 # the font helper's tests.
 vtium-testfont = { path = "../../../tools/testfont" }
-vtium-font-helper = { path = ".." }
+# The encoders of the requests the console writes itself, which the serve
+# target reads back.
+vtium-font-helper = { path = "..", features = ["test-hooks"] }
 # The style the shaping target synthesises over the glyphs.
 vtium-font = { path = "../../vtium-font" }
 # The swash that vtium-font-helper builds, which the names target calls on each
