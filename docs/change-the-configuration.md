@@ -57,7 +57,7 @@ The first time you open vtium-config, it makes a draft from a short header. The 
 1. Press Alt+S for the Settings tab, and Enter to open Fonts and text.
 2. Press Enter on `font-name`, type `cullet-mono`, and press Enter.
 3. Press Esc, then Alt+N for the Fonts tab, and press `A` for Activate missing. It activates each font that the configuration uses and that is installed but not active. Here that is Noto Color Emoji, which the font set's emoji layer names. Activate missing skips a font you turned off on purpose.
-4. Press Alt+P. The Problems list says `No problems`. Press Esc.
+4. Press Alt+P. The Problems screen says `No problems found.` Press Esc.
 5. Press Ctrl+S, read the review, and press Ctrl+S to save.
 
 ![The Settings tab with Fonts and text open, a value being typed for font-name](figures/howto-fresh-install.png)
@@ -197,23 +197,23 @@ To make the same change by hand, list the family's files in a file of your own i
 
 ## Fix a problem with [f] Fix
 
-vtium-config checks the document after each change, and Alt+P lists what the check finds. Problems that stop Save come first, then warnings, which Save allows. Each line offers `[f] Fix`. A fix plays a short sequence of keys on the open document: it goes to the place of the problem and, where vtium-config can resolve it, makes the change. A problem it cannot resolve, such as a font that is not installed, is only shown, with what to do there.
+vtium-config checks the document after each change. Alt+P, or Problems in the File menu, opens the Problems screen, which shows each problem the check finds in full, with where it is and what to do. Problems that stop Save come first, then warnings, which Save allows. Each problem offers `[f] Fix`. A fix plays a short sequence of keys on the open document: it goes to the place of the problem and, where vtium-config can resolve it, makes the change. A problem it cannot resolve, such as a font that is not installed, is only shown, with what to do there. For a font that a font set names and that is not installed, the screen says to make the font files available on this machine. Where vtium knows the package that installs the font, the screen names it too, such as `ttf-jetbrains-mono`.
 
 These steps set `font-name` to `jetbrains-mono`, whose fonts are not active, and fix the problem:
 
 1. Press Alt+S, Enter on Fonts and text, Enter on `font-name`, type `jetbrains-mono`, and press Enter. Press Esc.
-2. Press Alt+P. The Problems list reads `Fonts  3 fonts the configuration uses are not active`.
+2. Press Alt+P. The Problems screen lists, under Fonts, `3 fonts the configuration uses are not active`.
 3. Press `f`. The fix opens the Fonts tab and runs Activate missing: `Activated 3 fonts the configuration uses. [Ctrl+Z] undoes it.`
 4. Ctrl+Z takes the fix back, as `Undid Activate missing, 3 fonts.` says, and Ctrl+Y makes it again.
 5. Press Ctrl+S, read the review, and press Ctrl+S to save.
 
-![The Problems list over the Fonts tab: one warning, a font set that needs a font that is not installed, Save still works, and [f] Fix on the action bar](figures/howto-fix.png)
+![The Problems screen: one warning about a font that is not installed, what to do, the package that installs it, and [f] Fix](figures/howto-fix.png)
 
 The save writes `font-name=jetbrains-mono` at the top of `/etc/vtium/vtium.conf`, and the three font lines of the previous section to `/etc/vtium/batch.conf`.
 
 By hand, `vtium check-config` lists the same problems, each with its file and line. Change the line it names with `sudoedit`, and run `vtium check-config` again until it exits 0.
 
-![Fix a problem: the Problems list, [f] Fix playing on the open document, Undo taking it back, and Save making it real](figures/scenario-fix.svg)
+![Fix a problem: the Problems screen, [f] Fix playing on the open document, Undo taking it back, and Save making it real](figures/scenario-fix.svg)
 
 ## Try a look live
 

@@ -14,11 +14,11 @@
 <!-- you, in vtium-config -->
 <rect x="32" y="56" width="416" height="128" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="76" font-size="13" fill="#2f6fb0">[Alt+P] Problems</text>
-<text x="44" y="92" font-size="12" xml:space="preserve" fill="#3e4c59">1 problem  a warning: Save still works</text>
-<text x="44" y="108" font-size="12" xml:space="preserve" fill="#3e4c59"> Stop Save   none</text>
-<text x="44" y="124" font-size="12" xml:space="preserve" fill="#3e4c59"> Warnings</text>
-<text x="44" y="140" font-size="12" xml:space="preserve" fill="#3e4c59">   Fonts  3 fonts the configuration uses are not</text>
-<text x="44" y="156" font-size="12" xml:space="preserve" fill="#3e4c59">          active</text>
+<text x="44" y="92" font-size="12" xml:space="preserve" fill="#3e4c59">1 warning. Save still works, and [f] fixes the warning.</text>
+<text x="44" y="108" font-size="12" xml:space="preserve" fill="#3e4c59"> Nothing stops Save.</text>
+<text x="44" y="124" font-size="12" xml:space="preserve" fill="#3e4c59"> Warnings: Save still works</text>
+<text x="44" y="140" font-size="12" xml:space="preserve" fill="#3e4c59">   Fonts                                  [f] Fix</text>
+<text x="44" y="156" font-size="12" xml:space="preserve" fill="#3e4c59">     3 fonts the configuration uses are not active</text>
 <text x="44" y="172" font-size="12" fill="#1f2933">Problems that stop Save come first, then warnings.</text>
 <rect x="32" y="206" width="416" height="208" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="226" font-size="13" fill="#2f6fb0">[f] Fix</text>
