@@ -243,15 +243,15 @@ To render text in a font you have not used yet, take these steps:
 3. In the Looks tab, highlight a font set and press `n` to open the form for a new font set. Press Enter on the text font's field and pick the font from the list, or pick Other… and type the font's family name, such as `JetBrains Mono`. Press Enter on the name to type it, then Enter on the form's last row to add the font set.
 4. Press Ctrl+S. Save shows a review of what it changes: the new font set, the fonts it activates, and the lines of `vtium.conf`. Press Ctrl+S again to save.
 5. Log out and back in, because the console reads the list of active fonts again at the next login. Then run `vtium config tui` again.
-6. In the Looks tab, highlight the new font set and press `t` to try it on the console.
-7. Highlight a look and press Enter to open its card. Choose the new font set on its Font set line, and a size on its Size line. For a bitmap font, the Size line offers only the point sizes that draw the font's bitmap sizes. When your displays have different densities, these sizes are for the display with the lowest density.
-8. Press Ctrl+S twice to save. The look's new font set takes effect when vtium next starts on the VT, and Save offers to restart vtium for you.
+6. In the Looks tab, highlight a look and press Enter to open its card. Choose the new font set on its Font set line, and a size on its Size line. For a bitmap font, the Size line offers only the point sizes that draw the font's bitmap sizes. When your displays have different densities, these sizes are for the display with the lowest density.
+7. Press Esc to close the card, and `u` to use the look on the console. The console draws the look at once and asks whether to keep it.
+8. Press Enter to keep it. Save's review opens, and Ctrl+S saves. The look's color scheme and vtlook take effect when vtium next starts on the VT, and Save offers to restart vtium for you.
 
 Moving the highlight never changes the console's font. `u` (Use) on a look in the Looks tab switches the console to the look's font set at its size, and asks whether to keep it for 10 seconds. Esc, any other key, or the end of the 10 seconds puts back the font the console used before. So a font that makes the screen unreadable undoes itself. Enter keeps the look: the console's terminal gets it in your draft, and Save's review opens, so one Save makes it the configuration's. Use needs a vtium console with the `allow-font-ops` key on.
 
 Under the list, both tabs preview the highlighted item, and `p` switches the preview between the sample characters and a picture of the console. What the preview shows depends on where the tool runs:
 
-- In a vtium console with `allow-font-ops` on, the preview is text that the console draws in the font it uses now. To see a font set there, try it with `t`.
+- In a vtium console with `allow-font-ops` on, the preview is text that the console draws in the font it uses now. To see a font set there, use a look in it with `u`.
 - Anywhere else, the preview shows the highlighted font. If the terminal can show kitty graphics images, the preview is an image. Otherwise, the tool describes the character cell and the grid in words. The grid is the number of columns and rows of characters that fit on the display.
 
 An image of the sample characters is a specimen, a sample of every character the font covers, at its real size. A character that the font itself does not have shows in grey where the built-in font supplies it. It shows as an empty box where no font supplies it. `vtium config preview FONT` prints the same specimen. The Looks tab previews a look at the look's size. A vtium console shows images when vtium is built with the `images` feature.
