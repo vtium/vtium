@@ -63,7 +63,7 @@ A test is a file under a crate's `tests/`, `benches/`, `examples/` or `fuzz/` fo
 
 ## Adding a word to the forbidden list
 
-`tools/strings/forbidden.tsv` has one row for each word or phrase: the word, what to write instead, and where the rule comes from, separated by tabs. Add a row whenever a word should go, and run `make strings-check` to find each text that still says it. The list starts with book and chapter, from the maintainer's rule against literary words in the software. It also holds frit and frits, which [crates/AGENTS.md](https://github.com/vtium/vtium/blob/main/crates/AGENTS.md#strings-on-screen) replaces with "font set", and "the helper", which it replaces with "the font helper" or "the image helper".
+`tools/strings/forbidden.tsv` has one row for each word or phrase: the word, what to write instead, and where the rule comes from, separated by tabs. Add a row whenever a word should go, and run `make strings-check` to find each text that still says it. A name in a text is not a word, so the check passes over the command `new-frit`, the option `--frit` and the file `NAME.frits/`. The list starts with book and chapter, from the maintainer's rule against literary words in the software. It also holds frit and frits, which [crates/AGENTS.md](https://github.com/vtium/vtium/blob/main/crates/AGENTS.md#strings-on-screen) replaces with "font set", and "the helper", which it replaces with "the font helper" or "the image helper".
 
 ## Moving a crate
 
