@@ -77,15 +77,6 @@ pub enum Value {
     Size(u32, u32),
 }
 
-/// How the font helper hints outline glyphs, `font-hinting`'s value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Hinting {
-    /// `light`: each glyph fits the pixel grid up and down only.
-    Light,
-    /// `full`: each glyph fits the pixel grid both ways.
-    Full,
-}
-
 /// One `mode` line: the mode, and the card and connector it is for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModeSpec {
