@@ -69,6 +69,9 @@ considered:
     said: "minmally, I could search for all files that say words.rs and contextually where they're at in the directory, I'd know what they go to. if words.rs files have a contract (a description of what that string does etc) that'd be even better"
     via: in conversation, 2026-11-28 evening (decision 159)
     covers: [where the words live, one name in many folders]
+  - operator: aaronsb
+    said: "I think this direction is sort of a 'best of both worlds' - they look like strings that can be translated, but they're in a crate so they're easy to find"
+    via: in conversation, 2026-11-28 evening, after choosing words.rs with tr! inside
 status: proposed
 date: 2026-11-28
 deciders:
