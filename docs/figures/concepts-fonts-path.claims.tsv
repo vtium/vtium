@@ -14,7 +14,7 @@ the new font set offers only active fonts	crates/vtium-config-tab-looks/src/form
 a look's Font set line	crates/vtium-config-tab-looks/src/words.rs	LINE_FONT_SET
 the Font set line sets the look's font-name	crates/vtium-config-tab-looks/src/card.rs	Line::key
 Save (Ctrl+S) installs it all, with one sudo	crates/vtium-config-tui/src/save/privileged.rs	save
-transition Save runs sudo vtium-config apply	crates/vtium-config-core/src/apply.rs	Route::Sudo
+transition Save runs sudo vtium-config apply	crates/vtium-config-core/src/apply/mod.rs	Route::Sudo
 batch.conf: the fonts you activated, one path a line	crates/vtium-settings/src/batch.rs	Batch::parse
 batch.conf's path	crates/vtium-settings/src/batch.rs	BATCH_FILE
 the frit: the directory of frits, /etc/vtium/fonts/	crates/vtium/src/font.rs	frits
