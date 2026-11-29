@@ -276,7 +276,7 @@ pub use wire::{
     NO_POINTER_MISSING, NO_POINTER_REFUSED, OTHER_BUILD, OWN_CELL, POINTER, POINTER_HEIGHTS_MAX,
     POINTER_SVG, POINTER_XCURSOR, PointerAsk, PointerFile, PointerPicture, REASON_BYTES_MAX,
     REQUEST_MAGIC, Request, SANDBOX_DOMAIN, SANDBOX_DOMAIN_SHIFT, SANDBOX_FALLBACK,
-    SANDBOX_SECCOMP_SHIFT, SANDBOX_SOCKETS, SOURCES, STOP, Sandboxed, ServeRequest,
+    SANDBOX_SECCOMP_SHIFT, SANDBOX_SOCKETS, SOURCES, STOP, Sandboxed, ServeRequest, TRIAL,
     cluster_width_code, doubled_code, leave_out_request, read_request, script_baseline,
     script_code, script_of, shape_code, shape_of, style_code, style_of, write_frame,
 };
@@ -534,10 +534,16 @@ impl Work<'_> {
     }
 
     /// Takes the active fonts the console names, the gate every frit is
-    /// read through from now on. A frit already read is read again at its
-    /// next request, through the new gate.
-    fn activate(&mut self, active: &ActiveAsk) -> Result<(), String> {
-        self.gate = active.gate(rustix::process::geteuid().as_raw())?;
+    /// read through from now on: a live trial's where `trial` is set, which
+    /// also opens any font file that passes the trust rule. A frit already
+    /// read is read again at its next request, through the new gate.
+    fn activate(&mut self, active: &ActiveAsk, trial: bool) -> Result<(), String> {
+        let euid = rustix::process::geteuid().as_raw();
+        self.gate = if trial {
+            active.trial_gate(euid)?
+        } else {
+            active.gate(euid)?
+        };
         self.engines.clear();
         Ok(())
     }
@@ -812,7 +818,14 @@ fn answer_requests(
                             work.leave_out(mask);
                             Ok(())
                         }
-                        Request::Active(a) => match work.activate(&a) {
+                        Request::Active(a) => match work.activate(&a, false) {
+                            Ok(()) => Ok(()),
+                            Err(why) => {
+                                let _ = failed(out, &format!("a malformed request: {why}"));
+                                return 1;
+                            }
+                        },
+                        Request::Trial(a) => match work.activate(&a, true) {
                             Ok(()) => Ok(()),
                             Err(why) => {
                                 let _ = failed(out, &format!("a malformed request: {why}"));
