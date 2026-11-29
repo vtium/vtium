@@ -14,6 +14,8 @@ the parser's bounds, with no input-reachable panic	crates/vtium-parse/src/bounds
 the parser is fuzzed	crates/vtium-parse/fuzz/Cargo.toml	name = "parse"
 the screen is fuzzed	crates/vtium-term/fuzz/Cargo.toml	name = "screen"
 the font helper runs as nobody	crates/vtium/src/helper/launcher.rs	nobody
+only a root vtium starts the font helper as nobody; one without root starts it as its own account, and a root one without nobody starts none	crates/vtium/src/helper/launcher.rs	Command::system
+under the split, the root process starts the font helper	crates/vtium/src/broker/helpers.rs	Helpers
 the font helper starts with an empty environment in /, in its own process group, holding only its pipes	crates/vtium/src/helper/launcher.rs	Launcher::process
 the console reads the helper's ids back before it trusts it	crates/vtium/src/helper/launcher.rs	Launcher::dropped
 the console refuses a helper holding another account or group	crates/vtium/src/helper/launcher.rs	holds_account
