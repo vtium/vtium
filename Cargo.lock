@@ -1695,6 +1695,7 @@ dependencies = [
  "libc",
  "log",
  "rustix",
+ "vtium",
  "vtium-broker-protocol",
  "vtium-config-core",
  "vtium-devices",
@@ -2002,6 +2003,7 @@ dependencies = [
  "udev",
  "vtium-broker-protocol",
  "vtium-image",
+ "vtium-platform",
  "vtium-testscript",
  "xkbcommon",
 ]
@@ -2012,6 +2014,7 @@ version = "0.1.0-alpha.12"
 dependencies = [
  "vtium-font",
  "vtium-image",
+ "vtium-render",
  "vtium-term",
 ]
 
@@ -2022,6 +2025,7 @@ dependencies = [
  "rustix",
  "vtium-font",
  "vtium-render",
+ "vtium-settings",
  "vtium-term",
 ]
 
@@ -2057,6 +2061,7 @@ dependencies = [
  "unicode-bidi",
  "vtium-image",
  "vtium-parse",
+ "vtium-term",
 ]
 
 [[package]]
