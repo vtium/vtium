@@ -554,6 +554,7 @@ impl App {
     /// What the console knows of frit `name`'s cell: the helper's answer to
     /// each cell query, or why there was none, by the height asked at
     /// (ADR-1200 D17).
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn frit_cells(&self, name: &str) -> Vec<(u32, Result<helper::OwnCell, helper::NoCell>)> {
         self.frits.get(name).map_or_else(Vec::new, |frit| {
             frit.own.iter().map(|(h, a)| (*h, a.clone())).collect()

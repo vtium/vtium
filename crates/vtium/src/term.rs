@@ -614,14 +614,6 @@ pub struct Drawing {
     way: Option<Way>,
 }
 
-impl Drawing {
-    /// The bytes the drawing holds for its display's frames beyond the
-    /// glyph cache: the row scratch. No drawing holds a whole frame.
-    pub fn frame_bytes(&self) -> usize {
-        self.renderer.row_scratch_bytes()
-    }
-}
-
 /// The colors of what vtium draws of its own (ADR-1401 D5): a notice's
 /// box, and the on-screen display's line and dot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3244,7 +3236,8 @@ mod tests {
         let mut video = Large(memory, 0);
         term.terminal.input(b"a full screen");
         assert!(view.draw(&mut term, &mut video, &DrawState::default(), &Instant::now));
-        let held = view.drawing.as_ref().unwrap().frame_bytes();
+        // beyond the glyph cache the drawing holds only the row scratch
+        let held = view.drawing.as_ref().unwrap().renderer.row_scratch_bytes();
         assert!(held < 1920 * 1080 * 4 / 16, "{held} bytes");
     }
 

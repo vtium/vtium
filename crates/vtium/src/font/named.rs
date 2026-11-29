@@ -132,18 +132,10 @@ pub fn by_name(
     Chosen::frit(frit, sized, look)
 }
 
-/// The folders where installed outline fonts are found when `font-paths`
-/// is unset, as fontconfig's default configuration names them for the
-/// system. vtium-settings holds the list, and vtium-config's font helper
-/// searches the same folders.
-///
-/// References:
-/// - ADR-1200 D25: `font-paths` replaces this list.
-pub const FONT_DIRS: [&str; 2] = fontpath::SYSTEM_FONTS;
-
 /// The folders a font that OSC 50 names by its path must sit in, or below.
-/// They are the folders of `font-paths`, else [`FONT_DIRS`], then the
-/// package's font folder and kbd's console-font folders. Root installs
+/// They are the folders of `font-paths`, else the system's font folders,
+/// [`fontpath::SYSTEM_FONTS`], then the package's font folder and kbd's
+/// console-font folders. Root installs
 /// fonts in each of them, and a fresh batch already activates the fonts in
 /// the last two. The configuration has already left out each folder of
 /// `font-paths` that is not an absolute path. vtium-settings holds the

@@ -12,7 +12,7 @@ use vtium_platform::input::{
 use vtium_settings::Policy;
 use vtium_term::{Key, KeyEvent as TermKeyEvent, Mods};
 
-use crate::head::{Attached, Head};
+use crate::head::Attached;
 
 use super::{App, held};
 
@@ -133,17 +133,20 @@ impl App {
     /// view and reports to a program the other way, and the cursor keys
     /// mode 1007 sends reverse, while Ctrl's zoom keeps the wheel's own
     /// direction. vtium.conf's `natural-scrolling` sets it at the start.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn set_natural_scrolling(&mut self, on: bool) {
         self.natural_scrolling = on;
     }
 
     /// The name of the head holding the focus.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn focus_head(&self) -> Option<&str> {
-        self.heads.get(self.focus?).map(Head::name)
+        self.heads.get(self.focus?).map(crate::head::Head::name)
     }
 
     /// The head the focus chord last moved the focus to, by its name,
     /// once (ADR-1401 D5).
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn take_focus_move(&mut self) -> Option<String> {
         let h = self.focus_move.take()?;
         self.heads.get(h).map(|head| head.name().to_owned())
@@ -151,12 +154,14 @@ impl App {
 
     /// A key press or pointer event from no one device, which follows the
     /// focus.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn input_event(&mut self, event: InputEvent, now: Instant) {
         self.deliver(None, event, now);
         self.let_go_of_held_keys();
     }
 
     /// A key press or pointer event from the input device at `node`.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn device_input(&mut self, node: &Path, event: InputEvent, now: Instant) {
         self.deliver(Some(node), event, now);
         self.let_go_of_held_keys();

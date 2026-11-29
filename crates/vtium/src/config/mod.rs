@@ -707,17 +707,6 @@ impl Config {
             .and_then(|t| t.parse().ok())
     }
 
-    /// `font-hinting`: how the font helper hints outline glyphs, or
-    /// `None` when no source sets it and the frit's `hinting=` decides
-    /// (ADR-1200 D1).
-    pub fn font_hinting(&self) -> Option<Hinting> {
-        match self.text(&keys::FONT_HINTING) {
-            Some("light") => Some(Hinting::Light),
-            Some("full") => Some(Hinting::Full),
-            _ => None,
-        }
-    }
-
     /// `font-ligatures`: whether a run of ASCII symbols draws as the font's
     /// ligature across its cells, `on`; `off`, the default, draws each
     /// character alone. In a head's configuration, the one

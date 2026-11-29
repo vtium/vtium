@@ -54,7 +54,7 @@ pub use frits::{
     refusal, trust, whole_height, with_layers,
 };
 pub use named::{
-    FONT_DIRS, builtin_named, by_name, font_folders, frit_named, qualifying, trusted_folder, wanted,
+    builtin_named, by_name, font_folders, frit_named, qualifying, trusted_folder, wanted,
 };
 
 /// Each sprite range and the key that sets its source alone.
