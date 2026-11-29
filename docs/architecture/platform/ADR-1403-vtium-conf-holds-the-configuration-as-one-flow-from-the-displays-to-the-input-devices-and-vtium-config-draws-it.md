@@ -1736,6 +1736,8 @@ A card keeps each change as you make it. Esc closes the card and keeps those cha
 
 > Note 2026-11-27: D11 changes this table once its work lands. Save and Install on `s` and `i` give way to Save on Ctrl+S, on every tab but Help, and `q` quits at once. D11 adds Alt and a letter for each tab and each menu, F10 for the menu bar, and `?` for every key of the screen, which later moved to F1 while `?` opens the search row ("Search, on ?"). A card's changes go into the draft as they are made, where the paragraph above has them wait for Save.
 
+> Note 2026-11-29: the row "Try on this console for 10 seconds" gives way to Use, on `u`, on a look in the Looks tab and on a look's card, which applies the look and asks whether to keep it (ADR-1201 D4, its note of 2026-11-29; `considered`, 2026-11-29). `t` acts nowhere, the Flow card's look included. `q` asks first while changes are not saved, as D11's note of the same date under "Quitting, Ctrl-C and the signals" says.
+
 Space puts the highlighted item into the set that the tab builds, or takes it out. In the Flow view that set is NEW PATH's parts. In the Fonts and Effects tabs it is the active fonts and effects, and among the Looks tab's pointer themes it is the active themes. So Space keeps one meaning on every tab. The key line shows it as `Space activate`, and deactivating an item that a look uses asks first, listing those looks.
 
 Two letters mean something else in the Flow view, as D7 decides. There `n` starts a new configuration and `r` reverts the draft, and both ask first. In the Looks tab, `n` and `r` act on the highlighted look or font set. The key table names each meaning in its own row.
@@ -2458,6 +2460,8 @@ The second figure shows the Looks tab. At the left is the list in four groups, L
  Enter Edit  n New  r Remove  t Try live  p Picture  Ctrl+S Save                  F10 Menu  q Quit
 ```
 
+> Note 2026-11-29: the bars of the first two figures name `t Try live`, which goes with decision 166 (`considered`, 2026-11-29). The Fonts tab's bar has no button for the console, and the Looks tab's offers `[u] Use` in its place. The tables, `ADR-1403-keys.tsv` and `ADR-1403-tree.tsv`, hold the bars as the TUI draws them.
+
 The third figure shows the Settings tab. At the left, under Settings, are the twelve sections, from Fonts and text to Running vtium, with Fonts and text highlighted. At the right are its keys in three headed groups, Font, Font size and spacing, and Box drawing and block characters. Each key shows its value and whether it is changed or the default, with font-name highlighted and changed. The foot of the right pane reads "font-name: the console's font, a font set, a kbd font or a file." The action bar reads Enter Change, F1 About this key and Ctrl+S Save.
 
 ```text
@@ -2579,6 +2583,8 @@ The catalog becomes a book of how vtium-config is used, committed as [the vtium-
 The book is a design note, a page for contributors: [the book of vtium-config's use](../../design-notes/vtium-config/index.md). Its own change writes it, beside these records, and until it lands the catalog stays the target. The HTML catalog stays a local view drawn from the same screens and is not committed.
 
 #### The keys and nodes these add
+
+> Note 2026-11-29: two rows below change with Use (`considered`, 2026-11-29): `letters.layer.menu.actions` takes `r i`, since Try live leaves the Actions menu, and `any.menu.actions` holds Read devices again and Install as a system font. The tables hold the rows as they are now.
 
 The rows below join the lists in "How the tables carry this section", in the same columns and on the same terms: the work that builds this section adds them to the two tables as supported, with `status` and `issue` filled, in one change with the code that meets them. The table spells keys as the key table does, as in `Ctrl-Z`. Today's question, live trial and screen below the minimum size need no new rows, because their `any other key` rows cover the new keys.
 
