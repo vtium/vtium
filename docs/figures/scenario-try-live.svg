@@ -53,8 +53,8 @@
 <text x="508" y="304" font-size="12" fill="#3e4c59">scratch copy changes nothing."</text>
 <rect x="496" y="334" width="432" height="64" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="508" y="354" font-size="13" fill="#1f2933">a font the console does not trust</text>
-<text x="508" y="370" font-size="12" fill="#3e4c59">"The console refused …: it takes only trusted</text>
-<text x="508" y="386" font-size="12" fill="#3e4c59">system fonts. [F1] says more."</text>
+<text x="508" y="370" font-size="12" fill="#3e4c59">"The console kept … and did not take ….</text>
+<text x="508" y="386" font-size="12" fill="#3e4c59">[F1] says more."</text>
 <rect x="496" y="416" width="432" height="96" fill="#e6eef7" stroke="#2f6fb0" stroke-width="2"/>
 <text x="508" y="436" font-size="13" fill="#1f2933">/etc/vtium/vtium.conf</text>
 <text x="508" y="452" font-size="12" fill="#3b8f5a">+allow-font-ops=off</text>
