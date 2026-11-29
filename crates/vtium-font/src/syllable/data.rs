@@ -43,9 +43,6 @@
 // dealings in these Data Files or Software without prior written
 // authorization of the copyright holder.
 
-/// The version of the Unicode Character Database the tables come from.
-pub const VERSION: &str = "18.0.0";
-
 /// The characters that link a syllable's clusters and that follow a
 /// link (IndicSyllabicCategory.txt), as sorted ranges of one category
 /// and one set of scripts each: the first and last character, the

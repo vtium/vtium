@@ -3,21 +3,50 @@
 //!
 //! Each bound is a [`Bound`] row holding its value, what happens past it,
 //! and where it comes from; the public constant takes its value from the
-//! row. The README table is generated from [`BOUNDS`], and
-//! `readme_table_matches_bounds` fails when the committed copy differs.
+//! row. The README table is generated from `BOUNDS`, which only a test
+//! build holds, and `readme_table_matches_bounds` fails when the committed
+//! copy differs.
 //! `VTIUM_FONT_BLESS=1 cargo test -p vtium-font readme_table` rewrites it.
 
 /// One bound and its account, a row of the README table.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct Bound {
-    name: &'static str,
     value: u32,
+    #[cfg(test)]
+    name: &'static str,
+    #[cfg(test)]
     what: &'static str,
+    #[cfg(test)]
     past: &'static str,
+    #[cfg(test)]
     cite: &'static str,
 }
 
-const GLYPHS: Bound = Bound {
+/// A [`Bound`] row, written in the README table's order. Only the test
+/// that checks the README reads the name and the text, so a build outside
+/// tests keeps the value alone.
+macro_rules! bound {
+    (
+        name: $name:expr,
+        value: $value:expr,
+        what: $what:expr,
+        past: $past:expr,
+        cite: $cite:expr $(,)?
+    ) => {
+        Bound {
+            value: $value,
+            #[cfg(test)]
+            name: $name,
+            #[cfg(test)]
+            what: $what,
+            #[cfg(test)]
+            past: $past,
+            #[cfg(test)]
+            cite: $cite,
+        }
+    };
+}
+
+const GLYPHS: Bound = bound! {
     name: "PSF_GLYPHS_MAX",
     value: 0xffff,
     what: "Glyphs a PSF font holds",
@@ -25,7 +54,7 @@ const GLYPHS: Bound = Bound {
     cite: "It bounds the glyphs a crafted header can make vtium read, and keeps every glyph index inside the unicode table's 16-bit field. Indices run from 0 to 0xfffe, so 0xffff is never a glyph",
 };
 
-const WIDTH: Bound = Bound {
+const WIDTH: Bound = bound! {
     name: "PSF_WIDTH_MAX",
     value: 32,
     what: "A PSF glyph's width in pixels",
@@ -33,7 +62,7 @@ const WIDTH: Bound = Bound {
     cite: "A glyph's row is read into 32 bits",
 };
 
-const HEIGHT: Bound = Bound {
+const HEIGHT: Bound = bound! {
     name: "PSF_HEIGHT_MAX",
     value: 256,
     what: "A PSF glyph's height in pixels",
@@ -41,7 +70,7 @@ const HEIGHT: Bound = Bound {
     cite: "PSF1 holds the height in a byte, and PSF2 is held to the same bound",
 };
 
-const RAW_HEIGHT: Bound = Bound {
+const RAW_HEIGHT: Bound = bound! {
     name: "RAW_HEIGHT_MAX",
     value: 32,
     what: "A raw font glyph's height in pixels: a raw font is 256 glyphs of N bytes, one byte a row, 8 pixels across",
@@ -49,7 +78,7 @@ const RAW_HEIGHT: Bound = Bound {
     cite: "setfont(8): \"Raw font files are binary files of size 256*N bytes ... (0 < N <= 32)\"",
 };
 
-const BYTES: Bound = Bound {
+const BYTES: Bound = bound! {
     name: "PSF_BYTES_MAX",
     value: 16 << 20,
     what: "Bytes a PSF file holds: the whole file, decompressed when gzipped",
@@ -57,7 +86,7 @@ const BYTES: Bound = Bound {
     cite: "It bounds the bytes a parse holds in memory. The whole file counts, so a PSF1 font without a table cannot carry any number of bytes after its glyphs",
 };
 
-const ENTRIES: Bound = Bound {
+const ENTRIES: Bound = bound! {
     name: "PSF_ENTRIES_MAX",
     value: 0x11_0000,
     what: "Codepoints a PSF unicode table maps, before duplicates are merged",
@@ -65,7 +94,7 @@ const ENTRIES: Bound = Bound {
     cite: "One entry for each Unicode codepoint",
 };
 
-const GZIP: Bound = Bound {
+const GZIP: Bound = bound! {
     name: "GZIP_BYTES_MAX",
     value: 1 << 20,
     what: "Bytes a gzipped PSF file holds before it is decompressed. kbd's largest gzipped console font is 6 KiB",
@@ -73,7 +102,7 @@ const GZIP: Bound = Bound {
     cite: "vtium's own: the inflater builds a Huffman table for each deflate block, about a microsecond, and a block can be 10 bits, so a 15 MiB file of empty blocks took 14 s to refuse. At 1 MiB the worst file takes about 1 s on the test machine",
 };
 
-const CELL: Bound = Bound {
+const CELL: Bound = bound! {
     name: "CELL_SIDE_MAX",
     value: 2048,
     what: "A cell's width or height in pixels. A glyph is at most two cells wide",
@@ -81,7 +110,7 @@ const CELL: Bound = Bound {
     cite: "vtium's own: it bounds a drawn glyph at 32 MiB, two RGBA cells of 2048 by 2048. A cell of 2048 is taller than a 7680x2160 display's one row",
 };
 
-const SET_BYTES: Bound = Bound {
+const SET_BYTES: Bound = bound! {
     name: "SET_BYTES_MAX",
     value: 1 << 30,
     what: "Bytes a vitrified set holds",
@@ -89,7 +118,7 @@ const SET_BYTES: Bound = Bound {
     cite: "vtium's own, from ADR-1200's measured sets: Noto Sans Mono CJK unlimited at 48 pixels is about 100 MB a strike (D1), a full GBK set at 48 pixels 49.8 MB (D13), and a set holds at most three sizes (D11)",
 };
 
-const SET_SECTIONS: Bound = Bound {
+const SET_SECTIONS: Bound = bound! {
     name: "SET_SECTIONS_MAX",
     value: 16,
     what: "Sections a set's header lists",
@@ -97,7 +126,7 @@ const SET_SECTIONS: Bound = Bound {
     cite: "vtium's own: format 2.3 writes at most seven (ADR-1200 D2), and a minor version adds sections a reader skips",
 };
 
-const SET_META: Bound = Bound {
+const SET_META: Bound = bound! {
     name: "SET_META_BYTES_MAX",
     value: 1 << 20,
     what: "Bytes of a set's `META` provenance",
@@ -105,7 +134,7 @@ const SET_META: Bound = Bound {
     cite: "vtium's own: the frit verbatim and a line or three for each source (ADR-1200 D2)",
 };
 
-const SET_STRIKES: Bound = Bound {
+const SET_STRIKES: Bound = bound! {
     name: "SET_STRIKES_MAX",
     value: 32,
     what: "Strikes a set holds",
@@ -113,7 +142,7 @@ const SET_STRIKES: Bound = Bound {
     cite: "vtium's own: a strike for each of four styles at up to three sizes (ADR-1200 D1, D11), and color strikes beside them",
 };
 
-const SET_GLYPHS: Bound = Bound {
+const SET_GLYPHS: Bound = bound! {
     name: "SET_GLYPHS_MAX",
     value: 0x11_0000,
     what: "Glyphs one strike holds",
@@ -121,7 +150,7 @@ const SET_GLYPHS: Bound = Bound {
     cite: "One for each Unicode codepoint: a set maps single codepoints only (ADR-1200 D2, `CMAP`)",
 };
 
-const SET_RUNS: Bound = Bound {
+const SET_RUNS: Bound = bound! {
     name: "SET_RUNS_MAX",
     value: 1 << 18,
     what: "Runs of codepoints a set's `CMAP` holds, over every strike",
@@ -129,7 +158,7 @@ const SET_RUNS: Bound = Bound {
     cite: "vtium's own: the built-in unifont is 3,465 runs, and Noto Sans Mono CJK unlimited, about 44,000 glyphs (ADR-1200 D1), at most 44,000 a strike. A run and its glyph span take 36 bytes in memory, so the map holds at most 9 MiB, and its `CMAP` at most 16,777,352 bytes while it is read",
 };
 
-const SET_CHUNKS: Bound = Bound {
+const SET_CHUNKS: Bound = bound! {
     name: "SET_CHUNKS_MAX",
     value: 1 << 18,
     what: "Glyph chunks a set's `GLYF` index lists",
@@ -137,7 +166,7 @@ const SET_CHUNKS: Bound = Bound {
     cite: "vtium's own: `SET_BYTES_MAX` of raw chunks is 65,536 of them, and deflated ones are 1.5-4.7 times smaller (ADR-1200 D13)",
 };
 
-const SET_CHUNK: Bound = Bound {
+const SET_CHUNK: Bound = bound! {
     name: "SET_CHUNK_BYTES",
     value: 16 * 1024,
     what: "Bytes a glyph chunk holds, as stored and decoded. No glyph is split across two. A glyph larger than this, in `GLYF` or `CLUS`, takes a raw chunk of its own, exactly its bytes, so its cell bounds it instead",
@@ -145,7 +174,7 @@ const SET_CHUNK: Bound = Bound {
     cite: "ADR-1200 D2: \"chunks of at most 16 KiB, no glyph split across two\", the built-in unifont's chunk size. ADR-1302 D6: a glyph whose own cells pass the bound is carried, not left out (the maintainer, 2026-11-01)",
 };
 
-const SET_RECORD: Bound = Bound {
+const SET_RECORD: Bound = bound! {
     name: "SET_RECORD_BYTES_MAX",
     value: 64,
     what: "Bytes a record of a set's tables declares",
@@ -153,7 +182,7 @@ const SET_RECORD: Bound = Bound {
     cite: "vtium's own: format 2.3's largest record is 48 bytes, and a minor version adds fields at a record's end (ADR-1200 D2); it bounds what a table's counts can make the reader hold",
 };
 
-const SET_CLUSTERS: Bound = Bound {
+const SET_CLUSTERS: Bound = bound! {
     name: "SET_CLUSTERS_MAX",
     value: 1 << 16,
     what: "Clusters a set's `CLUS` maps, over every strike",
@@ -161,7 +190,7 @@ const SET_CLUSTERS: Bound = Bound {
     cite: "vtium's own: Unicode 18.0's RGI emoji sequences other than single emoji are 2,563, or 3,536 with each keyed again without its U+FE0F; canonical decompositions 1,349 keys; a screen of 320 by 100 cells shows at most 32,000 clusters. A cluster takes 20 bytes in memory and its key at most 64, so the map holds at most 5.25 MiB",
 };
 
-const SET_INKS: Bound = Bound {
+const SET_INKS: Bound = bound! {
     name: "SET_INKS_MAX",
     value: 1 << 18,
     what: "Ink boxes a set's `INKX` holds, over every strike: one for each glyph and each cluster whose ink passes its cells",
@@ -169,7 +198,7 @@ const SET_INKS: Bound = Bound {
     cite: "vtium's own, as `SET_CHUNKS_MAX` is: a box is a glyph's, and a strike's glyphs that reach past their cells are its italic and symbol glyphs. A box's record takes 32 bytes in memory, so the boxes hold at most 8 MiB",
 };
 
-const CLUSTER_SCALARS: Bound = Bound {
+const CLUSTER_SCALARS: Bound = bound! {
     name: "CLUSTER_SCALARS_MAX",
     value: 16,
     what: "Scalar values in a cluster's key",
@@ -177,9 +206,10 @@ const CLUSTER_SCALARS: Bound = Bound {
     cite: "vtium's own: Unicode 18.0's longest RGI emoji sequence, a kiss with two skin tones, is 10",
 };
 
-/// Every bound, in the README table's order.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const BOUNDS: [Bound; 20] = [
+/// Every bound, in the README table's order, for the test that checks
+/// the README.
+#[cfg(test)]
+const BOUNDS: [Bound; 20] = [
     GLYPHS,
     WIDTH,
     HEIGHT,

@@ -3,9 +3,10 @@
 //!
 //! `build.rs` includes this module to pack the strikes into the binary,
 //! and the tests include it to read the same sources again and check what
-//! the build packed. It uses nothing else of the crate, so the build
-//! script can include it on its own. The sources are trusted files in the
-//! tree, so a malformed line is an error that stops the build.
+//! the build packed; a build of the library outside tests leaves it out.
+//! It uses nothing else of the crate but `own_list.rs`, so the build
+//! script can include the two on their own. The sources are trusted files
+//! in the tree, so a malformed line is an error that stops the build.
 //!
 //! References:
 //! - ADR-1204 D1: the built-in font, its list, its three strikes and the
@@ -19,14 +20,7 @@
 
 use std::collections::BTreeMap;
 
-/// The font's name, as its sets' provenance and vtium's documents give
-/// it. A subset of Terminus is a modified version of it, and "Terminus
-/// Font" is a reserved name, so the strikes carry vtium's own name.
-pub const NAME: &str = "vtium built-in";
-
-/// The font's name in its sets' provenance, where a set's name holds no
-/// space.
-pub const SET_NAME: &str = "vtium-builtin";
+use super::own_list::listed;
 
 /// What a strike is cut from.
 #[derive(Clone, Copy, Debug)]
@@ -136,11 +130,6 @@ pub(crate) fn list(text: &str) -> Result<Vec<(u32, u32)>, String> {
         ranges.push((first, last));
     }
     Ok(ranges)
-}
-
-/// Whether `ranges` holds `cp`.
-pub(crate) fn listed(ranges: &[(u32, u32)], cp: u32) -> bool {
-    ranges.iter().any(|&(a, b)| (a..=b).contains(&cp))
 }
 
 /// The glyphs of a hex file `text` whose cells are `width` by `height`,

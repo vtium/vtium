@@ -26,14 +26,15 @@
 
 mod builder;
 mod builtin;
-// the build script reads the sources with it and the tests read them
-// again, so each build of the crate leaves part of it unused
-#[allow(dead_code)]
+// the build script cuts the strikes with it and the tests read the
+// sources again with it; the library itself needs only `own_list`
+#[cfg(test)]
 pub(crate) mod cut;
 mod face;
 pub(crate) mod format;
 pub mod layer;
 pub mod own;
+mod own_list;
 #[cfg(feature = "deflate")]
 mod pack;
 mod read;

@@ -38,9 +38,6 @@ mod data;
 
 use crate::bounds::CLUSTER_SCALARS_MAX;
 
-/// The version of the Unicode Character Database the tables come from.
-pub const UNICODE_VERSION: &str = data::VERSION;
-
 /// The most scalar values a syllable's text holds: one key's worth, less
 /// the separator and the piece's mark that follow the text in each piece's
 /// key. A run of joined clusters whose text is longer draws split

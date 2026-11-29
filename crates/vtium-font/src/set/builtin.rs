@@ -11,7 +11,7 @@ use super::read::Set;
 /// its own reader refuses, which the tests hold against.
 type Slot = OnceLock<Option<Arc<Set>>>;
 
-#[allow(dead_code)]
+#[cfg(any(feature = "unifont", feature = "unscii"))]
 fn load(slot: &'static Slot, bytes: &'static [u8]) -> Option<&'static Arc<Set>> {
     slot.get_or_init(|| Set::from_static(bytes).ok().map(Arc::new))
         .as_ref()
