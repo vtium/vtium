@@ -41,3 +41,7 @@ bidi = ["dep:unicode-bidi"]
 # - ADR-1310 D2: which rows the capture holds and what each carries.
 # - ADR-1310 D7: one internal feature that scroll-pan and smooth-scroll share.
 rows-beyond = []
+
+[dev-dependencies]
+# The image store's count of its images, which the image tests read.
+vtium-image = { workspace = true, features = ["test-hooks"] }

@@ -635,6 +635,7 @@ impl Store {
 
     /// The bytes the frame allowance has granted: every animation's frames,
     /// their caches' bounds, and the frame reservations not yet spent.
+    #[cfg(test)]
     pub fn frame_bytes(&self) -> u64 {
         self.frame_used
     }
