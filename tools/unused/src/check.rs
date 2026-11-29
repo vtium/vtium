@@ -150,6 +150,11 @@ pub fn check(root: &Path) -> Result<Report, String> {
             for def in read[fi].defs.iter().filter(|d| held(d)) {
                 report.items += 1;
                 let name = def.full_name();
+                // a used item needs no row, so a row for it stays unused
+                // and shows as stale (ADR-1515 D4)
+                if uses.used(package, fi, def) {
+                    continue;
+                }
                 let row = exemptions
                     .iter()
                     .position(|e| e.path == file.rel && (e.name == name || e.name == "*"));
@@ -157,15 +162,13 @@ pub fn check(root: &Path) -> Result<Report, String> {
                     used_rows.insert(row);
                     continue;
                 }
-                if !uses.used(package, fi, def) {
-                    report.findings.push(Finding {
-                        path: file.rel.clone(),
-                        line: def.line,
-                        kind: def.kind.name().to_owned(),
-                        name,
-                        package: package.clone(),
-                    });
-                }
+                report.findings.push(Finding {
+                    path: file.rel.clone(),
+                    line: def.line,
+                    kind: def.kind.name().to_owned(),
+                    name,
+                    package: package.clone(),
+                });
             }
         }
     }

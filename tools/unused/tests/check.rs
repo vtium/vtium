@@ -277,6 +277,19 @@ fn an_exempted_item_is_not_found_and_a_stale_exemption_is() {
         found.contains(&"stale exemption: LIMIT in crates/a/src/lib.rs".to_owned()),
         "{found:?}"
     );
+    // a row for an item that code now uses excuses nothing, so it is stale
+    let found = findings(&tree("exempt-now-used", |files| {
+        edit(
+            files,
+            "crates/b/src/main.rs",
+            "fn main() {",
+            "fn main() {\n    let _ = a::LIMIT;",
+        );
+    }));
+    assert!(
+        found.contains(&"stale exemption: LIMIT in crates/a/src/lib.rs".to_owned()),
+        "{found:?}"
+    );
     let found = findings(&tree("exempt-opt-out", |files| {
         edit(
             files,
