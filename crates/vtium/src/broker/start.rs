@@ -470,6 +470,18 @@ impl Program {
     }
 }
 
+impl Program {
+    /// Gives the drawer the interval of systemd's watchdog, which watches
+    /// the broker, under [`vtium::survive::notify::DRAWER_WATCHDOG`], so
+    /// the drawer's loop tells the broker at half of it that it turns.
+    pub fn watched(&mut self, interval: std::time::Duration) {
+        self.env.push((
+            vtium::survive::notify::DRAWER_WATCHDOG.into(),
+            interval.as_micros().to_string().into(),
+        ));
+    }
+}
+
 /// A started drawer: its pid and its pidfd. The broker holds the pidfd
 /// from the start, so it never signals or waits on a process it did not
 /// start.
@@ -481,14 +493,17 @@ pub struct Started {
 
 /// The environment variables through which systemd talks to the unit's
 /// main process. The broker is that process, so the drawer never sees
-/// them: it never tells systemd it is ready, and it takes no descriptor
-/// from systemd's store.
-const SYSTEMD_ONLY: [&str; 5] = [
+/// them: it never tells systemd it is ready or that it runs, and it takes
+/// no descriptor from systemd's store. The broker gives the drawer the
+/// watchdog's interval under a name of vtium's own
+/// ([`vtium::survive::notify::DRAWER_WATCHDOG`]).
+const SYSTEMD_ONLY: [&str; 6] = [
     "NOTIFY_SOCKET",
     "LISTEN_FDS",
     "LISTEN_PID",
     "LISTEN_FDNAMES",
     "WATCHDOG_USEC",
+    "WATCHDOG_PID",
 ];
 
 /// Starts `program` as the drawer, as `account`, with `theirs`, the
@@ -1094,6 +1109,28 @@ mod tests {
         ]));
         want.sort();
         assert_eq!(seen(&program, &ROOT_SHELL), want);
+    }
+
+    /// Under systemd's watchdog, the drawer learns the watchdog's interval
+    /// under vtium's own name, and none of systemd's variables for the
+    /// watchdog, which name the broker (ADR-1500 D7, the note of
+    /// 2026-11-29).
+    #[test]
+    fn a_watched_drawer_learns_the_interval_under_vtiums_own_name() {
+        let mut broker = ROOT_SHELL.to_vec();
+        broker.extend([("WATCHDOG_USEC", "30000000"), ("WATCHDOG_PID", "1")]);
+        let mut program = Program::vtium("vtium".into(), 3, &[]);
+        program.as_account("vtium", Path::new("/"), None, &os_env(&broker));
+        program.watched(std::time::Duration::from_secs(30));
+        let env = seen(&program, &broker);
+        let value = |name: &str| env.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
+        assert_eq!(
+            value(vtium::survive::notify::DRAWER_WATCHDOG),
+            Some("30000000")
+        );
+        assert_eq!(value("WATCHDOG_USEC"), None);
+        assert_eq!(value("WATCHDOG_PID"), None);
+        assert_eq!(value("NOTIFY_SOCKET"), None);
     }
 
     /// The drawer that the broker starts sees the environment that

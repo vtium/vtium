@@ -211,13 +211,12 @@ const SCOPE_JOB: Bound = bound! {
     cite: "The 2 s bound vtium already gives logind's answer; systemd finishes a transient scope's job at once, since the scope only adopts a running process (ADR-1400 D3). sd-bus's own defaults, 25 s a call and 90 s for authentication, would hold the loop far longer",
 };
 
-#[cfg(any(test, feature = "split"))]
 const RELEASE: Bound = bound! {
     name: "RELEASE_BOUND_MS",
     value: 10_000,
-    what: "Under the privilege split: milliseconds the broker waits for the drawer to let its devices go after it tells the drawer that the VT is asked for",
-    past: "The broker drops DRM master on each card, revokes each input device and lets the VT go, whether the drawer answered or not, so a hung drawer cannot keep the VT",
-    cite: "ADR-1400 D4, which sets the bound at 10 s, a constant in the code and not a key of vtium.conf. A hung drawer holds up a switch away from vtium's VT for at most this long",
+    what: "Milliseconds a release of the VT waits for vtium's displays to let go: in one process, from the kernel's request; under the privilege split, from the broker's word to the drawer that the VT is asked for",
+    past: "In one process, vtium lets the VT go with the displays' work left and logs a warning. Under the split, the broker drops DRM master on each card, revokes each input device and lets the VT go, whether the drawer answered or not, then stops the drawer and exits with a failure, so a hung drawer cannot keep the VT",
+    cite: "ADR-1400 D4, which sets the bound at 10 s, a constant in the code and not a key of vtium.conf, and ADR-1500 D7's note of 2026-11-29, which gives vtium in one process the same bound. A hung display holds up a switch away from vtium's VT for at most this long",
 };
 
 const RESOURCE_READS: Bound = bound! {
@@ -425,9 +424,7 @@ pub(crate) const DEVICE_OPENS_MAX: usize = DEVICE_OPENS.value;
 #[cfg(feature = "logind")]
 pub(crate) const SCOPE_JOB_MS: usize = SCOPE_JOB.value;
 
-/// Milliseconds the broker waits for the drawer to let its devices go at a
-/// release.
-#[cfg(feature = "split")]
+/// Milliseconds a release of the VT waits for vtium's displays to let go.
 pub const RELEASE_BOUND_MS: usize = RELEASE.value;
 
 /// Reads of a DRM card's CRTC and connector lists before one fails.

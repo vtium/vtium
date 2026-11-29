@@ -481,10 +481,24 @@ fn run(
     #[cfg(not(feature = "split"))]
     let split = false;
     let clock = clock();
+    // The loop's word to systemd's watchdog, or under the split to the
+    // root process, which passes it on (ADR-1500 D7, the note of
+    // 2026-11-29). Without a watchdog there is none.
+    let now = clock();
+    #[cfg(feature = "split")]
+    let watchdog = match &courier {
+        Some(courier) => vtium::app::broker::drawer_watchdog(&env, courier, now),
+        None => vtium::survive::notify::Watchdog::systemd(&env, std::process::id(), now),
+    };
+    #[cfg(not(feature = "split"))]
+    let watchdog = vtium::survive::notify::Watchdog::systemd(&env, std::process::id(), now);
     let mut app = App::new(config, vt, lp.handle(), clock.clone(), env);
     #[cfg(feature = "split")]
     if let Some(courier) = courier {
         app.set_broker(courier)?;
+    }
+    if let Some(watchdog) = watchdog {
+        app.set_watchdog(watchdog);
     }
     if let Some(font) = console {
         app.set_console_font(font);

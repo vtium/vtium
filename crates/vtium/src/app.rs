@@ -172,6 +172,18 @@ pub use input::term_key;
 /// ends.
 pub const LEAVE_WAIT: Duration = Duration::from_millis(100);
 
+/// How long a release of the VT waits for the displays to go to sleep.
+/// A display that has not reported asleep by then, as when a render
+/// thread hangs in a draw while it holds the display's buffer, does not
+/// keep the VT: vtium lets the VT go without it and logs a warning. Under
+/// the privilege split the broker bounds the release instead, with the
+/// same bound.
+///
+/// References:
+/// - ADR-1500 D7, the note of 2026-11-29: the bound in one process.
+/// - ADR-1400 D4, "What the broker does": the bound's value.
+pub const RELEASE_BOUND: Duration = Duration::from_millis(vtium_platform::RELEASE_BOUND_MS as u64);
+
 /// How long the on-screen display's brief line shows where `osd-timeout`
 /// is `never` (ADR-1401 D5): it answers one press, so it still goes.
 const BRIEF_NEVER: Duration = Duration::from_secs(3);
@@ -434,6 +446,13 @@ pub struct App {
     retaking: BTreeSet<PathBuf>,
     /// Devices a release waits on.
     releasing: Option<BTreeSet<PathBuf>>,
+    /// When the release lets the VT go whatever the devices it waits on,
+    /// [`RELEASE_BOUND`] after the kernel asked; `None` under the split,
+    /// where the broker bounds it.
+    release_by: Option<Instant>,
+    /// The word to systemd's watchdog that the loop still turns, sent at
+    /// the end of each turn when due; `None` without a watchdog.
+    watchdog: Option<crate::survive::notify::Watchdog>,
     /// Under the privilege split, vtium's root process, which starts the
     /// sessions and runs the power keys; `None` when vtium runs as one
     /// process.
@@ -713,6 +732,8 @@ impl App {
             retake_owed: false,
             retaking: BTreeSet::new(),
             releasing: None,
+            release_by: None,
+            watchdog: None,
             #[cfg(feature = "split")]
             broker: None,
             #[cfg(feature = "split")]

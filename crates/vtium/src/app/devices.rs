@@ -67,6 +67,12 @@ impl App {
                     input.sleep();
                 }
                 self.releasing = Some(self.videos.keys().cloned().collect());
+                // Under the split the broker bounds the release itself.
+                #[cfg(feature = "split")]
+                let bounded = self.broker.is_none();
+                #[cfg(not(feature = "split"))]
+                let bounded = true;
+                self.release_by = bounded.then(|| super::after(now, super::RELEASE_BOUND));
                 for video in self.videos.values_mut() {
                     video.sleep();
                 }

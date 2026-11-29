@@ -80,13 +80,22 @@ impl Devices {
     }
 
     /// Acts on the VT's switches and the release's bound, and sends what
-    /// follows. Returns whether the VT hung up, so the drawer must stop.
+    /// follows. Returns whether the drawer must stop: the VT hung up, or a
+    /// release reached its bound before the drawer answered. A drawer that
+    /// lets a release run out is hung, or its displays are, and it would
+    /// leave the VT with the keyboard off at the next switch back, so the
+    /// broker stops it, puts the VT back and exits with a failure, which
+    /// the unit's `Restart=` and `OnFailure=` act on.
+    ///
+    /// References:
+    /// - ADR-1500 D7, the note of 2026-11-29: the broker ends a drawer
+    ///   that misses the release's bound.
     pub fn turn(&mut self, now: Instant, out: &mut Outbox<'_>) -> bool {
         let orders = self.holder.borrow_mut().turn(now);
         if let Err(e) = send(orders, out) {
             log::warn!(target: "broker", "vtium's root process cannot tell its drawing process about the VT: {e}");
         }
-        self.holder.borrow().hung_up()
+        self.holder.borrow().stops_drawer()
     }
 
     /// When the broker's loop must run [`Devices::turn`] again.
