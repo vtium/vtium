@@ -5,24 +5,26 @@
 //! The row's first cell links the crate's reference by its full address on
 //! the site, `SITE/api/CRATE/`, where CRATE is the crate's name with `_`
 //! for `-`, as rustdoc names the folder. The site's strict build does not
-//! see rustdoc's pages, so [`crate_index_faults`] checks those addresses
-//! instead.
+//! see rustdoc's pages, so the test below checks those addresses instead,
+//! through [`crate_index_faults`].
 //!
 //! References:
 //! - ADR-1508 D1: the crates' interfaces under `/api/`, the index of the
 //!   crates, and its check in this crate.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use crate::Site;
 
 /// One row of the index: the crate it names and the address it links.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Row {
-    pub name: String,
-    pub target: String,
+struct Row {
+    name: String,
+    target: String,
 }
 
 /// The rows of the index's tables whose first cell is a link.
-pub fn crate_rows(index: &str) -> Vec<Row> {
+fn crate_rows(index: &str) -> Vec<Row> {
     index
         .lines()
         .filter_map(|line| {
@@ -39,7 +41,7 @@ pub fn crate_rows(index: &str) -> Vec<Row> {
 
 /// The crates under `crates` that have a library, in sorted order: the
 /// crates rustdoc documents.
-pub fn library_crates(crates: &Path) -> Result<Vec<String>, String> {
+fn library_crates(crates: &Path) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for entry in std::fs::read_dir(crates).map_err(|e| format!("{}: {e}", crates.display()))? {
         let entry = entry.map_err(|e| format!("{}: {e}", crates.display()))?;
@@ -55,7 +57,7 @@ pub fn library_crates(crates: &Path) -> Result<Vec<String>, String> {
 /// library, one sentence each: a crate with no row, a row that names no
 /// such crate, a crate with two rows, and a row whose link is not the
 /// crate's reference under `site_url`.
-pub fn crate_index_faults(rows: &[Row], crates: &[String], site_url: &str) -> Vec<String> {
+fn crate_index_faults(rows: &[Row], crates: &[String], site_url: &str) -> Vec<String> {
     let mut out = Vec::new();
     for name in crates {
         match rows.iter().filter(|r| &r.name == name).count() {
@@ -83,6 +85,21 @@ pub fn crate_index_faults(rows: &[Row], crates: &[String], site_url: &str) -> Ve
         }
     }
     out
+}
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+#[test]
+fn every_crate_with_a_library_has_a_row_that_links_its_reference() {
+    let text = std::fs::read_to_string(root().join("zensical.toml")).unwrap();
+    let site_url = Site::parse(&text).unwrap().site_url.unwrap();
+    let index = std::fs::read_to_string(root().join("docs/api/index.md")).unwrap();
+    let crates = library_crates(&root().join("crates")).unwrap();
+    assert!(!crates.is_empty(), "no crate under crates/ has a library");
+    let found = crate_index_faults(&crate_rows(&index), &crates, &site_url);
+    assert!(found.is_empty(), "the crates' index:\n{}", found.join("\n"));
 }
 
 #[cfg(test)]
