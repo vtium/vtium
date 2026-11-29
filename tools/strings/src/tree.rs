@@ -243,14 +243,19 @@ impl Tree {
     }
 
     /// The module that `name` means inside `module`: a `use` binding, a
-    /// child module, a name a glob import brings in, or a crate.
+    /// child module, a name a glob import brings in, or a crate. A `use`
+    /// binding that names no module, such as a function brought in under
+    /// its module's name by `pub use tool::tool;`, leaves the name to the
+    /// child module, since Rust keeps modules and values apart.
     fn resolve_name(&self, module: &Module, name: &str, depth: u32) -> Option<Module> {
         if depth > 8 {
             return None;
         }
         let scope = self.scopes.get(module);
-        if let Some(path) = scope.and_then(|s| s.names.get(name)) {
-            return self.resolve_path(module, path, depth + 1);
+        if let Some(path) = scope.and_then(|s| s.names.get(name))
+            && let Some(found) = self.resolve_path(module, path, depth + 1)
+        {
+            return Some(found);
         }
         let child = module.child(name);
         let declared = scope.is_some_and(|s| s.children.contains(name));

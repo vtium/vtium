@@ -208,6 +208,34 @@ fn a_use_in_another_crate_counts_and_a_use_in_a_test_does_not() {
     );
 }
 
+/// A module and a function brought into its parent under the module's
+/// name, as `pub use tool::tool;` brings one: the path `demo::tool::words`
+/// still names the module's own words.rs, `tool/words.rs` beside
+/// `tool.rs`, so a use in another crate through it counts.
+#[test]
+fn a_use_through_a_module_that_shares_its_name_with_a_function_counts() {
+    let lib = LIB.replace(
+        "pub mod words;\n",
+        "pub mod tool;\npub mod words;\n\npub use tool::tool;\n",
+    );
+    let tool = "//! A tool.\n\npub mod words;\n\n/// Runs the tool.\npub fn tool() {}\n";
+    let tool_words = "//! What the tool says.\n\n/// The tool's name, which the other crate shows.\npub const NAME: &str = \"Use the tool\";\n";
+    let other = OTHER.replace(
+        "demo::words::FAREWELL, \"words of its own\"",
+        "demo::words::FAREWELL, demo::tool::words::NAME",
+    );
+    let root = tree(
+        "same-name",
+        &[
+            ("crates/demo/src/lib.rs", &lib),
+            ("crates/demo/src/tool.rs", tool),
+            ("crates/demo/src/tool/words.rs", tool_words),
+            ("crates/other/src/lib.rs", &other),
+        ],
+    );
+    assert_eq!(findings(&root), []);
+}
+
 #[test]
 fn a_words_item_with_no_doc_comment() {
     let words = WORDS.replace(
