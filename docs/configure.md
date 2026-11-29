@@ -1,6 +1,6 @@
 # Configure vtium
 
-This guide shows how to change the way vtium behaves. vtium reads one configuration file, `/etc/vtium/vtium.conf`. The file holds both vtium's settings and its heads. A head is a terminal that vtium shows on your displays. You change the file in one of two ways:
+This guide shows how to change the way vtium behaves. vtium reads one configuration file, `/etc/vtium/vtium.conf`. The file holds both vtium's settings and its heads. A head is a terminal for one or more displays. You change the file in one of two ways:
 
 - with `vtium config`, which keeps your changes in a draft of your own and installs the draft when you are ready, or
 - as root, with any editor.
@@ -46,7 +46,7 @@ vtium reads the file when it starts on a VT, together with the frits that the fi
 - The four font keys at the top of the file: `font-name`, `font-size`, `font-engine` and `font-line-spacing`. They apply to each head whose look does not set the same key. [Switching and zooming](fonts.md#switching-and-zooming) describes this. A key that a `[look NAME]` section sets waits for the next start, like every other key.
 - The list of active resources, `/etc/vtium/batch.conf`. So a font, color scheme or color map that you activate takes effect at the next login. See [When a change takes effect](concepts/resources.md#when-a-change-takes-effect) for details.
 
-To apply any other change at once, restart vtium on the VT, for example with `systemctl restart vtium@tty3.service`. `vtium config install` offers to do that restart for you, as [How an install reaches the VTs](#how-an-install-reaches-the-vts) describes. A restart keeps every session on the VT running. vtium draws each screen again, and the scrollback is lost. See [Keeping sessions through a restart](concepts/how-vtium-works.md#keeping-sessions-through-a-restart) for how.
+To apply any other change at once, restart vtium on the VT, for example with `systemctl restart vtium@tty3.service`. `vtium config install` offers to do that restart for you, as [How an install reaches the VTs](#how-an-install-reaches-the-vts) describes. Sessions keep running, but each screen loses its scrollback. See [Keeping sessions through a restart](concepts/how-vtium-works.md#keeping-sessions-through-a-restart) for how.
 
 vtium reads no other configuration file. An earlier version of vtium may have left a `heads.conf` or a `seat0.seat.conf` in `/etc/vtium`. Such a file does nothing, and vtium says nothing about it. Move what it held into vtium.conf by hand.
 
@@ -74,18 +74,23 @@ Sometimes no display or no keyboard is connected, as in a container. `check-conf
 
 `vtium config` runs `vtium-config`, vtium's configuration tool. It never edits `/etc/vtium/vtium.conf` while you work. Instead, it edits your draft, which is a whole vtium.conf of your own. It writes `/etc/vtium/vtium.conf` only when you install the draft. vtium reads only the installed file, so nothing you change in the draft reaches the console until you install it.
 
-The tool and this guide use six words, each for one thing:
+The command line and the TUI, vtium-config's full-screen view, name three things differently:
+
+| Command line | TUI | Meaning |
+|---|---|---|
+| draft | configuration | your working copy of vtium.conf, written after every change you make. In the TUI, File › New makes one, and File › Open opens another. |
+| install | Save | the one action that writes `/etc/vtium/vtium.conf`: `vtium config install`, or Ctrl+S in the TUI |
+| restore | Use this version, in File › History | copying a file that an earlier install replaced back into your draft |
+
+The TUI's Flow tab adds three words of its own:
 
 | Word | Meaning |
 |---|---|
-| draft | your working copy of vtium.conf, saved after every change you make |
-| install | the one action that writes `/etc/vtium/vtium.conf`: `vtium config install`, or Save in the TUI |
-| restore | copying a file that an install replaced back into your draft |
-| pick | what Space does to a part in the TUI's Flow view: it puts the part into NEW PATH, or takes it out again |
-| path | displays, a terminal, a font set and inputs, joined together. In vtium.conf, a path is one head with its rules. |
-| add | what `a` does in the Flow view: it moves the path in NEW PATH into CONFIGURATION, as an unsaved change to the draft |
+| path | displays, a terminal, a look and inputs, joined together. In vtium.conf, a path is one head with its rules. |
+| pick | what Space does to a part: it puts the part into NEW PATH, or takes it out again |
+| add | what `a` does: it moves the path in NEW PATH into CONFIGURATION, as an unsaved change to the draft |
 
-In this guide, "the configuration" means the installed file and your draft together.
+This guide uses the command line's words, and the TUI's words where it describes the TUI.
 
 ### The draft
 
@@ -224,9 +229,9 @@ So after `vtium config install` or the TUI's Save writes `/etc/vtium/vtium.conf`
 
 ## The TUI
 
-`vtium config tui` opens the TUI, vtium-config's full-screen view of the configuration, in the terminal you run it in. It is laid out for 100×30 and works from 80×25. A machine whose console is smaller can be set up over ssh, from a larger terminal. In a terminal below 80×25, it shows only the size it needs and the commands, which work at any size. When a look you use leaves the console too small, press `u` there to put back the font and size the console started with.
+`vtium config tui` opens the TUI, vtium-config's full-screen view of the configuration, in the terminal you run it in. It is laid out for 100×30 and works from 80×25. A machine whose console is smaller can be set up over ssh, from a larger terminal. In a terminal below 80×25, it shows only the size it needs and `[q] Quit`. The [commands](#the-commands) work at any size. When a look you use leaves the console smaller than 80×25, press `u` on that screen to put back the font and size the console started with.
 
-The TUI has six tabs: Fonts, Effects, Looks, Flow, Settings, and Help. It opens on Flow. Alt and a tab's underlined letter go straight to it: Alt+N, Alt+E, Alt+L, Alt+O, Alt+S and Alt+H. The keys `1` to `6` do the same while nothing is open, and Tab and Shift-Tab move to the next tab and the one before. Left of the tabs, the File menu, on Alt+F, holds what you do with the configuration as a document. It offers New, Open, Undo and Redo, Save, Show changes, Edit as text, Revert to saved, and History. The Actions menu, on Alt+A, holds what acts at once on this machine, such as Read devices again.
+The TUI has six tabs: Fonts, Effects, Looks, Flow, Settings, and Help. It opens on Flow. Alt and a tab's underlined letter go straight to it: Alt+N, Alt+E, Alt+L, Alt+O, Alt+S and Alt+H. The keys `1` to `6` do the same while nothing is open, and Tab and Shift-Tab move to the next tab and the one before. Left of the tabs, the File menu, on Alt+F, holds what you do with the configuration as a document. It offers New, Open, Undo and Redo, Save, Show changes, Problems, Edit as text, Revert to saved, History, and Quit. The Actions menu, on Alt+A, holds what acts at once on this machine, such as Read devices again.
 
 The top row counts the changes not saved and the problems the check finds, as in `● 1 not saved · 1 problem`. The action bar at the bottom shows a button for each action of the screen, its key in brackets, such as `[Enter] Open` or `[Ctrl+S] Save`. Where they do not fit, it ends with `[.] More`, and `.` opens the rest as a small menu. F1 opens help for what is highlighted, and `?` filters the list on the screen as you type. Ctrl+F finds a setting, font, look or effect by name in every tab. [vtium-config's screens and keys](reference/vtium-config-keys.md) lists every screen of the TUI, how you open and leave it, and its keys.
 
@@ -259,11 +264,11 @@ The line above the list is a filter, which shows one group or all four. Enter on
 - Space activates the highlighted color map or shader, or deactivates it when it is active. Before it deactivates one that a look uses, vtium-config asks, and names those looks.
 - Enter opens the detail of a vtlook, a color map or a shader. A vtlook's detail shows its file, its first error if it has one, and its filters with their settings. It also lists the color maps and shaders the vtlook names, each marked active or not. Each detail lists the looks that use the effect.
 
-Under the list, the tab shows a picture of the console in the draft's font and size, with the highlighted effect applied. The live console stays as it is. Where vtium cannot use the effect, such as a color map that is not active, the picture shows the console without the effect. The line beside the picture then says why. The picture needs a terminal that shows images. An activation or a deactivation takes effect at the next login after you save, as for a font.
+Beside the list, the tab shows a picture of the console in the draft's font and size, with the highlighted effect applied. The live console stays as it is. Where vtium cannot use the effect, such as a color map that is not active, the picture shows the console without the effect. The line beside the picture then says why. The picture needs a terminal that shows images. An activation or a deactivation takes effect at the next login after you save, as for a font.
 
 ### The Looks tab
 
-The Looks tab lists four groups: the looks in your draft, the font sets, the color schemes, and the installed pointer themes. A look is a `[look NAME]` section of vtium.conf. It sets the font set, size, color scheme and vtlook of the heads that name it. [Looks and effects](concepts/looks.md) explains what a look holds. Under the list, the tab previews the highlighted look, font set or color scheme, and `p` switches the preview between the sample characters and a picture of the console.
+The Looks tab lists four groups: the looks in your draft, the font sets, the color schemes, and the installed pointer themes. A look is a `[look NAME]` section of vtium.conf. It sets the font set, size, color scheme and vtlook of the heads that name it. [Looks and effects](concepts/looks.md) explains what a look holds. Beside the list, the tab previews the highlighted look, font set or color scheme, and `p` switches the preview between the sample characters and a picture of the console.
 
 Enter on a look opens its card, with one line each for the look's name, font set, size, color scheme, vtlook and pointer theme. Enter on a line shows its choices as a list, and Left and Right step through them. Enter on the name lets you type a new one. The choices on each line are these:
 
@@ -289,13 +294,13 @@ A change to a look is a change to vtium.conf, so it takes effect when vtium next
 
 ### The Flow tab
 
-The Flow view shows the draft as paths. A path is how vtium joins things when it runs. One or more displays show a terminal. The terminal renders with a font set. Inputs, such as keyboards and mice, type into the terminal. In vtium.conf, a path is one head with its rules.
+The Flow view shows the draft as paths. A path is how vtium joins things when it runs. One or more displays show a terminal. The terminal renders with a look. Inputs, such as keyboards and mice, type into the terminal. In vtium.conf, a path is one head with its rules.
 
 The view is one document with three sections. From the top, they are CONFIGURATION, NEW PATH and PARTS. You build a path from the bottom up. You pick parts in PARTS into NEW PATH, and then you add the finished path to CONFIGURATION. The document scrolls as a whole between the top row and the action bar. It always keeps the highlighted box in sight.
 
-- **CONFIGURATION** shows the paths the draft holds, one row each, under the column titles DISPLAYS, TERMINALS and INPUTS. Each row reads displays → terminal ← inputs. A terminal's box shows the terminal's name. Under the name, it shows the font set and the VTs the terminal runs on, such as `font set proof · VT 3` or `default font set · every VT`.
-- **NEW PATH** shows the path you are building, with dashed borders. An empty place in it reads `Choose… [Enter]`. The line beside the section's title says what the path still needs.
-- **PARTS** holds the parts you can pick, in four groups: DISPLAYS, TERMINALS, INPUTS and FONT SETS. vtium-config makes a part for each display, keyboard and pointer that is connected. It also makes a part for each device that the draft's rules name, and for each special part the draft uses.
+- **CONFIGURATION** shows the paths the draft holds, one row each, under the column titles DISPLAYS, TERMINALS and INPUTS. Each row reads displays → terminal ← inputs. A terminal's box shows the terminal's name. Under the name, it shows the look and the VTs the terminal runs on, such as `look big · VT 3` or `default look · every VT`.
+- **NEW PATH** shows the path you are building. The parts in it have dashed borders. An empty place has a double border and reads `Choose… [Enter]`. The line beside the section's title says what the path still needs.
+- **PARTS** holds the parts you can pick, in four groups: DISPLAYS, TERMINALS, INPUTS and LOOKS. vtium-config makes a part for each display, keyboard and pointer that is connected. It also makes a part for each device that the draft's rules name, and for each special part the draft uses. LOOKS holds the default look and each look the draft holds. Picking a look into NEW PATH gives the path's terminal that look.
 
 Two special terminals stand for something other than a head: `Active terminal` and `Nowhere`.
 
@@ -303,9 +308,9 @@ Inputs that roam type into whichever terminal is on screen. CONFIGURATION shows 
 
 A path to `Nowhere` holds the displays that vtium leaves off and the inputs that it ignores.
 
-The view follows the devices while it is open. A device you plug in adds a part. When you unplug a device, its part turns grey and reads `Not connected`. The device stays in the configuration until you take its part out of its path. Press `d` to read every device again.
+The view follows the devices while it is open. A device you plug in adds a part. When you unplug a device, its part turns grey and reads `not connected`. The device stays in the configuration until you take its part out of its path. Press `d` to read every device again.
 
-The box's title color shows the kind of part: displays are cyan, terminals yellow, inputs green and font sets magenta. The border shows the part's state:
+The box's title color shows the kind of part: displays are cyan, terminals yellow, inputs green and looks magenta. The border shows the part's state:
 
 - An amber border marks a connected device that is in no path yet.
 - A grey border marks a part you cannot pick.
@@ -315,7 +320,7 @@ With `NO_COLOR` set, or in a terminal without color, the view draws the same tex
 
 #### Making a part
 
-Each group in PARTS starts with its template. A template is a box with a double border that reads `Add display… [Enter]`, `Add terminal… [Enter]`, `Add input… [Enter]` or `Add font set… [Enter]`. You never put a template in a path. Instead, press Enter on a template, or on an empty place in NEW PATH, to open its part maker. A part maker asks one question and lists the choices that answer it, each with a description.
+Each group in PARTS starts with its template. A template is a box with a double border that reads `Add display… [Enter]`, `Add terminal… [Enter]`, `Add input… [Enter]` or `Add look… [Enter]`. You never put a template in a path. Instead, press Enter on a template, or on an empty place in NEW PATH, to open its part maker. A part maker asks one question and lists the choices that answer it, each with a description.
 
 | Part maker and its question | Choice | Description |
 |---|---|---|
@@ -338,22 +343,22 @@ Each group in PARTS starts with its template. A template is a box with a double 
 | | `Device name` | Devices that report a given name |
 | | `Device type` | Touchscreens, tablets, joysticks and other kinds |
 | | `udev property` | Devices with a given udev property (advanced) |
-| `ADD A FONT SET`: `Which font set should the terminal use?` | `default font set` | Font that vtium.conf sets |
-| | each font set the draft defines | font set |
+| `ADD A LOOK`: `Which look should the terminal use?` | `default look` | What vtium.conf sets |
+| | each look the draft holds | look |
 
-The input maker lists the choices from `USB port` on under the heading `OR CHOOSE BY`. Each of these choices opens a picker. So does each display choice after `All displays`. The picker lists each value that the connected devices give, with the devices that each value matches now. Its last line is `Other…`, where you type a value yourself. vtium-config checks a typed value the way vtium reads a rule. When it cannot use the value, it says so in one sentence, such as `This USB port is not a valid port path. A port path looks like pci-0000:00:14.0-usb-0:3.4.`
+The input maker lists the choices from `USB port` on under the heading `OR CHOOSE BY`. Each of these choices opens a picker. So does each display choice after `All displays`. The picker lists each value that the connected devices give, with the devices that each value matches now. Its last line is `Other…`, where you type a value yourself. vtium-config checks a typed value the way vtium reads a rule. When it cannot use the value, it says so in one sentence, such as `This USB port is not a port path: one looks like pci-0000:00:14.0-usb-0:3.4.`
 
-A choice makes a part, which joins its group in PARTS. The status line then says, for example, `Added DP-9. Press Space to put it in the new path.` When you opened the part maker from NEW PATH, the new part also goes into the new path.
+A choice makes a part, which joins its group in PARTS. The status line then says, for example, `Added DP-9: [Space] puts it in NEW PATH.` When you opened the part maker from NEW PATH, the new part also goes into the new path.
 
 #### Building and adding a path
 
-Space on a part picks it into NEW PATH, and Space on it again takes it out. While you pick, the line beside NEW PATH says what the path still needs, such as `Pick an input and a display to make a path.` or `Add a display to finish this path.` What a complete path needs depends on its terminal:
+Space on a part picks it into NEW PATH, and Space on it again takes it out. While you pick, the line beside NEW PATH says what the path still needs, such as `Pick an input and a display, then [a] adds the path.` or `Add a display to finish this path.` What a complete path needs depends on its terminal:
 
 - A path to a terminal of its own is complete once it has its terminal and at least one display.
 - A path to `Active terminal` needs at least one input and no display.
 - A path to `Nowhere` needs at least one display or input.
 
-A complete path reads `This path is complete. Press a to add it.`
+A complete path reads `This path is complete: [a] adds it.`
 
 Press `a` to add the path to CONFIGURATION. vtium-config checks the path first. When something conflicts, the path stays in NEW PATH and one sentence says what conflicts. For example, vtium-config refuses a name that another terminal has.
 
@@ -366,7 +371,7 @@ Enter on a terminal's box opens its card. The card lists the terminal's settings
 The `Login` line sets the program that each console of the terminal starts. It has two choices:
 
 - `Default: /bin/login -p` leaves the terminal's own `login` key unset. The choice shows the command that runs then: the `login` key at the top of vtium.conf, or vtium's default, `/bin/login -p`.
-- `Other…` lets you type a command. vtium-config keeps the command only when its first word is one of two things. It can be the full path of a program that exists and can run. Or it can be a variable such as `$SHELL`. vtium replaces such a variable with its value when the console starts. Otherwise vtium-config says in one sentence what is wrong, such as `The login program login is not a full path. Type a path that starts with /, such as /bin/login.`
+- `Other…` lets you type a command. vtium-config keeps the command only when its first word is one of two things. It can be the full path of a program that exists and can run. Or it can be a variable such as `$SHELL`. vtium replaces such a variable with its value when the console starts. Otherwise vtium-config says in one sentence what is wrong, such as `The login program login is not a full path: start it with /.`
 
 The `Switch on Enter` line sets the terminal's `switch-on-enter` key. With `on`, you can press Enter on one of the terminal's own keyboards while another VT shows, and vtium switches to the terminal's VT. With `off`, the default, vtium-config takes the key's line out of the draft. The switch has no effect in four cases:
 
@@ -375,11 +380,11 @@ The `Switch on Enter` line sets the terminal's `switch-on-enter` key. With `on`,
 - on a terminal that runs on every VT, and
 - on a terminal whose VTs are all above 12.
 
-While the cursor is on the line, the card says when one of these cases applies, such as `It has no effect now, because this terminal runs on every VT. Press e and choose a VT on the line VTs.` See [The sections of vtium.conf](head-file.md) for details.
+While the cursor is on the line, the card says when one of these cases applies, such as `No effect while it runs on every VT: press [e] and choose a VT.` See [The sections of vtium.conf](head-file.md) for details.
 
 Under its settings, the card shows WHAT THIS TERMINAL DRAWS: the terminal's font set, then its look, then its displays, joined left to right.
 
-A path's card in CONFIGURATION changes only the settings above. The card says how to change the rest: `Which displays and inputs this path joins change only when you revise it: press e.` In NEW PATH, the terminal's card has two more kinds of line. The line `VTs` is where you choose `every VT`, or one VT from `VT 1` to `VT 12`. Each part of the path also has a line, where Enter disconnects that part.
+A path's card in CONFIGURATION changes only the settings above. The card says how to change the rest: `What a path joins changes only when you revise it: [e].` In NEW PATH, the terminal's card has two more kinds of line. The line `VTs` is where you choose `every VT`, or one VT from `VT 1` to `VT 12`. Each part of the path also has a line, where Enter disconnects that part.
 
 #### Revising a path
 
