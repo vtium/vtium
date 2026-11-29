@@ -297,6 +297,19 @@ fn a_test_that_repeats_a_text() {
     );
 }
 
+#[test]
+fn an_expect_message_in_a_test_repeats_no_text() {
+    let test = TEST.replace("contains(\"Hello there\")", "contains(words::GREETING)")
+        + "\n#[test]\nfn reads() {\n    std::fs::read(\"x\").expect(\"Hello there, person.\");\n}\n";
+    assert_eq!(
+        findings(&tree(
+            "expect-message",
+            &[("crates/demo/tests/screens.rs", &test)]
+        )),
+        []
+    );
+}
+
 const FAR_LIB: &str = r#"//! A second crate whose words have moved.
 
 pub mod words;

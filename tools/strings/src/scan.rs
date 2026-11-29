@@ -58,9 +58,12 @@ pub enum PassedOver {
     /// It sits in an attribute, such as a `#[doc]` or a `#[cfg]`.
     Attribute,
     /// It is an argument of a log macro at info level or below, a panic,
-    /// an assertion, a macro that names a file or a build variable, or
-    /// `expect`.
+    /// an assertion, or a macro that names a file or a build variable.
     Macro,
+    /// It is the message of `expect` or `expect_err`, which a developer
+    /// reads when the call fails. In a test it compares against nothing,
+    /// so it never repeats a text either.
+    Expect,
     /// Its line ends with `// not on screen: <why>`.
     Marker,
 }
@@ -183,6 +186,7 @@ struct Scanner<'a> {
     test: Vec<bool>,
     attribute: Vec<bool>,
     passed_over: Vec<bool>,
+    expect: Vec<bool>,
     in_use: Vec<bool>,
     /// For each token, the index into `modules` of the inline modules it is in.
     module_of: Vec<usize>,
@@ -225,6 +229,7 @@ impl<'a> Scanner<'a> {
             test: vec![false; n],
             attribute: vec![false; n],
             passed_over: vec![false; n],
+            expect: vec![false; n],
             in_use: vec![false; n],
             module_of: vec![0; n],
             modules: vec![Vec::new()],
@@ -343,7 +348,7 @@ impl<'a> Scanner<'a> {
                 && self.is_punct(i + 2, "(")
             {
                 let end = self.close_of(i + 2);
-                Self::mark(&mut self.passed_over, i, end);
+                Self::mark(&mut self.expect, i, end);
             }
             i += 1;
         }
@@ -716,6 +721,8 @@ impl<'a> Scanner<'a> {
             }
             let passed_over = if self.attribute[i] {
                 Some(PassedOver::Attribute)
+            } else if self.expect[i] {
+                Some(PassedOver::Expect)
             } else if self.passed_over[i] {
                 Some(PassedOver::Macro)
             } else if markers
@@ -821,7 +828,7 @@ fn also_a_test() { "in a test fn"; }
         assert!(!by("two words").test);
         assert_eq!(by("an attribute").passed_over, Some(PassedOver::Attribute));
         assert_eq!(by("an info line").passed_over, Some(PassedOver::Macro));
-        assert_eq!(by("an expect").passed_over, Some(PassedOver::Macro));
+        assert_eq!(by("an expect").passed_over, Some(PassedOver::Expect));
         assert_eq!(by("marked words").passed_over, Some(PassedOver::Marker));
         assert_eq!(by("unmarked words").passed_over, None);
         assert_eq!(by("a warn line").passed_over, None);
