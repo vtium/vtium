@@ -182,7 +182,7 @@ pub fn check(root: &Path) -> Result<Report, String> {
         for d in read[fi].dead_code.iter().filter(|d| !d.test) {
             let row = exemptions
                 .iter()
-                .position(|e| e.path == file.rel && (e.name == d.covers || e.name == "*"));
+                .position(|e| e.path == file.rel && (e.name == d.target || e.name == "*"));
             if let Some(row) = row {
                 used_rows.insert(row);
                 continue;
@@ -191,7 +191,7 @@ pub fn check(root: &Path) -> Result<Report, String> {
                 path: file.rel.clone(),
                 line: d.line,
                 kind: format!("{}(dead_code)", d.lint),
-                name: d.covers.clone(),
+                name: d.target.clone(),
                 package: package.to_owned(),
             });
         }

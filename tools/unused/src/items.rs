@@ -116,9 +116,9 @@ pub struct DeadCode {
     pub line: u32,
     /// `allow` or `expect`.
     pub lint: String,
-    /// What it covers: a kind and a name, such as `fn draw`, or `the
+    /// The item it is on, a kind and a name, such as `fn draw`, or `the
     /// module` for an inner attribute.
-    pub covers: String,
+    pub target: String,
     pub test: bool,
 }
 
@@ -515,7 +515,7 @@ impl<'a> Parser<'a> {
                 is_lint.then(|| word.to_owned())
             });
             if let Some(lint) = lint {
-                let covers = if inner {
+                let target = if inner {
                     "the module".to_owned()
                 } else {
                     self.covered(end + 1)
@@ -523,7 +523,7 @@ impl<'a> Parser<'a> {
                 self.out.dead_code.push(DeadCode {
                     line: self.line(i),
                     lint,
-                    covers,
+                    target,
                     test: self.is_test(i),
                 });
             }
@@ -779,7 +779,7 @@ macro_rules! q { () => { pub fn r() {} } }
         let d = read(src, &[], false, false).dead_code;
         let got: Vec<(u32, &str, &str)> = d
             .iter()
-            .map(|x| (x.line, x.lint.as_str(), x.covers.as_str()))
+            .map(|x| (x.line, x.lint.as_str(), x.target.as_str()))
             .collect();
         assert_eq!(
             got,
