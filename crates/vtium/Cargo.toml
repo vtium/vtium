@@ -117,6 +117,9 @@ vtium-broker-protocol = { workspace = true, features = ["test-hooks"] }
 # installed, and the scrollback's default budget for a grid, which the
 # tests read.
 vtium-term = { workspace = true, features = ["test-hooks"] }
+# Whether a vtlook holds a filter vtium draws, which a test of the looks
+# reads.
+vtium-settings = { workspace = true, features = ["test-hooks"] }
 # The stand-in GL, the glyphs a test puts in at a wider reach bound, the
 # cache's bytes and the notice's default colors, which the tests use.
 vtium-render = { workspace = true, features = ["test-hooks"] }
