@@ -110,6 +110,10 @@ pub const POINTER_XCURSOR: u32 = 2;
 pub const POINTER_HEIGHTS_MAX: usize = 16;
 /// The active fonts ([`ActiveAsk`]), read with a layout of its own.
 pub const ACTIVE: u32 = 10;
+/// The active fonts of a live trial ([`Request::Trial`]), in the layout of
+/// [`ACTIVE`]: the helper may also open any font file that passes the
+/// trust rule while the trial runs.
+pub const TRIAL: u32 = 13;
 /// A description of one font file ([`DescribeAsk`]), which only
 /// vtium-config sends.
 pub const DESCRIBE: u32 = 11;
@@ -586,6 +590,15 @@ pub enum Request {
     Serve(ServeRequest),
     Pointer(PointerAsk),
     Active(ActiveAsk),
+    /// The active fonts of a live trial, which the console sends first to
+    /// the helper it starts for the font set the trial tries. The helper
+    /// reads the fonts the request names, and any other font file that
+    /// passes the trust rule, until the console stops it once the trial
+    /// ends.
+    ///
+    /// References:
+    /// - ADR-1205 D4, its note of 2026-11-28: a live trial may draw trusted fonts the batch does not list yet.
+    Trial(ActiveAsk),
     Describe(DescribeAsk),
     /// The sources of each frit that the helper reads from now on leaves
     /// out, a bit for each `source=` line in the order the frit's text
@@ -717,8 +730,18 @@ impl ActiveAsk {
 
     /// The request's bytes.
     pub fn encode(&self) -> Vec<u8> {
+        self.encode_as(ACTIVE)
+    }
+
+    /// The bytes of the same request for a live trial ([`Request::Trial`]).
+    pub fn encode_trial(&self) -> Vec<u8> {
+        self.encode_as(TRIAL)
+    }
+
+    /// The request's bytes, with the kind `kind`.
+    fn encode_as(&self, kind: u32) -> Vec<u8> {
         let mut out = REQUEST_MAGIC.to_vec();
-        put32(&mut out, ACTIVE);
+        put32(&mut out, kind);
         put32(&mut out, self.owner);
         put32(&mut out, len32(self.paths.len()));
         for path in &self.paths {
@@ -761,17 +784,30 @@ impl ActiveAsk {
     /// since the console starts the helper either as `nobody`, from root,
     /// or as its own account.
     pub fn gate(&self, euid: u32) -> Result<Gate, String> {
+        self.cullet(euid).map(|g| Gate::Active(Box::new(g)))
+    }
+
+    /// The gate this request opens as a live trial's
+    /// ([`Request::Trial`]): [`ActiveAsk::gate`]'s, through which the
+    /// helper may also open any font file that passes the trust rule.
+    pub fn trial_gate(&self, euid: u32) -> Result<Gate, String> {
+        self.cullet(euid).map(|g| Gate::Trial(Box::new(g)))
+    }
+
+    /// The batch of this request's paths under the rule of root's files
+    /// and the owner's, for a helper that runs as `euid`.
+    fn cullet(&self, euid: u32) -> Result<cullet::Gate, String> {
         if self.owner != 0 && self.owner != euid {
             return Err(format!(
                 "active fonts whose files belong to uid {}, which is neither root nor the font helper's own account",
                 self.owner
             ));
         }
-        Ok(Gate::Active(Box::new(cullet::Gate::new(
+        Ok(cullet::Gate::new(
             Rule::running_as(self.owner),
             None,
             Batch::new(self.paths.iter().cloned().map(Entry::Path).collect()),
-        ))))
+        ))
     }
 }
 
@@ -788,6 +824,8 @@ pub fn read_request(r: &mut impl Read) -> Result<Option<Request>, String> {
         PointerAsk::read_body(&mut f).map(|a| Some(Request::Pointer(a)))
     } else if kind == ACTIVE {
         ActiveAsk::read_body(&mut f).map(|a| Some(Request::Active(a)))
+    } else if kind == TRIAL {
+        ActiveAsk::read_body(&mut f).map(|a| Some(Request::Trial(a)))
     } else if kind == DESCRIBE {
         DescribeAsk::read_body(&mut f).map(|a| Some(Request::Describe(a)))
     } else if kind == LEAVE_OUT {
@@ -880,6 +918,7 @@ impl PointerAsk {
             Some(
                 Request::Serve(_)
                 | Request::Active(_)
+                | Request::Trial(_)
                 | Request::Describe(_)
                 | Request::LeaveOut(_),
             ) => Err("a glyph request where a pointer ask was expected".to_owned()),

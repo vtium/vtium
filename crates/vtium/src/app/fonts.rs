@@ -303,7 +303,7 @@ impl App {
             look,
             head.made.as_ref(),
             &font::font_folders(&self.config),
-            &font::gate(),
+            &self.switch_gate(name),
         );
         let new = new.and_then(|new| {
             let Some(head) = self.heads.get_mut(h) else {
@@ -541,6 +541,9 @@ impl App {
     /// - ADR-1200 D16: a frit's own character cell follows whether `font-size` is configured.
     /// - ADR-1205 D4, its note of 2026-11-19: the batch is read again at each new login.
     pub(super) fn return_font(&mut self, h: usize, id: u64) {
+        // a live trial ends with the session it ran in
+        let now = (self.clock)();
+        self.end_trial_due(h, now, true);
         // the batch changed since the head's font was resolved, so the
         // font is resolved again, as a newly active first source can set
         // its cell

@@ -83,6 +83,13 @@ pub enum Gate {
     /// reads the system's table at each open, and a filesystem mounted
     /// since counts as it is now.
     Active(Box<cullet::Gate>),
+    /// A live trial's fonts, as the console's font helper draws them while
+    /// a trial runs: the files the batch lists, and any other font file
+    /// that passes the trust rule, checked on the file opened.
+    ///
+    /// References:
+    /// - ADR-1205 D4, its note of 2026-11-28: during a live trial the font helper may open trusted fonts the batch does not list yet.
+    Trial(Box<cullet::Gate>),
 }
 
 /// Why a file the batch does not list is refused, as what follows
@@ -96,31 +103,38 @@ impl Gate {
     /// one. A search never opens a file the batch does not list.
     fn lists(&self, path: &Path) -> bool {
         match self {
-            Gate::Open => true,
+            Gate::Open | Gate::Trial(_) => true,
             Gate::Active(active) => active.holds(path),
         }
     }
 
-    /// Whether the gate reads the active fonts alone.
+    /// Whether the gate opens each file under the trust rule: the active
+    /// fonts alone, or a live trial's.
     fn active(&self) -> bool {
-        matches!(self, Gate::Active(_))
+        matches!(self, Gate::Active(_) | Gate::Trial(_))
     }
 
     /// Opens the font file at `path` for reading. Through an open gate it
     /// opens any regular file. Through an active gate the batch must list
     /// `path`, and the trust rule must pass on the descriptor this returns,
-    /// so the file read is the file checked. A file that fails is
-    /// [`SourceError::Refused`], which counts as missing.
+    /// so the file read is the file checked. A live trial's gate opens a
+    /// file the batch does not list as well, under the same trust rule. A
+    /// file that fails is [`SourceError::Refused`], which counts as
+    /// missing.
     ///
     /// References:
     /// - ADR-1205 D4: a font draws only while the batch holds it and the
     ///   file passes the rule, checked on the file opened.
     fn open(&self, path: &Path) -> Result<std::fs::File, SourceError> {
-        let Gate::Active(active) = self else {
-            return open_regular(path)
-                .map_err(|e| SourceError::Failed(format!("{}: {e}", path.display())));
+        let opened = match self {
+            Gate::Open => {
+                return open_regular(path)
+                    .map_err(|e| SourceError::Failed(format!("{}: {e}", path.display())));
+            }
+            Gate::Active(active) => active.open(path),
+            Gate::Trial(trial) => trial.open_trusted(path),
         };
-        match active.open(path) {
+        match opened {
             Ok(opened) => Ok(opened.file),
             Err(refused) if refused.check == Check::Missing => Err(SourceError::Missing(format!(
                 "{} is not on this machine",
