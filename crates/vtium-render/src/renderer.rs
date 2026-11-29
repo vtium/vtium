@@ -904,6 +904,7 @@ impl<F: Face> Renderer<F> {
 
     /// Bytes the row scratch holds once a row is drawn: one row of cells
     /// across the display, at most `ROW_SCRATCH_MAX`.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn row_scratch_bytes(&self) -> usize {
         let (line, lines) = self.layout.strip();
         line.saturating_mul(lines).saturating_mul(4)
