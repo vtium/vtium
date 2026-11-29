@@ -166,14 +166,25 @@ pub fn read_forbidden(tsv: &str) -> Result<Vec<Forbidden>, String> {
 
 /// Whether `text` holds `phrase` as whole words, in any case: no letter
 /// or digit right before or after it, and any blanks inside the phrase
-/// matching any run of blanks.
+/// matching any run of blanks. A name in the text, such as the command
+/// `new-frit`, the option `--frit` or the file `NAME.frits/`, is not a
+/// word, because a text names a command, an option or a file as it is
+/// written (ADR-1514 D3).
 pub fn holds_phrase(text: &str, phrase: &str) -> bool {
     let words: Vec<String> = text
-        .split(|c: char| !c.is_alphanumeric() && c != '\'' && c != '’')
-        .collect::<Vec<_>>()
-        .join(" ")
         .split_whitespace()
-        .map(str::to_lowercase)
+        .flat_map(|token| {
+            if is_name(token) {
+                // Stands in for the name, and matches no word.
+                vec![String::from("\0")]
+            } else {
+                token
+                    .split(|c: char| !c.is_alphanumeric() && c != '\'' && c != '’')
+                    .filter(|w| !w.is_empty())
+                    .map(str::to_lowercase)
+                    .collect()
+            }
+        })
         .collect();
     let wanted: Vec<String> = phrase.split_whitespace().map(str::to_lowercase).collect();
     if wanted.is_empty() {
@@ -196,6 +207,22 @@ pub fn holds_phrase(text: &str, phrase: &str) -> bool {
                 got == want || (i + 1 == wanted.len() && bare(got) == *want)
             })
     })
+}
+
+/// Whether a blank-separated `token` of a text is a name rather than a
+/// word: an option, which starts with `-`, or a command, a key or a path,
+/// which joins letters or digits with `-`, `.`, `/`, `_`, `=` or `~`.
+fn is_name(token: &str) -> bool {
+    let chars: Vec<char> = token
+        .trim_start_matches(['(', '[', '`', '"', '\'', '‘', '“'])
+        .chars()
+        .collect();
+    if chars.first() == Some(&'-') {
+        return true;
+    }
+    chars
+        .windows(3)
+        .any(|w| w[0].is_alphanumeric() && "-./_=~".contains(w[1]) && w[2].is_alphanumeric())
 }
 
 #[cfg(test)]
@@ -257,6 +284,22 @@ mod tests {
         ));
         assert!(!holds_phrase("the font helper", "the helper"));
         assert!(!holds_phrase("the helpers", "the helper"));
+        assert!(holds_phrase("every font set (frit) and", "frit"));
+        assert!(holds_phrase("two frits.", "frits"));
+    }
+
+    #[test]
+    fn a_name_in_a_text_is_not_a_word() {
+        for name in [
+            "run vtium-config new-frit",
+            "look set big --frit F",
+            "(--frit)",
+            "beside the draft, in NAME.frits/, and",
+            "this install changes font-frits",
+        ] {
+            assert!(!holds_phrase(name, "frit"), "{name:?}");
+            assert!(!holds_phrase(name, "frits"), "{name:?}");
+        }
     }
 
     #[test]

@@ -18,7 +18,7 @@ a family search through the list finds only active files, and a font not listed 
 vtium reads the list again before each new login, and brings the fonts, color schemes and pointer up to it	crates/vtium/src/app/batch.rs	App::reread_batch
 each head chooses its vtlook again at its own next login	crates/vtium/src/app/batch.rs	App::catch_up
 a color scheme read once is read again when a login finds the list changed	crates/vtium/src/config/palette.rs	Config::forget_palettes
-vtium-config installs a font as a system font in /usr/local/share/fonts	crates/vtium-config-core/src/apply.rs	install_system_font
+vtium-config installs a font as a system font in /usr/local/share/fonts	crates/vtium-config-core/src/apply/mod.rs	install_system_font
 packages' lists live in /usr/share/vtium/batch.d and root's in /etc/vtium/batch.d	crates/vtium-settings/src/batch.rs	LISTS_FOLDER
 a list in root's folder replaces or turns off the package's list of the same name, and a list that fails the owner check activates nothing	crates/vtium-settings/src/batch/lists.rs	Folder
 a - line in batch.conf turns one path off, whichever list names it	crates/vtium-settings/src/batch.rs	Batch::parse

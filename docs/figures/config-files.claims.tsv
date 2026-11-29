@@ -9,8 +9,8 @@ NAME.palettes/: the draft's color scheme changes	crates/vtium-config-core/src/sc
 NAME.batch: the draft's changes to what is active	crates/vtium-config-core/src/store.rs	Store::batch_changes
 transition Save: the review	crates/vtium-config-tui/src/save/mod.rs	review
 transition then sudo once	crates/vtium-config-tui/src/save/privileged.rs	save
-sudo vtium-config apply: the privileged step	crates/vtium-config-core/src/apply.rs	Route::Sudo
-apply checks every file as vtium will read it, then writes them	crates/vtium-config-core/src/apply.rs	apply
+sudo vtium-config apply: the privileged step	crates/vtium-config-core/src/apply/mod.rs	Route::Sudo
+apply checks every file as vtium will read it, then writes them	crates/vtium-config-core/src/apply/mod.rs	apply
 apply writes vtium.conf	crates/vtium-config-tui/src/save/privileged.rs	TARGET
 by hand, as root: vtium check-config reads the files as vtium will and names each problem	crates/vtium/src/check.rs	run
 vtium.conf, in /etc/vtium	crates/vtium-settings/src/file.rs	CONF_FILE
