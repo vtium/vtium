@@ -44,24 +44,6 @@ impl Engine {
         )
     }
 
-    /// The regular glyphs at `cell` for `clusters`, sorted, as
-    /// `Engine::glyphs` draws them.
-    pub fn draw_clusters(
-        &self,
-        cell: Cell,
-        clusters: &[Vec<u32>],
-    ) -> Result<Option<Vec<u8>>, String> {
-        let mut made = BTreeMap::new();
-        self.glyphs(
-            cell,
-            Band::NONE,
-            (REGULAR.into(), None),
-            &[],
-            (clusters, false),
-            &mut made,
-        )
-    }
-
     /// The glyphs of `style` at `at`, a cell and the rows its line spacing
     /// adds (a plain cell adds none), for `want`, sorted codepoints, and
     /// `clusters`, sorted, as `Engine::glyphs` draws them, with the parts
@@ -115,22 +97,12 @@ impl Engine {
         Ok((set, made))
     }
 
-    /// The glyphs of `variant` at `at` for `want`, sorted codepoints, drawn
-    /// at the double size `doubled`, as a double ask's answer
-    /// ([`ServeRequest::doubled`]): a set whose strikes are at the cell
-    /// [`Doubled::cell`] gives for `at`'s cell.
-    pub fn draw_doubled(
-        &self,
-        at: impl Into<SpacedCell>,
-        kind: (Variant, Doubled),
-        want: &[u32],
-    ) -> Result<Option<Vec<u8>>, String> {
-        self.draw_doubled_clusters(at, kind, want, &[])
-    }
-
-    /// [`Engine::draw_doubled`] for `want` and for `clusters`, sorted, as a
-    /// double ask that names clusters is answered: each cluster shaped
-    /// whole at the double size, its color glyphs among them.
+    /// The glyphs of `variant` at `at` for `want`, sorted codepoints, and
+    /// for `clusters`, sorted, drawn at the double size `doubled`, as a
+    /// double ask's answer ([`ServeRequest::doubled`]): a set whose strikes
+    /// are at the cell [`Doubled::cell`] gives for `at`'s cell, each
+    /// cluster shaped whole at the double size, its color glyphs among
+    /// them.
     pub fn draw_doubled_clusters(
         &self,
         at: impl Into<SpacedCell>,

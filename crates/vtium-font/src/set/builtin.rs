@@ -3,15 +3,18 @@
 //! never read from disk. Each is read once, the first time it is asked
 //! for, by the same reader as the helper's glyphs.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
+#[cfg(any(feature = "unifont", feature = "unscii"))]
+use std::sync::OnceLock;
 
 use super::read::Set;
 
 /// A built-in set's slot: read once; `None` only if the build packed a set
 /// its own reader refuses, which the tests hold against.
+#[cfg(any(feature = "unifont", feature = "unscii"))]
 type Slot = OnceLock<Option<Arc<Set>>>;
 
-#[allow(dead_code)]
+#[cfg(any(feature = "unifont", feature = "unscii"))]
 fn load(slot: &'static Slot, bytes: &'static [u8]) -> Option<&'static Arc<Set>> {
     slot.get_or_init(|| Set::from_static(bytes).ok().map(Arc::new))
         .as_ref()

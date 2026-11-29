@@ -56,10 +56,6 @@ pub struct Ask {
     pub kind: Kind,
 }
 
-/// The shaper and the Unicode data the clusters are judged by, for a
-/// set's provenance.
-pub const PROVENANCE: &str = "harfrust 0.12.0, Unicode 18.0.0";
-
 /// ZERO WIDTH JOINER.
 pub(crate) const ZWJ: u32 = 0x200d;
 /// VARIATION SELECTOR-16, emoji presentation.
@@ -238,7 +234,6 @@ pub fn ask(key: &[u32]) -> Ask {
 }
 
 #[cfg(test)]
-#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 mod tests {
     use super::*;
 
@@ -312,18 +307,6 @@ mod tests {
         for c in [0x41, 0x5d0, 0x64e, 0x300] {
             assert!(!joins(c), "{c:#x}");
         }
-    }
-
-    // PROVENANCE names the HarfRust the manifest pins and the Unicode the
-    // tables were generated from
-    #[test]
-    fn the_provenance_is_what_is_built() {
-        let manifest = include_str!("../../Cargo.toml");
-        let data = include_str!("data.rs");
-        let (shaper, unicode) = PROVENANCE.split_once(", Unicode ").unwrap();
-        let version = shaper.strip_prefix("harfrust ").unwrap();
-        assert!(manifest.contains(&format!("harfrust = {{ version = \"={version}\"")));
-        assert!(data.contains(&format!("Database {unicode}.")));
     }
 
     // ADR-1200 D21, UTS #51 ED-6 to ED-9: U+FE0F asks for emoji

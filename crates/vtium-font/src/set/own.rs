@@ -18,24 +18,23 @@
 
 use std::sync::{Arc, OnceLock};
 
-use super::cut::{STRIKES, Strike};
 use super::face::SetFace;
 use super::read::Set;
 use crate::face::Cell;
 
-pub use super::cut::{NAME, SET_NAME};
+pub use super::own_list::SET_NAME;
+
+/// The font's name, as its sets' provenance and vtium's documents give
+/// it. A subset of Terminus is a modified version of it, and "Terminus
+/// Font" is a reserved name, so the strikes carry vtium's own name.
+pub const NAME: &str = "vtium built-in";
 
 include!(concat!(env!("OUT_DIR"), "/builtin_chars.rs"));
 
 /// Whether the built-in font's list holds `c`. A message whose every
 /// character it holds reads in the built-in font on every head.
 pub fn holds(c: char) -> bool {
-    super::cut::listed(LIST, u32::from(c))
-}
-
-/// Whether the built-in font's list holds every character of `text`.
-pub fn holds_all(text: &str) -> bool {
-    text.chars().all(holds)
+    super::own_list::listed(LIST, u32::from(c))
 }
 
 /// The strike's bytes, as the build packed them, smallest first.
@@ -70,16 +69,16 @@ pub fn choose(cell: Cell) -> (usize, u32) {
         16..32 => 1,
         _ => 2,
     };
-    let fits = |s: &Strike| u32::from(s.width) <= cell.width.saturating_add(2);
-    let (n, strike) = STRIKES
+    let fits = |&(width, _): &(u16, u16)| u32::from(width) <= cell.width.saturating_add(2);
+    let (n, &(width, height)) = CELLS
         .iter()
         .enumerate()
         .filter(|(n, _)| *n <= by_height)
         .rev()
         .find(|(n, s)| *n == 0 || fits(s))
-        .unwrap_or((0, &STRIKES[0]));
-    let across = cell.width.checked_div(u32::from(strike.width));
-    let down = cell.height.checked_div(u32::from(strike.height));
+        .unwrap_or((0, &CELLS[0]));
+    let across = cell.width.checked_div(u32::from(width));
+    let down = cell.height.checked_div(u32::from(height));
     let scale = across.zip(down).map_or(1, |(a, d)| a.min(d).max(1));
     (n, scale)
 }
@@ -89,7 +88,7 @@ pub fn choose(cell: Cell) -> (usize, u32) {
 /// caller centres in `cell` where the two differ.
 pub fn face(cell: Cell) -> Option<SetFace> {
     let (n, scale) = choose(cell);
-    let height = u32::from(STRIKES.get(n)?.height).saturating_mul(scale);
+    let height = u32::from(CELLS.get(n)?.1).saturating_mul(scale);
     SetFace::new(Arc::clone(strike(n)?), height)
 }
 
@@ -101,12 +100,17 @@ pub fn face(cell: Cell) -> Option<SetFace> {
     reason = "a test fails by panicking"
 )]
 mod tests {
-    use super::super::cut;
+    use super::super::cut::{self, STRIKES};
     use super::*;
     use crate::face::Face;
 
     fn cell(width: u32, height: u32) -> Cell {
         Cell { width, height }
+    }
+
+    /// Whether the built-in font's list holds every character of `text`.
+    fn holds_all(text: &str) -> bool {
+        text.chars().all(holds)
     }
 
     /// The characters of IBM code page 437 that the ranges above leave
@@ -163,6 +167,7 @@ mod tests {
             let set = strike(n).expect("a strike the reader takes");
             let own = cell(s.width.into(), s.height.into());
             assert_eq!(set.cells(), [own], "{}", s.file);
+            assert_eq!(CELLS[n], (s.width, s.height), "{}", s.file);
             let face = SetFace::new(Arc::clone(set), own.height).unwrap();
             let mut missing = Vec::new();
             for &(a, b) in &ranges {
@@ -192,14 +197,15 @@ mod tests {
             }
             let expected: &[u32] = if n == 0 { &[] } else { &lacking };
             assert_eq!(missing, expected, "{} lacks", s.file);
-            for cp in source
-                .glyphs
-                .keys()
-                .filter(|cp| !cut::listed(&ranges, **cp))
-            {
+            let listed = |cp: &u32| super::super::own_list::listed(&ranges, *cp);
+            for cp in source.glyphs.keys().filter(|cp| !listed(cp)) {
                 let c = char::from_u32(*cp).unwrap();
                 assert!(!face.has_glyph(c), "{} holds U+{cp:04X}", s.file);
             }
+            // the cut the build packs keeps the listed characters alone
+            let kept: Vec<u32> = cut::cut(&source, &ranges).glyphs.into_keys().collect();
+            let held: Vec<u32> = source.glyphs.keys().copied().filter(listed).collect();
+            assert_eq!(kept, held, "{} cut", s.file);
         }
     }
 
@@ -266,9 +272,19 @@ mod tests {
         ];
         for (n, sha) in pinned.into_iter().enumerate() {
             let set = strike(n).unwrap();
-            let file = STRIKES[n].file;
+            let s = &STRIKES[n];
+            let file = s.file;
             let recorded: Vec<&str> = set.meta_values("source-sha256").collect();
             assert_eq!(recorded, sha, "{file}");
+            let (mut sources, mut licenses) = (vec![s.source], vec![s.license]);
+            if s.own.is_some() {
+                sources.push(cut::OWN_SOURCE);
+                licenses.push(cut::OWN_LICENSE);
+            }
+            let recorded: Vec<&str> = set.meta_values("source").collect();
+            assert_eq!(recorded, sources, "{file}");
+            let recorded: Vec<&str> = set.meta_values("license").collect();
+            assert_eq!(recorded, licenses, "{file}");
         }
         let licenses: Vec<&str> = strike(0).unwrap().meta_values("license").collect();
         assert_eq!(licenses, ["public domain", "MIT"]);

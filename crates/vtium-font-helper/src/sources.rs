@@ -446,12 +446,17 @@ pub const FAMILY_FILES_MAX: usize = 4096;
 /// entries fails the search; directories deeper than `FONT_DEPTH_MAX` and
 /// links to directories are not entered. A file is opened only if, its
 /// links resolved, it stays under `dirs`.
+///
+/// This search reads every file under `dirs`, through no gate, as the
+/// tests ask. The helper's sources search through their gate.
+#[cfg(any(test, feature = "test-hooks"))]
 pub fn find_outline_family(family: &str, dirs: &[PathBuf]) -> Result<Option<PathBuf>, String> {
     find_outline_family_capped(family, dirs, FAMILY_FILES_MAX, &Gate::Open, &mut None)
 }
 
-/// [`find_outline_family`] among the files `gate` lists. A file the gate
-/// does not list is never opened, and counts toward no bound. Through an
+/// The family search, as `find_outline_family` describes it, among the
+/// files `gate` lists, opening at most `cap` files. A file the gate does
+/// not list is never opened, and counts toward no bound. Through an
 /// active gate, each candidate is opened through the gate, with no link
 /// followed, and its faces are read from the file the gate checked. A
 /// candidate the gate refuses is skipped, so it cannot hide a later one
@@ -595,8 +600,7 @@ enum Look {
 
 /// The outline font file under `dirs` whose file name, less its extension,
 /// is `family`, or `family` and `Regular`, with case, blanks, `-` and `_`
-/// ignored: the first, as [`find_outline_family`]'s first pass orders
-/// them. Only the names in the folders are read, and no file is opened.
+/// ignored: the first, as the family search's first pass orders them. Only the names in the folders are read, and no file is opened.
 fn outline_named(family: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     let key = outline_key(family);
     let regular = format!("{key}regular");
@@ -624,16 +628,12 @@ fn outline_named(family: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
 /// D7): a face's first family name that prints as itself (`printable`),
 /// among its Regular faces first; a face with no such name is left out. A face
 /// covers a letter its character map gives a glyph for. The search opens
-/// at most [`FAMILY_FILES_MAX`] files, in the order of
-/// [`find_outline_family`], and a file holds at most
+/// at most [`FAMILY_FILES_MAX`] files, in the order the directories are
+/// given and by path, as the family search does, and a file holds at most
 /// [`OUTLINE_BYTES_MAX`] bytes; files past either bound are left out.
-/// `None` when no face covers any of `letters`.
-pub fn font_covering(letters: &[char], dirs: &[PathBuf]) -> Option<String> {
-    font_covering_in(letters, dirs, &Gate::Open)
-}
-
-/// [`font_covering`] among the files `gate` lets the sources read, so the
-/// family it names is one a `source=font:` line can draw.
+/// `None` when no face covers any of `letters`. It reads only the files
+/// `gate` lets the sources read, so the family it names is one a
+/// `source=font:` line can draw.
 pub fn font_covering_in(letters: &[char], dirs: &[PathBuf], gate: &Gate) -> Option<String> {
     if letters.is_empty() {
         return None;
