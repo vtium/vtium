@@ -292,11 +292,6 @@ impl<F: Framebuffer> Fbdev<F> {
         (id == DISPLAY && self.online).then(|| Density::of(self.size, self.mm))
     }
 
-    /// fbdev takes no damage clips.
-    pub fn supports_damage(&self, _: DisplayId) -> bool {
-        false
-    }
-
     /// fbdev has no cursor plane: the compositor draws the pointer.
     pub fn hardware_cursor(&self, _: DisplayId) -> bool {
         false

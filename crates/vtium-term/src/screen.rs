@@ -397,8 +397,7 @@ impl Screen {
 
     /// The scrollback's rows at the current width, oldest first. After a
     /// resize that changed the width, the oldest rows may still wait to be
-    /// rewrapped, and are not among them until something reaches them, or
-    /// [`rewrap_scrollback`](Self::rewrap_scrollback).
+    /// rewrapped, and are not among them until something reaches them.
     pub fn scrollback(&self) -> impl ExactSizeIterator<Item = &Line> + '_ {
         self.scrollback.lines()
     }
@@ -406,6 +405,7 @@ impl Screen {
     /// Rewraps every scrollback row still waiting since the width changed:
     /// the scrollback then holds the rows rewrapping it all at the resize
     /// would have made.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn rewrap_scrollback(&mut self) {
         self.scrollback.rewrap_all();
         self.images_dropped();
@@ -927,6 +927,7 @@ impl Screen {
 
     /// The most bytes the scrollback holds, `sb-memory`: as set, or as the
     /// grid gives it while it follows the grid.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn scrollback_memory(&self) -> usize {
         self.scrollback.bytes_max()
     }
@@ -941,6 +942,7 @@ impl Screen {
     /// waiting to be rewrapped, as each drop past `sb-memory` does. Tests
     /// read it to check that a drop reads each row a bounded number of
     /// times.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn scrollback_rows_read(&self) -> usize {
         self.scrollback.rows_read()
     }
