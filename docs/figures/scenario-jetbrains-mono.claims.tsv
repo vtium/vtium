@@ -7,7 +7,7 @@ the card's Fonts by role marks each font active, not active or missing	crates/vt
 the marks: ● active, ○ not active, ✗ missing	crates/vtium-config-core/src/fontuse/states.rs	mark
 [Alt+P] lists the problems	docs/architecture/platform/ADR-1403-keys.tsv	alt-p.view
 the Problems line: Fonts, N fonts the configuration uses are not active	crates/vtium-config-core/src/fontuse/activate.rs	problem
-1 warning: Save still works	crates/vtium-config-tui/src/sheets/problems.rs	warnings
+1 warning: Save still works	crates/vtium-config-tui/src/sheets/words.rs	warnings
 transition [f] Fix on the look's card	docs/architecture/platform/ADR-1403-keys.tsv	f.layer.look
 transition [f] Fix on the Problems screen	docs/architecture/platform/ADR-1403-keys.tsv	f.layer.problems
 the look's fix activates its fonts that are not active	crates/vtium-config-core/src/fixes/mod.rs	Kind::LookFontsNotActive
