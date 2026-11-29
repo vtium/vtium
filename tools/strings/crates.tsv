@@ -1,6 +1,8 @@
 # The crates whose words have moved into words.rs files, one a line. The
 # words check, make strings-check, covers only these. Each card that moves
 # a crate's words adds its crate here in the same change (ADR-1514 D5, D8).
+vtium-config
+vtium-config-macro
 vtium-config-tab-effects
 vtium-config-tab-flow
 vtium-config-tab-fonts
