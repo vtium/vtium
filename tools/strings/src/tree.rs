@@ -7,7 +7,9 @@
 //! - ADR-1514 D4: a use resolves from the file's own position and its
 //!   `use` lines, through `crate::words`, `super::words`, a crate's name
 //!   or a module path.
-//! - ADR-1514 D5, "Where a test is".
+//! - ADR-1514 D5, "Where a test is", and item 6: a test is held only to
+//!   the words of the crates it can name, its own and those its crate
+//!   depends on.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -94,6 +96,9 @@ pub struct Tree {
     crates: BTreeMap<String, PathBuf>,
     /// Each package's name to its folder.
     pub packages: BTreeMap<String, PathBuf>,
+    /// Each package's name to the packages its manifest names, as
+    /// `[dependencies]` and as `[dev-dependencies]`.
+    manifests: BTreeMap<String, Manifest>,
     scopes: BTreeMap<Module, Scope>,
     paths: BTreeSet<PathBuf>,
 }
@@ -108,11 +113,13 @@ impl Tree {
             walk(&root.join(top), &mut rs, &mut manifests)?;
         }
         let mut packages = BTreeMap::new();
+        let mut read = BTreeMap::new();
         for manifest in &manifests {
             let text = fs::read_to_string(manifest)
                 .map_err(|e| format!("cannot read {}: {e}", manifest.display()))?;
             if let (Some(name), Some(dir)) = (package_name(&text), manifest.parent()) {
-                packages.insert(name, dir.to_path_buf());
+                packages.insert(name.clone(), dir.to_path_buf());
+                read.insert(name, Manifest::read(&text));
             }
         }
         let crates = packages
@@ -142,6 +149,7 @@ impl Tree {
             files,
             crates,
             packages,
+            manifests: read,
             scopes: BTreeMap::new(),
         };
         tree.build_scopes();
@@ -199,6 +207,30 @@ impl Tree {
                 module = module.parent();
             }
         }
+    }
+
+    /// The packages whose words the code of `package`, tests included, can
+    /// name: the package itself, the packages its `[dependencies]` and
+    /// `[dev-dependencies]` name, and, through the tree, the packages that
+    /// each of those names in its own `[dependencies]`. A name that no
+    /// manifest of the tree has, such as a crate from crates.io, is left
+    /// out.
+    pub fn reach(&self, package: &str) -> BTreeSet<String> {
+        let mut reach = BTreeSet::from([package.to_owned()]);
+        let mut next: Vec<&String> = self
+            .manifests
+            .get(package)
+            .map(|m| m.dependencies.iter().chain(&m.dev_dependencies).collect())
+            .unwrap_or_default();
+        while let Some(name) = next.pop() {
+            let Some(manifest) = self.manifests.get(name) else {
+                continue;
+            };
+            if reach.insert(name.clone()) {
+                next.extend(&manifest.dependencies);
+            }
+        }
+        reach
     }
 
     /// The words.rs that the path `prefix::words` names, from `module`.
@@ -315,6 +347,110 @@ fn walk(dir: &Path, rs: &mut Vec<PathBuf>, manifests: &mut Vec<PathBuf>) -> Resu
         }
     }
     Ok(())
+}
+
+/// What a manifest names as its package's dependencies, each by its
+/// package name, a renamed one by its `package` key.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Manifest {
+    /// `[dependencies]`, and `[target.….dependencies]`.
+    dependencies: BTreeSet<String>,
+    /// `[dev-dependencies]`, and `[target.….dev-dependencies]`.
+    dev_dependencies: BTreeSet<String>,
+}
+
+impl Manifest {
+    /// Reads the lines of a manifest that name dependencies: a key of a
+    /// dependencies table, as `name = "1"`, `name.workspace = true` or
+    /// `name = { path = "…", package = "real" }`, and a table of one
+    /// dependency, as `[dependencies.name]` with an optional `package`
+    /// line. It reads no more of TOML than those forms.
+    fn read(manifest: &str) -> Manifest {
+        #[derive(Clone, Copy, PartialEq)]
+        enum Kind {
+            Normal,
+            Dev,
+        }
+        let mut out = Manifest::default();
+        // The table the line is in: its kind, and the dependency it is
+        // the table of, for the `[dependencies.name]` form.
+        let mut table: Option<(Kind, Option<String>)> = None;
+        fn set(out: &mut Manifest, kind: Kind) -> &mut BTreeSet<String> {
+            match kind {
+                Kind::Normal => &mut out.dependencies,
+                Kind::Dev => &mut out.dev_dependencies,
+            }
+        }
+        for line in manifest.lines() {
+            let line = line.split('#').next().unwrap_or("").trim();
+            if let Some(header) = line.strip_prefix('[') {
+                let header = header.trim_end_matches(']').trim();
+                let header = header.strip_prefix("target.").map_or(header, |rest| {
+                    // `target.'cfg(…)'.dependencies`: what follows the
+                    // quoted or bare target.
+                    let rest = match rest.strip_prefix('\'') {
+                        Some(q) => q.split_once('\'').map_or("", |(_, r)| r),
+                        None => rest.split_once('.').map_or("", |(_, r)| r),
+                    };
+                    rest.trim_start_matches('.')
+                });
+                let (head, one) = match header.split_once('.') {
+                    Some((head, one)) => (head, Some(one.trim_matches('"').to_owned())),
+                    None => (header, None),
+                };
+                table = match head {
+                    "dependencies" => Some((Kind::Normal, one)),
+                    "dev-dependencies" => Some((Kind::Dev, one)),
+                    _ => None,
+                };
+                if let Some((kind, Some(name))) = &table {
+                    set(&mut out, *kind).insert(name.clone());
+                }
+                continue;
+            }
+            let Some((kind, one)) = &table else {
+                continue;
+            };
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let key = key.trim();
+            let as_package = renamed(value);
+            match one {
+                // A `package` line in a dependency's own table renames it.
+                Some(name) if key == "package" => {
+                    let real = value.trim().trim_matches('"').to_owned();
+                    let names = set(&mut out, *kind);
+                    names.remove(name);
+                    names.insert(real);
+                }
+                Some(_) => {}
+                None => {
+                    let name = key.split('.').next().unwrap_or(key).trim_matches('"');
+                    if !name.is_empty() {
+                        set(&mut out, *kind).insert(as_package.unwrap_or_else(|| name.to_owned()));
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The `package` key of an inline table, as in `{ path = "…", package =
+/// "real" }`.
+fn renamed(value: &str) -> Option<String> {
+    let inline = value.trim().strip_prefix('{')?;
+    inline.split(',').find_map(|pair| {
+        let (k, v) = pair.split_once('=')?;
+        (k.trim() == "package").then(|| {
+            v.trim()
+                .trim_end_matches('}')
+                .trim()
+                .trim_matches('"')
+                .to_owned()
+        })
+    })
 }
 
 /// The `name` of a manifest's `[package]` table.
@@ -468,5 +604,56 @@ mod tests {
         let text = "[package]\nname = \"vtium-x\"\n[dependencies]\nname = \"no\"\n";
         assert_eq!(package_name(text).as_deref(), Some("vtium-x"));
         assert_eq!(package_name("[workspace]\nmembers = []\n"), None);
+    }
+
+    #[test]
+    fn a_manifest_s_dependencies() {
+        let text = r#"[package]
+name = "vtium-x"
+
+[dependencies]
+# A comment = with an equals sign.
+vtium-a.workspace = true
+vtium-b = { workspace = true, features = ["f"] } # the b crate
+short = { path = "../vtium-c", package = "vtium-c" }
+ratatui-core = { version = "=0.1.2", default-features = false }
+
+[dependencies.vtium-d]
+path = "../vtium-d"
+
+[dependencies.alias]
+package = "vtium-e"
+
+[target.'cfg(any(target_arch = "x86_64", target_arch = "arm"))'.dependencies]
+vtium-f.workspace = true
+
+[build-dependencies]
+vtium-build.workspace = true
+
+[dev-dependencies]
+vtium-g = { workspace = true, features = ["fixture"] }
+
+[target.x86_64-unknown-linux-gnu.dev-dependencies]
+vtium-h = "1"
+
+[features]
+vtium-not = []
+"#;
+        let set = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<BTreeSet<_>>();
+        assert_eq!(
+            Manifest::read(text),
+            Manifest {
+                dependencies: set(&[
+                    "vtium-a",
+                    "vtium-b",
+                    "vtium-c",
+                    "ratatui-core",
+                    "vtium-d",
+                    "vtium-e",
+                    "vtium-f",
+                ]),
+                dev_dependencies: set(&["vtium-g", "vtium-h"]),
+            }
+        );
     }
 }

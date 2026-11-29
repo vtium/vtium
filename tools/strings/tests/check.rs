@@ -3,11 +3,15 @@
 //! second crate that uses the first one's words. The tree passes as it is
 //! written, and each test plants one defect of one of the seven kinds and
 //! checks that the check names it, at its file and line, and nothing else.
-//! The last test reads the tables the real check starts from.
+//! Four tests add a second covered crate, far, and check that a test
+//! repeats a text only of a crate its own crate can name. The last test
+//! reads the tables the real check starts from.
 //!
 //! References:
 //! - ADR-1514 D5: the seven kinds of failure, and the tool's own tests,
 //!   with a planted defect of each kind.
+//! - ADR-1514 D5 item 6, as edited 2026-11-29: the crates a test can
+//!   name are its own and those its crate depends on.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -263,6 +267,109 @@ fn a_test_that_repeats_a_text() {
         one("repeated", &[("crates/demo/tests/screens.rs", &test)]),
         (Rule::Repeated, "crates/demo/tests/screens.rs".to_owned(), 6)
     );
+}
+
+const FAR_LIB: &str = r#"//! A second crate whose words have moved.
+
+pub mod words;
+
+/// Where the far crate is.
+pub fn away() -> &'static str {
+    words::AWAY
+}
+"#;
+
+const FAR_WORDS: &str = r#"//! What the far crate says.
+
+/// Where the far crate is, on its only screen.
+pub const AWAY: &str = "Far away from here.";
+"#;
+
+/// The tree with far covered too, demo's manifest written as `demo`, a
+/// test of demo that repeats far's text, and `more` files besides.
+fn far_tree(name: &str, demo: &str, more: &[(&str, &str)]) -> Vec<Finding> {
+    let test = TEST.replace(
+        "contains(\"Hello there\")",
+        "contains(\"Far away from here.\")",
+    );
+    let mut plant = vec![
+        ("tools/strings/crates.tsv", "demo\nfar\n"),
+        ("crates/far/Cargo.toml", "[package]\nname = \"far\"\n"),
+        ("crates/far/src/lib.rs", FAR_LIB),
+        ("crates/far/src/words.rs", FAR_WORDS),
+        ("crates/demo/Cargo.toml", demo),
+        ("crates/demo/tests/screens.rs", &test),
+    ];
+    plant.extend_from_slice(more);
+    findings(&tree(name, &plant))
+}
+
+/// The one finding of `found`, as its rule, its file and its line.
+fn only(found: &[Finding]) -> (Rule, String, u32) {
+    let [finding] = found else {
+        panic!("one finding, not {found:#?}");
+    };
+    (
+        finding.rule,
+        finding.path.display().to_string(),
+        finding.line,
+    )
+}
+
+fn repeated_in_demo() -> (Rule, String, u32) {
+    (Rule::Repeated, "crates/demo/tests/screens.rs".to_owned(), 6)
+}
+
+#[test]
+fn a_test_that_repeats_a_text_of_a_crate_it_cannot_reach_is_not_a_finding() {
+    let found = far_tree(
+        "far-unreachable",
+        "[package]\nname = \"demo\"\n\n[dependencies]\nlog = \"0.4\"\n",
+        &[],
+    );
+    assert_eq!(found, []);
+}
+
+#[test]
+fn a_test_that_repeats_a_text_of_a_crate_it_depends_on() {
+    let found = far_tree(
+        "far-dependency",
+        "[package]\nname = \"demo\"\n\n[dependencies]\n# the far crate's words\nfar.workspace = true\n",
+        &[],
+    );
+    assert_eq!(only(&found), repeated_in_demo());
+}
+
+#[test]
+fn a_dev_dependency_counts() {
+    let found = far_tree(
+        "far-dev-dependency",
+        "[package]\nname = \"demo\"\n\n[dev-dependencies]\nfar = { path = \"../far\" }\n",
+        &[],
+    );
+    assert_eq!(only(&found), repeated_in_demo());
+}
+
+#[test]
+fn a_dependency_s_dependency_counts_and_its_dev_dependency_does_not() {
+    let demo = "[package]\nname = \"demo\"\n\n[dependencies]\nmid.workspace = true\n";
+    let mid =
+        |section: &str| format!("[package]\nname = \"mid\"\n\n[{section}]\nfar.workspace = true\n");
+    let normal = mid("dependencies");
+    let dev = mid("dev-dependencies");
+    let mid_lib = ("crates/mid/src/lib.rs", "//! Between demo and far.\n");
+    let found = far_tree(
+        "far-through",
+        demo,
+        &[("crates/mid/Cargo.toml", &normal), mid_lib],
+    );
+    assert_eq!(only(&found), repeated_in_demo());
+    let found = far_tree(
+        "far-through-dev",
+        demo,
+        &[("crates/mid/Cargo.toml", &dev), mid_lib],
+    );
+    assert_eq!(found, []);
 }
 
 #[test]
