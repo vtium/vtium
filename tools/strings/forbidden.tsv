@@ -1,0 +1,10 @@
+# Words and phrases that no words item may say, matched as whole words in
+# any case. Each row gives the word or phrase, what to write instead, and
+# where the rule comes from, separated by tabs. Add a row whenever a word
+# should go (ADR-1514 D5, item 7).
+word	instead	source
+book	the plain name of the thing, such as "guide" or "page"	the maintainer's rule of 2026-11-28 against literary words in the software
+chapter	the plain name of the thing, such as "part" or "step"	the maintainer's rule of 2026-11-28 against literary words in the software
+frit	"font set"	crates/AGENTS.md, "Strings on screen", rule 2
+frits	"font sets"	crates/AGENTS.md, "Strings on screen", rule 2
+the helper	"the font helper" or "the image helper"	crates/AGENTS.md, "Strings on screen", rule 3

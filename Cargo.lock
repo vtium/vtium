@@ -2047,6 +2047,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "vtium-strings"
+version = "0.1.0-alpha.12"
+
+[[package]]
 name = "vtium-term"
 version = "0.1.0-alpha.12"
 dependencies = [
