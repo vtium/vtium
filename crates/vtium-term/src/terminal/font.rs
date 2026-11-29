@@ -31,6 +31,15 @@
 //!   [`Terminal::take_font_switch`](crate::Terminal::take_font_switch). No
 //!   set, family or absolute path starts with these words and a colon, so
 //!   a terminal that does not know them refuses them as a relative path.
+//! - `OSC 50 ; trial:? ST` asks whether a live trial runs. The reply is
+//!   `OSC 50 ; trial:SIZE:NAME ST` while one does, NAME the font tried
+//!   and SIZE the size in points the console draws at, 0 for the
+//!   automatic size and empty for a size in pixels, and `OSC 50 ; trial:
+//!   ST` while none does, each ended as the query was. The host says
+//!   which trial runs with
+//!   [`Terminal::set_font_trial`](crate::Terminal::set_font_trial). A
+//!   terminal that does not know the trial's forms ignores this query, so
+//!   vtium-config tells such a console from one that refused the font.
 //! - xterm's font menu, a Pt starting with `#`, is ignored: vtium has no
 //!   menu.
 //!
@@ -193,6 +202,13 @@ impl State {
                 osc_end(end)
             );
             self.reply(Query::Font, reply.as_bytes());
+        } else if pt == b"trial:?" {
+            let reply = format!(
+                "\x1b]50;trial:{}{}",
+                self.host.font_trial.as_deref().unwrap_or_default(),
+                osc_end(end)
+            );
+            self.reply(Query::FontTrial, reply.as_bytes());
         } else {
             let (trial, name) = match trial(pt) {
                 Some((trial, name)) => (Some(trial), name),

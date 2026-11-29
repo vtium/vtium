@@ -5,8 +5,11 @@
 //! vtium-config names the font in three forms of OSC 50 of its own
 //! (`vtium-term`'s `terminal/font.rs`): `trial:SIZE:NAME` starts the
 //! trial, `keep:NAME` keeps the font and the size, and `back:NAME` puts
-//! back NAME at the size before the trial. The console remembers that size
-//! itself, because vtium-config cannot ask for it. A kept trial's size
+//! back NAME at the size before the trial. A fourth, `trial:?`, asks
+//! which trial runs, and the console answers with the font tried and the
+//! size it draws at while one does, so vtium-config says a look is tried
+//! only once the console shows it. The console remembers the size before
+//! the trial itself, because vtium-config cannot ask for it. A kept trial's size
 //! stays until the next plain OSC 50 switch, which gives back the size
 //! from before the first kept trial, as when vtium-config leaves after a
 //! kept trial and gives the console its start font back.
@@ -102,6 +105,9 @@ impl App {
     /// trial that replaces one still running keeps the size from before the
     /// first. A font the switch refuses ends the trial at once, and the
     /// console's answer to vtium-config's query names the font it kept.
+    /// A trial that goes ahead is reported to OSC 50's `trial:?` with the
+    /// size the console then draws at, so vtium-config says the trial
+    /// runs only once the console's answer shows it.
     fn start_trial(&mut self, h: usize, name: &str, points: Option<u32>, now: Instant) {
         self.choose_font(h);
         let Some(head) = self.heads.get_mut(h) else {
@@ -129,12 +135,22 @@ impl App {
         if let Some(points) = points {
             self.take_points(h, points);
         }
+        if let Some(head) = self.heads.get_mut(h) {
+            let drawn = if head.auto_size { Some(0) } else { head.points };
+            head.console.term.terminal.set_font_trial(name, drawn);
+        }
     }
 
     /// Ends head `h`'s trial, kept or not, and returns it: the font set's
     /// helper starts again with the batch alone.
     fn end_trial(&mut self, h: usize) -> Option<Trial> {
-        let trial = self.heads.get_mut(h)?.trial.take()?;
+        let head = self.heads.get_mut(h)?;
+        let trial = head.trial.take()?;
+        // the console shown may have changed since the trial began, so
+        // every console of the head says no trial runs
+        for console in head.consoles_mut() {
+            console.term.terminal.clear_font_trial();
+        }
         self.rehelp(&trial.font);
         Some(trial)
     }

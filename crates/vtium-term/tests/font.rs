@@ -107,6 +107,53 @@ fn the_query_names_the_hosts_set_ended_as_it_was_asked() {
     assert_eq!(t.take_replies(), b"\x1b]50;other\x07");
 }
 
+// `trial:?` says whether vtium-config's live trial runs, as the host says
+// it: none until the host starts one, then its size and its font, and
+// none again once the host ends it. A request of the trial's form alone
+// changes nothing, since only the host starts a trial. The host cannot
+// report a name the font query would refuse.
+//
+// References:
+// - ADR-1201 D4, its note of 2026-11-28: the forms of the live trial's request.
+#[test]
+fn trial_query_reports_the_trial_the_host_says_runs() {
+    let mut t = on();
+    t.input(b"\x1b]50;trial:?\x1b\\");
+    assert_eq!(t.take_replies(), b"\x1b]50;trial:\x1b\\");
+    feed(&mut t, b"\x1b]50;trial:11:unifont\x07\x1b]50;trial:?\x07");
+    assert_eq!(
+        t.take_replies(),
+        b"\x1b]50;trial:\x07",
+        "the host starts it"
+    );
+    assert!(t.take_font_switch().is_some());
+    assert!(t.set_font_trial("unifont", Some(11)));
+    t.input(b"\x1b]50;trial:?\x07");
+    assert_eq!(t.take_replies(), b"\x1b]50;trial:11:unifont\x07");
+    assert!(t.set_font_trial("/usr/share/fonts/a.ttf", None));
+    t.input(b"\x1b]50;trial:?\x07");
+    assert_eq!(
+        t.take_replies(),
+        b"\x1b]50;trial::/usr/share/fonts/a.ttf\x07"
+    );
+    assert!(!t.set_font_trial("a;b", Some(0)));
+    assert!(!t.set_font_trial("trial:?", Some(0)));
+    t.input(b"\x1b]50;trial:?\x07");
+    assert_eq!(
+        t.take_replies(),
+        b"\x1b]50;trial::/usr/share/fonts/a.ttf\x07"
+    );
+    t.clear_font_trial();
+    t.input(b"\x1b]50;trial:?\x07");
+    assert_eq!(t.take_replies(), b"\x1b]50;trial:\x07");
+    assert_eq!(t.take_font_switch(), None, "the query asks for no font");
+    assert!(!t.font_requested());
+    // ignored, as every OSC 50, while font operations are off
+    t.set_font_ops(false);
+    t.input(b"\x1b]50;trial:?\x07");
+    assert_eq!(t.take_replies(), b"");
+}
+
 // A Pt that names no font set, no outline family and no font file is
 // ignored: an X font name, xterm's font menu, a name starting with `.`, a
 // family's name with a character the rule leaves out or a space at either

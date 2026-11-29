@@ -47,6 +47,15 @@ fn osc50(app: &mut App, pt: &str, t: Instant) {
     app.turn(t);
 }
 
+/// What the shown console answers vtium-config's `trial:?`.
+fn trial_answer(app: &mut App) -> String {
+    let mut out = Vec::new();
+    app.term_mut()
+        .unwrap()
+        .parse(b"\x1b]50;trial:?\x07", &mut |r| out.extend_from_slice(r));
+    String::from_utf8(out).unwrap()
+}
+
 /// Serves the loop until a helper started since `seen` has read a request
 /// that starts with `first` and holds more after it, an ask, and returns
 /// whether one did.
@@ -72,7 +81,7 @@ fn helper_reads_first(
 }
 
 // A trial of the font set the console already draws, at another size,
-// goes ahead: the font set's helper starts again and reads the active
+// goes ahead, and the console answers `trial:?` with it while it runs: the font set's helper starts again and reads the active
 // fonts as a trial's before any ask, and the console draws at the trial's
 // size. `back:` ends the trial: the helper starts again with the batch
 // alone, and the console draws at its size from before. A trial that
@@ -124,12 +133,19 @@ fn a_trial_widens_its_font_set_s_helper_until_it_ends() {
     assert_ne!(active, trial);
     assert!(helper_reads_first(&mut lp, &mut app, &read, &[], &active));
     let before = app.heads.first().unwrap().fit();
-    // the trial of the font set drawn, at 11 pt
+    assert_eq!(trial_answer(&mut app), "\x1b]50;trial:\x07", "no trial yet");
+    // a font set the console cannot draw ends its trial at once, and the
+    // console says no trial runs
+    osc50(&mut app, "trial:11:missing", t);
+    assert_eq!(app.heads.first().unwrap().trial, None);
+    assert_eq!(trial_answer(&mut app), "\x1b]50;trial:\x07");
+    // the trial of the font set drawn, at 11 pt, which the console reports
     let seen: Vec<PathBuf> = reads(&read).into_iter().map(|r| r.0).collect();
     osc50(&mut app, "trial:11:t", t);
     let head = app.heads.first().unwrap();
     assert_eq!(head.trial.as_ref().map(|t| t.font.as_str()), Some("t"));
     assert_eq!(head.points, Some(11), "the trial's size");
+    assert_eq!(trial_answer(&mut app), "\x1b]50;trial:11:t\x07");
     assert!(
         helper_reads_first(&mut lp, &mut app, &read, &seen, &trial),
         "the font set's helper reads the trial's fonts"
@@ -140,6 +156,11 @@ fn a_trial_widens_its_font_set_s_helper_until_it_ends() {
     let head = app.heads.first().unwrap();
     assert_eq!(head.trial, None);
     assert_eq!(head.fit(), before, "the size before the trial");
+    assert_eq!(
+        trial_answer(&mut app),
+        "\x1b]50;trial:\x07",
+        "the trial ended"
+    );
     assert!(
         helper_reads_first(&mut lp, &mut app, &read, &seen, &active),
         "after the trial the helper reads the batch alone"
@@ -156,6 +177,7 @@ fn a_trial_widens_its_font_set_s_helper_until_it_ends() {
     };
     osc50(&mut app, "trial:12:t", t);
     assert_eq!(helper_sends(&app), trial);
+    assert_eq!(trial_answer(&mut app), "\x1b]50;trial:12:t\x07");
     app.turn(t + TRIAL_MAX - Duration::from_secs(1));
     assert!(app.heads.first().unwrap().trial.is_some());
     app.turn(t + TRIAL_MAX);
@@ -164,6 +186,7 @@ fn a_trial_widens_its_font_set_s_helper_until_it_ends() {
     assert_eq!(head.points, Some(12));
     assert_eq!(head.kept_size, Some(before));
     assert_eq!(helper_sends(&app), active, "the batch alone again");
+    assert_eq!(trial_answer(&mut app), "\x1b]50;trial:\x07");
     // the next plain switch, as vtium-config's leaving, gives the size back
     osc50(&mut app, "t", t + TRIAL_MAX);
     let head = app.heads.first().unwrap();
