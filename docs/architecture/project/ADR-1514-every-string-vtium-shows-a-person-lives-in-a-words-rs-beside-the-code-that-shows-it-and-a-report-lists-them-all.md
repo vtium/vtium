@@ -72,6 +72,21 @@ considered:
   - operator: aaronsb
     said: "I think this direction is sort of a 'best of both worlds' - they look like strings that can be translated, but they're in a crate so they're easy to find"
     via: in conversation, 2026-11-28 evening, after choosing words.rs with tr! inside
+  - operator: aaronsb
+    said: "I'm not even sure we need it this way, because I'd want it to be able to round trip back into the code. [on the report of make strings]"
+    via: the steering session's questions in conversation, 2026-11-28 evening
+    covers: [the report]
+  - operator: aaronsb
+    said: "Both rules [the literal rule and tests naming a words item]"
+    via: the steering session's questions in conversation, 2026-11-28 evening
+    covers: [the check]
+  - operator: aaronsb
+    said: "As proposed [warn and error lines in; info, debug, trace, panics and tests out; the key tables keep their text]"
+    via: the steering session's questions in conversation, 2026-11-28 evening
+    covers: [which strings are in]
+  - operator: aaronsb
+    said: "The main menu items (like the literal 'File' string) can probably remain in the frameworks as needed. it's more about the strings that are more than a label that I'm concerned about [answered to the counts probe]"
+    via: the steering session's questions in conversation, 2026-11-28 evening
 status: proposed
 date: 2026-11-28
 deciders:
