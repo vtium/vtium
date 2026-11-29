@@ -15,7 +15,24 @@ basis:
 agent:
   name: Claude
   model: claude-opus-5-5
-status: proposed
+considered:
+  - operator: aaronsb
+    said: "Yes, it's unused [code that only tests call counts as unused]"
+    via: the maintainer in conversation with the steering session, 2026-11-29, through the question tool, after the first count of make unused (174 findings)
+    covers: [what counts]
+  - operator: aaronsb
+    said: "Move them behind cfg(test) [test hooks other crates' tests use]"
+    via: the maintainer in conversation with the steering session, 2026-11-29, through the question tool, after the first count of make unused (174 findings)
+    covers: [test hooks]
+  - operator: aaronsb
+    said: "Table text under cfg(test) [the bounds tables]"
+    via: the maintainer in conversation with the steering session, 2026-11-29, through the question tool, after the first count of make unused (174 findings)
+    covers: [the bounds tables]
+  - operator: aaronsb
+    said: "Cover tools too"
+    via: the maintainer in conversation with the steering session, 2026-11-29, through the question tool, after the first count of make unused (174 findings)
+    covers: [the tools]
+status: accepted
 date: 2026-11-29
 deciders:
   - aaronsb
