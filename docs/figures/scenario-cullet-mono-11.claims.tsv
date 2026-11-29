@@ -9,8 +9,8 @@ the draft lives in ~/.config/vtium/drafts/NAME.conf	crates/vtium-config-core/src
 [Ctrl+Z] takes a step back	crates/vtium-config-core/src/document/mod.rs	undid
 transition [Ctrl+S] on the review saves	docs/architecture/platform/ADR-1403-keys.tsv	ctrl-s.layer.save
 Save's review is titled Save to /etc/vtium/vtium.conf	crates/vtium-config-tui/src/save/mod.rs	title
-the review ends: sudo asks for your password once	crates/vtium-config-tui/src/save/mod.rs	takes_effect
-the line after Save: Saved /etc/vtium/vtium.conf, History keeps the old file	crates/vtium-config-tui/src/save/mod.rs	saved
+the review ends: sudo asks for your password once	crates/vtium-config-tui/src/save/words.rs	takes_effect
+the line after Save: Saved /etc/vtium/vtium.conf, History keeps the old file	crates/vtium-config-tui/src/save/words.rs	saved
 Save installs vtium.conf	crates/vtium-config-core/src/drafts.rs	install
 font-name names the look's font set	crates/vtium-settings/src/keys.rs	key font-name
 font-size is the size in points	crates/vtium-settings/src/keys.rs	key font-size
