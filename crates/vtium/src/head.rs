@@ -314,6 +314,12 @@ pub struct Head {
     /// session in the head's only console, returns the head to its
     /// configured font (ADR-1201 D11).
     pub(crate) switched: Option<u64>,
+    /// vtium-config's live trial on the shown console, while it runs.
+    pub(crate) trial: Option<crate::app::trial::Trial>,
+    /// The size the head drew before the first trial that `k` kept, which
+    /// the next plain OSC 50 switch gives back, as when vtium-config
+    /// leaves; `None` while no kept trial changed the size.
+    pub(crate) kept_size: Option<Fit>,
     pub(crate) orientation: Orientation,
     pub(crate) grid: (usize, usize),
     /// Runs before each of the head's frames is composed: a test's
@@ -623,6 +629,8 @@ impl Head {
             note_shows: false,
             font_refused: 0,
             switched: None,
+            trial: None,
+            kept_size: None,
             orientation: Orientation::Normal,
             grid: GRID,
             draw_hook: None,
@@ -1007,7 +1015,7 @@ impl Head {
     }
 
     /// How the shown console fits the displays.
-    fn fit(&self) -> Fit {
+    pub(crate) fn fit(&self) -> Fit {
         Fit {
             grid: self.grid,
             font_size: self.font_size,

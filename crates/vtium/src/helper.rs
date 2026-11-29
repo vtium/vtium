@@ -470,6 +470,13 @@ impl Helper {
         }
     }
 
+    /// The active fonts' request this helper sends first at each start,
+    /// for a test.
+    #[cfg(test)]
+    pub(crate) fn active_request(&self) -> Option<&[u8]> {
+        self.launcher.active()
+    }
+
     /// Starts the frit's helper afresh under the active fonts of
     /// `launcher`, the console's launcher once a new login found the batch
     /// changed. vtium ends the running helper and forgets every cell, every
