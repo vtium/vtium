@@ -10,7 +10,7 @@ Update is a three-way merge of the base, the file on disk and yours	crates/vtium
 Both sides changed the same lines in 1 place: 0 of 1 settled.	crates/vtium-config-tui/src/save/settle.rs	lines
 transition [m] keeps mine	docs/architecture/platform/ADR-1403-keys.tsv	m.layer.save-settle
 transition [i] takes the installed lines	docs/architecture/platform/ADR-1403-keys.tsv	i.layer.save-settle
-Undo names the merge Update from the installed file	crates/vtium-config-core/src/versions/mod.rs	UPDATE
+Undo names the merge Update from the installed file	crates/vtium-config-core/src/versions/words.rs	UPDATE
 Overwrite saves yours over the change on disk	crates/vtium-config-core/src/versions/overwrite.rs	overwrite
 Save installs the merged file	crates/vtium-config-core/src/drafts.rs	install
 vtium check-config checks the hand edit as vtium does at start	crates/vtium/src/notice.rs	check_config

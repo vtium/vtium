@@ -6,7 +6,7 @@ a line with choices opens a list box under it, which [?] searches	crates/vtium-c
 the card says a size applies when vtium starts again	crates/vtium-config-tab-looks/src/words.rs	SIZE_APPLIES
 each step writes the draft through one function	crates/vtium-config-core/src/document/mod.rs	Document::change
 the draft lives in ~/.config/vtium/drafts/NAME.conf	crates/vtium-config-core/src/store.rs	Store::draft_path
-[Ctrl+Z] takes a step back	crates/vtium-config-core/src/document/mod.rs	undid
+[Ctrl+Z] takes a step back	crates/vtium-config-core/src/document/words.rs	undid
 transition [Ctrl+S] on the review saves	docs/architecture/platform/ADR-1403-keys.tsv	ctrl-s.layer.save
 Save's review is titled Save to /etc/vtium/vtium.conf	crates/vtium-config-tui/src/save/mod.rs	title
 the review ends: sudo asks for your password once	crates/vtium-config-tui/src/save/words.rs	takes_effect
