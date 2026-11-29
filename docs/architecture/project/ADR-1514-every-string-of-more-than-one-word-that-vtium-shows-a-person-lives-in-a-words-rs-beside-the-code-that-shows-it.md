@@ -87,7 +87,14 @@ considered:
   - operator: aaronsb
     said: "The main menu items (like the literal 'File' string) can probably remain in the frameworks as needed. it's more about the strings that are more than a label that I'm concerned about [answered to the counts probe]"
     via: the steering session's questions in conversation, 2026-11-28 evening
-status: proposed
+  - operator: aaronsb
+    said: "the naming rule sounds more realistic. I want to not overbuild [a words item's name says what its message says, rather than a comment at each use that a linter keeps in step with the text]"
+    via: in conversation, 2026-11-28 evening
+  - operator: aaronsb
+    said: "I think we can set that up as an issue for alpha 14. … but in this work, vtium-config, we'll establish the words pattern now"
+    via: in conversation, 2026-11-28 evening
+    covers: [the order]
+status: accepted
 date: 2026-11-28
 deciders:
   - aaronsb
@@ -145,6 +152,10 @@ The maintainer first asked for one catalog file with a tool that writes where ea
 Each string in a words.rs has three parts, the three the maintainer named: a doc comment that says what it is for and where it shows, its name, and its text. Where it is used is not written by hand: a search for `words::NAME` finds each use, so it never goes stale.
 
 > Edited 2026-11-28: the maintainer dropped the report (D4). The sentence said that the report of D4 finds where each string is used.
+
+**A name says what its message says.** A words item's name describes the message, such as `SAVE_STOPPED_ASK_ANYWAY` or `font_missing`, never a number or a position, so a reader of the code that uses it knows what the screen shows without opening the words.rs. An editor's hover shows the item's text and its doc comment at each use. A call site may carry a short comment, written by hand, on why it shows that message. No comment repeats the text, and no tool copies the text to its uses, because each copy would be one more place to change and to keep true.
+
+> Edited 2026-11-28: the maintainer chose this naming rule over a comment beside each use that a linter keeps in step with the text ("the naming rule sounds more realistic. I want to not overbuild").
 
 Two items of the Settings tab's words.rs, with its module comment and without its References block, show the form:
 
