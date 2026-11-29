@@ -308,14 +308,18 @@ fn words_file(
 }
 
 /// Rule 6, over the tests of a covered crate: a test repeats a text only
-/// of a crate in `reach`, the crates its own crate can name.
+/// of a crate in `reach`, the crates its own crate can name. The message
+/// of an `expect` compares against nothing, so it repeats no text.
 fn repeated(
     file: &File,
     constants: &BTreeMap<String, Vec<(String, String)>>,
     reach: &BTreeSet<String>,
     findings: &mut Vec<Finding>,
 ) {
-    for l in file.scan.literals.iter().filter(|l| l.test) {
+    let compared = |l: &&crate::scan::Literal| {
+        l.test && l.passed_over != Some(crate::scan::PassedOver::Expect)
+    };
+    for l in file.scan.literals.iter().filter(compared) {
         let found = constants.get(&lex::value(&l.source)).and_then(|items| {
             items
                 .iter()

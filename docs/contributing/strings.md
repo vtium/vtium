@@ -46,7 +46,7 @@ A one-word label, such as a menu's title, a tab's name or a key's label, may sta
 | no doc comment | An item has no `///` comment, or a words.rs has no `//!` module comment. | Say what the text is for and where it shows. |
 | unnamed placeholder | A text holds `{}`, `{:?}` or `{0}`. | Name the value, as `{n}` or `{key}`. |
 | line break | A text holds a line break, or runs onto a second line of the source. | Keep it on one line. A text of several lines, such as a command's usage, is an array of lines. |
-| repeated text | A test holds a literal equal to the whole text of a words constant of more than one word, in its own crate or in a crate its crate depends on. | Compare against the words item. |
+| repeated text | A test holds a literal equal to the whole text of a words constant of more than one word, in its own crate or in a crate its crate depends on. The message of an `expect` compares against nothing, so it never counts. | Compare against the words item. |
 | forbidden word | A text holds a word or phrase that `tools/strings/forbidden.tsv` lists, matched as whole words in any case. | Write what the table says instead. |
 
 A literal reads as words when it holds two words with blanks between them, and at least one of the two holds two letters in a row. A word is a run of letters, and a placeholder such as `{n}` counts as one. Punctuation may end the first word, as the comma of `"on, off"` does. So `"{n} settings"` reads as words, while `"Display"`, `"font-size"`, `"HDMI-A-1"` and `"{a} · {b}"` do not.
