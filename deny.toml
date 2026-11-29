@@ -17,7 +17,8 @@ all-features = true
 # - Unicode-3.0: the Unicode data that unicode-ident carries.
 # - Zlib: slotmap.
 # - bzip2-1.0.6: libbz2-rs-sys.
-allow = ["Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "NCSA", "Unicode-3.0", "Zlib", "bzip2-1.0.6"]
+# - LicenseRef-CC-BY-2.0-FR: the sentences vtium-script-samples takes from Tatoeba, whose contributors release them under Creative Commons Attribution 2.0 France (https://creativecommons.org/licenses/by/2.0/fr/). SPDX has no identifier for that licence, so the crate names it with a LicenseRef. It is permissive, and asks only that each copy name the sentence's author and the licence, which the crate's NOTICE does. No code is under it.
+allow = ["Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "NCSA", "Unicode-3.0", "Zlib", "bzip2-1.0.6", "LicenseRef-CC-BY-2.0-FR"]
 # Each lock file uses only some of the licenses, so a license that one lock file does not use is not an error.
 unused-allowed-license = "allow"
 

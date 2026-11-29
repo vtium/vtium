@@ -2025,6 +2025,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "vtium-script-samples"
+version = "0.1.0-alpha.12"
+
+[[package]]
 name = "vtium-settings"
 version = "0.1.0-alpha.12"
 dependencies = [
