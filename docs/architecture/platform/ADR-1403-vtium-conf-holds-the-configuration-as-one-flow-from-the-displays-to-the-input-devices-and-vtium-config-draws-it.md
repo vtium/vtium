@@ -637,6 +637,9 @@ considered:
   - operator: aaronsb
     said: "much like in settings where we have a meta category for changed settings, we could have a meta font category for activated fonts. this would help the user essentially manage the fonts that they want to present to vtium … your read is more accurate [the list holds every active font with its source, not only those the person activated]"
     via: "the maintainer in conversation with the steering session, 2026-11-28, evening (decision 160): the Fonts tab's category of the active fonts"
+  - operator: aaronsb
+    said: "this flow is simultaneously too complex and incomplete at the same time … we should make it so there's no 'try', there's just 'use'. sort of the same flow that kde has for desktop changes: once applied, you get a timeout to revert, otherwise that's what you're using now. I'm moving towards deciding that try isn't something we should have, because we can already preview all the fonts and effects etc. … once the countdown has gone to zero, thats when it saves at once. this way anyone aborting the countdown never has the config written over. if they let the countdown timeout, it reverts too. if they accept it within the countdown window, then we get the root permission flow to save."
+    via: "the maintainer, in conversation with the steering session, 2026-11-29, trying the seventh test install on padnoir from a fresh configuration, after t, k, Choose, Enter, Esc and q left the console on its old look; the answers to the questions that followed: on the countdown, \"Goes back unless kept\"; on the Fonts tab's t, \"Remove it; preview only\"; on quitting, \"Ask before quitting\" (decision 166)"
 status: accepted
 date: 2026-11-04
 deciders:
@@ -1122,7 +1125,9 @@ The kinds of state:
 - `layer`: something open over a view that Esc closes, such as a card, a picker, a list, the new-frit form, the file view or Restore's list. `layer:list` is the shared list of **One list for every set of items**.
 - `typing`: a value being typed.
 - `question`: a question that waits for an answer.
-- `trial`: the live trial's countdown (ADR-1201 D4).
+- `use`: Use's countdown, which asks whether to keep a look (ADR-1201 D4).
+
+  > Edited 2026-11-29: Try live gave way to Use (`considered`, 2026-11-29). The state was `trial`, "the live trial's countdown".
 - `too-small`: the screen below 80×25 (ADR-1201 D3).
 - `any`: every state.
 
@@ -1334,6 +1339,8 @@ vtium-config wrote vtium.conf, heads.conf and frits through install bundles that
 > Note 2026-11-27: this subsection was added on this date with D11, which makes Save, on Ctrl+S, the TUI's one step to `/etc/vtium/vtium.conf`. It changes the bullet on `install` above for the TUI: Install no longer saves first, because the draft already holds every change, and its question gives way to the review below. `vtium config install` stays as the bullet says.
 
 The research behind D11 found the preview on the same key as the apply in aptitude, whose `g` first shows the pending changes and then, pressed again, performs them, and in Junos, whose `show | compare` shows the difference before `commit`. Save follows them. Pressing Ctrl+S, choosing File › Save…, or clicking the action bar's Save opens the review screen, titled `Save to /etc/vtium/vtium.conf`. It shows, in order:
+
+> Note 2026-11-29: Use's Keep opens this review at once (ADR-1201 D4, its note of 2026-11-29). The review lists the draft's other unsaved changes with the look's, since Save writes the whole draft. When the person leaves the review or the restart question, or the save fails, the console goes back to the look it drew before Use, the look's change stays in the draft, and the message line says so (`considered`, 2026-11-29).
 
 - the lines of the document's vtium.conf that differ from the installed file, as a diff with a few lines of context, or the whole file after `w`;
 - the font sets and active fonts the save changes, or `fonts unchanged`;
@@ -1855,6 +1862,7 @@ A research report for the steering session on 2026-11-27 compared how well-known
 > Edited 2026-11-27, at the end of the night: the maintainer asked for History's sheet (`considered`). The bullet's last two sentences read: "Opening one loads it into the document as a change, which is saved like any other. When the document holds changes that are not saved, a question first counts the changes that the version replaces."
 - **A changed installed file is the familiar "changed on disk" case.** When `/etc/vtium/vtium.conf` changed after the document was opened, Save's review says so and offers Update, Overwrite, Revert and Cancel (D8).
 - **The live trial is a preview, never a change.** Try live, on `t`, tries a font set or a look on the console for ten seconds and puts it back unless the person keeps it (ADR-1201 D4). A kept font set or look stays on the console until the TUI leaves, as ADR-1201 D4 decides, and changes nothing in the document.
+  > Note 2026-11-29: the maintainer replaced Try live with Use (`considered`, 2026-11-29). On the Looks tab, `u` applies a look to the console and asks on the message row whether to keep it, within a countdown of 10 s. Going back, with Esc or at the countdown's end, writes nothing. Keep makes the look the look of the console's terminal as one change, and opens Save's review at once, so the one Save that follows makes the look saved and in use. ADR-1201 D4, its note of 2026-11-29, decides the countdown and what the console receives. Nothing else reaches the console: the Fonts tab previews a font and no longer tries it.
 - **Actions act at once,** outside the document, so they never wait for Save (the maintainer: "this also means we can have an actions command like install etc."). They live in the Actions menu, below.
 - **The command line keeps its own verbs.** `vtium config install`, `revert`, `restore`, `draft new` and the rest of D8's commands stay as they are. Only the TUI's words change.
 
@@ -1986,6 +1994,8 @@ The Actions menu holds what acts at once on the machine or the console, outside 
 
 Try live is greyed out where it cannot run, with the reason beside it, such as "not a vtium console" or "allow-font-ops is off". So the sentence that says the live trial is off leaves every screen, and shows once, where the person looks for the action. Install as a system font is greyed out unless the highlighted item is a font from the person's own folders.
 
+> Note 2026-11-29: Try live leaves the Actions menu, which keeps Read devices again and Install as a system font, on `r` and `i` (`considered`, 2026-11-29). A look reaches the console through Use, on `u` in the Looks tab, which says why where it cannot act, in the words the greyed item's reason used.
+
 #### Alt letters
 
 Each menu and each tab has an Alt letter, which acts while nothing is open over a tab. The letters are unique across the top row: Alt+F File, Alt+A Actions, Alt+N Fonts, Alt+E Effects, Alt+L Looks, Alt+O Flow, Alt+S Settings and Alt+H Help (the maintainer: "'alt-f' for fonts 'alt-o' for flow etc"; File then took F). Alt+P opens the Problems screen, as File › Problems does, and P is free across the row. The digits 1 to 6 keep going to the tabs (D10). Each Alt letter and each menu's item letter is drawn bold and underlined. Italic is left out, because the kernel's own console, where vtium-config may run before vtium is set up, shows italic as a color change rather than as slanted letters. Bold and underline are attributes, not colors, so they stay under `NO_COLOR`. The TUI matches an Alt letter regardless of case, so Caps Lock and Shift change nothing, and Alt+O opens Flow as Alt+o does (added 2026-11-28). ADR-1206 D2 says how the key decoder reads Alt and a letter.
@@ -2057,6 +2067,8 @@ On screen, the lines with `-` are red and the lines with `+` green, and the top 
 
 Nothing is lost on a quit, because the draft holds every change as it is made. So `q` quits at once, from anywhere but a value being typed, and asks no question. File › Quit does the same. When the document holds changes that are not saved, the TUI prints one line on leaving, which says how many changes wait and that vtium-config opens them again. Ctrl-C and the signals that D7 names quit the same way, since there is nothing left to save. At a question, Ctrl-C still cancels the question, as Esc does. The quit question and its `y` and `n` go.
 
+> Note 2026-11-29: the maintainer asked that quitting with unsaved changes ask first (`considered`, 2026-11-29). With unsaved changes, `q` and File › Quit ask "N changes are not saved. [s] Save, then quit  [q] Quit, the draft keeps them  [Esc] Stay". `[s]` opens Save's review, and vtium-config quits once a save has gone through and its last screen closes. A Save the person leaves goes back to the tab. `[q]` quits, and the draft keeps the changes for the next start. Esc and Ctrl-C close the question. With nothing unsaved, `q` quits at once. Ctrl-C and the signals still quit without asking, since the draft holds every change. Quitting still gives back only what was not saved (ADR-1201 D4, its note of 2026-11-28).
+
 #### The words
 
 These replace D7's words draft, save, install and restore on the TUI's screens. The **document** is the configuration open in vtium-config, which the screens call by its name. To **save** is the one step that writes `/etc/vtium/vtium.conf`, after Save's review and through sudo. A change is **not saved** while the document holds it and the installed file does not. To **revert to saved** is to drop every change since the last save. **History** is the list of versions installed before. An **action** acts at once on the machine or the console, outside the document. The draft stays the word of D8 and of the command line, for the file under `~/.config/vtium/drafts/` that holds the document. The command line keeps `install`, since the step it names copies a checked file into the system, as visudo and crontab say.
@@ -2090,6 +2102,8 @@ The six tabs, their order and the screens inside them stay as D10 and ADR-1205 s
 | keys written bare on the key line, as `s save` | keys in brackets on the action bar and in hints, as `[Ctrl+S] Save` |
 
 > Note 2026-11-27, later the same night: the table's last six rows were added with "Undo and redo", "F1, help for what is highlighted", "Find, on Ctrl+F", "The tabs' layouts", "Search, on ?" and "The action bar".
+
+> Note 2026-11-29: two rows changed with Use (`considered`, 2026-11-29). `t` and Actions › Try live go, and Use, on `u` in the Looks tab, applies a look and asks whether to keep it. `q` asks while changes are not saved, as "Quitting, Ctrl-C and the signals" says, and quits at once otherwise.
 
 In the Looks tab, `n` and `r` keep their meanings, a new look or font set and removing one, because they act on the highlighted item rather than on the document. The letters the Flow view frees, `r`, `n`, `v` and `o`, do nothing there, and the File menu shows no shortcut for its four items. The maintainer decided this because nobody relies on the old letters yet (changed 2026-11-28, later).
 
