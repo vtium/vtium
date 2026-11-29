@@ -1,0 +1,312 @@
+//! The words check on a small tree of its own: a covered crate with a
+//! words.rs at its root and one in a module folder, its tests, and a
+//! second crate that uses the first one's words. The tree passes as it is
+//! written, and each test plants one defect of one of the seven kinds and
+//! checks that the check names it, at its file and line, and nothing else.
+//! The last test reads the tables the real check starts from.
+//!
+//! References:
+//! - ADR-1514 D5: the seven kinds of failure, and the tool's own tests,
+//!   with a planted defect of each kind.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use vtium_strings::{Finding, Rule, check};
+
+const LIB: &str = r#"//! A crate whose words have moved.
+
+pub mod edit;
+pub mod words;
+
+/// The first screen.
+pub fn show(n: usize) -> String {
+    log::info!("showing the first screen");
+    let style = "Bold Italic"; // not on screen: a style name matched in a font file
+    let _ = style;
+    format!("{} {}", words::GREETING, words::count(n))
+}
+"#;
+
+const WORDS: &str = r#"//! What the first screen says.
+
+/// The greeting at the top of the first screen.
+pub const GREETING: &str = "Hello there, person.";
+
+/// What the last screen says on the way out, which the other crate shows.
+pub const FAREWELL: &str = "Goodbye for now.";
+
+/// How many things the first screen lists.
+pub fn count(n: usize) -> String {
+    match n {
+        1 => "1 thing".to_owned(),
+        n => format!("{n} things"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts() {
+        assert_eq!(count(2), "2 things");
+        let _ = GREETING;
+    }
+}
+"#;
+
+const EDIT: &str = r#"//! The editor.
+
+mod words;
+
+/// The editor's title, and the greeting of the crate's root.
+pub fn title() -> String {
+    format!("{} {}", words::TITLE, crate::words::GREETING)
+}
+"#;
+
+const EDIT_WORDS: &str = r#"//! What the editor says.
+
+/// The editor's title, on its top row.
+pub const TITLE: &str = "Edit the thing";
+"#;
+
+const TEST: &str = r#"use demo::words;
+
+#[test]
+fn shows_the_greeting() {
+    assert!(demo::show(1).contains(words::GREETING));
+    assert!(demo::show(1).contains("Hello there"));
+}
+"#;
+
+const OTHER: &str = r#"//! A crate whose words have not moved yet.
+
+/// The way out, in the words of the covered crate, and words of its own.
+pub fn bye() -> String {
+    format!("{} {}", demo::words::FAREWELL, "words of its own")
+}
+"#;
+
+/// Writes the tree under a folder named for `name`, with each of `plant`'s
+/// files written over the tree's own, and returns its root.
+fn tree(name: &str, plant: &[(&str, &str)]) -> PathBuf {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("strings-check")
+        .join(name);
+    let _ = fs::remove_dir_all(&root);
+    let mut files = vec![
+        ("crates/demo/Cargo.toml", "[package]\nname = \"demo\"\n"),
+        ("crates/demo/src/lib.rs", LIB),
+        ("crates/demo/src/words.rs", WORDS),
+        ("crates/demo/src/edit/mod.rs", EDIT),
+        ("crates/demo/src/edit/words.rs", EDIT_WORDS),
+        ("crates/demo/tests/screens.rs", TEST),
+        ("crates/other/Cargo.toml", "[package]\nname = \"other\"\n"),
+        ("crates/other/src/lib.rs", OTHER),
+        ("tools/strings/crates.tsv", "# the covered crates\ndemo\n"),
+        (
+            "tools/strings/forbidden.tsv",
+            "# words no text may say\nword\tinstead\tsource\nbook\t\"guide\"\ta rule\nthe helper\t\"the font helper\"\tanother rule\n",
+        ),
+    ];
+    for &(path, text) in plant {
+        match files.iter_mut().find(|(p, _)| *p == path) {
+            Some(file) => file.1 = text,
+            None => files.push((path, text)),
+        }
+    }
+    for (path, text) in files {
+        let file = root.join(path);
+        fs::create_dir_all(file.parent().expect("a file has a folder"))
+            .expect("the folder is made");
+        fs::write(&file, text).expect("the file is written");
+    }
+    root
+}
+
+fn findings(root: &Path) -> Vec<Finding> {
+    check(root).expect("the check runs").findings
+}
+
+/// The one finding a planted defect makes, as its rule, its file and its
+/// line.
+fn one(name: &str, plant: &[(&str, &str)]) -> (Rule, String, u32) {
+    let found = findings(&tree(name, plant));
+    let [finding] = found.as_slice() else {
+        panic!("{name}: one finding, not {found:#?}");
+    };
+    (
+        finding.rule,
+        finding.path.display().to_string(),
+        finding.line,
+    )
+}
+
+#[test]
+fn the_tree_passes_as_it_is_written() {
+    let root = tree("clean", &[]);
+    let report = check(&root).expect("the check runs");
+    assert_eq!(report.findings, []);
+    assert_eq!((report.words_files, report.crates.len()), (2, 1));
+}
+
+#[test]
+fn a_string_of_more_than_one_word_outside_a_words_rs() {
+    let lib = LIB.replace(
+        "    let _ = style;",
+        "    let _ = style;\n    let _ = \"{n} more things\";",
+    );
+    assert_eq!(
+        one("outside", &[("crates/demo/src/lib.rs", &lib)]),
+        (Rule::Outside, "crates/demo/src/lib.rs".to_owned(), 11)
+    );
+}
+
+#[test]
+fn a_marker_without_a_reason_does_not_pass_a_literal_over() {
+    let lib = LIB.replace(
+        "// not on screen: a style name matched in a font file",
+        "// not on screen:",
+    );
+    assert_eq!(
+        one("marker", &[("crates/demo/src/lib.rs", &lib)]),
+        (Rule::Outside, "crates/demo/src/lib.rs".to_owned(), 9)
+    );
+}
+
+#[test]
+fn a_words_item_nothing_uses() {
+    let words = WORDS.replace(
+        "/// How many things",
+        "/// A spare text that only a test names.\npub const SPARE: &str = \"spare words\";\n\n/// How many things",
+    );
+    assert_eq!(
+        one("unused", &[("crates/demo/src/words.rs", &words)]),
+        (Rule::Unused, "crates/demo/src/words.rs".to_owned(), 10)
+    );
+}
+
+#[test]
+fn a_use_in_another_crate_counts_and_a_use_in_a_test_does_not() {
+    let other = OTHER.replace("demo::words::FAREWELL", "\"Goodbye for now.\"")
+        + "\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn bye() {\n        let _ = demo::words::FAREWELL;\n    }\n}\n";
+    let test = TEST.replace(
+        "    assert!(demo::show(1).contains(words::GREETING));",
+        "    assert!(demo::show(1).contains(words::GREETING));\n    let _ = words::FAREWELL;",
+    );
+    assert_eq!(
+        one(
+            "unused-elsewhere",
+            &[
+                ("crates/other/src/lib.rs", &other),
+                ("crates/demo/tests/screens.rs", &test)
+            ]
+        ),
+        (Rule::Unused, "crates/demo/src/words.rs".to_owned(), 7)
+    );
+}
+
+#[test]
+fn a_words_item_with_no_doc_comment() {
+    let words = WORDS.replace(
+        "/// The greeting at the top of the first screen.\n",
+        "// A plain comment.\n",
+    );
+    assert_eq!(
+        one("no-doc", &[("crates/demo/src/words.rs", &words)]),
+        (Rule::NoDoc, "crates/demo/src/words.rs".to_owned(), 4)
+    );
+}
+
+#[test]
+fn a_words_rs_with_no_module_comment() {
+    let words = EDIT_WORDS.replace("//! What the editor says.\n\n", "");
+    assert_eq!(
+        one(
+            "no-module-doc",
+            &[("crates/demo/src/edit/words.rs", &words)]
+        ),
+        (Rule::NoDoc, "crates/demo/src/edit/words.rs".to_owned(), 1)
+    );
+}
+
+#[test]
+fn an_unnamed_placeholder() {
+    let words = WORDS.replace(
+        "n => format!(\"{n} things\"),",
+        "n => format!(\"{} things\", n),",
+    );
+    assert_eq!(
+        one("unnamed", &[("crates/demo/src/words.rs", &words)]),
+        (Rule::Unnamed, "crates/demo/src/words.rs".to_owned(), 13)
+    );
+}
+
+#[test]
+fn a_line_break_in_a_text() {
+    let words = WORDS.replace("\"Hello there, person.\"", "\"Hello there,\\nperson.\"");
+    assert_eq!(
+        one("line-break", &[("crates/demo/src/words.rs", &words)]),
+        (Rule::LineBreak, "crates/demo/src/words.rs".to_owned(), 4)
+    );
+}
+
+#[test]
+fn a_test_that_repeats_a_text() {
+    let test = TEST.replace(
+        "contains(\"Hello there\")",
+        "contains(\"Hello there, person.\")",
+    );
+    assert_eq!(
+        one("repeated", &[("crates/demo/tests/screens.rs", &test)]),
+        (Rule::Repeated, "crates/demo/tests/screens.rs".to_owned(), 6)
+    );
+}
+
+#[test]
+fn a_word_the_words_rule_forbids() {
+    let words = EDIT_WORDS.replace("\"Edit the thing\"", "\"Edit the Book\"");
+    assert_eq!(
+        one("forbidden", &[("crates/demo/src/edit/words.rs", &words)]),
+        (
+            Rule::Forbidden,
+            "crates/demo/src/edit/words.rs".to_owned(),
+            4
+        )
+    );
+}
+
+#[test]
+fn a_crate_the_table_lists_must_exist() {
+    let root = tree(
+        "missing-crate",
+        &[("tools/strings/crates.tsv", "demo\nnone-such\n")],
+    );
+    let err = check(&root).expect_err("an unknown crate stops the check");
+    assert!(err.contains("none-such"), "{err}");
+}
+
+#[test]
+fn the_tables_start_as_the_record_says() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let crates = vtium_strings::check::read_crates(&dir.join("crates.tsv")).expect("crates.tsv");
+    assert!(
+        crates.contains(&"vtium-config-tab-settings".to_owned()),
+        "{crates:?}"
+    );
+    let text = fs::read_to_string(dir.join("forbidden.tsv")).expect("forbidden.tsv");
+    let rows = vtium_strings::rules::read_forbidden(&text).expect("its rows");
+    let words: Vec<&str> = rows.iter().map(|r| r.word.as_str()).collect();
+    for word in ["book", "chapter", "frit", "frits", "the helper"] {
+        assert!(
+            words.contains(&word),
+            "forbidden.tsv starts with {word:?}: {words:?}"
+        );
+    }
+    assert!(
+        rows.iter()
+            .all(|r| !r.instead.is_empty() && !r.source.is_empty())
+    );
+}

@@ -1248,6 +1248,24 @@ api: ## Build the crates' interfaces with rustdoc into target/doc, failing on an
 features-check: ## Run clippy and rustdoc on each crate with no feature and with each feature alone, failing on any warning and naming the crate and the features
 	RUSTDOCFLAGS="$(API_RUSTDOCFLAGS)" python3 -I -B tools/gates/features
 
+# make strings-check runs the words check of ADR-1514, tools/strings, on
+# the crates tools/strings/crates.tsv lists. It fails, naming each
+# path:line, on a string of more than one word outside a words.rs, a words
+# item that no code outside tests uses, a words item or a words.rs without
+# its comment, an unnamed placeholder or a line break in a text, a test that
+# repeats a text, and a word that tools/strings/forbidden.tsv forbids. The
+# tool lexes every .rs file under crates/ and tools/ and builds no crate,
+# so the check takes well under a second once the tool is built. It is a
+# gate of the gate line, and docs/contributing/strings.md gives the loop of
+# a person who edits the words.
+#
+# References:
+# - ADR-1514 D5: the check, its seven kinds of failure, and its place in
+#   the gate line.
+.PHONY: strings-check
+strings-check: ## Check the words of the crates tools/strings/crates.tsv lists: each string of more than one word in a words.rs, each words item used and documented, its placeholders named, its text on one line and free of the words forbidden.tsv lists, and no test repeating a text
+	cargo run -q --release -p vtium-strings -- check
+
 site-api: api ## Copy the crates' interfaces into the built site under target/site/api (run make docs first)
 	@test -f target/site/index.html || { echo "target/site has no built site: run make docs first" >&2; exit 1; }
 	mkdir -p target/site/api
@@ -1430,6 +1448,7 @@ docs/scripts/fork-refs
 docs/scripts/claims
 docs/scripts/prose --check
 docs/scripts/coverage
+make strings-check
 make api
 make features-check
 make man-check

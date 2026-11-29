@@ -1,0 +1,329 @@
+//! The seven rules of `make strings-check`, applied to the crates that
+//! `tools/strings/crates.tsv` lists.
+//!
+//! References:
+//! - ADR-1514 D5: the seven kinds of failure, each naming `path:line`, and
+//!   the crates the check covers.
+//! - ADR-1514 D2: what a words item looks like, which rules 2 to 6 hold it to.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::lex;
+use crate::rules::{self, Forbidden};
+use crate::scan::{ItemKind, Literal};
+use crate::tree::{File, Tree, inner};
+
+/// The kinds of failure, in the record's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Rule {
+    /// 1: a string of more than one word outside a words.rs.
+    Outside,
+    /// 2: a words item that no code outside tests uses.
+    Unused,
+    /// 3: a words item with no doc comment, or a words.rs with no module
+    /// comment.
+    NoDoc,
+    /// 4: an unnamed placeholder in a words item's text.
+    Unnamed,
+    /// 5: a line break in a words item's text.
+    LineBreak,
+    /// 6: a test that repeats the whole text of a words constant.
+    Repeated,
+    /// 7: a word the words rule forbids, in a words item's text.
+    Forbidden,
+}
+
+impl Rule {
+    /// The rule's short name, which starts its messages.
+    pub fn name(self) -> &'static str {
+        match self {
+            Rule::Outside => "words outside a words.rs",
+            Rule::Unused => "unused words item",
+            Rule::NoDoc => "no doc comment",
+            Rule::Unnamed => "unnamed placeholder",
+            Rule::LineBreak => "line break",
+            Rule::Repeated => "repeated text",
+            Rule::Forbidden => "forbidden word",
+        }
+    }
+}
+
+/// One failure, at a line of a file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Finding {
+    pub path: PathBuf,
+    pub line: u32,
+    pub rule: Rule,
+    pub message: String,
+}
+
+impl fmt::Display for Finding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{}:{}: {}: {}",
+            self.path.display(),
+            self.line,
+            self.rule.name(),
+            self.message
+        )
+    }
+}
+
+/// What a run of the check found, and how much it read.
+#[derive(Debug, Default)]
+pub struct Report {
+    pub findings: Vec<Finding>,
+    /// The crates `crates.tsv` lists.
+    pub crates: Vec<String>,
+    /// The words.rs files of those crates.
+    pub words_files: usize,
+    /// The items of those words.rs files.
+    pub items: usize,
+    /// Every `.rs` file read, under `crates/` and `tools/`.
+    pub files_read: usize,
+}
+
+/// Runs the check on the tree at `root`, which holds `crates/`, `tools/`
+/// and `tools/strings/crates.tsv` and `forbidden.tsv`.
+pub fn check(root: &Path) -> Result<Report, String> {
+    let crates = read_crates(&root.join("tools/strings/crates.tsv"))?;
+    let forbidden_path = root.join("tools/strings/forbidden.tsv");
+    let forbidden = rules::read_forbidden(
+        &fs::read_to_string(&forbidden_path)
+            .map_err(|e| format!("cannot read {}: {e}", forbidden_path.display()))?,
+    )
+    .map_err(|e| format!("{}: {e}", forbidden_path.display()))?;
+    let tree = Tree::read(root)?;
+    for name in &crates {
+        if !tree.packages.contains_key(name) {
+            return Err(format!(
+                "tools/strings/crates.tsv lists {name}, but no Cargo.toml under crates/ or tools/ names that package"
+            ));
+        }
+    }
+    let covered: BTreeSet<&str> = crates.iter().map(String::as_str).collect();
+    let in_scope = |f: &File| f.package.as_deref().is_some_and(|p| covered.contains(p));
+    let used = uses(&tree);
+    let constants = constants(&tree, &in_scope);
+
+    let mut report = Report {
+        crates: crates.clone(),
+        files_read: tree.files.len(),
+        ..Report::default()
+    };
+    for file in tree.files.iter().filter(|f| in_scope(f)) {
+        if file.is_words() && !file.test {
+            report.words_files += 1;
+            report.items += file.scan.items.iter().filter(|i| !i.test).count();
+            words_file(&tree, file, &used, &forbidden, &mut report.findings);
+        } else if !file.test && !file.scan.generated {
+            outside(file, &mut report.findings);
+        }
+        repeated(file, &constants, &mut report.findings);
+    }
+    report
+        .findings
+        .sort_by(|a, b| (&a.path, a.line, a.rule).cmp(&(&b.path, b.line, b.rule)));
+    Ok(report)
+}
+
+/// The crates of `crates.tsv`, one a line, its first column, with lines
+/// that start with `#` and blank lines left out.
+pub fn read_crates(path: &Path) -> Result<Vec<String>, String> {
+    let text =
+        fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    Ok(text
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .filter_map(|l| l.split('\t').next())
+        .map(|c| c.trim().to_owned())
+        .collect())
+}
+
+/// Every words item that code outside tests names, anywhere in the tree,
+/// as the words.rs it is in and its name.
+fn uses(tree: &Tree) -> BTreeSet<(PathBuf, String)> {
+    let mut used = BTreeSet::new();
+    for file in tree.files.iter().filter(|f| !f.test) {
+        for p in file.scan.paths.iter().filter(|p| !p.test) {
+            let module = inner(&file.module, &p.module);
+            if let Some(words) = tree.resolve_words(&module, &p.prefix) {
+                used.insert((words, p.name.clone()));
+            }
+        }
+    }
+    used
+}
+
+/// The texts of the words constants of the covered crates that read as
+/// words, each with the path a test should name instead: `words::NAME`.
+fn constants(tree: &Tree, in_scope: &dyn Fn(&File) -> bool) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for file in tree
+        .files
+        .iter()
+        .filter(|f| f.is_words() && !f.test && in_scope(f))
+    {
+        for l in file.scan.literals.iter().filter(|l| !l.test) {
+            let Some(item) = l.item.and_then(|i| file.scan.items.get(i)) else {
+                continue;
+            };
+            if item.kind != ItemKind::Const && item.kind != ItemKind::Static {
+                continue;
+            }
+            let text = lex::value(&l.source);
+            if rules::reads_as_words(&lex::without_escapes(&l.source)) {
+                out.entry(text)
+                    .or_insert_with(|| format!("words::{} in {}", item.name, file.rel.display()));
+            }
+        }
+    }
+    out
+}
+
+/// Rule 1, over a file that is neither a words.rs nor a test.
+fn outside(file: &File, findings: &mut Vec<Finding>) {
+    for l in file
+        .scan
+        .literals
+        .iter()
+        .filter(|l| !l.test && l.passed_over.is_none())
+    {
+        if rules::reads_as_words(&lex::without_escapes(&l.source)) {
+            findings.push(Finding {
+                path: file.rel.clone(),
+                line: l.line,
+                rule: Rule::Outside,
+                message: format!(
+                    "{} reads as words. Move it into the words.rs beside this code and name it as words::NAME, or, when no person reads it, end its line with `// not on screen: <why>`.",
+                    shown(&l.source)
+                ),
+            });
+        }
+    }
+}
+
+/// Rules 2 to 5 and 7, over a words.rs.
+fn words_file(
+    tree: &Tree,
+    file: &File,
+    used: &BTreeSet<(PathBuf, String)>,
+    forbidden: &[Forbidden],
+    findings: &mut Vec<Finding>,
+) {
+    let at = |line, rule, message| Finding {
+        path: file.rel.clone(),
+        line,
+        rule,
+        message,
+    };
+    if !file.scan.module_comment {
+        findings.push(at(
+            1,
+            Rule::NoDoc,
+            "this words.rs has no module comment. Start it with `//!` lines that name the screens or commands its words cover.".to_owned(),
+        ));
+    }
+    let full = tree.root.join(&file.rel);
+    for item in file.scan.items.iter().filter(|i| !i.test) {
+        if !item.doc {
+            findings.push(at(
+                item.line,
+                Rule::NoDoc,
+                format!(
+                    "words::{} has no doc comment. Say in `///` lines what the text is for and where it shows.",
+                    item.name
+                ),
+            ));
+        }
+        if item.public && !used.contains(&(full.clone(), item.name.clone())) {
+            findings.push(at(
+                item.line,
+                Rule::Unused,
+                format!(
+                    "no code outside tests names words::{}. Use it through words::{}, or remove it.",
+                    item.name, item.name
+                ),
+            ));
+        }
+    }
+    for l in file
+        .scan
+        .literals
+        .iter()
+        .filter(|l| !l.test && l.passed_over != Some(crate::scan::PassedOver::Attribute))
+    {
+        let whose = whose(file, l);
+        let text = lex::value(&l.source);
+        if let Some(p) = rules::unnamed_placeholder(&text) {
+            findings.push(at(
+                l.line,
+                Rule::Unnamed,
+                format!(
+                    "{whose} holds the placeholder `{p}`. Name what goes there, as `{{n}}` or `{{key}}`, so a person editing the text sees what goes where."
+                ),
+            ));
+        }
+        if lex::has_line_break(&l.source) {
+            findings.push(at(
+                l.line,
+                Rule::LineBreak,
+                format!(
+                    "{whose} holds a line break. Keep a text on one line of the source and let the screen wrap it; a text of several lines is an array of lines."
+                ),
+            ));
+        }
+        for row in forbidden
+            .iter()
+            .filter(|row| rules::holds_phrase(&text, &row.word))
+        {
+            findings.push(at(
+                l.line,
+                Rule::Forbidden,
+                format!(
+                    "{whose} says \"{}\". Write {} instead ({}).",
+                    row.word, row.instead, row.source
+                ),
+            ));
+        }
+    }
+}
+
+/// Rule 6, over the tests of a covered crate.
+fn repeated(file: &File, constants: &BTreeMap<String, String>, findings: &mut Vec<Finding>) {
+    for l in file.scan.literals.iter().filter(|l| l.test) {
+        if let Some(item) = constants.get(&lex::value(&l.source)) {
+            findings.push(Finding {
+                path: file.rel.clone(),
+                line: l.line,
+                rule: Rule::Repeated,
+                message: format!(
+                    "this test repeats the text of {item}. Compare against the words item instead, so that a rewording moves only the snapshots and goldens."
+                ),
+            });
+        }
+    }
+}
+
+/// How a message names the text a literal belongs to.
+fn whose(file: &File, l: &Literal) -> String {
+    match l.item.and_then(|i| file.scan.items.get(i)) {
+        Some(item) => format!("the text of words::{}", item.name),
+        None => format!("the text {}", shown(&l.source)),
+    }
+}
+
+/// A literal as a message quotes it, cut short past 60 characters.
+fn shown(source: &str) -> String {
+    let mut chars = source.chars();
+    let head: String = chars.by_ref().take(60).collect();
+    if chars.next().is_some() {
+        format!("{head}…")
+    } else {
+        head
+    }
+}
