@@ -38,8 +38,8 @@
 //! places one device by the first rule that matches it, reading nothing
 //! but the device's [`Identity`] and the rules, and [`Config::place`]
 //! places a set of devices and runs the guards over the result.
-//! [`Config::walk_on`] and [`Config::place_on`] do the same for the vtium
-//! on one VT, where a head runs only on the VTs its `vt` names.
+//! [`Config::walk_on`] and [`Config::place_rescued_on`] do the same for the
+//! vtium on one VT, where a head runs only on the VTs its `vt` names.
 //! [`Config::builtin`] is the compiled-in configuration, the parse of
 //! [`TEMPLATE`]. [`resolve`] decides what runs for each state the file can
 //! be in: missing, untrusted, valid, partly broken or broken, and

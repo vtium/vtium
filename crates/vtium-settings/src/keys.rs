@@ -369,6 +369,7 @@ impl Key {
     /// The paragraphs of [`Key::what`] that the example vtium.conf shows:
     /// all but those marked [`DOCS_ONLY`], which only docs/config.md shows.
     /// The first paragraph is never marked.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn example_paragraphs(&self) -> impl Iterator<Item = &'static str> {
         self.what
             .split("\n\n")
