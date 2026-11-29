@@ -96,7 +96,6 @@ pub mod udev;
 pub mod vt;
 pub mod watch;
 
-#[cfg(feature = "split")]
 pub use bounds::RELEASE_BOUND_MS;
 pub use bounds::{
     DAMAGE_CLIPS_MAX, EXIT_FEED_MAX, FLIP_WAIT_MS, IMAGE_CRASHES_MAX, IMAGE_HELPER_BASE,

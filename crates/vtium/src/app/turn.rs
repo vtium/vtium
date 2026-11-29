@@ -15,9 +15,16 @@ use crate::helper::Helper;
 use crate::sync::Action;
 
 use super::drawing::render_timer_line;
-use super::{App, Exit, LEAVE_WAIT, Leaving, after};
+use super::{App, Exit, LEAVE_WAIT, Leaving, RELEASE_BOUND, after};
 
 impl App {
+    /// Tells `watchdog` at the end of each turn that the loop still turns,
+    /// once its word is due. systemd's watchdog, or under the split the
+    /// broker, then knows that the loop runs.
+    pub fn set_watchdog(&mut self, watchdog: crate::survive::notify::Watchdog) {
+        self.watchdog = Some(watchdog);
+    }
+
     /// One turn's end: every source drained, the timers due run, and the
     /// displays drawn where something asks.
     pub fn turn(&mut self, now: Instant) {
@@ -62,10 +69,22 @@ impl App {
         // After the VT's events and the guards, which may have taken the
         // keyboards from a console.
         self.let_go_of_held_keys();
+        // A display that never reports asleep does not keep the VT past
+        // the release's bound (ADR-1500 D7, the note of 2026-11-29).
+        let late = self.release_by.is_some_and(|by| now >= by);
         if let Some(r) = &self.releasing
-            && r.is_empty()
+            && (r.is_empty() || late)
         {
+            if !r.is_empty() {
+                let cards: Vec<String> = r.iter().map(|n| n.display().to_string()).collect();
+                log::warn!(
+                    "{} did not let go of its displays within {} s, so vtium lets the VT go anyway",
+                    cards.join(", "),
+                    RELEASE_BOUND.as_secs()
+                );
+            }
             self.releasing = None;
+            self.release_by = None;
             if let Err(e) = self.vt.acknowledge_release() {
                 log::warn!("cannot let the VT go: {e}");
             }
@@ -139,6 +158,10 @@ impl App {
         }
         self.sync_kept();
         self.exiting(now);
+        // Last, so a turn that hangs anywhere before it sends nothing.
+        if let Some(watchdog) = &mut self.watchdog {
+            watchdog.turn(now);
+        }
     }
 
     fn timers(&mut self, now: Instant) {
@@ -312,6 +335,10 @@ impl App {
     pub fn next_wake(&self, now: Instant) -> Option<Duration> {
         let mut due: Vec<Instant> = Vec::new();
         due.extend(self.timer_due);
+        due.extend(self.watchdog.as_ref().map(|w| w.due()));
+        if self.releasing.is_some() {
+            due.extend(self.release_by);
+        }
         due.extend(self.wait.due());
         if self.vt.is_active() {
             due.extend(self.blank.deadline());

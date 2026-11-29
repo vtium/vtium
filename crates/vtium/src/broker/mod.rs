@@ -208,8 +208,9 @@ pub trait Serve {
 
     /// Runs once a turn of the broker's loop, at `now`: acts on what the
     /// loop saw outside the drawer's requests, such as the VT's switches,
-    /// and sends what follows through `out`. Returns whether the VT hung
-    /// up. The broker then stops the drawer and exits with a failure.
+    /// and sends what follows through `out`. Returns whether the drawer
+    /// must stop: the VT hung up, or a release ran out its bound. The
+    /// broker then stops the drawer and exits with a failure.
     fn turn(&mut self, now: Instant, out: &mut Outbox<'_>) -> bool {
         let _ = (now, out);
         false
@@ -219,6 +220,10 @@ pub trait Serve {
     fn due(&self) -> Option<Instant> {
         None
     }
+
+    /// The drawer said that it runs: once at its start, and then at half
+    /// the watchdog's interval while its loop turns.
+    fn alive(&mut self) {}
 
     /// Sends the orders that no request asked for, such as a session's
     /// exit, once each turn of the loop while the drawer's socket is open.
@@ -236,6 +241,10 @@ pub trait Serve {
 pub struct Served {
     pub devices: devices::Devices,
     pub jobs: Jobs,
+    /// The unit's notification socket, when systemd's watchdog watches
+    /// the broker: each word from the drawer that it runs goes on to the
+    /// watchdog as `WATCHDOG=1`.
+    pub watchdog: Option<vtium::survive::notify::Notifier>,
 }
 
 impl Serve for Served {
@@ -257,6 +266,14 @@ impl Serve for Served {
 
     fn due(&self) -> Option<Instant> {
         self.devices.due()
+    }
+
+    fn alive(&mut self) {
+        if let Some(notifier) = &self.watchdog
+            && let Err(e) = notifier.alive()
+        {
+            log::debug!(target: "broker", "vtium's root process cannot pass its drawing process's word on to systemd's watchdog: {e}");
+        }
     }
 
     fn end(&mut self) {
@@ -759,9 +776,23 @@ fn broker(args: &[OsString], account: &Account) -> io::Result<u8> {
     let path = devices::vt_path(args)?;
     let vt = vtium::getty::vt_number(&path)
         .ok_or_else(|| io::Error::other(format!("{} is not a VT", path.display())))?;
+    // systemd's watchdog watches this process, the unit's main one. The
+    // drawer's loop says at half the watchdog's interval that it turns,
+    // and the broker passes each word on, so a hung drawer, or a hung
+    // broker that reads no word, starves the watchdog.
+    let interval = vtium::survive::notify::watchdog_interval(&env, std::process::id());
+    let watchdog = match interval.and_then(|_| vtium::survive::notify::Notifier::from_env(&env)) {
+        Some(Ok(notifier)) => Some(notifier),
+        Some(Err(e)) => {
+            log::warn!(target: "broker", "vtium cannot reach systemd's notification socket, so systemd's watchdog may stop it: {e}");
+            None
+        }
+        None => None,
+    };
     let mut served = Served {
         devices: devices::Devices::open(&mut lp, &path)?,
         jobs: Jobs { processes },
+        watchdog,
     };
     let mut restore = served.devices.give_back();
     let (link, theirs) = descriptors::link()?;
@@ -789,6 +820,11 @@ fn broker(args: &[OsString], account: &Account) -> io::Result<u8> {
     }
     let home = start::home(ACCOUNT).unwrap_or_else(|| std::path::PathBuf::from("/"));
     program.as_account(ACCOUNT, &home, gpu.as_deref().ok(), &env);
+    if served.watchdog.is_some()
+        && let Some(interval) = interval
+    {
+        program.watched(interval);
+    }
     let drawer = start::spawn(&program, account, theirs, true)?;
     // The socket is empty, so these first orders fit in it.
     for (order, fd) in &kernel {
@@ -967,7 +1003,10 @@ fn turns(
         if (seen.socket || seen.exited) && socket.is_some() {
             while !out.full() {
                 match link.next_request() {
-                    Ok(Got::Message(Ok(Request::Ready))) => ready = true,
+                    Ok(Got::Message(Ok(Request::Ready))) => {
+                        ready = true;
+                        serve.alive();
+                    }
                     Ok(Got::Message(Ok(request))) => {
                         if let Err(e) = serve.serve(request, &mut out) {
                             log::warn!(target: "broker", "vtium's root process cannot answer its drawing process: {e}");
@@ -1460,6 +1499,59 @@ mod tests {
         assert_eq!((ran.status, ran.restored), (FAILURE, 1));
     }
 
+    /// A drawer whose release runs out its bound, as the VT's holder
+    /// reports through [`Serve::turn`], is stopped, and one that then
+    /// reads no stop, as a hung drawer reads none, is killed at the stop
+    /// bound. The broker puts the VT back once and exits with a failure,
+    /// which the unit's `Restart=` and `OnFailure=` act on (ADR-1500 D7,
+    /// the note of 2026-11-29).
+    #[test]
+    fn a_hung_drawer_that_misses_the_release_bound_is_ended_and_the_broker_fails() {
+        let short = Bounds {
+            start: LONG.start,
+            stop: Duration::from_millis(50),
+        };
+        let ran = bounded(move || {
+            broker_serving("stubborn", &[], short, |_, _| Box::new(HangUpWhenDue(None)))
+        });
+        assert_eq!((ran.status, ran.restored), (FAILURE, 1));
+        assert_eq!(ran.running, Some(false), "the drawer was ended first");
+    }
+
+    /// Serves as [`StopOnPower`] does, and counts the drawer's words that
+    /// it runs, which [`Served`] passes on to systemd's watchdog.
+    struct CountsAlive(StopOnPower, Arc<std::sync::atomic::AtomicU32>);
+
+    impl Serve for CountsAlive {
+        fn serve(&mut self, request: Request, out: &mut Outbox<'_>) -> io::Result<()> {
+            self.0.serve(request, out)
+        }
+
+        fn alive(&mut self) {
+            self.1.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// Each `Ready` the drawer sends, the one at its start and each one
+    /// its loop sends at half the watchdog's interval, reaches
+    /// [`Serve::alive`], which passes it on to systemd's watchdog.
+    #[test]
+    fn each_word_from_the_drawer_that_it_runs_reaches_the_watchdog() {
+        let words = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let counted = Arc::clone(&words);
+        let ran = bounded(move || {
+            broker_serving("alive:3", &[], LONG, move |ping, _| {
+                Box::new(CountsAlive(StopOnPower(ping), counted))
+            })
+        });
+        assert_eq!((ran.status, ran.restored), (0, 1));
+        assert_eq!(
+            words.load(Ordering::SeqCst),
+            4,
+            "the start's and three more"
+        );
+    }
+
     /// Serves as [`StopOnPower`] does, and counts the calls of
     /// [`Serve::end`].
     struct CountsEnd(StopOnPower, Arc<std::sync::atomic::AtomicU32>);
@@ -1783,7 +1875,7 @@ mod tests {
                 hang();
             }
             "stop" | "stubborn" | "refused" | "answer" | "empty" | "refusals" | "linger"
-            | "linger-refused" => {
+            | "linger-refused" | "alive" => {
                 let send = |bytes: &[u8]| {
                     rustix::net::send(&link, bytes, rustix::net::SendFlags::empty()).unwrap();
                 };
@@ -1836,6 +1928,14 @@ mod tests {
                         send(&[]);
                         power();
                     }
+                    // N more words that the drawer runs, as its loop sends
+                    // them, then the stop, which it exits 0 at.
+                    "alive" => {
+                        for _ in 0..code {
+                            link.request(&Request::Ready).unwrap();
+                        }
+                        power();
+                    }
                     "refusals" => {
                         for _ in 0..10_000 {
                             send(&refused_vt());
@@ -1864,6 +1964,7 @@ mod tests {
                 if mode == "stubborn" {
                     hang();
                 }
+                let code = if mode == "alive" { 0 } else { code };
                 loop {
                     if next() == Order::Stop {
                         std::process::exit(code);
