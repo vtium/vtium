@@ -325,6 +325,13 @@ and --without-palette NAME counts the color scheme NAME as removed from\n\
 there. vtium-config passes them for the color schemes that a draft adds,\n\
 replaces and removes, so that a look naming a color scheme the draft\n\
 adds gets no warning.\n\n\
+When --configdir names a directory other than /etc/vtium, such as a\n\
+test's, it reads the color schemes from the palettes folder in that\n\
+directory, then from the package's folder, and the list of active\n\
+fonts, color schemes, effects and pointer themes from batch.conf in that\n\
+directory. vtium-config installs them there for such a directory, so\n\
+the check reads what an earlier install wrote. --with-palette and\n\
+--without-palette then act on that palettes folder.\n\n\
 It exits 0 when it finds no error or warning. It exits 6 when the only\n\
 warnings are fonts that a font set needs and this machine lacks: a font\n\
 that is not installed, or one that lacks a character the set checks for.\n\
