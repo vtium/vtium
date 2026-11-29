@@ -104,6 +104,27 @@ fn draft_scheme(name: &str, file: &Path) -> Result<Scheme, Failure> {
     }
 }
 
+/// The folders check-config reads color schemes from under `config`, in
+/// the order a name is looked up. For `/etc/vtium` they are the
+/// administrator's palette folder, then the package's. For any other
+/// configuration directory that `--configdir` names, such as a test's, they
+/// are the directory's own `palettes` folder, then the package's.
+/// vtium-config installs a draft's schemes into that folder and scans it,
+/// so the check reads the schemes an earlier install put there.
+///
+/// References:
+/// - ADR-1205 D10, "Where palette files live": the administrator's folder wins over the package's on a name.
+/// - ADR-1403 D8, "A draft's font set changes": under `--configdir`, the color schemes found are the installed ones, in the directory's `palettes` folder.
+pub(super) fn folders(config: &crate::config::Config) -> Vec<PathBuf> {
+    match super::other_configdir(config) {
+        Some(dir) => vec![
+            dir.join("palettes"),
+            PathBuf::from(palette::PACKAGE_PALETTES),
+        ],
+        None => palette::FOLDERS.map(PathBuf::from).to_vec(),
+    }
+}
+
 /// The scheme name of the color scheme file `path` that [`WITH_PALETTE`]
 /// names: its file name without `.palette`, when that is a name a scheme of
 /// one's own can have and `path` is a regular file. A built-in scheme's
