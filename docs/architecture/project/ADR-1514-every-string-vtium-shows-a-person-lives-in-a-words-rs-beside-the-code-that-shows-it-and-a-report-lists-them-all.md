@@ -60,6 +60,15 @@ amends:
 agent:
   name: Claude
   model: claude-opus-5-5
+considered:
+  - operator: aaronsb
+    said: "words.rs, with tr! inside [every string lives in its crate's words.rs, each wrapped in ADR-1402's tr! marker, so gettext translation still works with the English as the key; ADR-1514 amends ADR-1402's 'no catalog modules']"
+    via: the steering session's question in conversation, 2026-11-28 evening, answered by choosing the recommended option
+    covers: [this reverses a rule you set]
+  - operator: aaronsb
+    said: "minmally, I could search for all files that say words.rs and contextually where they're at in the directory, I'd know what they go to. if words.rs files have a contract (a description of what that string does etc) that'd be even better"
+    via: in conversation, 2026-11-28 evening (decision 159)
+    covers: [where the words live, one name in many folders]
 status: proposed
 date: 2026-11-28
 deciders:
