@@ -197,7 +197,7 @@ To make the same change by hand, list the family's files in a file of your own i
 
 ## Fix a problem with [f] Fix
 
-vtium-config checks the document after each change. Alt+P, or Problems in the File menu, opens the Problems screen, which shows each problem the check finds in full, with where it is and what to do. Problems that stop Save come first, then warnings, which Save allows. Each problem offers `[f] Fix`. A fix plays a short sequence of keys on the open document: it goes to the place of the problem and, where vtium-config can resolve it, makes the change. A problem it cannot resolve, such as a font that is not installed, is only shown, with what to do there. For a font that a font set names and that is not installed, the screen says to make the font files available on this machine, and names the package that installs the font where vtium knows it, such as `ttf-jetbrains-mono`.
+vtium-config checks the document after each change. Alt+P, or Problems in the File menu, opens the Problems screen, which shows each problem the check finds in full, with where it is and what to do. Problems that stop Save come first, then warnings, which Save allows. Each problem offers `[f] Fix`. A fix plays a short sequence of keys on the open document: it goes to the place of the problem and, where vtium-config can resolve it, makes the change. A problem it cannot resolve, such as a font that is not installed, is only shown, with what to do there. For a font that a font set names and that is not installed, the screen says to make the font files available on this machine. Where vtium knows the package that installs the font, the screen names it too, such as `ttf-jetbrains-mono`.
 
 These steps set `font-name` to `jetbrains-mono`, whose fonts are not active, and fix the problem:
 
@@ -207,7 +207,7 @@ These steps set `font-name` to `jetbrains-mono`, whose fonts are not active, and
 4. Ctrl+Z takes the fix back, as `Undid Activate missing, 3 fonts.` says, and Ctrl+Y makes it again.
 5. Press Ctrl+S, read the review, and press Ctrl+S to save.
 
-![The Problems screen: one warning, a font set that needs a font that is not installed, what to do and the package that installs the font, Save still works, and [f] Fix](figures/howto-fix.png)
+![The Problems screen: one warning about a font that is not installed, what to do, the package that installs it, and [f] Fix](figures/howto-fix.png)
 
 The save writes `font-name=jetbrains-mono` at the top of `/etc/vtium/vtium.conf`, and the three font lines of the previous section to `/etc/vtium/batch.conf`.
 
