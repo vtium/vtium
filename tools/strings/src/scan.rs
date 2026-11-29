@@ -429,12 +429,18 @@ impl<'a> Scanner<'a> {
         let n = self.code.len();
         let mut block = false;
         let mut assigned = false;
+        // a `=` in a fn's signature, as in `-> impl Iterator<Item = u8>`, is
+        // no assignment: a fn ends at its body
+        let mut is_fn = false;
         let mut k = i;
         while k < n {
             let text = self.text(k);
             match self.kind(k) {
-                Some(Kind::Ident) if BLOCK_ITEMS.contains(&text) => block = true,
-                Some(Kind::Punct) if text == "=" => assigned = true,
+                Some(Kind::Ident) if BLOCK_ITEMS.contains(&text) => {
+                    block = true;
+                    is_fn |= text == "fn" && !assigned;
+                }
+                Some(Kind::Punct) if text == "=" && !is_fn => assigned = true,
                 Some(Kind::Punct) if text == ";" => return k,
                 Some(Kind::Punct) if text == "," => return k.saturating_sub(1).max(i),
                 Some(Kind::Punct) if matches!(text, ")" | "]" | "}") => {
@@ -906,6 +912,14 @@ fn also_a_test() { "in a test fn"; }
         assert!(!covered("c()"));
         assert!(covered("d()"));
         assert_eq!(spans.len(), 2);
+        // a `=` in a fn's signature is no assignment: the span ends at the body
+        let src = "#[cfg(test)]\nfn k() -> impl Iterator<Item = u8> { x() }\nfn after() {}\n";
+        let spans = scan(src, false).test_spans;
+        let at = src.find("after").unwrap();
+        assert!(
+            !spans.iter().any(|&(from, to)| at >= from && at < to),
+            "{spans:?}"
+        );
         let whole = scan("#![cfg(test)]\nfn e() {}\n", false).test_spans;
         assert_eq!(whole.len(), 1);
     }
