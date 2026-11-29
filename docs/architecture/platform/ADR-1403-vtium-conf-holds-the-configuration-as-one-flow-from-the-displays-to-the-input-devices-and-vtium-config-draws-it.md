@@ -626,10 +626,10 @@ considered:
     via: the steering session's list of decision 149 (C29), 2026-11-28, on whether the Flow view keeps the draft's letters r, n, v and o
   - operator: aaronsb
     said: "we should probably have a 'save anyway' override too … people don't like to be told they can't save their work. maybe they just need to come back later, etc. … the worst that happens is vitum cant process the config file and it sits at defaults. it's to the peril of the user to save anyway"
-    via: "the maintainer in conversation with the steering session, 2026-11-28, trying install #4 on padnoir (decision 157): Save anyway for every problem the check reports, and the review saying that the draft keeps every change"
+    via: "the maintainer in conversation with the steering session, 2026-11-28, trying the fourth test install on padnoir (decision 157): Save anyway for every problem the check reports, and the review saying that the draft keeps every change"
   - operator: aaronsb
     said: "also 'n problem' 'it stops Save' is also correct, but could be worded better. 'config file would be invalid' seems like it could be worded better."
-    via: "the maintainer in conversation with the steering session, 2026-11-28, trying install #4 on padnoir (decision 156): the words about problems on Save's review say what to do"
+    via: "the maintainer in conversation with the steering session, 2026-11-28, trying the fourth test install on padnoir (decision 156): the words about problems on Save's review say what to do"
 status: accepted
 date: 2026-11-04
 deciders:
@@ -1855,7 +1855,7 @@ Every screen of the TUI has three regions, as the maintainer asked: "the menu ba
 - **The viewer** fills the rows between a rule under the top row and a rule over the bottom row, and each tab divides it as it needs. A message, such as what the last action did, takes the viewer's last row, one line long.
 - **The bottom row is the action bar** (below).
 
-> Edited 2026-11-28, in the evening: the maintainer decided, after trying install #4 on padnoir, that Problems is a screen reached from the menu, that a problem's text is shown whole and says what to do, and that a missing font names its package (`considered`). The bullet read: "A click on the problems count, or Alt+P, opens the Problems list: each problem the check finds, on one line with where it is, as its tab and item or its line of vtium.conf. Enter or a click on a problem goes to that place, so the person can fix it, and Esc closes the list." The list was a box at the viewer's top, a line too long for it was cut, and F1 opened the rest.
+> Edited 2026-11-28, in the evening: the maintainer decided, after trying the fourth test install on padnoir, that Problems is a screen reached from the menu, that a problem's text is shown whole and says what to do, and that a missing font names its package (`considered`). The bullet read: "A click on the problems count, or Alt+P, opens the Problems list: each problem the check finds, on one line with where it is, as its tab and item or its line of vtium.conf. Enter or a click on a problem goes to that place, so the person can fix it, and Esc closes the list." The list was a box at the viewer's top, a line too long for it was cut, and F1 opened the rest.
 
 The screens stay as they are inside the viewer: the six tabs, their lists, cards and details, and the Flow page's construction (D7). Their words get shorter, by the rule for strings on TUI screens in `crates/AGENTS.md`, and the draft's letters leave their key lines.
 
