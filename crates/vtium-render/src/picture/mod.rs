@@ -417,6 +417,7 @@ impl Pictures {
         self.orientation = orientation;
     }
 
+    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn counts(&self) -> PictureCounts {
         PictureCounts {
             lines: self.lines,

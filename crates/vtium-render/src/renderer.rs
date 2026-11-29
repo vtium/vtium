@@ -15,7 +15,7 @@ use crate::compose::{Composer, int};
 use crate::damage::Cells;
 use crate::deco::{SCRIPTS, Sprites};
 use crate::mono::{self, Depth, Fallback};
-#[cfg(feature = "images")]
+#[cfg(all(feature = "images", any(test, feature = "test-hooks")))]
 use crate::picture::PictureCounts;
 use crate::pointer_file::PointerPictures;
 use crate::reach::Bound;
@@ -36,10 +36,12 @@ pub(crate) mod sized;
 #[cfg(feature = "scroll-pan")]
 #[path = "strip.rs"]
 mod strip;
+#[cfg(any(test, feature = "test-hooks"))]
 mod testing;
 #[cfg(test)]
 mod wider;
 
+#[cfg(any(test, feature = "test-hooks"))]
 pub use testing::TestInk;
 
 /// What the change reads of a cell take: the row's pass, which counts the
@@ -886,6 +888,7 @@ impl<F: Face> Renderer<F> {
     }
 
     /// Bytes of glyph pixels the cache holds.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn cache_bytes(&self) -> u64 {
         self.compose.cache.pixel_bytes()
     }
@@ -894,6 +897,7 @@ impl<F: Face> Renderer<F> {
     /// times a picture was scaled, the copies kept, evicted or not kept,
     /// and their bytes, at most [`crate::PICTURE_CACHE_SCREENS`] screens.
     #[cfg(feature = "images")]
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn picture_counts(&self) -> PictureCounts {
         self.compose.pictures.counts()
     }

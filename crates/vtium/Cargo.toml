@@ -117,6 +117,9 @@ vtium-broker-protocol = { workspace = true, features = ["test-hooks"] }
 # installed, and the scrollback's default budget for a grid, which the
 # tests read.
 vtium-term = { workspace = true, features = ["test-hooks"] }
+# The stand-in GL, the glyphs a test puts in at a wider reach bound, the
+# cache's bytes and the notice's default colors, which the tests use.
+vtium-render = { workspace = true, features = ["test-hooks"] }
 # The window size and the name of a kept pty, which the tests of the
 # sessions that survive a restart read (ADR-1401 D13); vtium-platform
 # already builds the same version with these features.

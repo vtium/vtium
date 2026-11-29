@@ -658,8 +658,11 @@ impl<F: Face> Renderer<F> {
                     .saturating_mul(ch),
             ),
             color,
+            #[cfg(feature = "gpu")]
             cell: (k, r),
+            #[cfg(feature = "gpu")]
             own,
+            #[cfg(feature = "gpu")]
             marked,
             piece,
         })

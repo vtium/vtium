@@ -138,6 +138,7 @@ pub struct Colors {
 impl Colors {
     /// A notice's colors with none of the console's color keys set
     /// (ADR-1401 D5): dark text in a pale red box with a red edge.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub const NOTICE: Colors = Colors {
         ink: Rgb::new(0x1f, 0x29, 0x33),
         paper: Rgb::new(0xfe, 0xe2, 0xe2),
@@ -147,6 +148,7 @@ impl Colors {
     /// The on-screen display's colors with none of the console's color
     /// keys set, for its line alone and its dot, which report no problem
     /// (ADR-1401 D5): light text in a dark box with a grey edge.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub const STATUS: Colors = Colors {
         ink: Rgb::new(0xe5, 0xe7, 0xeb),
         paper: Rgb::new(0x1f, 0x29, 0x33),
