@@ -38,6 +38,7 @@ impl FakeVt {
     }
 
     /// A fake VT reporting itself as VT `num`, shown while it is ours.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn with_number(num: u16) -> FakeVt {
         FakeVt {
             num: Some(num),
