@@ -100,7 +100,7 @@
 <rect x="80" y="480" width="340" height="144" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="96" y="502" font-size="13" fill="#1f2933">a change, one step of Undo</text>
 <text x="96" y="524" font-size="12" fill="#1f2933">an edit on a tab; [f] Fix on a problem;</text>
-<text x="96" y="540" font-size="12" fill="#1f2933">Activate missing; Use this version in</text>
+<text x="96" y="540" font-size="12" fill="#1f2933">Activate needed fonts; Use this version in</text>
 <text x="96" y="556" font-size="12" fill="#1f2933">File › History; Revert to saved;</text>
 <text x="96" y="572" font-size="12" fill="#1f2933">Update, Overwrite and Revert.</text>
 <text x="96" y="594" font-size="12" fill="#1f2933">Each writes the draft at once, and</text>

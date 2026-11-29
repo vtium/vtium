@@ -9,4 +9,4 @@ a font is active when batch.conf or a list in a batch.d folder names it	crates/v
 a - line in batch.conf turns one path off, whichever list names it	crates/vtium-settings/src/batch.rs	Batch::turns_off
 vtium config active names the file that activates each path	crates/vtium-config-core/src/batch/command.rs	Resources::lines
 the Problems screen's [f] Fix plays the fix of a problem from one table	crates/vtium-config-core/src/fixes/mod.rs	Fix::of_finding
-Activate missing activates installed, trusted fonts and leaves fonts turned off on purpose off	crates/vtium-config-core/src/fontuse/activate.rs	activate
+Activate needed fonts activates installed, trusted fonts and leaves fonts turned off on purpose off	crates/vtium-config-core/src/fontuse/activate.rs	activate
