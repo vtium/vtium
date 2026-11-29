@@ -868,7 +868,7 @@ conformance-issues: ## Check ADR-1000's issue column and the capability list aga
 .PHONY: test-tools
 # shellcheck gates at warning: its info notes differ between versions, and
 # the scripts' `A && B || die` is deliberate.
-test-tools: ## Test the VT review tools, the locale mode scripts with the real vtium-config, the tier 3 harness, the gallery tool, the tier 1 pictures tool's selection, naming, manifest and match check and its live path's parity with the pictures in a pty, the fuzz runner, the gate runner, the feature check's plan and the minspec size report, the fork-refs check, the prose check, the docs' claims check, the sysroot fetch, the stage check, the vendor archive's manifest and the release files' check, the font files' staging and check, the vtium-fonts package's list of active fonts and its table, and the Cullet Mono build's checks, the shader timing harness on llvmpipe without a VT, sudo, logind, a VM or nightly (shellcheck when installed), the scroll timing tool's ways and its frame loop on a counted display without a KMS device, the set writer without its deflate, the key table's crates built as a package names HWACCEL and DISPLAY_BUFFERS, that the console leaves the deflate out, and that make gates runs AGENTS.md's gate line
+test-tools: ## Test the VT review tools, the locale mode scripts with the real vtium-config, the tier 3 harness, the gallery tool, the tier 1 pictures tool's selection, naming, manifest and match check and its live path's parity with the pictures in a pty, the fuzz runner, the gate runner, the feature check's plan and the minspec size report, the fork-refs check, the prose check, the docs' claims check, the sysroot fetch, the stage check, the vendor archive's manifest and the release files' check, the font files' staging and check, the vtium-fonts package's list of active fonts and its table, and the Cullet Mono build's checks, the shader timing harness on llvmpipe without a VT, sudo, logind, a VM or nightly (shellcheck when installed), the scroll timing tool's ways and its frame loop on a counted display without a KMS device, the set writer without its deflate, the review tools of vtium-config's TUI with the design notes book's chapter 1 drawn again and compared with the book, the key table's crates built as a package names HWACCEL and DISPLAY_BUFFERS, that the console leaves the deflate out, and that make gates runs AGENTS.md's gate line
 	python3 -I tools/vt/tests/test_vt.py
 	python3 -I tools/vt/tests/test_accept.py
 	python3 -I tools/vt/tests/test_typepad.py
@@ -895,6 +895,7 @@ test-tools: ## Test the VT review tools, the locale mode scripts with the real v
 	cargo test -q -p vtium-font --test set
 	cargo test -q -p vtium-tier1-shots --features draw
 	cargo test -q -p vtium-site
+	cargo test -q -p vtium-tui-review
 	$(call build-dir,$(CULLET_MONO_TARGET)) cargo test -q --manifest-path tools/cullet-mono/Cargo.toml --target-dir $(CULLET_MONO_TARGET)
 	$(call build-dir,$(SHADER_TIMING_TARGET)) cargo test -q --locked --manifest-path tools/shader-timing/Cargo.toml --target-dir $(SHADER_TIMING_TARGET)
 	$(call build-dir,$(SCROLL_TIMING_TARGET)) cargo test -q --locked --manifest-path tools/scroll-timing/Cargo.toml --target-dir $(SCROLL_TIMING_TARGET)
@@ -1166,22 +1167,31 @@ tier1-play: ## Play one tier 1 case (CASE=NAME) or scenario (SCENARIO=NAME) in t
 	cargo build --release -p vtium-tier1-shots --features draw --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/tier1-play $(if $(CASE),case $(CASE),scenario $(SCENARIO))
 
-# What the maintainer reviews vtium-config's TUI screen goldens on
-# (crates/vtium-config/README.md, "Reviewing the screens"); neither is a gate.
+# What the maintainer reviews vtium-config's TUI screen goldens and the
+# design notes book on (tools/tui-review/README.md); none is a gate.
 # tui-shots plays the bytes the golden tests capture through vtium's
-# renderer into PNGs; tui-demo opens the TUI on the goldens' fixtures in a
-# throwaway home that tools/tui-review/demo removes afterwards.
+# renderer into PNGs; tui-demo opens the TUI on the goldens' fixtures or the
+# book's laptop in a throwaway home that tools/tui-review/demo removes
+# afterwards; tui-macro plays a macro with no terminal and writes each
+# screenshot as text, as the book's screens were drawn.
 TUI_SHOTS := $(or $(OUT),$(or $(CARGO_TARGET_DIR),target)/tui-shots)
-.PHONY: tui-shots tui-demo
+TUI_MACRO_OUT := $(or $(OUT),$(or $(CARGO_TARGET_DIR),target)/tui-macro/$(basename $(notdir $(MACRO))))
+.PHONY: tui-shots tui-demo tui-macro
 tui-shots: ## Draw every TUI screen golden as a PNG through vtium's renderer in unifont, into OUT=DIR (default target/tui-shots), the provisional ones included and marked
 	rm -rf $(TUI_SHOTS)/bytes
 	VTIUM_CONFIG_SHOTS=$(abspath $(TUI_SHOTS))/bytes cargo test -p vtium-config --test screens
 	cargo build --release -p vtium-tui-review --bin tui-shots
 	$(or $(CARGO_TARGET_DIR),target)/release/tui-shots crates/vtium-config/tests/screens $(TUI_SHOTS)/bytes $(TUI_SHOTS)
 
-tui-demo: ## Open vtium-config's TUI in this terminal on the screen goldens' fixtures, in a throwaway home removed afterwards (FIXTURE=draft, the default, or figure)
+tui-demo: ## Open vtium-config's TUI in this terminal on a screen goldens' fixture or the design notes book's laptop, in a throwaway home removed afterwards (FIXTURE=draft, the default, large or book)
 	cargo build -p vtium-config -p vtium-tui-review --bins
 	tools/tui-review/demo $(or $(FIXTURE),draft) $(or $(CARGO_TARGET_DIR),target)/debug/tui-demo $(or $(CARGO_TARGET_DIR),target)/debug/vtium-config
+
+tui-macro: ## Play MACRO=FILE with no terminal on the design notes book's laptop (or MACHINE=screenmap, large or fresh) at SIZE=100x30, and write each screenshot as text into OUT=DIR, a folder that does not exist yet (default target/tui-macro/NAME, emptied first); CONSOLE=vtium answers as a vtium console, and ARGS='...' passes tui-macro's other options
+	@[ -n "$(MACRO)" ] || { echo "make tui-macro takes MACRO=FILE" >&2; exit 2; }
+	cargo build -p vtium-tui-review --bin tui-macro
+	$(if $(OUT),,rm -rf '$(TUI_MACRO_OUT)')
+	$(or $(CARGO_TARGET_DIR),target)/debug/tui-macro --macro '$(MACRO)' --out '$(TUI_MACRO_OUT)' $(if $(MACHINE),--machine $(MACHINE)) $(if $(SIZE),--size $(SIZE)) $(if $(CONSOLE),--console $(CONSOLE)) $(ARGS)
 
 # The documentation site (ADR-1502): Zensical, pinned with hashes in
 # tools/site/requirements.txt, installed into a virtual environment under
