@@ -12,7 +12,7 @@ crates/vtium/src/app.rs:919: method: App::set_power
 crates/vtium-font/src/bounds.rs:11: allow(dead_code): struct Bound
 ```
 
-It exits 1 when it finds anything. It is not yet part of the gate line: it joins once the code it finds today is deleted.
+It exits 1 when it finds anything. It is a gate of the gate line, after `make strings-check`, so a change to any crate or tool runs it.
 
 ## What it finds
 
