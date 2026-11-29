@@ -1691,6 +1691,7 @@ impl View {
     }
 
     /// The font's sprite policy and missing glyph.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn font_policy(&self) -> (SpritePolicy, Missing) {
         self.policy
     }

@@ -1042,6 +1042,7 @@ impl App {
 
     /// The screen that draws the notice of the display named `connector`
     /// (`App::display_notice`).
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn notice_head(&self, connector: &str) -> Option<&Head> {
         let (_, n) = self.notices.iter().find(|((_, c), _)| c == connector)?;
         self.heads.get(n.head)
