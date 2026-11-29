@@ -112,7 +112,7 @@ xkbcommon = { version = "=0.9.0", default-features = false }
 [dev-dependencies]
 # `Link::wait_for_close`, which the broker's tests use to wait for the
 # drawer's end to close.
-vtium-broker-protocol = { workspace = true, features = ["test-support"] }
+vtium-broker-protocol = { workspace = true, features = ["test-hooks"] }
 # The window size and the name of a kept pty, which the tests of the
 # sessions that survive a restart read (ADR-1401 D13); vtium-platform
 # already builds the same version with these features.

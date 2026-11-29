@@ -14,7 +14,7 @@ workspace = true
 [features]
 # `Link::wait_for_close`, which the broker's tests in the vtium crate use
 # to wait for the other end's close. Only a dev-dependency turns it on.
-test-support = []
+test-hooks = []
 
 [dependencies]
 # The socket, its SCM_RIGHTS descriptors and the poll that tells a closed
