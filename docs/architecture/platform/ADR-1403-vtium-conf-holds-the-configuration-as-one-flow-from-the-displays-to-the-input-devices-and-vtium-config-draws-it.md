@@ -1734,7 +1734,7 @@ A card keeps each change as you make it. Esc closes the card and keeps those cha
 | Make a new item | `n` | the looks and the font sets of the Looks tab |
 | Remove an item | `r` | a look, which asks first, and a font set, which is marked for the next install |
 | Save, Install | `s`, `i` | every tab but Help |
-| Quit | `q`, and Ctrl-C saves and quits | everywhere, as D7 decides |
+| Quit | `q` quits or asks; Ctrl-C quits, and the draft keeps every change | everywhere, as D7 decides |
 | Show the key line's next page | `.` | everywhere but typing |
 
 > Note 2026-11-27: D11 changes this table once its work lands. Save and Install on `s` and `i` give way to Save on Ctrl+S, on every tab but Help, and `q` quits at once. D11 adds Alt and a letter for each tab and each menu, F10 for the menu bar, and `?` for every key of the screen, which later moved to F1 while `?` opens the search row ("Search, on ?"). A card's changes go into the draft as they are made, where the paragraph above has them wait for Save.
