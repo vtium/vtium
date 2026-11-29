@@ -38,11 +38,11 @@ use super::glyphs::rgba;
 use super::tile::{Tile, meet, tiles};
 use crate::blend::linear;
 use crate::bounds::{GPU_IDLE_FRAMES, PICTURE_CACHE_SCREENS};
-use crate::picture::copies::{Copies, Name};
-use crate::picture::scale::{self, Taps};
 use crate::picture::Key;
 #[cfg(any(test, feature = "test-hooks"))]
 use crate::picture::PictureCounts;
+use crate::picture::copies::{Copies, Name};
+use crate::picture::scale::{self, Taps};
 use crate::target::{Orientation, Rect};
 
 /// The picture shader's input that holds the blend's tables, which a
