@@ -94,6 +94,8 @@ queries! {
     ColorStack,
     /// OSC 50's query of the font set in use.
     Font,
+    /// OSC 50's `trial:?`, the query of vtium-config's live trial.
+    FontTrial,
     /// XTSMGRAPHICS, `CSI ? Pi ; Pa ; Pv S`: the sixel graphics settings,
     /// answered in every build.
     Xtsmgraphics,
@@ -880,6 +882,12 @@ mod tests {
                 let request = cat(&[b"\x1b]50;", &tok, b"\x07\x1b]50;?\x1b\\"]);
                 (request, vec![tok], vec![])
             }
+            // a hostile trial asked for, which only the host may start,
+            // then asked about
+            Query::FontTrial => {
+                let request = cat(&[b"\x1b]50;trial:1:", &tok, b"\x07\x1b]50;trial:?\x1b\\"]);
+                (request, vec![tok], vec![])
+            }
             // A hostile name pushed and set, then asked about with the
             // current shape: the reply names vtium's own default shape and
             // answers 0 for the name, never the name itself.
@@ -995,6 +1003,7 @@ mod tests {
                 Query::ColorScheme => (b"\x1b[?996n", b"\x1b[?997;1n"),
                 Query::ColorStack => (b"\x1b[#P\x1b[3#P\x1b[#R", b"\x1b[3;3#Q"),
                 Query::Font => (b"\x1b]50;?\x07", b"\x1b]50;unifont\x07"),
+                Query::FontTrial => (b"\x1b]50;trial:?\x07", b"\x1b]50;trial:\x07"),
                 Query::PointerShape => (
                     b"\x1b]22;>hand2\x1b\\\x1b]22;?__current__,text,cell\x07",
                     b"\x1b]22;pointer,1,0\x07",
