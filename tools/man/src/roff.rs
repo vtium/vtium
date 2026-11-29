@@ -232,17 +232,11 @@ impl Writer {
         self.request(&inline(text));
     }
 
-    /// Starts a paragraph whose lines the caller writes with [`Writer::line`].
+    /// Starts a paragraph: a `.PP` when text comes before it.
     pub fn start_paragraph(&mut self) {
         if self.after == After::Text {
             self.request(".PP");
         }
-        self.after = After::Text;
-    }
-
-    /// A line of roff, written as it is.
-    pub fn line(&mut self, roff: &str) {
-        self.request(roff);
         self.after = After::Text;
     }
 
