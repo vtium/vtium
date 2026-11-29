@@ -110,9 +110,10 @@ pub use termcap::{Termcap, TermcapError};
 #[cfg(feature = "bidi")]
 pub use terminal::TextDirection;
 pub use terminal::{
-    BlankRequest, BlankTimeout, CursorStyle, DisplayRequest, Extent, GridRequest, Key, KeyEvent,
-    Mods, MouseButton, MouseEvent, MouseTracking, POINTER_QUERY_NAMES_MAX, POINTER_STACK_MAX,
-    PointerShape, Terminal, VersionError, clipboard_len,
+    BlankRequest, BlankTimeout, CursorStyle, DisplayRequest, Extent, FontRequest, FontTrial,
+    GridRequest, Key, KeyEvent, Mods, MouseButton, MouseEvent, MouseTracking,
+    POINTER_QUERY_NAMES_MAX, POINTER_STACK_MAX, PointerShape, Terminal, VersionError,
+    clipboard_len,
 };
 #[cfg(feature = "images")]
 pub use terminal::{ImageNote, ImageString};
