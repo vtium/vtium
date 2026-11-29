@@ -15,6 +15,7 @@ vtium-parse = { path = "crates/vtium-parse" }
 vtium-term = { path = "crates/vtium-term" }
 vtium-image = { path = "crates/vtium-image" }
 vtium-font = { path = "crates/vtium-font" }
+vtium-script-samples = { path = "crates/vtium-script-samples" }
 vtium-render = { path = "crates/vtium-render" }
 vtium-platform = { path = "crates/vtium-platform" }
 vtium-settings = { path = "crates/vtium-settings" }

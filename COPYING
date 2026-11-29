@@ -253,6 +253,28 @@ package installs it as tiny-skia-LICENSE beside this file. tiny-skia uses
 arrayref 0.3.9, Copyright (c) 2015 David Roundy, under the BSD-2-Clause
 license, whose text is at the end of this file.
 
+The sentences that vtium-config's Fonts tab shows on its script sample cards
+(crates/vtium-script-samples/src/samples.rs), built into vtium-config: all but
+the Braille card's, which is written for vtium and comes under vtium's notice
+above, come from Tatoeba, https://tatoeba.org, and are reproduced unchanged.
+Each is the work of its contributor, under the Creative Commons Attribution
+2.0 France licence, https://creativecommons.org/licenses/by/2.0/fr/. Sentence
+N's page is https://tatoeba.org/en/sentences/show/N, and
+crates/vtium-script-samples/NOTICE gives each sentence's text. By script, the
+sentences and their contributors are: Armenian, sentence 13622979 by Proxima5;
+Hebrew, sentence 5453616 by fekundulo; Arabic, sentence 662292 by Samer;
+Devanagari, sentence 13690361 by sabretou; Bengali, sentence 5683461 by tanay;
+Gurmukhi, sentence 3788502 by RadiumCat; Gujarati, sentence 6171980 by Rav;
+Tamil, sentence 4157840 by Singaravelu; Telugu, sentence 7204209 by bharath;
+Kannada, sentence 4775511 by legalghost; Malayalam, sentence 820037 by jjrodz;
+Sinhala, sentence 2986370 by Matalekalum; Thai, sentence 10692565 by Somsak;
+Lao, sentence 8983142 by Analu_Kalaka; Tibetan, sentence 8858110 by iiujik;
+Myanmar, sentence 10630792 by zawtunlatt; Georgian, sentence 13673594 by
+ninefi; Ethiopic, sentence 12975503 by abiniz; Khmer, sentence 4568037 by
+angkorsovannnaga; Hiragana, sentence 13259050 by atitarev; Katakana, sentence
+7704527 by leafjensen; Hangul, sentence 13187104 by atitarev; Han, sentence
+3541780 by trieuho.
+
 The panic screen's drawing of Tux, the Linux penguin, panicked inside a
 computer monitor (crates/vtium/art/), built into vtium: the maintainer's
 drawing in 7-bit ASCII, panic-penguin-aaron.txt and its small version
