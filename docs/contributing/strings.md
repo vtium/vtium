@@ -46,7 +46,7 @@ A one-word label, such as a menu's title, a tab's name or a key's label, may sta
 | no doc comment | An item has no `///` comment, or a words.rs has no `//!` module comment. | Say what the text is for and where it shows. |
 | unnamed placeholder | A text holds `{}`, `{:?}` or `{0}`. | Name the value, as `{n}` or `{key}`. |
 | line break | A text holds a line break, or runs onto a second line of the source. | Keep it on one line. A text of several lines, such as a command's usage, is an array of lines. |
-| repeated text | A test holds a literal equal to the whole text of a words constant of more than one word. | Compare against the words item. |
+| repeated text | A test holds a literal equal to the whole text of a words constant of more than one word, in its own crate or in a crate its crate depends on. | Compare against the words item. |
 | forbidden word | A text holds a word or phrase that `tools/strings/forbidden.tsv` lists, matched as whole words in any case. | Write what the table says instead. |
 
 A literal reads as words when it holds two words with blanks between them, and at least one of the two holds two letters in a row. A word is a run of letters, and a placeholder such as `{n}` counts as one. Punctuation may end the first word, as the comma of `"on, off"` does. So `"{n} settings"` reads as words, while `"Display"`, `"font-size"`, `"HDMI-A-1"` and `"{a} · {b}"` do not.
@@ -56,6 +56,8 @@ The check passes over a literal in an attribute, in `include_str!` or `env!`, an
 ```rust
 let style = "Bold Italic"; // not on screen: a style name matched in a font file
 ```
+
+A test is held only to the words it can name. Those are the words of its own crate, of each crate that its crate's `Cargo.toml` names under `[dependencies]` or `[dev-dependencies]`, and of each crate that one of those names under `[dependencies]` in turn. So a test of the Fonts tab may hold the same text as a words constant of the Looks tab, because the Fonts tab does not depend on the Looks tab and its tests cannot name that constant.
 
 A test is a file under a crate's `tests/`, `benches/`, `examples/` or `fuzz/` folder, a file named `tests.rs` or ending in `_tests.rs`, or anything under `#[cfg(test)]` or `#[test]`. A file whose first lines say it is generated is checked through its source.
 

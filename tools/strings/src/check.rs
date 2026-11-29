@@ -5,6 +5,8 @@
 //! - ADR-1514 D5: the seven kinds of failure, each naming `path:line`, and
 //!   the crates the check covers.
 //! - ADR-1514 D2: what a words item looks like, which rules 2 to 6 hold it to.
+//! - ADR-1514 D5 item 6, as edited 2026-11-29: a test is held only to the
+//!   words of its own crate and of the crates its crate depends on.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -30,7 +32,8 @@ pub enum Rule {
     Unnamed,
     /// 5: a line break in a words item's text.
     LineBreak,
-    /// 6: a test that repeats the whole text of a words constant.
+    /// 6: a test that repeats the whole text of a words constant of a crate
+    /// its crate can name.
     Repeated,
     /// 7: a word the words rule forbids, in a words item's text.
     Forbidden,
@@ -110,6 +113,8 @@ pub fn check(root: &Path) -> Result<Report, String> {
     let used = uses(&tree);
     let constants = constants(&tree, &in_scope);
 
+    let mut reach: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+
     let mut report = Report {
         crates: crates.clone(),
         files_read: tree.files.len(),
@@ -123,7 +128,10 @@ pub fn check(root: &Path) -> Result<Report, String> {
         } else if !file.test && !file.scan.generated {
             outside(file, &mut report.findings);
         }
-        repeated(file, &constants, &mut report.findings);
+        if let Some(package) = file.package.as_deref() {
+            let reach = reach.entry(package).or_insert_with(|| tree.reach(package));
+            repeated(file, &constants, reach, &mut report.findings);
+        }
     }
     report
         .findings
@@ -160,9 +168,13 @@ fn uses(tree: &Tree) -> BTreeSet<(PathBuf, String)> {
 }
 
 /// The texts of the words constants of the covered crates that read as
-/// words, each with the path a test should name instead: `words::NAME`.
-fn constants(tree: &Tree, in_scope: &dyn Fn(&File) -> bool) -> BTreeMap<String, String> {
-    let mut out = BTreeMap::new();
+/// words, each with the crates whose words.rs hold it and the path a test
+/// should name instead: `words::NAME`.
+fn constants(
+    tree: &Tree,
+    in_scope: &dyn Fn(&File) -> bool,
+) -> BTreeMap<String, Vec<(String, String)>> {
+    let mut out: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
     for file in tree
         .files
         .iter()
@@ -177,8 +189,10 @@ fn constants(tree: &Tree, in_scope: &dyn Fn(&File) -> bool) -> BTreeMap<String, 
             }
             let text = lex::value(&l.source);
             if rules::reads_as_words(&lex::without_escapes(&l.source)) {
-                out.entry(text)
-                    .or_insert_with(|| format!("words::{} in {}", item.name, file.rel.display()));
+                out.entry(text).or_default().push((
+                    file.package.clone().unwrap_or_default(),
+                    format!("words::{} in {}", item.name, file.rel.display()),
+                ));
             }
         }
     }
@@ -293,10 +307,22 @@ fn words_file(
     }
 }
 
-/// Rule 6, over the tests of a covered crate.
-fn repeated(file: &File, constants: &BTreeMap<String, String>, findings: &mut Vec<Finding>) {
+/// Rule 6, over the tests of a covered crate: a test repeats a text only
+/// of a crate in `reach`, the crates its own crate can name.
+fn repeated(
+    file: &File,
+    constants: &BTreeMap<String, Vec<(String, String)>>,
+    reach: &BTreeSet<String>,
+    findings: &mut Vec<Finding>,
+) {
     for l in file.scan.literals.iter().filter(|l| l.test) {
-        if let Some(item) = constants.get(&lex::value(&l.source)) {
+        let found = constants.get(&lex::value(&l.source)).and_then(|items| {
+            items
+                .iter()
+                .find(|(package, _)| reach.contains(package))
+                .map(|(_, item)| item)
+        });
+        if let Some(item) = found {
             findings.push(Finding {
                 path: file.rel.clone(),
                 line: l.line,
