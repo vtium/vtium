@@ -18,7 +18,7 @@
 <text x="104" y="198" font-size="12" fill="#1f2933">Bold Italic</text>
 <text x="194" y="134" font-size="12" fill="#2f6fb0">◂ Space: family</text>
 <text x="194" y="166" font-size="12" fill="#2f6fb0">◂ Space: a style</text>
-<text x="48" y="222" font-size="12" fill="#2f6fb0">[A] Activate missing</text>
+<text x="48" y="222" font-size="12" fill="#2f6fb0">[A] Activate needed</text>
 <text x="48" y="238" font-size="12" fill="#1f2933">activates the fonts your looks use</text>
 <text x="48" y="254" font-size="12" fill="#1f2933">that are installed but not active</text>
 <rect x="32" y="276" width="288" height="96" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>

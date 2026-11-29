@@ -11,7 +11,7 @@ a draft made from nothing holds the comment at the top of vtium.conf	crates/vtiu
 [Ctrl+F] finds the key in Settings	docs/architecture/platform/ADR-1403-keys.tsv	enter.typing.find
 Settings writes a top-level key as KEY=VALUE	crates/vtium-config-core/src/ops.rs	set_top
 the one problem: 1 font the configuration uses is not active	crates/vtium-config-core/src/fontuse/activate/words.rs	problem
-transition [A] Activate missing (1)	docs/architecture/platform/ADR-1403-keys.tsv	shift-a.view.fonts
+transition [A] Activate needed (1)	docs/architecture/platform/ADR-1403-keys.tsv	shift-a.view.fonts
 Activated 1 font the configuration uses. [Ctrl+Z] undoes it.	crates/vtium-config-core/src/fontuse/activate/words.rs	activated
 with nothing to activate: Every font the configuration uses is active.	crates/vtium-config-core/src/fontuse/activate/words.rs	ALL_ACTIVE
 no problem is left on a fresh install, and a font no package installed stays missing	crates/vtium-config-tab-fonts/tests/fresh.rs	a_on_a_fresh_install_activates_each_font_that_waits_and_leaves_no_gap

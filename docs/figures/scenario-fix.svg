@@ -30,12 +30,12 @@
 <text x="44" y="322" font-size="12" fill="#3e4c59">A</text>
 <text x="44" y="338" font-size="12" fill="#3e4c59">Expect "Activated"</text>
 <text x="44" y="354" font-size="12" fill="#1f2933">It goes to the Fonts tab and presses Activate</text>
-<text x="44" y="370" font-size="12" fill="#1f2933">missing, as one change. It never saves:</text>
+<text x="44" y="370" font-size="12" fill="#1f2933">needed fonts, as one change. It never saves:</text>
 <text x="44" y="386" font-size="12" fill="#3e4c59">"Activated 3 fonts the configuration uses.</text>
 <text x="44" y="402" font-size="12" fill="#3e4c59">[Ctrl+Z] undoes it."</text>
 <rect x="32" y="436" width="416" height="64" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="456" font-size="13" fill="#2f6fb0">[Ctrl+Z], and [Ctrl+Y]</text>
-<text x="44" y="472" font-size="12" fill="#3e4c59">"Undid Activate missing, 3 fonts. [Ctrl+Y] redoes</text>
+<text x="44" y="472" font-size="12" fill="#3e4c59">"Undid Activate needed fonts (3). [Ctrl+Y] redoes</text>
 <text x="44" y="488" font-size="12" fill="#3e4c59">it." [Ctrl+Y] puts the change back.</text>
 <rect x="32" y="522" width="416" height="64" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="542" font-size="13" fill="#2f6fb0">[Ctrl+S], then [Ctrl+S] on the review</text>
