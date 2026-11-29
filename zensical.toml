@@ -88,6 +88,7 @@ nav = [
       { "The VT review" = "vt-review.md" },
       { "The Linux console's unverified rows" = "vt-review-linux.md" },
       { "Steering the work" = "contributing/steering.md" },
+      { "Editing the words vtium shows" = "contributing/strings.md" },
       { "AGENTS.md" = "https://github.com/vtium/vtium/blob/main/AGENTS.md" },
       { "CONTRIBUTING.md" = "https://github.com/vtium/vtium/blob/main/CONTRIBUTING.md" },
       { "The crates' interfaces" = ["api/index.md"] },
