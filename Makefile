@@ -1273,9 +1273,8 @@ strings-check: ## Check the words of the crates tools/strings/crates.tsv lists: 
 # that no item matches, then a table of the findings by crate and kind. It
 # fails when it finds any. It reads the source with the words check's lexer
 # and builds no crate, so it takes about half a second once the tool is
-# built. It is not yet a gate: it joins the gate line once the code it
-# finds is deleted. docs/contributing/unused.md says what to do with each
-# finding.
+# built. It is a gate of the gate line, after make strings-check, and
+# docs/contributing/unused.md says what to do with each finding.
 #
 # References:
 # - ADR-1515 D1: the check and its findings.
@@ -1467,6 +1466,7 @@ docs/scripts/claims
 docs/scripts/prose --check
 docs/scripts/coverage
 make strings-check
+make unused
 make api
 make features-check
 make man-check
