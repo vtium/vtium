@@ -16,4 +16,4 @@ Save installs the merged file	crates/vtium-config-core/src/drafts.rs	install
 vtium check-config checks the hand edit as vtium does at start	crates/vtium/src/notice.rs	check_config
 vtium-config install exits 3 when the installed vtium.conf changed after the draft was made	crates/vtium-config-core/src/outcome.rs	Fail::Changed
 vtium-config update brings the change into the draft	crates/vtium-config-core/src/versions/command.rs	update
-vtium-config install --overwrite	crates/vtium-config-core/src/drafts.rs	prepare
+vtium-config install --overwrite	crates/vtium-config-core/src/drafts.rs	prepare_over
