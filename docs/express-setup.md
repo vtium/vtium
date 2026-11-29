@@ -68,7 +68,7 @@ $ vtium config use-frit cullet-mono
 
 Ctrl+= zooms in and Ctrl+- zooms out, also until you log out.
 
-To compare font sets side by side, run `vtium config tui` in a session in vtium. It opens on the Flow tab. Press Alt+L for the Looks tab, highlight a font set, and press `t` for Try live. The console shows that font set for 10 seconds. Press `k` to keep it until you quit the tool, or any other key to put the old font back.
+To compare font sets side by side, run `vtium config tui` in a session in vtium. It opens on the Flow tab. Press Alt+L for the Looks tab, highlight a look, and press `u` for Use. The console shows the look at once and asks whether to keep it for 10 seconds. Press Esc, or wait, to put the old font back, or Enter to keep the look and save it.
 
 To keep a font set for every login, set it as `font-name` and install the draft:
 
