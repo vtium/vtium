@@ -29,6 +29,7 @@ vtium-config treats the configuration as one document, the way an editor treats 
 - Each change you make writes your draft at once, in `~/.config/vtium/drafts/`. The top row counts the changes not saved, as in `● 2 not saved`, and the problems the check finds.
 - Ctrl+Z undoes the last change and Ctrl+Y redoes it. Both keep working after a save.
 - Ctrl+S opens Save's review, titled `Save to /etc/vtium/vtium.conf`. It shows the lines of vtium.conf that change, what the save activates or deactivates, and the problems the check reports. Each kind of resource it activates has its own heading, such as `Fonts it activates or deactivates` or `Pointer themes it activates or deactivates`. Ctrl+S again saves, and Esc cancels.
+- When `vtium check-config` refuses the file, the review says what you can do. You can fix the problems, or stop and come back later, because the draft already keeps every change. You can also save anyway: Ctrl+S then asks first. If vtium cannot use the file when it starts, it may fall back to its defaults, and History keeps the file the save replaced.
 - To save, vtium-config runs sudo once, so sudo asks for your password on the terminal. It then asks whether to start or restart vtium on the VTs your terminals use. Most changes apply when vtium next starts on a VT, and a restart keeps the sessions running.
 - `q` quits. The draft keeps every change, and vtium-config opens it again next time.
 - Alt+P lists the problems. Each one offers `[f] Fix`, which takes you to the place and, where it can, makes the change as one change that Ctrl+Z takes back. A fix never saves.
@@ -197,7 +198,7 @@ To make the same change by hand, list the family's files in a file of your own i
 
 ## Fix a problem with [f] Fix
 
-vtium-config checks the document after each change, and Alt+P lists what the check finds. Problems that stop Save come first, then warnings, which Save allows. Each line offers `[f] Fix`. A fix plays a short sequence of keys on the open document: it goes to the place of the problem and, where vtium-config can resolve it, makes the change. A problem it cannot resolve, such as a font that is not installed, is only shown, with what to do there.
+vtium-config checks the document after each change, and Alt+P lists what the check finds. Problems that make `vtium check-config` refuse the file come first, then warnings. Save saves a file with warnings, and asks first before it saves a file the check refuses. Each line offers `[f] Fix`. A fix plays a short sequence of keys on the open document: it goes to the place of the problem and, where vtium-config can resolve it, makes the change. A problem it cannot resolve, such as a font that is not installed, is only shown, with what to do there.
 
 These steps set `font-name` to `jetbrains-mono`, whose fonts are not active, and fix the problem:
 

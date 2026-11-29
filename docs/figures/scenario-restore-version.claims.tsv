@@ -9,7 +9,7 @@ transition [a] Use this version	docs/architecture/platform/ADR-1403-keys.tsv	a.l
 Use this version loads the version as one change	crates/vtium-config-core/src/versions/history.rs	use_version
 View changes reads only	crates/vtium-config-core/src/versions/history.rs	view
 Using the version of ...: one change, not saved. [Ctrl+Z] takes it back.	crates/vtium-config-tui/src/history/mod.rs	used
-Save says History keeps the old file	crates/vtium-config-tui/src/save/mod.rs	saved
+Save says History keeps the old file	crates/vtium-config-tui/src/save/words.rs	saved
 Save keeps the file it replaces in ~/.config/vtium/installed/DRAFT-N.conf	crates/vtium-config-core/src/store.rs	Store::save_history
 History keeps the 10 newest unless history = N says otherwise	crates/vtium-config-core/src/store.rs	HISTORY_DEFAULT
 transition [Ctrl+Z] after the Save: Undid the version of ...	crates/vtium-config-core/src/versions/mod.rs	version
