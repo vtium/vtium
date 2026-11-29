@@ -11,6 +11,8 @@ use vtium_term::{
 };
 
 use crate::command::{self, Button, Command, END, Event, How, INTRO, KeyAction};
+#[cfg(test)]
+mod cluster_width_tests;
 #[cfg(feature = "images")]
 mod images;
 mod links;
@@ -105,7 +107,8 @@ pub fn run_with(
 /// Replays `input` as [`run`] does, on a host whose `cluster-width` is
 /// `rule` from the start (ADR-1006 D8), where the reference host's is
 /// `double`. The test that compares the two rules on every case uses it.
-pub fn run_with_cluster_width(
+#[cfg(test)]
+fn run_with_cluster_width(
     input: &Input,
     rule: vtium_term::ClusterWidth,
 ) -> Result<String, Failure> {
@@ -135,7 +138,7 @@ fn check_cut(data: &[u8], cut: usize) -> Result<(), Failure> {
 #[derive(Clone, Debug)]
 enum Reply {
     Bytes(Vec<u8>),
-    #[cfg_attr(not(feature = "images"), allow(dead_code))]
+    #[cfg(feature = "images")]
     Host(String),
 }
 
@@ -521,6 +524,7 @@ impl<'a> Replay<'a> {
                     }
                     self.out.push('\n');
                 }
+                #[cfg(feature = "images")]
                 Reply::Host(line) => {
                     self.out.push_str(&line);
                     self.out.push('\n');

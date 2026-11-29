@@ -2,3 +2,4 @@
 # tests names them: one row each, tab-separated, with the reason it stays.
 # docs/contributing/unused.md says when an item belongs here.
 path	name	reason
+tools/conformance/src/scenario/run.rs	NEW_SCENARIO	Used at run.rs:54 as an inline format argument, {NEW_SCENARIO}, which the check does not read as a mention; the row goes when the check reads format strings.
