@@ -163,6 +163,11 @@ pub struct Scan {
     pub uses: Vec<Use>,
     pub mods: Vec<ModDecl>,
     pub items: Vec<Item>,
+    /// The byte ranges of the code that `#[cfg(test)]`, `#[test]` or
+    /// `#![cfg(test)]` covers, in order, each from the start of its first
+    /// token to the end of its last. The unused-code check of
+    /// tools/unused reads them to tell a use in a test from a use in code.
+    pub test_spans: Vec<(usize, usize)>,
 }
 
 /// Reads `src`. `test_file` says whether the file's path makes it a test,
@@ -285,11 +290,27 @@ impl<'a> Scanner<'a> {
             self.test.fill(true);
         }
         scan.test_file = self.test_file;
+        scan.test_spans = self.test_spans();
         self.find_uses(&mut scan);
         self.find_paths(&mut scan);
         self.find_items(&mut scan);
         self.find_literals(&mut scan);
         scan
+    }
+
+    /// The byte ranges of the runs of tokens marked as a test.
+    fn test_spans(&self) -> Vec<(usize, usize)> {
+        let mut spans: Vec<(usize, usize)> = Vec::new();
+        let mut open = false;
+        for (t, &test) in self.code.iter().zip(&self.test) {
+            match spans.last_mut() {
+                Some(last) if test && open => last.1 = t.end,
+                _ if test => spans.push((t.start, t.end)),
+                _ => {}
+            }
+            open = test;
+        }
+        spans
     }
 
     fn module_comment(&self) -> bool {
@@ -834,6 +855,23 @@ fn also_a_test() { "in a test fn"; }
         assert_eq!(by("a warn line").passed_over, None);
         assert!(by("in a test\"").test);
         assert!(by("in a test fn").test);
+    }
+
+    #[test]
+    fn test_spans_cover_the_code_under_test_attributes() {
+        let src = "fn a() {}\n#[cfg(test)]\nmod t { fn b() {} }\nfn c() {}\n#[test]\nfn d() {}\n";
+        let spans = scan(src, false).test_spans;
+        let covered = |word: &str| {
+            let at = src.find(word).unwrap();
+            spans.iter().any(|&(from, to)| at >= from && at < to)
+        };
+        assert!(!covered("a()"));
+        assert!(covered("b()"));
+        assert!(!covered("c()"));
+        assert!(covered("d()"));
+        assert_eq!(spans.len(), 2);
+        let whole = scan("#![cfg(test)]\nfn e() {}\n", false).test_spans;
+        assert_eq!(whole.len(), 1);
     }
 
     #[test]

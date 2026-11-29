@@ -233,6 +233,13 @@ impl Tree {
         reach
     }
 
+    /// What the manifest of `package` names as its dependencies, for the
+    /// unused-code check of tools/unused, which needs to know which
+    /// packages can name which.
+    pub fn manifest(&self, package: &str) -> Option<&Manifest> {
+        self.manifests.get(package)
+    }
+
     /// The words.rs that the path `prefix::words` names, from `module`.
     pub fn resolve_words(&self, module: &Module, prefix: &[String]) -> Option<PathBuf> {
         let mut path = prefix.to_vec();
@@ -357,11 +364,11 @@ fn walk(dir: &Path, rs: &mut Vec<PathBuf>, manifests: &mut Vec<PathBuf>) -> Resu
 /// What a manifest names as its package's dependencies, each by its
 /// package name, a renamed one by its `package` key.
 #[derive(Debug, Default, PartialEq, Eq)]
-struct Manifest {
+pub struct Manifest {
     /// `[dependencies]`, and `[target.….dependencies]`.
-    dependencies: BTreeSet<String>,
+    pub dependencies: BTreeSet<String>,
     /// `[dev-dependencies]`, and `[target.….dev-dependencies]`.
-    dev_dependencies: BTreeSet<String>,
+    pub dev_dependencies: BTreeSet<String>,
 }
 
 impl Manifest {
