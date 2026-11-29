@@ -371,6 +371,7 @@ impl Egl {
 
     /// The count of fences made and not destroyed, which outlives the
     /// display.
+    #[cfg(test)]
     pub(super) fn syncs(&self) -> Rc<Cell<usize>> {
         Rc::clone(&self.syncs)
     }

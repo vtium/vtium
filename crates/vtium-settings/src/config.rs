@@ -5,7 +5,7 @@ use crate::identity::{Identity, Kind};
 use crate::keys::{Key, Level};
 use crate::matching::Match;
 use crate::outcome::Policy;
-use crate::parse::{parse, sections};
+use crate::parse::parse;
 
 /// The head file's commented template. The compiled-in configuration is
 /// its parse, so the built-in configuration and the example vtium.conf that a
@@ -271,8 +271,9 @@ impl Config {
 /// section changes only what that error drops. The command line, which
 /// wins over the top level and loses to a section, is the caller's. A head
 /// the surviving sections do not declare takes the top level's value.
+#[cfg(any(test, feature = "test-hooks"))]
 pub fn value_for(text: &str, head: &str, key: &str) -> Option<(String, Level)> {
-    let config = sections(text.as_bytes()).map(|r| r.parsed.config);
+    let config = crate::parse::sections(text.as_bytes()).map(|r| r.parsed.config);
     let section = config.as_ref().and_then(|c| {
         let h = c.head(head)?;
         c.settings(h)

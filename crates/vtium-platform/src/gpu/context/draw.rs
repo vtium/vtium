@@ -333,6 +333,7 @@ impl Context {
     // How many fences a submit gave and no wait has taken: for the tests
     // that a frame's fence is waited on.
     #[doc(hidden)]
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn pending_fences(&self) -> usize {
         self.fences.len()
     }
@@ -340,6 +341,7 @@ impl Context {
     // The count of EGL fences made and not destroyed, which outlives the
     // context: for the tests that each fence is destroyed.
     #[doc(hidden)]
+    #[cfg(test)]
     pub fn live_syncs(&self) -> std::rc::Rc<std::cell::Cell<usize>> {
         self.egl.syncs()
     }
@@ -347,6 +349,7 @@ impl Context {
     // Makes the next wait find its fence not passed within the bound, after
     // it has waited: for the test of what a wait that times out gives.
     #[doc(hidden)]
+    #[cfg(test)]
     pub fn time_out_next_wait(&mut self) {
         self.wait_fault = Some(WaitFault::TimedOut);
     }
@@ -354,6 +357,7 @@ impl Context {
     // Makes the next wait find the GPU reset once its fence passed: for the
     // test of what a wait that finds a reset gives.
     #[doc(hidden)]
+    #[cfg(test)]
     pub fn reset_in_next_wait(&mut self) {
         self.wait_fault = Some(WaitFault::Reset);
     }
@@ -361,6 +365,7 @@ impl Context {
     // Ends every frame with glFinish in place of a fence sync, as on a
     // display or GL that makes none: for the test of that path.
     #[doc(hidden)]
+    #[cfg(test)]
     pub fn force_finish(&mut self) {
         self.fence_sync = false;
     }

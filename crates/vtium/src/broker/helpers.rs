@@ -172,10 +172,7 @@ pub struct Helpers {
     font: Option<Launcher>,
     /// What image helpers start from; `None` when vtium.conf's image
     /// helper cannot start, or vtium is built without pictures.
-    #[cfg_attr(
-        not(feature = "images"),
-        expect(dead_code, reason = "vtium without pictures starts no image helper")
-    )]
+    #[cfg(feature = "images")]
     images: Option<Images>,
     wake: Wake,
     running: BTreeMap<u32, Running>,
@@ -183,8 +180,11 @@ pub struct Helpers {
 
 impl Helpers {
     pub fn new(font: Option<Launcher>, images: Option<Images>, wake: Wake) -> Helpers {
+        #[cfg(not(feature = "images"))]
+        let _ = images;
         Helpers {
             font,
+            #[cfg(feature = "images")]
             images,
             wake,
             running: BTreeMap::new(),

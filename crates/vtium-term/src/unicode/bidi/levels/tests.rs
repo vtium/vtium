@@ -18,7 +18,7 @@ fn read(name: &str) -> String {
 /// The head of a generated conformance file names the crate's Unicode
 /// version.
 fn assert_version(name: &str, text: &str) {
-    let version = format!("Unicode {}.", crate::UNICODE_VERSION);
+    let version = format!("Unicode {}.", crate::unicode::UNICODE_VERSION);
     assert!(
         text.lines().take(2).any(|l| l.contains(&version)),
         "{name} is not from {version}"

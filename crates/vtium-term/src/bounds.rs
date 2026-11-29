@@ -3,21 +3,50 @@
 //!
 //! Each bound is a [`Bound`] row holding its value, what happens past it,
 //! and where it comes from; the public constant takes its value from the
-//! row. The README table is generated from [`BOUNDS`], and
-//! `readme_table_matches_bounds` fails when the committed copy differs.
-//! `VTIUM_TERM_BLESS=1 cargo test -p vtium-term readme_table` rewrites it.
+//! row. The README table is generated from `BOUNDS`, which only a test
+//! build holds, and `readme_table_matches_bounds` fails when the committed
+//! copy differs. `VTIUM_TERM_BLESS=1 cargo test -p vtium-term readme_table`
+//! rewrites it.
 
 /// One bound and its account, a row of the README table.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct Bound {
-    name: &'static str,
     value: usize,
+    #[cfg(test)]
+    name: &'static str,
+    #[cfg(test)]
     what: &'static str,
+    #[cfg(test)]
     past: &'static str,
+    #[cfg(test)]
     cite: &'static str,
 }
 
-const COLUMNS: Bound = Bound {
+/// A [`Bound`] row, written in the README table's order. Only the test
+/// that checks the README reads the name and the text, so a build outside
+/// tests keeps the value alone.
+macro_rules! bound {
+    (
+        name: $name:expr,
+        value: $value:expr,
+        what: $what:expr,
+        past: $past:expr,
+        cite: $cite:expr $(,)?
+    ) => {
+        Bound {
+            value: $value,
+            #[cfg(test)]
+            name: $name,
+            #[cfg(test)]
+            what: $what,
+            #[cfg(test)]
+            past: $past,
+            #[cfg(test)]
+            cite: $cite,
+        }
+    };
+}
+
+const COLUMNS: Bound = bound! {
     name: "COLUMNS_MAX",
     value: 8192,
     what: "Cells a line holds, and columns a screen and its damage have",
@@ -25,7 +54,7 @@ const COLUMNS: Bound = Bound {
     cite: "vtium's own: a line's style and link tables are indexed in 16 bits and compact at one and a half times the line's cells, which this keeps inside 65535; a 15360-pixel display in a 4-pixel font is 3840 columns",
 };
 
-const ROWS: Bound = Bound {
+const ROWS: Bound = bound! {
     name: "ROWS_MAX",
     value: 2048,
     what: "Rows a screen and its damage have",
@@ -33,7 +62,7 @@ const ROWS: Bound = Bound {
     cite: "vtium's own: an 8640-pixel display in a 6-pixel font is 1440 rows; the bound keeps a resize from the stream (vtium/vtium#44) from allocating without limit",
 };
 
-const CLUSTER: Bound = Bound {
+const CLUSTER: Bound = bound! {
     name: "CLUSTER_MAX",
     value: 32,
     what: "Codepoints one grapheme cluster keeps",
@@ -41,7 +70,7 @@ const CLUSTER: Bound = Bound {
     cite: "ADR-1001, \"The line\": a cluster keeps at most 32 codepoints, its extenders past them dropped",
 };
 
-const CLUSTER_BYTES: Bound = Bound {
+const CLUSTER_BYTES: Bound = bound! {
     name: "CLUSTER_BYTES_PER_CELL",
     value: 6,
     what: "Bytes of grapheme clusters a line keeps, per cell of the width it was written at (a line trimmed for the scrollback keeps what its cells name): each cluster's codepoints in UTF-8 and a length byte, so a base and two combining marks a cell on average",
@@ -49,7 +78,7 @@ const CLUSTER_BYTES: Bound = Bound {
     cite: "vtium's own: it bounds the worst a row can cost, which `sb-memory`'s default holds inside the minspec peak (ADR-1001, \"Memory\")",
 };
 
-const PLACEHOLDER: Bound = Bound {
+const PLACEHOLDER: Bound = bound! {
     name: "PLACEHOLDER_MARKS",
     value: 3,
     what: "Codepoints a cluster that starts with U+10EEEE, the kitty graphics protocol's Unicode placeholder, keeps after it whatever the line's cluster budget, in a build with images: its picture row, its picture column and the top byte of its image id. A build without images keeps such a cluster within the budget, as any other",
@@ -57,7 +86,7 @@ const PLACEHOLDER: Bound = Bound {
     cite: "ADR-1001, \"Placeholder cells\" (the maintainer, 2026-11-02); ADR-1100, D13",
 };
 
-const SB_SMALL: Bound = Bound {
+const SB_SMALL: Bound = bound! {
     name: "SB_SIZE_CAP_SMALL",
     value: 10_000,
     what: "Scrollback lines `sb-size` may ask for on a machine with less than 2 GiB of memory",
@@ -65,7 +94,7 @@ const SB_SMALL: Bound = Bound {
     cite: "The operator's caps, vtium/vtium#10 (2026-10-26)",
 };
 
-const SB_MEDIUM: Bound = Bound {
+const SB_MEDIUM: Bound = bound! {
     name: "SB_SIZE_CAP_MEDIUM",
     value: 30_000,
     what: "Scrollback lines `sb-size` may ask for with 2 GiB of memory to less than 4 GiB",
@@ -73,7 +102,7 @@ const SB_MEDIUM: Bound = Bound {
     cite: "The operator's caps, vtium/vtium#10 (2026-10-26)",
 };
 
-const SB_LARGE: Bound = Bound {
+const SB_LARGE: Bound = bound! {
     name: "SB_SIZE_CAP_LARGE",
     value: 100_000,
     what: "Scrollback lines `sb-size` may ask for with 4 GiB of memory or more",
@@ -81,7 +110,7 @@ const SB_LARGE: Bound = Bound {
     cite: "The operator's caps, vtium/vtium#10 (2026-10-26)",
 };
 
-const SB_MAX: Bound = Bound {
+const SB_MAX: Bound = bound! {
     name: "SB_SIZE_MAX",
     value: 100_000,
     what: "Scrollback lines any cap may allow, the configured override included",
@@ -89,7 +118,7 @@ const SB_MAX: Bound = Bound {
     cite: "vtium's own: the largest of the operator's caps, where the worst case a program can write is 531 MiB (ADR-1001, \"Memory\"); the operator asked for the cap to be configurable (2026-10-26)",
 };
 
-const SB_MEMORY_MIN_BOUND: Bound = Bound {
+const SB_MEMORY_MIN_BOUND: Bound = bound! {
     name: "SB_MEMORY_MIN",
     value: 1 << 20,
     what: "The least byte budget `sb-memory` sets the scrollback",
@@ -97,7 +126,7 @@ const SB_MEMORY_MIN_BOUND: Bound = Bound {
     cite: "The operator's fence, vtium/vtium#131 (2026-10-28): about 138 rows at the 7,560-byte worst case of a build without images (about 100 at the 10,450-byte worst case of a build with images), a screen of hostile rows on a minspec display, and thousands of plain lines",
 };
 
-const SB_MEMORY_MAX_BOUND: Bound = Bound {
+const SB_MEMORY_MAX_BOUND: Bound = bound! {
     name: "SB_MEMORY_MAX",
     value: 1 << 30,
     what: "The most byte budget `sb-memory` may set the scrollback; a quarter of the machine's memory caps it lower, and never below `SB_MEMORY_MIN`",
@@ -105,7 +134,7 @@ const SB_MEMORY_MAX_BOUND: Bound = Bound {
     cite: "The operator's fence, vtium/vtium#131 (2026-10-28): 128 MiB on the 512 MB minspec board, scaled by memory as `sb_size_cap` scales lines",
 };
 
-const REPLIES_PENDING: Bound = Bound {
+const REPLIES_PENDING: Bound = bound! {
     name: "REPLIES_PENDING_MAX",
     value: 65_536,
     what: "Bytes of replies and input reports the terminal holds before the host takes them, with the replies the host holds, each held XTWINOPS size report at 48 bytes",
@@ -113,7 +142,7 @@ const REPLIES_PENDING: Bound = Bound {
     cite: "vtium's own, at vtium-platform's `REPLY_HIGH` (64 KiB), past which vtium stops reading a program that queries without reading",
 };
 
-const VERSION: Bound = Bound {
+const VERSION: Bound = bound! {
     name: "VERSION_MAX",
     value: 64,
     what: "Bytes of the text XTVERSION replies, which the host sets",
@@ -121,7 +150,7 @@ const VERSION: Bound = Bound {
     cite: "vtium's own: XTVERSION's text is a program's name and version, which 64 bytes hold with room to spare",
 };
 
-const TERMCAP_ENTRIES: Bound = Bound {
+const TERMCAP_ENTRIES: Bound = bound! {
     name: "TERMCAP_ENTRIES_MAX",
     value: 1024,
     what: "Capabilities in the table XTGETTCAP answers from",
@@ -129,7 +158,7 @@ const TERMCAP_ENTRIES: Bound = Bound {
     cite: "vtium's own: over five times the 182 names XTGETTCAP answers from vtium's terminfo entry",
 };
 
-const TERMCAP_NAME: Bound = Bound {
+const TERMCAP_NAME: Bound = bound! {
     name: "TERMCAP_NAME_MAX",
     value: 32,
     what: "Bytes of a capability's name, in the table and in a request",
@@ -137,7 +166,7 @@ const TERMCAP_NAME: Bound = Bound {
     cite: "vtium's own: the longest name in vtium's terminfo entry takes 7 bytes",
 };
 
-const TERMCAP_VALUE: Bound = Bound {
+const TERMCAP_VALUE: Bound = bound! {
     name: "TERMCAP_VALUE_MAX",
     value: 256,
     what: "Bytes of a capability's value",
@@ -145,7 +174,7 @@ const TERMCAP_VALUE: Bound = Bound {
     cite: "vtium's own: the longest value in vtium's terminfo entry, `initc`'s, takes 93 bytes",
 };
 
-const XTGETTCAP_NAMES_BOUND: Bound = Bound {
+const XTGETTCAP_NAMES_BOUND: Bound = bound! {
     name: "XTGETTCAP_NAMES",
     value: 16,
     what: "Names one XTGETTCAP request is answered for",
@@ -153,7 +182,7 @@ const XTGETTCAP_NAMES_BOUND: Bound = Bound {
     cite: "vtium's own: vtium-parse's `XTGETTCAP_MAX` holds sixteen names of `TERMCAP_NAME_MAX` bytes",
 };
 
-const XTGETTCAP_REPLY: Bound = Bound {
+const XTGETTCAP_REPLY: Bound = bound! {
     name: "XTGETTCAP_REPLY_MAX",
     value: 4096,
     what: "Bytes of one XTGETTCAP reply, its DCS and ST included",
@@ -161,7 +190,7 @@ const XTGETTCAP_REPLY: Bound = Bound {
     cite: "vtium's own: a page of memory, which holds sixteen of the longest pairs vtium's entry has",
 };
 
-const CLIPBOARD: Bound = Bound {
+const CLIPBOARD: Bound = bound! {
     name: "CLIPBOARD_MAX",
     value: 512 * 1024,
     what: "Bytes of the text one OSC 52 sets, decoded from base64 and with each ill-formed UTF-8 sequence replaced by U+FFFD, which the terminal holds until the host takes them; a later set replaces one the host has not taken",
@@ -169,7 +198,7 @@ const CLIPBOARD: Bound = Bound {
     cite: "vtium's own: the largest power of two whose base64, 699,052 bytes, fits vtium-parse's `OSC_MAX` with its `52;` and targets, so one byte over still reaches the check; tmux drops a sequence past 1 MiB, its `input-buffer-size` (`tmux.h:3509` at `df302c5`), and Ghostty an OSC 52 past 8 MiB (`src/terminal/osc.zig:365` at `a732580`)",
 };
 
-const SGR_STACK: Bound = Bound {
+const SGR_STACK: Bound = bound! {
     name: "SGR_STACK_MAX",
     value: 10,
     what: "Pens XTPUSHSGR keeps",
@@ -177,7 +206,7 @@ const SGR_STACK: Bound = Bound {
     cite: "ctlseqs, XTPUSHSGR: \"The stack is limited to 10 levels\"; `MAX_SAVED_SGR` and `xtermPushSGR` in xterm 412's `ptyx.h` and `misc.c`",
 };
 
-const COLOR_STACK: Bound = Bound {
+const COLOR_STACK: Bound = bound! {
     name: "COLOR_STACK_MAX",
     value: 10,
     what: "Palettes XTPUSHCOLORS and kitty's OSC 30001 keep, in one stack",
@@ -185,7 +214,7 @@ const COLOR_STACK: Bound = Bound {
     cite: "ctlseqs, XTPUSHCOLORS: entries 1 through 10; `MAX_SAVED_SGR` and `xtermPushColors` in xterm 412's `ptyx.h` and `misc.c`. kitty's `color-stack` gives no depth",
 };
 
-const KEYS_HELD: Bound = Bound {
+const KEYS_HELD: Bound = bound! {
     name: "KEYS_HELD_MAX",
     value: 16,
     what: "Keys held whose release the kitty keyboard protocol owes the program",
@@ -193,7 +222,7 @@ const KEYS_HELD: Bound = Bound {
     cite: "ADR-1005, D7: a key pressed under flag 2 whose press was sent gets its release; the host reports a release only for a key it reported pressed, so the record holds the keys held at once",
 };
 
-const KEYBOARD_FLAGS: Bound = Bound {
+const KEYBOARD_FLAGS: Bound = bound! {
     name: "KEYBOARD_FLAGS_MAX",
     value: 8,
     what: "Sets of kitty keyboard protocol flags each screen keeps: the set in force and the sets pushed under it",
@@ -201,7 +230,7 @@ const KEYBOARD_FLAGS: Bound = Bound {
     cite: "ADR-1005, D3; kitty's keyboard protocol specification, \"Progressive enhancement\": terminals limit the stack and evict the oldest entry. kitty 0.49.2, run as a program, and foot keep eight",
 };
 
-const LINKS_BYTES: Bound = Bound {
+const LINKS_BYTES: Bound = bound! {
     name: "LINKS_BYTES_MAX",
     value: 256 * 1024,
     what: "Bytes the link store charges for the OSC 8 links it holds, each distinct link once: its id and URI bytes and 64 for its slot, its index entry and allocation",
@@ -209,7 +238,8 @@ const LINKS_BYTES: Bound = Bound {
     cite: "ADR-1002, \"Link storage\": about 2,300 links of 50-byte URIs, which keeps the worst default scrollback under the minspec peak; VTE caps a screen at 2^20-2 links (`src/vtedefines.hh:101-119` at `5d75dcf`)",
 };
 
-const INPUT_WORK: Bound = Bound {
+#[cfg(any(test, feature = "images"))]
+const INPUT_WORK: Bound = bound! {
     name: "INPUT_WORK_MAX",
     value: 1 << 24,
     what: "Image work one input call does, in a build with images: each placement or image a scroll, an ED 2, an eviction or a handler's search visits, and each pixel a handler decodes",
@@ -217,7 +247,8 @@ const INPUT_WORK: Bound = Bound {
     cite: "ADR-1100, D5: 2^24 a call, so one input call's image work stays bounded however much image data one read brings",
 };
 
-const IMAGE_NOTE_REASONS: Bound = Bound {
+#[cfg(any(test, feature = "images"))]
+const IMAGE_NOTE_REASONS: Bound = bound! {
     name: "IMAGE_NOTE_REASONS_MAX",
     value: 64,
     what: "Reasons, each with its protocol, that a terminal in a build with images counts the notes of, where an image handler says why it dropped what a program sent",
@@ -225,7 +256,8 @@ const IMAGE_NOTE_REASONS: Bound = Bound {
     cite: "vtium's own: vtium-image's handlers write about 30 fixed reasons, so they never reach it; it keeps a handler that writes reasons of its own from growing the table",
 };
 
-const IMAGE_NOTE_BYTES: Bound = Bound {
+#[cfg(any(test, feature = "images"))]
+const IMAGE_NOTE_BYTES: Bound = bound! {
     name: "IMAGE_NOTE_BYTES_MAX",
     value: 160,
     what: "Bytes of one note's reason the terminal keeps, in a build with images",
@@ -233,7 +265,8 @@ const IMAGE_NOTE_BYTES: Bound = Bound {
     cite: "vtium's own: vtium-image's handlers write no reason longer than 70 bytes",
 };
 
-const BIDI_PARAGRAPH_ROWS: Bound = Bound {
+#[cfg(any(test, feature = "bidi"))]
+const BIDI_PARAGRAPH_ROWS: Bound = bound! {
     name: "BIDI_PARAGRAPH_ROWS_MAX",
     value: 500,
     what: "Rows of one paragraph the bidirectional algorithm reads when a frame is drawn, in a build with the bidi feature",
@@ -241,7 +274,7 @@ const BIDI_PARAGRAPH_ROWS: Bound = Bound {
     cite: "ADR-1004 D3, after the Terminal Working Group's BiDi recommendation, which suggests 500 rows",
 };
 
-const SCROLL_LOG_BOUND: Bound = Bound {
+const SCROLL_LOG_BOUND: Bound = bound! {
     name: "SCROLL_LOG",
     value: 32,
     what: "Checkpoints the scroll record remembers the count of moved rows at, one entry for each checkpoint taken after the count changed",
@@ -250,7 +283,7 @@ const SCROLL_LOG_BOUND: Bound = Bound {
 };
 
 /// Every bound, in the README table's order.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(crate) const BOUNDS: [Bound; 29] = [
     COLUMNS,
     ROWS,
@@ -377,23 +410,23 @@ pub const SB_MEMORY_MAX: usize = SB_MEMORY_MAX_BOUND.value;
 pub const REPLIES_PENDING_MAX: usize = REPLIES_PENDING.value;
 
 /// Image work an input call does before it stops, in a build with images.
-#[cfg_attr(not(feature = "images"), allow(dead_code))]
+#[cfg(feature = "images")]
 pub(crate) const INPUT_WORK_MAX: u64 = INPUT_WORK.value as u64;
 
 /// Reasons a terminal counts the image handlers' notes of, in a build with
 /// images.
-#[cfg_attr(not(feature = "images"), allow(dead_code))]
+#[cfg(feature = "images")]
 pub(crate) const IMAGE_NOTE_REASONS_MAX: usize = IMAGE_NOTE_REASONS.value;
 
 /// Bytes of one image note's reason a terminal keeps, in a build with
 /// images.
-#[cfg_attr(not(feature = "images"), allow(dead_code))]
+#[cfg(feature = "images")]
 pub(crate) const IMAGE_NOTE_BYTES_MAX: usize = IMAGE_NOTE_BYTES.value;
 
 /// Rows of one paragraph the bidirectional algorithm reads, in a build with
 /// the bidi feature; a longer paragraph is drawn as in explicit mode
 /// (ADR-1004 D3).
-#[cfg_attr(not(feature = "bidi"), allow(dead_code))]
+#[cfg(feature = "bidi")]
 pub(crate) const BIDI_PARAGRAPH_ROWS_MAX: usize = BIDI_PARAGRAPH_ROWS.value;
 
 /// The checkpoints the scroll record remembers the count at. A checkpoint

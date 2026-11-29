@@ -29,3 +29,15 @@ vtium-render = { workspace = true, optional = true, features = ["filters"] }
 # (ADR-1304 D10). The `vtlook` key is read in every build; the minspec
 # build leaves the reader out.
 filters = ["dep:vtium-render"]
+# What only tests read: `value_for`, the value and level of one key from a
+# file's text, and whether a vtlook holds a filter vtium draws. This
+# crate's tests under tests/ and the tests of the console turn it on
+# through their [dev-dependencies], so a build outside tests leaves it out.
+#
+# References:
+# - ADR-1515: code that only tests name stays out of the shipped build.
+test-hooks = []
+
+[dev-dependencies]
+# What the tests under tests/ read.
+vtium-settings = { path = ".", features = ["test-hooks"] }

@@ -29,6 +29,7 @@ impl FakeVt {
 
     /// A fake VT reporting itself as VT `num` of a seat that libseat's
     /// logind backend opened ([`Vt::logind_seat`]).
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn on_logind_seat(num: u16) -> FakeVt {
         FakeVt {
             logind: true,
@@ -37,6 +38,7 @@ impl FakeVt {
     }
 
     /// A fake VT reporting itself as VT `num`, shown while it is ours.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn with_number(num: u16) -> FakeVt {
         FakeVt {
             num: Some(num),

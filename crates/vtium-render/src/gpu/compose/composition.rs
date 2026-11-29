@@ -419,6 +419,7 @@ impl Composition {
     }
 
     /// Bytes the glyphs' textures hold, while the frame has glyphs.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn glyph_bytes(&self) -> Option<u64> {
         self.glyphs.as_ref().map(Glyphs::bytes)
     }

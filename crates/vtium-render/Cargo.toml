@@ -20,6 +20,9 @@ vtium-image = { workspace = true, optional = true }
 [dev-dependencies]
 # the tests draw PSF fonts, whose loader the console leaves out
 vtium-font = { workspace = true, features = ["psf"] }
+# the stand-in GL, the counts and the glyphs put in at a wider reach
+# bound, which the tests under tests/ use
+vtium-render = { path = ".", features = ["test-hooks"] }
 
 [features]
 # the glyph cache defaults to its performance profile (ADR-1300 D4)
@@ -27,9 +30,16 @@ performance-cache = []
 # draws a frame's image placements, keeps their scaled copies and marks the
 # cells they change (ADR-1100 D1, D10); the minspec build leaves it out
 images = ["dep:vtium-image", "vtium-term/images"]
-# the GPU path's frame, its safe `Gl` trait and the tests' stand-in GL
-# (ADR-1303 D7); off by default, so the minspec build compiles none of it
+# the GPU path's frame and its safe `Gl` trait (ADR-1303 D7); off by
+# default, so the minspec build compiles none of it
 gpu = []
+# what only tests use: the tests' stand-in GL and its model of the cell
+# shader, with the `gpu` feature; the glyphs a test puts in the caches at
+# a wider reach bound; the cache's and the picture copies' counts; and the
+# notice's default colors. This crate's tests under tests/ and the tests
+# of the crates that build on it turn it on through their
+# [dev-dependencies], so a build outside tests leaves them out (ADR-1515)
+test-hooks = []
 # the frame filters' declarations, which a vtlook file chooses and sets
 # (ADR-1304 D10); off by default, so the minspec build compiles none of it
 filters = []

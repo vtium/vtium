@@ -54,11 +54,12 @@ pub const MINSPEC_REST: usize = 10_038 << 10;
 /// by `rows`, with their change ages: every row at
 /// [`Line::bytes_max`], each screen `rows` rows, inside the screen's own
 /// bounds.
+#[cfg(any(test, feature = "test-hooks"))]
 pub const fn screens_bytes_max(cols: usize, rows: usize) -> usize {
     screens_bytes_max_in(cols, rows, cfg!(feature = "images"))
 }
 
-/// [`screens_bytes_max`] in a build with images (`images` true) or
+/// `screens_bytes_max` in a build with images (`images` true) or
 /// without ([`Line::bytes_max_in`]).
 const fn screens_bytes_max_in(cols: usize, rows: usize, images: bool) -> usize {
     let rows = if rows == 0 {
@@ -114,11 +115,12 @@ pub(crate) const fn sb_memory_left(screens: usize) -> usize {
 /// raises `sb-memory` (ADR-1001, "Memory"). The fence, [`sb_memory`],
 /// applies on top. A screen follows its grid through
 /// [`Screen::set_scrollback_memory_from_grid`](crate::Screen::set_scrollback_memory_from_grid).
+#[cfg(any(test, feature = "test-hooks"))]
 pub const fn sb_memory_default(cols: usize, rows: usize) -> usize {
     sb_memory_held(screens_bytes_max(cols, rows))
 }
 
-/// [`sb_memory_default`] for a console whose screens hold at most
+/// `sb_memory_default` for a console whose screens hold at most
 /// `screens` bytes: what the peak leaves after them, and never less than
 /// [`SB_MEMORY_DEFAULT`].
 pub(crate) const fn sb_memory_held(screens: usize) -> usize {

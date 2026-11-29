@@ -77,11 +77,6 @@ impl Fit {
         }
     }
 
-    /// Either axis leaves pixels over.
-    pub fn leaves_pixels(&self) -> bool {
-        !self.columns.exact() || !self.rows.exact()
-    }
-
     /// The line vtium logs for the display named `name`, as information:
     /// its size, the cells that fit along each axis that leaves pixels
     /// over, and those pixels. `None` when both axes divide evenly.
@@ -166,7 +161,6 @@ mod tests {
             )
         );
         assert_eq!(Fit::of((7680, 4320), (24, 48), false).line("DP-1"), None);
-        assert!(!Fit::of((7680, 4320), (24, 48), false).leaves_pixels());
     }
 
     // On a display turned on its side, the rows run along its width and

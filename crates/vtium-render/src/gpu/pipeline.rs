@@ -530,6 +530,7 @@ impl Pipeline {
     /// counts its copies: textures made and kept, pictures drawn from the
     /// scratch texture, evictions, and the bytes held.
     #[cfg(feature = "images")]
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn picture_counts(&self) -> crate::picture::PictureCounts {
         self.pictures.counts()
     }
@@ -546,6 +547,7 @@ impl Pipeline {
     /// Bytes the GPU glyph pools' and sprites' textures hold, while the
     /// pipeline holds glyphs, at most the bounds table's
     /// `GLYPH_TEXTURE_CEILING`.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn glyph_texture_bytes(&self) -> Option<u64> {
         self.composition.glyph_bytes()
     }

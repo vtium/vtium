@@ -313,6 +313,7 @@ impl Glyphs {
     }
 
     /// Bytes the textures hold together.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn bytes(&self) -> u64 {
         self.bytes
     }
@@ -692,6 +693,7 @@ impl Glyphs {
     /// font's: a test puts glyphs whose ink reaches further than the font
     /// crate's bound lets a font draw, here and through
     /// `Renderer::put_glyph_for_test`.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn put<G: Gl>(
         &mut self,
         gl: &mut G,

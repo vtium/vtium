@@ -178,6 +178,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
 
     /// Moves where the cursor's coordinates start, as for a grid placed
     /// away from the display's corner.
+    #[cfg(test)]
     pub fn set_cursor_offset(&mut self, id: DisplayId, x: i32, y: i32) {
         if let Some(o) = self.output_mut(id)
             && let Some(c) = o.cursor.as_mut()

@@ -2221,7 +2221,8 @@ fn a_font_on_a_filesystem_not_known_to_stay_mounted_fails_the_fourth_check() {
 // - ADR-1200 D25: font-paths replaces the build's list.
 #[test]
 fn the_folders_a_font_path_must_sit_in_follow_font_paths() {
-    assert_eq!(FONT_DIRS, vtium_font_helper::sources::FONT_DIRS);
+    let system = vtium_settings::fontpath::SYSTEM_FONTS;
+    assert_eq!(system, vtium_font_helper::sources::FONT_DIRS);
     let tail = [
         batch::PACKAGE_FONTS,
         "/usr/share/kbd/consolefonts",
@@ -2235,7 +2236,7 @@ fn the_folders_a_font_path_must_sit_in_follow_font_paths() {
             .map(|p| p.display().to_string())
             .collect()
     };
-    let mut built: Vec<&str> = FONT_DIRS.to_vec();
+    let mut built: Vec<&str> = system.to_vec();
     built.extend(tail);
     assert_eq!(folders(&[]), built);
     let mut configured = vec!["/opt/fonts", "/srv/f"];

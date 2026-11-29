@@ -283,7 +283,9 @@ pub fn data_rs(
         //! mirroring, bracket and box-drawing pairs.\n\n";
     let _ = writeln!(
         out,
-        "/// The Unicode Character Database version of the tables.\n\
+        "/// The Unicode Character Database version of the tables, which only\n\
+         /// the tests read.\n\
+         #[cfg(test)]\n\
          pub(super) const VERSION: &str = \"{VERSION}\";\n\n\
          /// A run word's first codepoint sits above this many bits.\n\
          pub(super) const START_SHIFT: u32 = {START_SHIFT};\n\

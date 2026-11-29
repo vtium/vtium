@@ -93,6 +93,7 @@ pub(super) enum Reach {
 
 impl App {
     /// Asks `running` in place of systemd which VTs vtium runs on.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn set_running_vts(&mut self, running: RunningVts) {
         self.running_vts = running;
     }

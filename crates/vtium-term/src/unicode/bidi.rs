@@ -5,14 +5,10 @@
 //! paragraph's direction from its first strong character.
 //!
 //! The tables come from the Unicode Character Database at the version
-//! [`crate::UNICODE_VERSION`] names, generated into `bidi/data.rs` by
+//! `unicode/data.rs` names, generated into `bidi/data.rs` by
 //! `gen-unicode`. `levels` is the only module that calls the unicode-bidi
 //! crate, and it passes the crate these tables.
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "only a test reads the tables' version")
-)]
 mod data;
 pub(crate) mod levels;
 
@@ -259,7 +255,7 @@ mod tests {
 
     #[test]
     fn the_tables_are_at_the_crates_unicode_version() {
-        assert_eq!(data::VERSION, crate::UNICODE_VERSION);
+        assert_eq!(data::VERSION, crate::unicode::UNICODE_VERSION);
     }
 
     #[test]

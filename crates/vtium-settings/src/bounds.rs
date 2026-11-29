@@ -3,22 +3,51 @@
 //! crate's README.
 //!
 //! Each bound is a [`Bound`] row holding its value, what happens past it,
-//! and where its value comes from; the public constant takes its value
-//! from the row. The README table is generated from [`BOUNDS`], and
-//! `readme_table_matches_bounds` fails when the committed copy differs.
-//! `VTIUM_SETTINGS_BLESS=1 cargo test -p vtium-settings readme_table` rewrites it.
+//! and where its value comes from; the public constant takes its value from
+//! the row. The README table is generated from `BOUNDS`, which only a test
+//! build holds, and `readme_table_matches_bounds` fails when the committed
+//! copy differs. `VTIUM_SETTINGS_BLESS=1 cargo test -p vtium-settings
+//! readme_table` rewrites it.
 
 /// One bound and its account, a row of the README table.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct Bound {
-    name: &'static str,
     value: u32,
+    #[cfg(test)]
+    name: &'static str,
+    #[cfg(test)]
     what: &'static str,
+    #[cfg(test)]
     past: &'static str,
+    #[cfg(test)]
     cite: &'static str,
 }
 
-const FILE: Bound = Bound {
+/// A [`Bound`] row, written in the README table's order. Only the test
+/// that checks the README reads the name and the text, so a build outside
+/// tests keeps the value alone.
+macro_rules! bound {
+    (
+        name: $name:expr,
+        value: $value:expr,
+        what: $what:expr,
+        past: $past:expr,
+        cite: $cite:expr $(,)?
+    ) => {
+        Bound {
+            value: $value,
+            #[cfg(test)]
+            name: $name,
+            #[cfg(test)]
+            what: $what,
+            #[cfg(test)]
+            past: $past,
+            #[cfg(test)]
+            cite: $cite,
+        }
+    };
+}
+
+const FILE: Bound = bound! {
     name: "FILE_MAX",
     value: 64 * 1024,
     what: "Bytes of vtium.conf",
@@ -26,7 +55,7 @@ const FILE: Bound = Bound {
     cite: "ADR-1403 D3, the console's bound on vtium.conf (`crates/vtium/src/config/mod.rs`, `FILE_MAX`)",
 };
 
-const LINE: Bound = Bound {
+const LINE: Bound = bound! {
     name: "LINE_MAX",
     value: 8 * 1024,
     what: "Bytes of one line, its newline apart",
@@ -43,7 +72,7 @@ macro_rules! name_max {
 }
 pub(crate) use name_max;
 
-const NAME: Bound = Bound {
+const NAME: Bound = bound! {
     name: "NAME_MAX",
     value: name_max!(),
     what: "Characters of a head's or a look's name, each of `A-Z a-z 0-9 . _ + -`",
@@ -51,7 +80,7 @@ const NAME: Bound = Bound {
     cite: "ADR-1401 D3",
 };
 
-const HEADS: Bound = Bound {
+const HEADS: Bound = bound! {
     name: "HEADS_MAX",
     value: 16,
     what: "Heads vtium.conf declares, each a `[head NAME]` section",
@@ -59,7 +88,7 @@ const HEADS: Bound = Bound {
     cite: "vtium's own: a head a display, with room for a machine of many outputs",
 };
 
-const LOOKS: Bound = Bound {
+const LOOKS: Bound = bound! {
     name: "LOOKS_MAX",
     value: 32,
     what: "Looks vtium.conf declares, each a `[look NAME]` section",
@@ -67,7 +96,7 @@ const LOOKS: Bound = Bound {
     cite: "vtium's own: a look for each of `HEADS_MAX` heads, and as many again that no head uses yet",
 };
 
-const RULES: Bound = Bound {
+const RULES: Bound = bound! {
     name: "RULES_MAX",
     value: 256,
     what: "Rules vtium.conf's `[rules]` holds, so a device's walk reads at most this many",
@@ -75,7 +104,7 @@ const RULES: Bound = Bound {
     cite: "vtium's own: a rule a device with room to spare",
 };
 
-const TOKENS: Bound = Bound {
+const TOKENS: Bound = bound! {
     name: "TOKENS_MAX",
     value: 8,
     what: "`key:value` tokens one rule's match combines",
@@ -83,7 +112,7 @@ const TOKENS: Bound = Bound {
     cite: "vtium's own: the strongest binding takes two (`path` and `serial`, or `connector` and `edid`)",
 };
 
-const CONSOLES: Bound = Bound {
+const CONSOLES: Bound = bound! {
     name: "CONSOLES_MAX",
     value: 50,
     what: "Consoles one head asks for with `consoles`",
@@ -91,7 +120,10 @@ const CONSOLES: Bound = Bound {
     cite: "a starting value; ADR-1401 D10 and its probe 6 set the caps",
 };
 
-const VT: Bound = Bound {
+// `VT_MAX` is a `u16`, written as its own literal, and the test checks the two
+// agree, so only a test build holds this row.
+#[cfg(test)]
+const VT: Bound = bound! {
     name: "VT_MAX",
     value: 63,
     what: "The highest VT number a head's `vt` names; the lowest is 1",
@@ -99,7 +131,7 @@ const VT: Bound = Bound {
     cite: "ADR-1403 D4; the kernel's last VT, `MAX_NR_CONSOLES` in `include/uapi/linux/vt.h`, as vtium's `LAST_VT` (`crates/vtium/src/console.rs`)",
 };
 
-const ERRORS: Bound = Bound {
+const ERRORS: Bound = bound! {
     name: "ERRORS_MAX",
     value: 64,
     what: "Errors, warnings and notes a check keeps, each kind apart",
@@ -107,7 +139,7 @@ const ERRORS: Bound = Bound {
     cite: "vtium.conf's `REPORTS_MAX` (`crates/vtium/src/config/mod.rs`)",
 };
 
-const QUOTE: Bound = Bound {
+const QUOTE: Bound = bound! {
     name: "QUOTE_MAX",
     value: 64,
     what: "Characters of the file's text an error quotes, escaped when shown",
@@ -115,7 +147,7 @@ const QUOTE: Bound = Bound {
     cite: "vtium's own: a name, a value or a token",
 };
 
-const VTLOOK_FILE: Bound = Bound {
+const VTLOOK_FILE: Bound = bound! {
     name: "VTLOOK_FILE_MAX",
     value: 64 * 1024,
     what: "Bytes of a vtlook",
@@ -123,7 +155,7 @@ const VTLOOK_FILE: Bound = Bound {
     cite: "ADR-1304 D4",
 };
 
-const VTLOOK_SECTIONS: Bound = Bound {
+const VTLOOK_SECTIONS: Bound = bound! {
     name: "VTLOOK_SECTIONS_MAX",
     value: 32,
     what: "Sections of a vtlook, its `[requires]` included",
@@ -131,7 +163,7 @@ const VTLOOK_SECTIONS: Bound = Bound {
     cite: "ADR-1304 D4",
 };
 
-const BATCH: Bound = Bound {
+const BATCH: Bound = bound! {
     name: "BATCH_MAX",
     value: 64 * 1024,
     what: "Bytes of the batch, `/etc/vtium/batch.conf`, the list of active resources",
@@ -139,7 +171,7 @@ const BATCH: Bound = Bound {
     cite: "vtium's own: about a thousand paths of 60 bytes, far more than the fonts, color maps, shaders, palettes and pointer themes a console uses, read whole at each start like vtium.conf",
 };
 
-const LISTS: Bound = Bound {
+const LISTS: Bound = bound! {
     name: "LISTS_MAX",
     value: 64,
     what: "Entries whose names end in `.conf` that vtium takes from each folder of lists of active resources, `/usr/share/vtium/batch.d` and `/etc/vtium/batch.d`, counted in the byte order of the names whatever their type",
@@ -147,7 +179,7 @@ const LISTS: Bound = Bound {
     cite: "ADR-1205 D4, as amended on 2026-11-27",
 };
 
-const MERGED_BATCH: Bound = Bound {
+const MERGED_BATCH: Bound = bound! {
     name: "MERGED_BATCH_MAX",
     value: 1024 * 1024,
     what: "Bytes of the paths the merged batch holds, batch.conf's and every list's together, counted as the font helper counts its request of active fonts",
@@ -155,7 +187,7 @@ const MERGED_BATCH: Bound = Bound {
     cite: "ADR-1205 D4, as amended on 2026-11-27: it bounds the request that carries the active fonts to the font helper, and the memory the console and the font helper spend on the merged batch",
 };
 
-const PALETTE_FILE: Bound = Bound {
+const PALETTE_FILE: Bound = bound! {
     name: "PALETTE_FILE_MAX",
     value: 16 * 1024,
     what: "Bytes of a palette file, a color scheme",
@@ -163,7 +195,8 @@ const PALETTE_FILE: Bound = Bound {
     cite: "ADR-1205 D10; a file that sets all 256 colors and every other key it may set is under 7 KiB",
 };
 
-const CUBE_FILE: Bound = Bound {
+#[cfg(any(test, feature = "filters"))]
+const CUBE_FILE: Bound = bound! {
     name: "CUBE_FILE_MAX",
     value: 16 * 1024 * 1024,
     what: "Bytes of a `.cube` file, a color table a vtlook's `cube` filter reads",
@@ -172,7 +205,7 @@ const CUBE_FILE: Bound = Bound {
 };
 
 /// Every bound, in the README table's order.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(crate) const BOUNDS: [Bound; 18] = [
     FILE,
     LINE,
@@ -286,7 +319,7 @@ pub const PALETTE_FILE_MAX: usize = PALETTE_FILE.value as usize;
 ///
 /// References:
 /// - ADR-1304 D9: the bound of 16 MiB on a `.cube` file.
-#[cfg_attr(not(feature = "filters"), allow(dead_code))]
+#[cfg(feature = "filters")]
 pub const CUBE_FILE_MAX: usize = CUBE_FILE.value as usize;
 
 #[cfg(test)]
