@@ -149,6 +149,7 @@ impl Scrollback {
 
     /// The rows of the oldest waiting logical line read to find it and to
     /// cut it since the scrollback was made.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn rows_read(&self) -> usize {
         self.rows_read.get()
     }
@@ -257,6 +258,7 @@ impl Scrollback {
     }
 
     /// Keeps at most `bytes`; the oldest rows past it go.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn bytes_max(&self) -> usize {
         self.bytes_max
     }

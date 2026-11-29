@@ -233,6 +233,7 @@ impl Screen {
 
     /// The link under the pointer, valid until the next input, as
     /// [`link_at`](Self::link_at)'s is.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn hovered_link(&self) -> Option<LinkId> {
         self.hover.link
     }
