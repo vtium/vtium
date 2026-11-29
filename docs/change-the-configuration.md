@@ -26,7 +26,7 @@ Run `vtium config tui` in a terminal. The TUI is laid out for 100×30 and works 
 
 vtium-config treats the configuration as one document, the way an editor treats a file:
 
-- Each change you make writes your draft at once, in `~/.config/vtium/drafts/`. The top row counts the changes not saved, as in `● 2 not saved`, and the problems the check finds.
+- Each change you make writes your draft at once, in `~/.config/vtium/drafts/`. The top row counts the changes not saved, as in `● 2 not saved`, and the problems the check finds. Each change is one step that Ctrl+Z takes back.
 - Ctrl+Z undoes the last change and Ctrl+Y redoes it. Both keep working after a save.
 - Ctrl+S opens Save's review, titled `Save to /etc/vtium/vtium.conf`. It shows the lines of vtium.conf that change, what the save activates or deactivates, and the problems the check reports. Each kind of resource it activates has its own heading, such as `Fonts it activates or deactivates` or `Pointer themes it activates or deactivates`. Ctrl+S again saves, and Esc cancels.
 - When `vtium check-config` refuses the file, the review says what you can do. You can fix the problems, or stop and come back later, because the draft already keeps every change. You can also save anyway: Ctrl+S then asks first. If vtium cannot use the file when it starts, it may fall back to its defaults, and History keeps the file the save replaced.
@@ -53,7 +53,7 @@ $ vtium check-config
 
 On a fresh install there is no `/etc/vtium/vtium.conf`, so vtium runs its defaults: one terminal on every display, in the font set `terminus`. There is no `/etc/vtium/batch.conf` either, so vtium uses the list of a fresh install. That list activates the fonts in `/usr/share/vtium/fonts`, and the lists that packages install in `/usr/share/vtium/batch.d` add to it.
 
-The first time you open vtium-config, it makes a draft from a short header. The header says what the file is, and the top row counts its six lines as `● 6 not saved`. These steps give the console the font set `cullet-mono` and save the first configuration:
+The first time you open vtium-config, it makes a draft from a short header, which says what the file is. You made no change yet, so the top row counts none. These steps give the console the font set `cullet-mono` and save the first configuration:
 
 1. Press Alt+S for the Settings tab, and Enter to open Fonts and text.
 2. Press Enter on `font-name`, type `cullet-mono`, and press Enter.
@@ -230,7 +230,7 @@ On a vtium console, vtium-config can apply a look to the console at once, and sa
 
 Save writes your whole draft, so its review lists your other unsaved changes too. If you leave Save's review, or the save fails, the console goes back and the change stays in your draft. The look's color scheme and vtlook take effect when vtium starts again with the saved look, which Save offers to do.
 
-vtium-config says why Use is off where it cannot run. In a terminal that is not a vtium console, such as one on your desktop, it says `Use is off: this terminal is not a vtium console. [F1] says more.` When the configuration turns `allow-font-ops` off, it says `Use is off: allow-font-ops is off. Settings › Running vtium turns it on.`
+vtium-config says why Use is off where it cannot run. In a terminal that is not a vtium console, such as one on your desktop, it says `Use is off: this terminal is not a vtium console. [F1] says more.` When the configuration turns `allow-font-ops` off, it says `Use is off: allow-font-ops is off. Settings › Fonts and text turns it on.`
 
 The Fonts and Effects tabs preview fonts and effects, and send nothing to the console. On the command line, `vtium config use-frit cullet-mono` switches the console you run it in to a font set until you log out.
 
