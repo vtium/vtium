@@ -27,8 +27,9 @@ use std::sync::LazyLock;
 use libfuzzer_sys::arbitrary::{Result, Unstructured};
 use libfuzzer_sys::fuzz_target;
 use vtium_settings::{
-    ERRORS_MAX, LINE_MAX, Of, Problem, Reading, add_rule, add_section, key_line, move_rule,
-    reading, remove_rule, remove_section, rename_section, rule_lines, set_key, set_rule, split,
+    ERRORS_MAX, FILE_MAX, LINE_MAX, Of, Problem, Reading, add_rule, add_section, key_line,
+    move_rule, reading, remove_rule, remove_section, rename_section, rule_lines, set_key, set_rule,
+    split,
 };
 
 /// How many bytes a long line's length runs from `LINE_MAX`, either way.
@@ -366,6 +367,23 @@ fn within<'a>(ls: &[&'a str], i: usize) -> Option<Vec<&'a str>> {
     section_of(ls, i).and_then(|h| heading_words(ls[h]))
 }
 
+/// The lines of `text` that its reading never reaches: for a text longer
+/// than `FILE_MAX` bytes, each line that ends past the bound, which the
+/// reader cuts off whole. The byte-order mark counts toward the bound.
+fn unread(text: &str) -> Vec<&str> {
+    if text.len() <= FILE_MAX {
+        return Vec::new();
+    }
+    let mut end = text.len() - text.strip_prefix(BOM).unwrap_or(text).len();
+    lines(text)
+        .into_iter()
+        .filter(|l| {
+            end += l.len();
+            end > FILE_MAX
+        })
+        .collect()
+}
+
 /// The result reads with no structural error the text before had not.
 ///
 /// An error on a line the text before held, with the same bytes and in a
@@ -373,7 +391,10 @@ fn within<'a>(ls: &[&'a str], i: usize) -> Option<Vec<&'a str>> {
 /// too, though a heading vtium dropped, such as a second `[rules]`, kept
 /// the reader from reaching it. A rule moved out of such a section shows
 /// it. A heading line is never excused, so a heading the edit adds that
-/// makes an older one a second is caught.
+/// makes an older one a second is caught. The one exception is a line,
+/// heading or not, that the text before held past `FILE_MAX`: the reader
+/// never read it there, so the error it shows once an edit brings it
+/// within the bound was the text's own.
 fn no_new_structure(before: &str, after: &str, op: &Op<'_>) {
     let was = reading(before.as_bytes());
     let now = reading(after.as_bytes());
@@ -383,6 +404,7 @@ fn no_new_structure(before: &str, after: &str, op: &Op<'_>) {
     }
     let old = lines(before);
     let new = lines(after);
+    let cut = unread(before);
     let own = |line: Option<usize>| {
         let Some(i) = line.and_then(|n| n.checked_sub(1)) else {
             return false;
@@ -390,6 +412,9 @@ fn no_new_structure(before: &str, after: &str, op: &Op<'_>) {
         let Some(l) = new.get(i) else {
             return false;
         };
+        if cut.iter().any(|c| body(c) == body(l)) {
+            return true;
+        }
         !heading(l)
             && (0..old.len()).any(|j| {
                 body(old[j]) == body(l) && !heading(old[j]) && within(&old, j) == within(&new, i)

@@ -4,8 +4,9 @@
 //! puts it; a section is removed or renamed with what names it.
 
 use vtium_settings::{
-    Kind, Of, SectionEdit, add_rule, add_section, move_rule, parse_sections, placement,
-    remove_rule, remove_section, rename_section, rule_lines, set_key, set_rule,
+    FILE_MAX, Kind, Of, Problem, SectionEdit, Syntax, add_rule, add_section, move_rule,
+    parse_sections, placement, reading, remove_rule, remove_section, rename_section, rule_lines,
+    set_key, set_rule,
 };
 
 const FILE: &str = "\
@@ -477,6 +478,44 @@ fn a_removed_head_keeps_its_rules_and_the_comments_before_the_next_heading() {
         remove_section(TWO, Of::Head("nobody")),
         Err(SectionEdit::NoSection("nobody".to_owned()))
     );
+}
+
+// A last line with no newline that ends in a carriage return reads as
+// the line without it, so the newline a line below it needs completes that
+// carriage return, and the line still reads as it did.
+#[test]
+fn a_last_line_ending_in_a_carriage_return_gains_only_the_newline() {
+    let out =
+        add_rule("version = 1\r\nfont-size = 12\r", "display * -> desk", None).expect("the edit");
+    assert_eq!(
+        out,
+        "version = 1\r\nfont-size = 12\r\n[rules]\r\ndisplay * -> desk\r\n"
+    );
+}
+
+// vtium reads a text longer than FILE_MAX only up to the bound, so a line
+// past it shows its error only once an edit brings it within the bound.
+// The removal is still exact: the lines after the section stay byte for
+// byte. The `sections` fuzz target once took that error for the edit's.
+#[test]
+fn a_section_removed_from_a_text_past_the_bound_leaves_the_rest_as_it_was() {
+    let rest = "[guards]\nconsoles = 2\n[head\n";
+    let mut text = String::from("[head desk]\n");
+    while text.len() <= FILE_MAX {
+        text.push_str("look = big\n");
+    }
+    text.push_str(rest);
+    let unclosed = |t: &str| {
+        reading(t.as_bytes())
+            .errors
+            .errors
+            .iter()
+            .any(|e| e.problem == Problem::Syntax(Syntax::UnclosedHeading))
+    };
+    assert!(!unclosed(&text), "the bound hides the line from the reader");
+    let out = remove_section(&text, Of::Head("desk")).expect("the edit");
+    assert_eq!(out, rest);
+    assert!(unclosed(&out), "within the bound the line's error shows");
 }
 
 #[test]

@@ -419,10 +419,19 @@ pub fn edit_conf(text: &str, edits: &[Edit<'_>]) -> Result<String, ConfEdit> {
                 "" => newline,
                 end => end,
             });
+        // a line with no ending that ends in a carriage return reads
+        // without it, so it gains only the newline, and still reads as it
+        // did
         if let Some(l) = after.and_then(|at| file.get_mut(at))
             && l.ending.is_empty()
         {
-            l.ending = newline;
+            l.ending = match l.text.strip_suffix('\r') {
+                Some(text) => {
+                    l.text.truncate(text.len());
+                    "\r\n"
+                }
+                None => newline,
+            };
         }
         let at = after.map_or(0, |at| at.saturating_add(1));
         file.insert(
