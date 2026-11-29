@@ -100,13 +100,12 @@ pub use palette::{PALETTE_NAMES, Palette, Special};
 #[cfg(feature = "rows-beyond")]
 pub use screen::Reach;
 pub use screen::{Erase, Screen, WidthMethod};
-#[cfg(any(test, feature = "test-hooks"))]
-pub use scrollback::sb_memory_default;
 pub use scrollback::{
     MINSPEC_GRID, MINSPEC_PEAK, MINSPEC_REST, SB_MEMORY_DEFAULT, SB_MEMORY_DEFAULT_IMAGES,
     SB_MEMORY_DEFAULT_MINSPEC, SB_SIZE_DEFAULT, sb_memory, sb_memory_cap, sb_size, sb_size_cap,
-    screens_bytes_max,
 };
+#[cfg(any(test, feature = "test-hooks"))]
+pub use scrollback::{sb_memory_default, screens_bytes_max};
 pub use style::{Attrs, Color, Rgb, Script, Style, UnderlineStyle};
 pub use termcap::{Termcap, TermcapError};
 #[cfg(feature = "bidi")]

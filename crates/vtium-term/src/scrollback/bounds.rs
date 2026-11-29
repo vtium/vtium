@@ -54,11 +54,12 @@ pub const MINSPEC_REST: usize = 10_038 << 10;
 /// by `rows`, with their change ages: every row at
 /// [`Line::bytes_max`], each screen `rows` rows, inside the screen's own
 /// bounds.
+#[cfg(any(test, feature = "test-hooks"))]
 pub const fn screens_bytes_max(cols: usize, rows: usize) -> usize {
     screens_bytes_max_in(cols, rows, cfg!(feature = "images"))
 }
 
-/// [`screens_bytes_max`] in a build with images (`images` true) or
+/// `screens_bytes_max` in a build with images (`images` true) or
 /// without ([`Line::bytes_max_in`]).
 const fn screens_bytes_max_in(cols: usize, rows: usize, images: bool) -> usize {
     let rows = if rows == 0 {
