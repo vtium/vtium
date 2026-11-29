@@ -309,3 +309,30 @@ fn the_real_exemption_table_reads() {
     let rows = vtium_unused::check::read_exemptions(&text).unwrap();
     assert!(rows.iter().all(|r| !r.reason.is_empty()));
 }
+
+#[test]
+fn a_test_hook_behind_cfg_test_or_the_test_hooks_feature_is_no_finding() {
+    let found = findings(&tree("test-hooks", |files| {
+        edit(
+            files,
+            "crates/a/src/lib.rs",
+            "/// Only b's tests call it.\npub fn used_by_b_tests() {}",
+            "/// Only b's tests call it.\n#[cfg(any(test, feature = \"test-hooks\"))]\npub fn used_by_b_tests() {}",
+        );
+        edit(
+            files,
+            "crates/a/src/lib.rs",
+            "/// Nothing names it.\npub fn unused_fn() {}",
+            "/// Nothing names it.\n#[cfg(feature = \"test-hooks\")]\npub fn unused_fn() {}",
+        );
+    }));
+    assert!(
+        !found.contains(&"fn: used_by_b_tests".to_owned()),
+        "{found:?}"
+    );
+    assert!(!found.contains(&"fn: unused_fn".to_owned()), "{found:?}");
+    assert!(
+        found.contains(&"method: Thing::unused_method".to_owned()),
+        "{found:?}"
+    );
+}
