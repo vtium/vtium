@@ -25,7 +25,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 # The TrueType test font writer the shaping target shares with
 # the font helper's tests.
-vtium-testfont = { path = "../../../tools/testfont" }
+vtium-testfont = { path = "../../../tools/testfont", features = ["test-hooks"] }
 vtium-font-helper = { path = ".." }
 # The style the shaping target synthesises over the glyphs.
 vtium-font = { path = "../../vtium-font" }

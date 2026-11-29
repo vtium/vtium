@@ -150,6 +150,7 @@ pub fn png_of(w: u32, h: u32, depth: u8, color: u8, idat: &[u8]) -> Vec<u8> {
 /// byte, `len` bytes in all, written as one block of deflate's fixed codes:
 /// after the literals, each 258-byte copy of the byte before it takes 13
 /// bits, so 600 MB inflate from under 4 MB. `start` must not be empty.
+#[cfg(any(test, feature = "test-hooks"))]
 pub fn zlib_run(start: &[u8], len: usize) -> Vec<u8> {
     struct Bits {
         out: Vec<u8>,
@@ -441,6 +442,7 @@ impl Font {
     /// The font's bytes, with `version` as its name table's version string
     /// (name ID 5), such as `Version 2.304`, which a font set's `version=`
     /// is compared with.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn build_with_version(&self, version: &str) -> Vec<u8> {
         self.build_named(Some(version))
     }
@@ -728,6 +730,7 @@ impl Font {
 /// descent 200. `A` is a bar 400 units wide, `W` fills its advance, U+4E00
 /// advances a whole em, and U+1F600 is a color glyph of a red square under
 /// a half-transparent blue one, advancing 1200.
+#[cfg(any(test, feature = "test-hooks"))]
 pub fn test_mono() -> Font {
     Font {
         family: "Test Mono".to_owned(),
@@ -767,6 +770,7 @@ pub fn test_mono() -> Font {
 /// pixel square of an opaque red left half beside a clear right half,
 /// standing 30 pixels above the baseline, as Noto Color Emoji's 136 by
 /// 128 bitmaps at 109 stand.
+#[cfg(any(test, feature = "test-hooks"))]
 pub fn test_emoji() -> Font {
     let mut rgba = Vec::new();
     for _y in 0..36 {
@@ -808,6 +812,7 @@ pub fn test_emoji() -> Font {
 }
 
 /// The family emoji, man ZWJ woman ZWJ girl.
+#[cfg(any(test, feature = "test-hooks"))]
 pub const FAMILY: [char; 5] = [
     '\u{1f468}',
     '\u{200d}',
@@ -816,6 +821,7 @@ pub const FAMILY: [char; 5] = [
     '\u{1f467}',
 ];
 /// The flag of the United States.
+#[cfg(any(test, feature = "test-hooks"))]
 pub const FLAG: [char; 2] = ['\u{1f1fa}', '\u{1f1f8}'];
 
 /// `Test Mono` with shaping: the family emoji and the flag of the United
@@ -824,6 +830,7 @@ pub const FLAG: [char; 2] = ['\u{1f1fa}', '\u{1f1f8}'];
 /// (U+0627) with theirs, and lam-alef as a ligature of their joined forms
 /// under `rlig`; and `e` with U+00E9, which `e` U+0301 composes to. Each
 /// form is a bar of its own extent, so each draws apart.
+#[cfg(any(test, feature = "test-hooks"))]
 pub fn test_shaping() -> Font {
     let mut f = test_mono();
     f.family = "Test Shaping".to_owned();
@@ -900,4 +907,31 @@ pub fn test_shaping() -> Font {
         ),
     ];
     f
+}
+
+/// The zlib stream that [`zlib_run`] writes inflates to the bytes it names,
+/// with a checksum zlib accepts.
+#[cfg(test)]
+mod tests {
+    use super::zlib_run;
+
+    fn inflated(start: &[u8], len: usize) -> Vec<u8> {
+        miniz_oxide::inflate::decompress_to_vec_zlib(&zlib_run(start, len)).expect("a valid stream")
+    }
+
+    #[test]
+    fn a_run_inflates_to_its_start_and_copies_of_its_last_byte() {
+        for len in [1, 5, 6, 258, 263, 264, 1000, 70_000] {
+            let start = [0, 255, 0, 0, 255];
+            let mut want = start[..start.len().min(len)].to_vec();
+            want.resize(len, 255);
+            assert_eq!(inflated(&start, len), want, "{len} bytes");
+        }
+    }
+
+    #[test]
+    fn a_long_run_is_small() {
+        let stream = zlib_run(&[0], 600 << 20);
+        assert!(stream.len() < 4 << 20, "{} bytes", stream.len());
+    }
 }
