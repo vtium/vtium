@@ -2,7 +2,7 @@
 //! host takes with `Terminal::take_font_request`, or asks which set is in
 //! use. Both are ignored until the host turns font operations on.
 
-use vtium_term::Terminal;
+use vtium_term::{FontRequest, FontTrial, Terminal};
 
 /// A terminal whose host takes OSC 50 and draws `unifont`.
 fn on() -> Terminal {
@@ -29,6 +29,67 @@ fn a_set_asked_for_waits_for_the_host() {
     feed(&mut t, b"\x1b]50;Lat2-Terminus16\x07\x1b]50;unscii-8\x07");
     assert_eq!(t.take_font_request().as_deref(), Some("unscii-8"));
     assert_eq!(t.take_replies(), b"", "a set asked for gets no reply");
+}
+
+// vtium-config's Try live names its font set in three forms of its own:
+// `trial:SIZE:NAME` starts a trial, `keep:NAME` keeps it and `back:NAME`
+// puts the font back. A plain request carries no trial, and a form whose
+// size or name a request cannot take is ignored as any other Pt is.
+//
+// References:
+// - ADR-1201 D4, its note of 2026-11-28: the forms of the live trial's request.
+#[test]
+fn try_live_s_forms_carry_the_trial_with_the_font() {
+    let mut t = on();
+    let asked = |t: &mut Terminal, bytes: &[u8]| {
+        feed(t, bytes);
+        t.take_font_switch()
+    };
+    let request = |name: &str, trial| {
+        Some(FontRequest {
+            name: name.to_owned(),
+            trial,
+        })
+    };
+    let start = |points| Some(FontTrial::Start { points });
+    assert_eq!(
+        asked(&mut t, b"\x1b]50;trial:11:cullet-mono\x1b\\"),
+        request("cullet-mono", start(Some(11)))
+    );
+    assert_eq!(
+        asked(&mut t, b"\x1b]50;trial::JetBrains Mono\x1b\\"),
+        request("JetBrains Mono", start(None))
+    );
+    assert_eq!(
+        asked(&mut t, b"\x1b]50;trial:0:/usr/share/fonts/a.ttf\x07"),
+        request("/usr/share/fonts/a.ttf", start(Some(0)))
+    );
+    assert_eq!(
+        asked(&mut t, b"\x1b]50;keep:cullet-mono\x1b\\"),
+        request("cullet-mono", Some(FontTrial::Keep))
+    );
+    assert_eq!(
+        asked(&mut t, b"\x1b]50;back:cullet-mono\x1b\\"),
+        request("cullet-mono", Some(FontTrial::Back))
+    );
+    assert_eq!(
+        asked(&mut t, b"\x1b]50;cullet-mono\x1b\\"),
+        request("cullet-mono", None)
+    );
+    // the plain take gives the name alone
+    feed(&mut t, b"\x1b]50;trial:9:unifont\x1b\\");
+    assert_eq!(t.take_font_request().as_deref(), Some("unifont"));
+    for ignored in [
+        &b"\x1b]50;trial:11\x1b\\"[..],
+        b"\x1b]50;trial:12345:unifont\x1b\\",
+        b"\x1b]50;trial:1x:unifont\x1b\\",
+        b"\x1b]50;trial:11:\x1b\\",
+        b"\x1b]50;keep:\x1b\\",
+        b"\x1b]50;back:a;b\x1b\\",
+    ] {
+        assert_eq!(asked(&mut t, ignored), None, "{ignored:?}");
+    }
+    assert_eq!(t.take_replies(), b"", "a request gets no reply");
 }
 
 #[test]

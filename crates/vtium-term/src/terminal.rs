@@ -56,6 +56,7 @@ use crate::termcap::Termcap;
 pub use blank::{BlankRequest, BlankTimeout};
 pub use clipboard::clipboard_len;
 pub use display::DisplayRequest;
+pub use font::{FontRequest, FontTrial};
 pub use input::{Key, KeyEvent, Mods, MouseButton, MouseEvent};
 pub use modes::MouseTracking;
 pub use pointer::{POINTER_QUERY_NAMES_MAX, POINTER_STACK_MAX, PointerShape};
@@ -271,8 +272,9 @@ struct State {
     blank: BlankRequest,
     /// The selection OSC 52 set last, until the host takes it.
     clipboard: Option<clipboard::Selection>,
-    /// The set OSC 50 asked for last, until the host takes it.
-    font_request: Option<String>,
+    /// The set OSC 50 asked for last, with the live trial it starts or
+    /// ends, until the host takes it.
+    font_request: Option<FontRequest>,
     /// The text area XTWINOPS 8 asked for last, until the host takes it.
     grid_request: Option<GridRequest>,
     /// setBackground or setForeground, until the host takes it.
@@ -530,6 +532,15 @@ impl Terminal {
     /// switches to it when it is built, and names the set in use with
     /// [`set_font_name`](Self::set_font_name).
     pub fn take_font_request(&mut self) -> Option<String> {
+        self.state.font_request.take().map(|r| r.name)
+    }
+
+    /// The set a program asked for with OSC 50 since the last call, as
+    /// [`take_font_request`](Self::take_font_request) gives it, with the
+    /// live trial the request starts or ends: vtium-config's Try live
+    /// names its font set in one of three forms of its own
+    /// (`terminal/font.rs`).
+    pub fn take_font_switch(&mut self) -> Option<FontRequest> {
         self.state.font_request.take()
     }
 
