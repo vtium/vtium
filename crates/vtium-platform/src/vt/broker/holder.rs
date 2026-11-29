@@ -15,7 +15,8 @@
 //!   [`Order::Release`] and waits for [`Request::Released`] until
 //!   [`RELEASE_BOUND`] has passed. Then, answered or not, it drops master
 //!   on each card, revokes each input device, and lets the VT go. A hung
-//!   drawer cannot keep the VT.
+//!   drawer cannot keep the VT, and [`Holder::stops_drawer`] tells the
+//!   broker to stop a drawer that did not answer in time.
 //! - **An acquire.** The broker sets master on each card again, opens each
 //!   input device anew, since a revoked descriptor never works again, and
 //!   sends one [`Order::Device`] for each with the drawer's id, then
@@ -121,6 +122,8 @@ pub struct Holder<C: Console = Tty, N: Nodes = Kernel> {
     releasing: Option<Instant>,
     bound: Duration,
     hung_up: bool,
+    /// A release reached its bound with no answer from the drawer.
+    missed: bool,
 }
 
 impl<C: Console, N: Nodes> std::fmt::Debug for Holder<C, N> {
@@ -179,6 +182,7 @@ impl<C: Console, N: Nodes> Holder<C, N> {
             releasing: None,
             bound: RELEASE_BOUND,
             hung_up: false,
+            missed: false,
         }
     }
 
@@ -492,6 +496,11 @@ impl<C: Console, N: Nodes> Holder<C, N> {
                 "vtium's drawing process did not let the VT go within {} ms, so vtium takes its devices away",
                 self.bound.as_millis()
             );
+            log::warn!(
+                target: "broker",
+                "vtium stops its drawing process, which did not let the VT go in time"
+            );
+            self.missed = true;
             self.let_go(&mut out, now);
         }
         out
@@ -512,6 +521,14 @@ impl<C: Console, N: Nodes> Holder<C, N> {
     /// Whether the VT hung up, so the drawer must stop.
     pub fn hung_up(&self) -> bool {
         self.hung_up
+    }
+
+    /// Whether the drawer must stop: the VT hung up, or a release reached
+    /// [`RELEASE_BOUND`] before the drawer answered, so the drawer is hung
+    /// or its displays are. A hung drawer would leave the VT with the
+    /// keyboard off at the next switch back, with nobody reading it.
+    pub fn stops_drawer(&self) -> bool {
+        self.hung_up || self.missed
     }
 
     /// After the drawer's end: text mode, `VT_AUTO` and the keyboard mode

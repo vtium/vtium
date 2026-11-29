@@ -3888,6 +3888,67 @@ fn a_release_asked_during_the_last_scan_is_acknowledged_in_that_turn() {
     assert_eq!(released.get(), 1, "the VT went in the same turn");
 }
 
+// A display that never reports asleep, as when a render thread hangs in
+// a draw, keeps the VT no longer than the release's bound: vtium lets the
+// VT go at the bound, and the loop wakes for it with no event (ADR-1500
+// D7, the note of 2026-11-29).
+// covers: platform.vt-switch
+#[test]
+fn a_release_that_does_not_finish_lets_the_vt_go_at_the_bound() {
+    let (mut app, asked, released, _, card1) = asking_seat();
+    app.videos
+        .get_mut(&card1)
+        .and_then(|v| v.as_any().downcast_mut::<Still>())
+        .unwrap()
+        .like_a_device = false;
+    let start = Instant::now();
+    asked.set(true);
+    app.queued_devices = vec![hotplug(&card1)];
+    app.turn(start);
+    assert!(app.releasing.is_some(), "the release waits for card1");
+    assert_eq!(released.get(), 0, "card1 has not slept");
+    let wake = app.next_wake(start).unwrap();
+    assert!(
+        wake <= RELEASE_BOUND,
+        "the loop wakes for the bound: {wake:?}"
+    );
+    app.turn(start + RELEASE_BOUND - Duration::from_millis(1));
+    assert_eq!(released.get(), 0, "not before the bound");
+    app.turn(start + RELEASE_BOUND);
+    assert_eq!(released.get(), 1, "the VT goes at the bound");
+    assert!(app.releasing.is_none());
+    app.turn(start + RELEASE_BOUND + Duration::from_secs(1));
+    assert_eq!(released.get(), 1, "once");
+}
+
+// The loop tells its watchdog at its first turn that it turns, then once
+// each half interval, and waits no longer than the next word is due
+// (ADR-1500 D7, the note of 2026-11-29).
+#[test]
+fn the_loop_tells_its_watchdog_it_turns_at_half_the_interval() {
+    let (mut app, _, _, _, _) = asking_seat();
+    let start = Instant::now();
+    let words = Rc::new(std::cell::Cell::new(0_u32));
+    let counted = Rc::clone(&words);
+    app.set_watchdog(crate::survive::notify::Watchdog::new(
+        Duration::from_secs(30),
+        start,
+        Box::new(move || {
+            counted.set(counted.get() + 1);
+            Ok(())
+        }),
+    ));
+    app.turn(start);
+    assert_eq!(words.get(), 1, "the first turn");
+    let half = Duration::from_secs(15);
+    let wake = app.next_wake(start).unwrap();
+    assert!(wake <= half, "the loop wakes for the next word: {wake:?}");
+    app.turn(start + half - Duration::from_millis(1));
+    assert_eq!(words.get(), 1, "not before half the interval");
+    app.turn(start + half);
+    assert_eq!(words.get(), 2);
+}
+
 // A card scans once for all the hotplugs udev reported for it in one
 // turn (ADR-1401 D2, "A VT release while display work runs").
 #[test]

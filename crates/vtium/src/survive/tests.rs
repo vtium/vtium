@@ -62,7 +62,9 @@ struct Entry {
 /// descriptor that reports a hangup or an error unless it came with
 /// `FDPOLL=0`. At a restart it passes copies of what it holds, in the
 /// order stored, with `LISTEN_PID`, `LISTEN_FDS` and `LISTEN_FDNAMES`. It
-/// counts each `READY=1`, which a `Type=notify` unit's start waits for.
+/// counts each `READY=1`, which a `Type=notify` unit's start waits for,
+/// and each `WATCHDOG=1`, which resets the watchdog of a unit with
+/// `WatchdogSec=`.
 struct Systemd {
     socket: OwnedFd,
     path: PathBuf,
@@ -70,6 +72,7 @@ struct Systemd {
     main_pid: u32,
     store: Vec<Entry>,
     ready: usize,
+    alive: usize,
 }
 
 impl Systemd {
@@ -91,7 +94,18 @@ impl Systemd {
             main_pid: std::process::id(),
             store: Vec::new(),
             ready: 0,
+            alive: 0,
         }
+    }
+
+    /// The environment systemd gives the service of a unit with
+    /// `WatchdogSec=`, of `usec` microseconds: the interval and the main
+    /// process it watches, beside the socket.
+    fn watched_env(&self, usec: u64) -> Vec<(OsString, OsString)> {
+        let mut env = self.env();
+        env.push(("WATCHDOG_USEC".into(), usec.to_string().into()));
+        env.push(("WATCHDOG_PID".into(), self.main_pid.to_string().into()));
+        env
     }
 
     /// The environment systemd gives the service.
@@ -143,6 +157,9 @@ impl Systemd {
         };
         if field("READY") == Some("1") {
             self.ready = self.ready.saturating_add(1);
+        }
+        if field("WATCHDOG") == Some("1") {
+            self.alive = self.alive.saturating_add(1);
         }
         let name = field("FDNAME").filter(|n| storable(n));
         if field("FDSTOREREMOVE") == Some("1")
@@ -243,6 +260,8 @@ fn no_session_inherits_systemds_word_to_vtium() {
         "INVOCATION_ID",
         "JOURNAL_STREAM",
         "SYSTEMD_EXEC_PID",
+        "WATCHDOG_USEC",
+        "WATCHDOG_PID",
         "MEMORY_PRESSURE_WATCH",
         "MEMORY_PRESSURE_WRITE",
         "HOME",
@@ -729,4 +748,64 @@ fn without_systemds_socket_vtium_sends_no_ready() {
     assert!(notify::ready(&env).unwrap());
     systemd.pump();
     assert_eq!(systemd.ready, 1);
+}
+
+/// The host's clock, which the watchdog's tests start from; each test then
+/// moves time on by hand.
+#[expect(clippy::disallowed_methods, reason = "a test's clock is the host's")]
+fn clock() -> std::time::Instant {
+    std::time::Instant::now()
+}
+
+#[test]
+fn the_watchdog_hears_from_vtium_at_half_its_interval() {
+    // A unit with WatchdogSec=2s: vtium says it runs at its first turn,
+    // and then once a second, half the interval.
+    let dir = Scratch::new("survive-watchdog");
+    let mut systemd = Systemd::new(&dir, 0);
+    let env = systemd.watched_env(2_000_000);
+    let start = clock();
+    let mut watchdog = notify::Watchdog::systemd(&env, std::process::id(), start).unwrap();
+    assert_eq!(watchdog.due(), start);
+    watchdog.turn(start);
+    systemd.pump();
+    assert_eq!(systemd.alive, 1, "the first turn says it");
+    let second = start + std::time::Duration::from_secs(1);
+    assert_eq!(watchdog.due(), second, "half the interval later");
+    watchdog.turn(second - std::time::Duration::from_millis(1));
+    systemd.pump();
+    assert_eq!(systemd.alive, 1, "not before half the interval");
+    watchdog.turn(second);
+    systemd.pump();
+    assert_eq!(systemd.alive, 2);
+    assert_eq!(systemd.ready, 0, "the watchdog's word is not READY=1");
+}
+
+#[test]
+fn without_the_watchdogs_variables_vtium_sends_no_word() {
+    let dir = Scratch::new("survive-no-watchdog");
+    let systemd = Systemd::new(&dir, 0);
+    let now = clock();
+    let pid = std::process::id();
+    let none = |env: &[(OsString, OsString)]| notify::Watchdog::systemd(env, pid, now).is_none();
+    // A host without systemd, a run by hand, and a unit with no
+    // WatchdogSec= give no WATCHDOG_USEC.
+    assert!(none(&[]));
+    assert!(none(&systemd.env()), "no WATCHDOG_USEC");
+    let watched = systemd.watched_env(2_000_000);
+    let without = |name: &str| -> Vec<(OsString, OsString)> {
+        watched.iter().filter(|(k, _)| k != name).cloned().collect()
+    };
+    assert!(none(&without("NOTIFY_SOCKET")), "nowhere to send it");
+    assert!(none(&without("WATCHDOG_USEC")));
+    assert!(!none(&without("WATCHDOG_PID")), "WATCHDOG_PID is optional");
+    let mut other = without("WATCHDOG_PID");
+    other.push((
+        "WATCHDOG_PID".into(),
+        pid.wrapping_add(1).to_string().into(),
+    ));
+    assert!(none(&other), "the watchdog watches another process");
+    let mut zero = without("WATCHDOG_USEC");
+    zero.push(("WATCHDOG_USEC".into(), "0".into()));
+    assert!(none(&zero), "an interval of zero");
 }
