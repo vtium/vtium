@@ -28,7 +28,7 @@ vtium-config treats the configuration as one document, the way an editor treats 
 
 - Each change you make writes your draft at once, in `~/.config/vtium/drafts/`. The top row counts the changes not saved, as in `● 2 not saved`, and the problems the check finds.
 - Ctrl+Z undoes the last change and Ctrl+Y redoes it. Both keep working after a save.
-- Ctrl+S opens Save's review, titled `Save to /etc/vtium/vtium.conf`. It shows the lines of vtium.conf that change, the fonts that the save activates or deactivates, and the problems the check reports. Ctrl+S again saves, and Esc cancels.
+- Ctrl+S opens Save's review, titled `Save to /etc/vtium/vtium.conf`. It shows the lines of vtium.conf that change, what the save activates or deactivates, and the problems the check reports. Each kind of resource it activates has its own heading, such as `Fonts it activates or deactivates` or `Pointer themes it activates or deactivates`. Ctrl+S again saves, and Esc cancels.
 - To save, vtium-config runs sudo once, so sudo asks for your password on the terminal. It then asks whether to start or restart vtium on the VTs your terminals use. Most changes apply when vtium next starts on a VT, and a restart keeps the sessions running.
 - `q` quits. The draft keeps every change, and vtium-config opens it again next time.
 - Alt+P lists the problems. Each one offers `[f] Fix`, which takes you to the place and, where it can, makes the change as one change that Ctrl+Z takes back. A fix never saves.

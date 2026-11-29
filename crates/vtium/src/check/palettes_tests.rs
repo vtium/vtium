@@ -5,6 +5,7 @@ use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use super::palettes::folders;
 use super::resources::palette_findings;
 use super::tests::{heads_fixture, nowhere, outcome_on, palette_gate};
 use super::*;
@@ -219,4 +220,108 @@ fn the_color_scheme_options_belong_to_check_config_and_name_a_scheme_file() {
     }
     let l = load(&[SUBCOMMAND, WITHOUT_PALETTE]);
     assert_eq!(reported(&l), ["--without-palette needs a value, ignored"]);
+}
+
+// ADR-1205 D10 and ADR-1403 D8: under --configdir, check-config reads the
+// color schemes from the configuration directory's own palettes folder,
+// then the package's, and the active resources from its batch.conf, as
+// vtium-config installs into and scans them; the administrator's folder
+// is read only for /etc/vtium
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn under_a_configdir_the_color_schemes_are_the_configuration_directory_s() {
+    let name = "vtium-check-configdir-scheme";
+    let text = format!(
+        "version = 1\n[look big]\npalette = {name}\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n"
+    );
+    let (dir, file, _) = heads_fixture("configdir-palettes", &text, 0o644);
+    let palettes = folder(&dir, "palettes");
+    let mine = scheme(&palettes, name, "background = #202020\n");
+    let batch = dir.join("batch.conf");
+    std::fs::write(&batch, format!("{}\n", mine.display())).unwrap();
+    std::fs::set_permissions(&batch, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let host = Host {
+        conf_file: file.with_file_name("installed.conf"),
+        udev_control: file.clone(),
+        roots: nowhere(),
+        frits: dir.join("frits"),
+        frit_trust: font::trust().below(&dir),
+        systemd_root: dir.join("root"),
+        console_fonts: Vec::new(),
+        batch,
+    };
+    let scheme_lines = |out: &Outcome| -> Vec<String> {
+        out.stderr
+            .iter()
+            .filter(|l| l.contains("color scheme"))
+            .cloned()
+            .collect()
+    };
+    let f = file.display().to_string();
+    let configdir = format!("--configdir={}", dir.display());
+    // the gate's trust rule checks every folder up to /, so a scratch
+    // folder under /tmp fails it; the line that names the file shows that
+    // the check read the configuration directory's folder
+    let out = outcome_on(&["--no-devices", &configdir, f.as_str()], &host);
+    let read = format!("{}: ", mine.display());
+    assert!(
+        out.stderr.iter().any(|l| l.starts_with(&read)),
+        "{:#?}",
+        out.stderr
+    );
+    assert!(
+        !scheme_lines(&out)
+            .iter()
+            .any(|l| l.contains("does not exist")),
+        "{:#?}",
+        out.stderr
+    );
+    let out = outcome_on(&["--no-devices", f.as_str()], &host);
+    assert_eq!(
+        scheme_lines(&out),
+        [format!(
+            "{f}:3: The color scheme {name} does not exist. No built-in color scheme has that name, and there is no file {name}.palette in {} or {}. So the heads that use look big draw the color scheme that vtium.conf's top level names instead, or legacy when that one fails too.",
+            vtium_settings::palette::PALETTES,
+            vtium_settings::palette::PACKAGE_PALETTES
+        )],
+        "without --configdir, the administrator's folder is read"
+    );
+}
+
+// ADR-1205 D4: under --configdir, the batch file check-config reads is
+// batch.conf in that directory, the one vtium-config installs to there;
+// /etc/vtium, named or not, reads the system's
+#[test]
+fn under_a_configdir_the_batch_file_is_the_configuration_directory_s() {
+    let host = |words: &[&str]| {
+        let args: Vec<OsString> = [SUBCOMMAND]
+            .iter()
+            .chain(words)
+            .map(OsString::from)
+            .collect();
+        Host::system(&config::load(&args, &mut |_: &Path| Ok(None)).config)
+    };
+    let system = PathBuf::from(vtium_settings::batch::BATCH_FILE);
+    assert_eq!(host(&[]).batch, system);
+    assert_eq!(host(&["--configdir=/etc/vtium"]).batch, system);
+    assert_eq!(host(&["--configdir=/etc/vtium/"]).batch, system);
+    assert_eq!(
+        host(&["--configdir", "/srv/test/etc"]).batch,
+        Path::new("/srv/test/etc/batch.conf")
+    );
+    assert_eq!(
+        folders(&config::load(&[OsString::from(SUBCOMMAND)], &mut |_: &Path| Ok(None)).config),
+        vtium_settings::palette::FOLDERS.map(PathBuf::from)
+    );
+    let args: Vec<OsString> = [SUBCOMMAND, "--configdir=/srv/test/etc"]
+        .iter()
+        .map(OsString::from)
+        .collect();
+    assert_eq!(
+        folders(&config::load(&args, &mut |_: &Path| Ok(None)).config),
+        [
+            PathBuf::from("/srv/test/etc/palettes"),
+            PathBuf::from(vtium_settings::palette::PACKAGE_PALETTES)
+        ]
+    );
 }

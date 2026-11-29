@@ -110,8 +110,9 @@ pub struct Host {
     /// [`CONSOLE_FONT_FOLDERS`], or scratch folders in a test.
     pub console_fonts: Vec<PathBuf>,
     /// The batch file, the list of active fonts, color schemes, effects and
-    /// pointer themes:
-    /// [`vtium_settings::batch::BATCH_FILE`], or a scratch file in a test.
+    /// pointer themes: [`vtium_settings::batch::BATCH_FILE`], `batch.conf`
+    /// in the configuration directory that `--configdir` names where it is
+    /// not `/etc/vtium`, or a scratch file in a test.
     pub batch: PathBuf,
 }
 
@@ -127,9 +128,30 @@ impl Host {
             frit_trust: font::trust(),
             systemd_root: PathBuf::from("/"),
             console_fonts: CONSOLE_FONT_FOLDERS.iter().map(PathBuf::from).collect(),
-            batch: PathBuf::from(vtium_settings::batch::BATCH_FILE),
+            batch: other_configdir(config).map_or_else(
+                || PathBuf::from(vtium_settings::batch::BATCH_FILE),
+                |dir| dir.join("batch.conf"),
+            ),
         }
     }
+}
+
+/// The configuration directory that `--configdir` names in `config`, where
+/// it is not `/etc/vtium`, the one the system's files sit in. vtium-config
+/// installs the color schemes and the list of active resources into such a
+/// directory, as `palettes/` and `batch.conf`, so check-config reads them
+/// there too.
+///
+/// References:
+/// - ADR-1403 D8, "A draft's font set changes": under `--configdir`, the color schemes found are the installed ones, in the directory's `palettes` folder.
+/// - ADR-1205 D4: the batch file an install to another directory writes is that directory's `batch.conf`.
+fn other_configdir(config: &Config) -> Option<PathBuf> {
+    let dir = Path::new(config.text(&keys::CONFIGDIR)?);
+    let system = match keys::CONFIGDIR.default {
+        vtium_settings::keys::Default::Text(system) => Path::new(system),
+        _ => Path::new("/etc/vtium"),
+    };
+    (dir != system).then(|| dir.to_path_buf())
 }
 
 /// What vtium.conf's sections are checked against of the machine.
@@ -349,7 +371,8 @@ fn outcome_with(
         .filter(|(_, origin)| !(heads.refused && matches!(origin, Origin::File { .. })))
         .map(|(value, origin)| (value, origin.to_string()));
     let pointers = pointer_findings(top_pointer, path, &heads.pointers, &gate);
-    let folders = vtium_settings::palette::FOLDERS.map(Path::new);
+    let folders = palettes::folders(&loaded.config);
+    let folders: Vec<&Path> = folders.iter().map(PathBuf::as_path).collect();
     let (schemes, scheme_notes) = palette_findings(
         top_palette,
         path,
