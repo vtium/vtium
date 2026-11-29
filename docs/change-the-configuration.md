@@ -31,7 +31,7 @@ vtium-config treats the configuration as one document, the way an editor treats 
 - Ctrl+S opens Save's review, titled `Save to /etc/vtium/vtium.conf`. It shows the lines of vtium.conf that change, what the save activates or deactivates, and the problems the check reports. Each kind of resource it activates has its own heading, such as `Fonts it activates or deactivates` or `Pointer themes it activates or deactivates`. Ctrl+S again saves, and Esc cancels.
 - When `vtium check-config` refuses the file, the review says what you can do. You can fix the problems, or stop and come back later, because the draft already keeps every change. You can also save anyway: Ctrl+S then asks first. If vtium cannot use the file when it starts, it may fall back to its defaults, and History keeps the file the save replaced.
 - To save, vtium-config runs sudo once, so sudo asks for your password on the terminal. It then asks whether to start or restart vtium on the VTs your terminals use. Most changes apply when vtium next starts on a VT, and a restart keeps the sessions running.
-- `q` quits. The draft keeps every change, and vtium-config opens it again next time.
+- `q` quits. With changes that are not saved, it asks first: `[s]` saves them, then quits, `[q]` quits and the draft keeps them, and Esc stays. The draft keeps every change, and vtium-config opens it again next time.
 - Alt+P lists the problems. Each one offers `[f] Fix`, which takes you to the place and, where it can, makes the change as one change that Ctrl+Z takes back. A fix never saves.
 
 ![The configuration as a document: the installed files, the draft, changes, Undo and Redo, Save's review and its install, a file changed on disk, History, Revert, and quitting](figures/config-document.svg)
@@ -216,23 +216,23 @@ By hand, `vtium check-config` lists the same problems, each with its file and li
 
 ![Fix a problem: the Problems screen, [f] Fix playing on the open document, Undo taking it back, and Save making it real](figures/scenario-fix.svg)
 
-## Try a look live
+## Use a look on the console
 
-On a vtium console, vtium-config can show a look or a font set on the console itself for 10 seconds, before you save anything:
+On a vtium console, vtium-config can apply a look to the console at once, and save it only if you keep it:
 
-1. Press Alt+L for the Looks tab. Type `?`, type `cullet`, press Enter, then Esc. The search leaves `cullet-mono` highlighted.
-2. Press `t` for Try live. A sheet says `Trying cullet-mono on this console: 10 s left.`
-3. Press `k` to keep the font set until you quit vtium-config. Any other key, or the end of the 10 seconds, puts the old font back.
+1. Press Alt+L for the Looks tab, and highlight a look, such as `my-look`.
+2. Press `u` for Use. The console draws the look's font set at the look's size, and the message row asks `Keep this look? [Enter] Keep  [Esc] Go back  (10 s)`.
+3. Press Esc, or wait for the end of the 10 seconds, and the console goes back. Nothing is written: your draft and vtium.conf stay as they were.
+4. Press `u` again, and this time press Enter. The look becomes the look of the console's terminal, as one change, and Save's review opens at once.
+5. Press Ctrl+S to save. The look is now saved and in use.
 
-![The Try live sheet over the Fonts tab: the font tried, the seconds left, and [k] Keep](figures/howto-try-live.png)
+![Use's question on the message row over the Looks tab: Keep this look, Enter to keep it, Esc to go back, and the seconds left](figures/howto-use-look.png)
 
-Try live changes no file. After `k`, vtium-config says `The console keeps cullet-mono until you quit. To keep it after, choose it and save.` The Cullet Mono section shows how.
+Save writes your whole draft, so its review lists your other unsaved changes too. If you leave Save's review, or the save fails, the console goes back and the change stays in your draft. The look's color scheme and vtlook take effect when vtium starts again with the saved look, which Save offers to do.
 
-vtium-config says why Try live is off where it cannot run. In a terminal that is not a vtium console, such as one on your desktop, it says `Try live is off: this terminal is not a vtium console. [F1] says more.` When the configuration turns `allow-font-ops` off, it says `Try live is off: allow-font-ops is off. Settings › Running vtium turns it on.`
+vtium-config says why Use is off where it cannot run. In a terminal that is not a vtium console, such as one on your desktop, it says `Use is off: this terminal is not a vtium console. [F1] says more.` When the configuration turns `allow-font-ops` off, it says `Use is off: allow-font-ops is off. Settings › Running vtium turns it on.`
 
-On the command line, `vtium config use-frit cullet-mono` switches the console you run it in to a font set until you log out.
-
-![Try a look live: t on a look on a vtium console, the console's font for 10 seconds, and why Try live is refused elsewhere](figures/scenario-try-live.svg)
+The Fonts and Effects tabs preview fonts and effects, and send nothing to the console. On the command line, `vtium config use-frit cullet-mono` switches the console you run it in to a font set until you log out.
 
 ## A hand edit while a draft is open
 
