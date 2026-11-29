@@ -119,6 +119,9 @@ libc = "=0.2.191"
 xkbcommon = { version = "=0.9.0", default-features = false }
 
 [dev-dependencies]
+# How many chunks a font set holds in memory, which the deferred store's
+# tests read.
+vtium-font = { workspace = true, features = ["test-hooks"] }
 # The image store's count of its images, which the image tests read.
 vtium-image = { workspace = true, features = ["test-hooks"] }
 # The App hooks that the tests under tests/ drive the console through.
