@@ -114,11 +114,12 @@ pub(crate) const fn sb_memory_left(screens: usize) -> usize {
 /// raises `sb-memory` (ADR-1001, "Memory"). The fence, [`sb_memory`],
 /// applies on top. A screen follows its grid through
 /// [`Screen::set_scrollback_memory_from_grid`](crate::Screen::set_scrollback_memory_from_grid).
+#[cfg(any(test, feature = "test-hooks"))]
 pub const fn sb_memory_default(cols: usize, rows: usize) -> usize {
     sb_memory_held(screens_bytes_max(cols, rows))
 }
 
-/// [`sb_memory_default`] for a console whose screens hold at most
+/// `sb_memory_default` for a console whose screens hold at most
 /// `screens` bytes: what the peak leaves after them, and never less than
 /// [`SB_MEMORY_DEFAULT`].
 pub(crate) const fn sb_memory_held(screens: usize) -> usize {

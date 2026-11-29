@@ -24,6 +24,7 @@ impl Line {
     /// placeholder cluster, which the budget does not count. A trimmed line
     /// keeps what its cells name, which may pass the budget of its fewer
     /// cells.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn cluster_bytes(&self) -> usize {
         let Some(t) = self.tables.as_ref() else {
             return 0;

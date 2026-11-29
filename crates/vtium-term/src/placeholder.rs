@@ -614,9 +614,9 @@ mod tests {
     fn every_diacritic_is_an_above_mark_in_the_pinned_ucd() {
         let text = include_str!("unicode/above_marks.txt");
         assert!(
-            text.contains(&format!("Unicode {}.", crate::UNICODE_VERSION)),
+            text.contains(&format!("Unicode {}.", crate::unicode::UNICODE_VERSION)),
             "above_marks.txt is not from Unicode {}",
-            crate::UNICODE_VERSION
+            crate::unicode::UNICODE_VERSION
         );
         let marks: Vec<char> = text
             .lines()

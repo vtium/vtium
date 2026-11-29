@@ -47,7 +47,9 @@
 //! Joining_Type, as runs of codepoints with equal values, and the
 //! mirroring, bracket and box-drawing pairs.
 
-/// The Unicode Character Database version of the tables.
+/// The Unicode Character Database version of the tables, which only
+/// the tests read.
+#[cfg(test)]
 pub(super) const VERSION: &str = "18.0.0";
 
 /// A run word's first codepoint sits above this many bits.

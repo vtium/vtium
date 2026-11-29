@@ -95,6 +95,7 @@ impl LinkStore {
     }
 
     /// The entries' charges.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn charged(&self) -> usize {
         self.charged
     }
@@ -211,6 +212,7 @@ impl LinkStore {
     }
 
     /// The bytes the store holds on the heap, by capacity.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn heap_bytes(&self) -> usize {
         let text = self.entries.iter().map(|e| e.text.len()).sum::<usize>();
         [

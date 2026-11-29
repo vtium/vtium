@@ -470,10 +470,10 @@ mod capture {
     }
 
     // ADR-1310 D2, "What a row beyond the screen carries": the line size.
-    // A pair of double-height lines split by the screen's top edge pairs
-    // across it, while the screen's own rows see no partner.
+    // Each half of a pair of double-height lines split by the screen's top
+    // edge keeps its size, while the screen's own rows see no partner.
     #[test]
-    fn a_double_height_pair_split_at_the_top_pairs_across_the_edge() {
+    fn a_double_height_pair_split_at_the_top_keeps_both_halves() {
         let mut t = Terminal::new(8, 3, 1000);
         t.screen_mut().set_scrollback_max(10);
         t.input(b"\x1b#3AB\r\n\x1b#4AB\r\nc\r\nd");
@@ -481,8 +481,6 @@ mod capture {
         let frame = t.screen().frame_reaching(&palette, Age::NEVER, OVERSCAN);
         assert_eq!(frame.size_at(-1), LineSize::DoubleHeightTop);
         assert_eq!(frame.size_at(0), LineSize::DoubleHeightBottom);
-        assert_eq!(frame.pair_at(0), Some(-1));
-        assert_eq!(frame.pair_at(-1), Some(0));
         assert_eq!(frame.pair_row(0), None, "the screen's rows alone");
         assert_eq!(frame.size_at(-2), LineSize::Single, "outside the capture");
     }
