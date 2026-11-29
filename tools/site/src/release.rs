@@ -9,9 +9,9 @@
 //! a link that is already a full address, a link inside code, and all the
 //! text around the links.
 //!
-//! [`release_index_faults`] checks the index of the releases: every page
-//! under `docs/releases/` has a row there, every row names a page, and the
-//! rows run newest first.
+//! A test checks the index of the releases through
+//! `release_index_faults`: every page under `docs/releases/` has a row
+//! there, every row names a page, and the rows run newest first.
 //!
 //! References:
 //! - ADR-1508 D2: a page for each release, and an index newest first.
@@ -19,6 +19,7 @@
 //!   generates the GitHub release's body from it.
 
 use std::cmp::Ordering;
+#[cfg(test)]
 use std::path::Path;
 
 /// Rewrites the markdown of the page at `page`, a path under `docs/` such
@@ -369,7 +370,8 @@ impl PartialOrd for Version {
 
 /// The versions the index's table rows link, in the order of the rows. A
 /// row is a table line whose first cell is a link to `VERSION.md`.
-pub fn index_rows(index: &str) -> Vec<String> {
+#[cfg(test)]
+fn index_rows(index: &str) -> Vec<String> {
     index
         .lines()
         .filter_map(|line| {
@@ -384,7 +386,8 @@ pub fn index_rows(index: &str) -> Vec<String> {
 /// the pages beside it, one sentence each: a page with no row, a row that
 /// names no page or no version, a version listed twice, and two rows out of
 /// order.
-pub fn release_index_faults(releases: &Path) -> Result<Vec<String>, String> {
+#[cfg(test)]
+fn release_index_faults(releases: &Path) -> Result<Vec<String>, String> {
     let index_path = releases.join("index.md");
     let index = std::fs::read_to_string(&index_path)
         .map_err(|e| format!("{}: {e}", index_path.display()))?;
@@ -614,5 +617,57 @@ mod tests {
     fn the_index_rows_are_its_table_lines_that_link_a_page() {
         let index = "| Release | Date |\n|---|---|\n| [0.1.0-alpha.2](0.1.0-alpha.2.md) | 2026-11-03 |\n| [0.1.0-alpha.1](0.1.0-alpha.1.md) | 2026-11-02 |\n\nSee [alpha.1](0.1.0-alpha.1.md).\n";
         assert_eq!(index_rows(index), ["0.1.0-alpha.2", "0.1.0-alpha.1"]);
+    }
+
+    #[test]
+    fn every_release_page_has_a_row_and_the_rows_run_newest_first() {
+        let found = release_index_faults(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/releases"),
+        )
+        .unwrap();
+        assert!(
+            found.is_empty(),
+            "the releases' index:\n{}",
+            found.join("\n")
+        );
+    }
+
+    /// A small releases folder of its own, with a page the index leaves out,
+    /// a row with no page, a row listed twice, and two rows out of order, so
+    /// the check is seen to catch each.
+    #[test]
+    fn a_page_left_out_a_row_with_no_page_a_row_listed_twice_and_rows_out_of_order_are_faults() {
+        let dir = std::env::temp_dir().join(format!("vtium-site-releases-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for page in [
+            "0.1.0-alpha.9.md",
+            "0.1.0-alpha.10.md",
+            "0.1.0-alpha.2.md",
+            "0.1.0-alpha.1.md",
+        ] {
+            std::fs::write(dir.join(page), "# A release\n").unwrap();
+        }
+        std::fs::write(
+            dir.join("index.md"),
+            "| Release | Date |\n|---|---|\n\
+             | [0.1.0-alpha.9](0.1.0-alpha.9.md) | 2026-11-20 |\n\
+             | [0.1.0-alpha.10](0.1.0-alpha.10.md) | 2026-11-21 |\n\
+             | [0.1.0-alpha.3](0.1.0-alpha.3.md) | 2026-11-04 |\n\
+             | [0.1.0-alpha.2](0.1.0-alpha.2.md) | 2026-11-03 |\n\
+             | [0.1.0-alpha.2](0.1.0-alpha.2.md) | 2026-11-03 |\n",
+        )
+        .unwrap();
+        let found = release_index_faults(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            found,
+            [
+                "docs/releases/0.1.0-alpha.1.md has no row in docs/releases/index.md",
+                "docs/releases/index.md has a row for 0.1.0-alpha.3, which has no page",
+                "docs/releases/index.md lists 0.1.0-alpha.2 twice",
+                "docs/releases/index.md lists 0.1.0-alpha.9 before 0.1.0-alpha.10, but the newest release comes first",
+            ]
+        );
     }
 }

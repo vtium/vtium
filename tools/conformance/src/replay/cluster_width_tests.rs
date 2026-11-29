@@ -3,10 +3,11 @@
 
 use std::path::Path;
 
-use vtium_conformance::replay::{run, run_with_cluster_width};
-use vtium_conformance::runner::Corpus;
-use vtium_conformance::view::View;
 use vtium_term::ClusterWidth;
+
+use super::{run, run_with_cluster_width};
+use crate::runner::Corpus;
+use crate::view::View;
 
 /// vtium's own cases that hold a cluster with a spacing mark or a virama
 /// conjunct, which take more cells under `double` than under `single`.

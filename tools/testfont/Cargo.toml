@@ -23,6 +23,17 @@ vtium-font.workspace = true
 # vtium-config already build this version
 miniz_oxide = "0.8.9"
 
+[features]
+# The fonts and helpers that only other crates' tests use: the mono,
+# shaping and emoji test fonts, a font with a version string, and the zlib
+# run of the color strikes' tests. The tests of vtium-config, the font
+# helper and the specimens, and the font helper's shaping fuzz target, turn
+# it on; tier 2 builds without it.
+#
+# References:
+# - ADR-1515: code that only tests use is built only for tests.
+test-hooks = []
+
 [dev-dependencies]
 # the tests read the fonts back with the PSF loader, which the console
 # leaves out
