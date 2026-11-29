@@ -387,7 +387,7 @@ fn index_len(head: &[u8]) -> Result<u64, SetError> {
 impl Set {
     /// Reads and checks a whole set held in memory: every bound, every
     /// table and the chunk index. Each chunk is decoded when a glyph is
-    /// first drawn from it, or by [`Set::check_chunks`].
+    /// first drawn from it, or by the tests' check of every chunk.
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Set, SetError> {
         if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > u64::from(SET_BYTES_MAX) {
             return Err(SetError::Bound("SET_BYTES_MAX"));
