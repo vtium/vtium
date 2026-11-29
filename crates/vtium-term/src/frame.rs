@@ -795,11 +795,6 @@ impl<'a> Frame<'a> {
         &self.beyond.above
     }
 
-    /// The rows below the screen, top to bottom.
-    pub fn lines_below(&self) -> &[&'a Line] {
-        &self.beyond.below
-    }
-
     /// The selected logical columns of each row above and each row below
     /// the screen, each list top to bottom.
     pub fn selection_beyond(&self) -> (&[Range<usize>], &[Range<usize>]) {
@@ -861,24 +856,9 @@ impl<'a> Frame<'a> {
         }
     }
 
-    /// The other row of the pair of double-height lines that the row at
-    /// position `row` belongs to, by the rule of [`pair_row`](Self::pair_row)
-    /// over every row of the capture. A pair split by the screen's top or
-    /// bottom edge pairs here, where `pair_row`, which sees only the
-    /// screen, leaves both halves alone.
-    pub fn pair_at(&self, row: isize) -> Option<isize> {
-        let top = self.captured().start;
-        let index = usize::try_from(row.checked_sub(top)?).ok()?;
-        let size = |i: usize| {
-            let r = isize::try_from(i).map_or(isize::MAX, |i| top.saturating_add(i));
-            self.size_at(r)
-        };
-        let other = pair_of(index, size)?;
-        isize::try_from(other).ok().map(|o| top.saturating_add(o))
-    }
-
     /// The logical columns of the row at position `row` that the
     /// selection covers; an empty range where it covers none.
+    #[cfg(test)]
     pub fn selection_at(&self, row: isize) -> Range<usize> {
         let cols = match self.place(row) {
             Some(Place::Above(i)) => self.beyond.selection_above.get(i),

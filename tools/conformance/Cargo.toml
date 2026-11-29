@@ -51,3 +51,6 @@ required-features = ["record"]
 # the XTGETTCAP table vtium answers from, which tests/termcap.rs holds the
 # xtgettcap probe's fixture to
 vtium = { path = "../../crates/vtium" }
+# the image handlers a terminal has installed, which the reference host's
+# test reads
+vtium-term = { workspace = true, features = ["test-hooks"] }

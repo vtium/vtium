@@ -668,8 +668,9 @@ mod tests {
         assert_eq!(display_buffers(Some(4)), BUILD_BUFFERS);
     }
 
-    // Every feature of the crate but `default` adds to minspec, so each is
-    // one BUILD_BUFFERS gives three buffers for: a feature in Cargo.toml
+    // Every feature of the crate but `default` and `test-hooks`, which only
+    // the tests turn on, adds to minspec, so each is one BUILD_BUFFERS
+    // gives three buffers for: a feature in Cargo.toml
     // missing from FEATURES_ON_TOP, or one there Cargo.toml lacks, fails
     // this test. BUILD_BUFFERS is three exactly when any flag is on.
     #[test]
@@ -681,7 +682,7 @@ mod tests {
             .skip(1)
             .take_while(|l| !l.trim_start().starts_with('['))
             .filter_map(|l| l.split_once('=').map(|(name, _)| name.trim()))
-            .filter(|name| !name.starts_with('#') && *name != "default")
+            .filter(|name| !name.starts_with('#') && !["default", "test-hooks"].contains(name))
             .collect();
         features.sort_unstable();
         let mut named: Vec<&str> = FEATURES_ON_TOP.iter().map(|(name, _)| *name).collect();

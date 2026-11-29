@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 
 use xkbcommon::xkb::{self, Keycode, Keysym, compose, keysyms};
 
-use super::{InputEvent, KeyEvent, Mods};
+#[cfg(any(test, feature = "test-hooks"))]
+use super::InputEvent;
+use super::{KeyEvent, Mods};
 use crate::ioctl::{LED_CAPSL, LED_NUML, LED_SCROLLL};
 
 /// evdev's key codes start 8 below xkb's.
@@ -217,6 +219,7 @@ impl Keymap {
     /// A press that goes into a compose sequence reports nothing, as from a
     /// keyboard. vtium's tests drive the binary and vtium-term with real
     /// layouts through it (ADR-1005).
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn key_events(&self, keys: &[(u16, bool)]) -> Vec<InputEvent> {
         let mut keyboard = Keyboard::new(self);
         let mut events = Vec::with_capacity(keys.len());
@@ -234,7 +237,7 @@ impl Keymap {
     }
 
     /// A compose table from `text`, for `locale`, which the tests and
-    /// [`Self::with_compose_table`] set.
+    /// `with_compose_table` set.
     pub(crate) fn set_compose_table(&mut self, text: &[u8], locale: &str) {
         if locale.contains('\0') {
             return;
@@ -254,6 +257,7 @@ impl Keymap {
     /// not compile. vtium's tests compose dead keys with a table of their
     /// own, so that a test does not depend on the machine's locale.
     #[must_use]
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn with_compose_table(mut self, text: &[u8], locale: &str) -> Keymap {
         self.set_compose_table(text, locale);
         self

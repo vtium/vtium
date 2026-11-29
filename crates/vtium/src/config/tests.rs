@@ -1740,19 +1740,21 @@ fn font_ligatures_is_off_unless_set_on_and_a_look_wins() {
 }
 
 /// `font-hinting` takes `light` or `full` as written, any other value
-/// reported and ignored. Unset, the accessor gives none and the frit's
-/// `hinting=` decides, `light` where it says nothing (ADR-1200 D1).
+/// reported and ignored, and the command line's value wins over the
+/// file's (ADR-1200 D1). Nothing reads the key yet, so the test reads the
+/// text the configuration keeps.
 #[test]
 fn font_hinting_takes_light_or_full() {
-    assert_eq!(Config::default().font_hinting(), None);
-    for (text, h) in [("light", Hinting::Light), ("full", Hinting::Full)] {
+    let hinting = |c: &Config| c.text(&FONT_HINTING).map(str::to_owned);
+    assert_eq!(hinting(&Config::default()), None);
+    for text in ["light", "full"] {
         let l = main_file(&format!("font-hinting={text}\n"));
-        assert_eq!(l.config.font_hinting(), Some(h), "{text}");
+        assert_eq!(hinting(&l.config).as_deref(), Some(text), "{text}");
         assert_eq!(l.reports, [], "{text}");
     }
     for bad in ["Light", "FULL", "none", "slight", "", "1"] {
         let l = main_file(&format!("font-hinting=full\nfont-hinting={bad}\n"));
-        assert_eq!(l.config.font_hinting(), Some(Hinting::Full), "{bad:?}");
+        assert_eq!(hinting(&l.config).as_deref(), Some("full"), "{bad:?}");
         assert_eq!(
             problems(&l),
             [&Problem::NotAChoice {
@@ -1764,7 +1766,7 @@ fn font_hinting_takes_light_or_full() {
     }
     for args in [&["--font-hinting=light"][..], &["--font-hinting", "light"]] {
         let l = load_with(args, &[("/etc/vtium/vtium.conf", b"font-hinting=full\n")]);
-        assert_eq!(l.config.font_hinting(), Some(Hinting::Light), "{args:?}");
+        assert_eq!(hinting(&l.config).as_deref(), Some("light"), "{args:?}");
         assert_eq!(l.reports, [], "{args:?}");
     }
 }

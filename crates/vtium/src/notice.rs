@@ -218,10 +218,6 @@ pub fn panic(
     }
 }
 
-/// The command that checks the configuration, as a notice names it: a
-/// placeholder's value, never words to translate.
-pub const CHECK_CONFIG: &str = "vtium check-config";
-
 /// The label of a count of a head file's errors past those listed
 /// (ADR-1401 D7), which the number follows.
 pub const MORE_ERRORS: &str = "More errors:";

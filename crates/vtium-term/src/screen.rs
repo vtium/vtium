@@ -896,8 +896,7 @@ impl Screen {
     /// minspec peak leaves after the rest of the process, the rows the two
     /// screens hold at their worst and a full link store, never less than
     /// [`SB_MEMORY_DEFAULT`](crate::SB_MEMORY_DEFAULT), the value at the
-    /// minspec grid ([`sb_memory_default`](crate::sb_memory_default)), and
-    /// at most `cap`. Each resize works it out again, and the oldest lines
+    /// minspec grid, and at most `cap`. Each resize works it out again, and the oldest lines
     /// past a lower budget go.
     pub fn set_scrollback_memory_from_grid(&mut self, cap: usize) {
         self.sb_memory_cap = Some(cap);

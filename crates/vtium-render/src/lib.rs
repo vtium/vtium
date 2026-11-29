@@ -113,6 +113,7 @@ pub use notice::{
 #[cfg(feature = "images")]
 pub use picture::{PictureCounts, PlacedPicture, SELECTION_TINT, placed_picture};
 pub use pointer_file::{PictureSizes, PointerPictures, svg as pointer_file_svg};
+#[cfg(any(test, feature = "test-hooks"))]
 #[doc(hidden)]
 pub use renderer::TestInk;
 pub use renderer::{

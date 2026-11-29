@@ -4,7 +4,7 @@
 //! itself: vtium-render forbids unsafe code, and every unsafe call to GL,
 //! EGL and GBM lives in vtium-platform. The binary implements [`Gl`] with an
 //! adapter over vtium-platform's GL type, and checks each call through a
-//! [`Ledger`], as [`StandIn`], the tests' GL, does.
+//! [`Ledger`], as `StandIn`, the tests' GL, does.
 //!
 //! A display's frame passes through the [`Pipeline`]'s five slots: pictures
 //! at another size, composition into the upright frame, color, spatial
@@ -19,10 +19,12 @@ mod gl;
 pub(crate) mod glyphs;
 mod ink;
 mod ledger;
+#[cfg(any(test, feature = "test-hooks"))]
 mod model;
 #[cfg(feature = "images")]
 pub(crate) mod pictures;
 mod pipeline;
+#[cfg(any(test, feature = "test-hooks"))]
 mod stand_in;
 mod tile;
 pub(crate) mod turn;
@@ -36,5 +38,6 @@ pub use ledger::{Checked, Ledger, Resolved, TargetInfo, TextureInfo};
 #[cfg(feature = "images")]
 pub use pictures::PictureStep;
 pub use pipeline::{Color, Config, Pipeline, Spatial};
+#[cfg(any(test, feature = "test-hooks"))]
 pub use stand_in::{Call, Op, Seen, StandIn};
 pub use tile::{Tile, tiles};

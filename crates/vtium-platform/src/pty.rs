@@ -436,6 +436,7 @@ impl Pty {
     }
 
     /// Reply bytes queued for the child.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn queued_replies(&self) -> usize {
         self.channel.queued_replies()
     }

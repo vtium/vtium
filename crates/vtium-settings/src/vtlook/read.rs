@@ -79,6 +79,7 @@ impl Vtlook {
     /// Whether it holds a filter that vtium draws. One that holds none
     /// changes no pixel, and vtium draws it as it draws the built-in
     /// vtlook, though it may name planned filters.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn holds_filters(&self) -> bool {
         !self.spatial.is_empty() || !self.color.is_empty()
     }

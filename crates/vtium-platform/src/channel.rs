@@ -224,6 +224,7 @@ impl<E: Endpoint> Channel<E> {
     }
 
     /// Reply bytes queued for the child.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn queued_replies(&self) -> usize {
         self.writer.queue.replies()
     }

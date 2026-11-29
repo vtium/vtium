@@ -121,7 +121,7 @@ use crate::osd::Osd;
 use crate::power::{self, Power};
 #[cfg(doc)]
 use crate::respawn;
-use crate::term::{Clock, Term, View};
+use crate::term::{Clock, Term};
 use crate::video::Video;
 use crate::wait::Wait;
 
@@ -364,7 +364,7 @@ pub struct App {
     routes: Routes,
     /// The keys each console received that are still held (ADR-1005 D7).
     held: held::HeldKeys,
-    /// The head the focus moved to since [`App::take_focus_move`].
+    /// The head the focus moved to since `App::take_focus_move`.
     focus_move: Option<usize>,
     /// The on-screen display, `osd` and `osd-timeout` (ADR-1401 D5).
     osd: Osd,
@@ -916,6 +916,7 @@ impl App {
 
     /// Puts the power keys' actions through `power`, a test's stand-in
     /// for PID 1, logind and the kernel.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn set_power(&mut self, power: Box<dyn Power>) {
         self.power = power;
     }
@@ -932,6 +933,7 @@ impl App {
 
     /// Runs `hook` before each frame of the head `name` is composed, a
     /// test's stand-in for a head whose frames are slow to draw.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn set_draw_hook(&mut self, name: &str, hook: Option<crate::head::DrawHook>) {
         if let Some(head) = self.heads.iter_mut().find(|h| h.name() == name) {
             head.draw_hook = hook;
@@ -941,6 +943,7 @@ impl App {
     /// Reads the font's sets from `sources` in place of the system's store
     /// and vconsole files: a test's stand-in. Each head's font is chosen
     /// again at its next display.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn set_font_sources(&mut self, sources: font::Sources) {
         if let Some(command) = &sources.helper {
             self.launcher =
@@ -955,6 +958,7 @@ impl App {
 
     /// Makes every head whose `hwaccel` is on make its GL context from
     /// `source`, in place of the render node of its card: a test's GPU.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn set_gpu_source(&mut self, source: crate::painter::GpuSource) {
         self.gpu_source = Some(source);
     }
@@ -1022,6 +1026,7 @@ impl App {
 
     /// The screen the display guard lights for a notice alone under the
     /// closed policy (ADR-1401 D9), which a closed file has.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn notice_screen(&self) -> Option<&Head> {
         self.heads.get(self.screen?)
     }
@@ -1029,13 +1034,15 @@ impl App {
     /// The notice the display named `connector` shows of its own, under
     /// open, while no path catches it on this VT (ADR-1401 D3): its words,
     /// and whether it is on the display now.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn display_notice(&self, connector: &str) -> Option<(&str, bool)> {
         let head = self.notice_head(connector)?;
         Some((head.notice()?, !head.views.is_empty()))
     }
 
     /// The screen that draws the notice of the display named `connector`
-    /// ([`App::display_notice`]).
+    /// (`App::display_notice`).
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn notice_head(&self, connector: &str) -> Option<&Head> {
         let (_, n) = self.notices.iter().find(|((_, c), _)| c == connector)?;
         self.heads.get(n.head)
@@ -1084,11 +1091,12 @@ impl App {
     }
 
     /// The sprite policy and missing glyph of the first display's font.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn font_policy(&self) -> Option<(vtium_font::SpritePolicy, vtium_font::Missing)> {
         self.heads
             .iter()
             .find_map(|head| head.views.values().next())
-            .map(View::font_policy)
+            .map(crate::term::View::font_policy)
     }
 
     /// Each display's font cell, head by head in the head file's order,
@@ -1108,6 +1116,7 @@ impl App {
     }
 
     /// The shown head's terminal, for a test to take what it queued.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn term_mut(&mut self) -> Option<&mut Term> {
         let h = self.focus.unwrap_or(0);
         self.heads.get_mut(h).map(|head| &mut head.console.term)

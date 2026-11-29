@@ -16,11 +16,12 @@ mod waiting;
 
 pub use bounds::{
     MINSPEC_GRID, MINSPEC_PEAK, MINSPEC_REST, SB_MEMORY_DEFAULT, SB_MEMORY_DEFAULT_IMAGES,
-    SB_MEMORY_DEFAULT_MINSPEC, SB_SIZE_DEFAULT, sb_memory, sb_memory_cap, sb_memory_default,
-    sb_size, sb_size_cap, screens_bytes_max,
+    SB_MEMORY_DEFAULT_MINSPEC, SB_SIZE_DEFAULT, sb_memory, sb_memory_cap, sb_size, sb_size_cap,
 };
 use bounds::{charge, cost};
 pub(crate) use bounds::{lines_bytes_max, sb_memory_held};
+#[cfg(any(test, feature = "test-hooks"))]
+pub use bounds::{sb_memory_default, screens_bytes_max};
 #[cfg(feature = "images")]
 use waiting::log_dropped;
 #[cfg(feature = "images")]
