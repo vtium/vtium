@@ -1,0 +1,59 @@
+vtium-script-samples
+====================
+
+This crate holds one short sentence for each script that vtium-config's
+Fonts tab shows a sample card for. The code, and the sentences marked
+"written for vtium" below, are vtium's, under the MIT licence in the
+repository's LICENSE file. The other sentences are not vtium's.
+
+Sentences from Tatoeba
+----------------------
+
+These sentences come from Tatoeba (https://tatoeba.org), a collection of
+sentences and their translations. Each one is the work of the contributor
+named beside it, who released it under the Creative Commons Attribution 2.0
+France licence (CC BY 2.0 FR):
+
+    https://creativecommons.org/licenses/by/2.0/fr/
+
+vtium reproduces each sentence as Tatoeba shows it, unchanged. The English
+column gives what the sentence says, from the English sentence it
+translates, and is not part of the licensed work. The id links to the
+sentence's page on Tatoeba.
+
+| Script | Language | Sentence | In English | Tatoeba id | Author |
+|---|---|---|---|---|---|
+| Armenian | Armenian | Մենք պետք է միմյանց օգնենք։ | We must help each other. | [13622979](https://tatoeba.org/en/sentences/show/13622979) | Proxima5 |
+| Hebrew | Hebrew | כל בני האדם אחים הם. | All men are brothers. | [5453616](https://tatoeba.org/en/sentences/show/5453616) | fekundulo |
+| Arabic | Arabic | نريد السلام في العالم. | We want peace in the world. | [662292](https://tatoeba.org/en/sentences/show/662292) | Samer |
+| Devanagari | Hindi | तुम आज़ाद हो। | You are free. | [13690361](https://tatoeba.org/en/sentences/show/13690361) | sabretou |
+| Bengali | Bengali | সবাই সুখ কামনা করে। | Everybody desires happiness. | [5683461](https://tatoeba.org/en/sentences/show/5683461) | tanay |
+| Gurmukhi | Punjabi | ਜੇ ਕਿਤੇ ਸੰਸਾਰ ਵਿਚ ਜੰਗ ਨਾਂ ਹੁੰਦੀ । | If only there were no wars in the world. | [3788502](https://tatoeba.org/en/sentences/show/3788502) | RadiumCat |
+| Gujarati | Gujarati | તેણે પોતાના ભાઈને બચાવવા લોહી આપ્યું | He gave blood in order to save his brother. | [6171980](https://tatoeba.org/en/sentences/show/6171980) | Rav |
+| Tamil | Tamil | வயோதிகர்களிடம் அன்பாக இரு | Be kind to old people. | [4157840](https://tatoeba.org/en/sentences/show/4157840) | Singaravelu |
+| Telugu | Telugu | నన్ను సహాయం అడగడానికి ఏం సందేహ పడొద్దు | Don't hesitate to ask me for help. | [7204209](https://tatoeba.org/en/sentences/show/7204209) | bharath |
+| Kannada | Kannada | ನಿಮ್ಮನ್ನು ಸಹಾಯ ಮಾಡುವುದಕ್ಕೆ ಆಶಿಸುತ್ತೇನೆ. | I only wish to help you. | [4775511](https://tatoeba.org/en/sentences/show/4775511) | legalghost |
+| Malayalam | Malayalam | ദൈവത്തിന് മുമ്പിൽ എല്ലാ മനുഷ്യരും തുല്യരാണ്. | All men are equal before God. | [820037](https://tatoeba.org/en/sentences/show/820037) | jjrodz |
+| Sinhala | Sinhala | මම ඔහුට උදවු කරමි. | I help him. | [2986370](https://tatoeba.org/en/sentences/show/2986370) | Matalekalum |
+| Thai | Thai | เพื่อนบ้านของฉันทุกคนเป็นมิตรมาก | All my neighbors are very friendly. | [10692565](https://tatoeba.org/en/sentences/show/10692565) | Somsak |
+| Lao | Lao | ພວກເຮົາຊິລົມກັນມື້ແລງ. | We talk to each other in the evening. | [8983142](https://tatoeba.org/en/sentences/show/8983142) | Analu_Kalaka |
+| Tibetan | Tibetan | ༄༅།།ལོ་གསར་ལ་བཀྲ་ཤིས་བདེ་ལེགས་ཞུ། | Happy New Year! | [8858110](https://tatoeba.org/en/sentences/show/8858110) | iiujik |
+| Myanmar | Burmese | ငါကသူ့ရဲ့ကြင်နာမှုကို လေးလေးနက်နက် ခံစားခဲ့တယ်။ | His kindness touched my heart. | [10630792](https://tatoeba.org/en/sentences/show/10630792) | zawtunlatt |
+| Georgian | Georgian | ყველა ადამიანი ძმაა. | All men are brothers. | [13673594](https://tatoeba.org/en/sentences/show/13673594) | ninefi |
+| Ethiopic | Amharic | እህቶቼ ስለ ሳይንስ ማውራት ይወዳሉ። | My sisters love to talk about science. | [12975503](https://tatoeba.org/en/sentences/show/12975503) | abiniz |
+| Khmer | Khmer | ចូលធ្វើអំពើល្អទៅអ្នកទាំងនោះដែលស្អប់អ្នក ។ | Do good to those who hate you. | [4568037](https://tatoeba.org/en/sentences/show/4568037) | angkorsovannnaga |
+| Hiragana | Japanese | みなさん、こんにちは！ | Hello, everyone! | [13259050](https://tatoeba.org/en/sentences/show/13259050) | atitarev |
+| Katakana | Japanese | ボストンの人達はとても親切です。 | The people in Boston are very friendly. | [7704527](https://tatoeba.org/en/sentences/show/7704527) | leafjensen |
+| Hangul | Korean | 사람들은 평화를 원합니다. | People want peace. | [13187104](https://tatoeba.org/en/sentences/show/13187104) | atitarev |
+| Han | Chinese | 我们应该互相帮助。 | We should help each other. | [3541780](https://tatoeba.org/en/sentences/show/3541780) | trieuho |
+
+Sentences written for vtium
+---------------------------
+
+No source with a licence vtium can use supplied a sentence for these
+scripts, so vtium wrote them, under its MIT licence. Each is provisional
+until the maintainer has reviewed it.
+
+| Script | Language | Sentence | In English |
+|---|---|---|---|
+| Braille | English, in uncontracted Unified English Braille | ⠠⠃⠑ ⠅⠊⠝⠙ ⠞⠕ ⠕⠝⠑ ⠁⠝⠕⠞⠓⠑⠗⠲ | Be kind to one another. |
