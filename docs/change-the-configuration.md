@@ -57,13 +57,13 @@ The first time you open vtium-config, it makes a draft from a short header, whic
 
 1. Press Alt+S for the Settings tab, and Enter to open Fonts and text.
 2. Press Enter on `font-name`, type `cullet-mono`, and press Enter.
-3. Press Esc, then Alt+N for the Fonts tab, and press `A` for Activate missing. It activates each font that the configuration uses and that is installed but not active. Here that is Noto Color Emoji, which the font set's emoji layer names. Activate missing skips a font you turned off on purpose.
+3. Press Esc, then Alt+N for the Fonts tab, and press `A` for Activate needed fonts. It activates each font that the configuration uses and that is installed but not active. Here that is Noto Color Emoji, which the font set's emoji layer names. Activate needed fonts skips a font you turned off on purpose.
 4. Press Alt+P. The Problems screen says `No problems found.` Press Esc.
 5. Press Ctrl+S, read the review, and press Ctrl+S to save.
 
 ![The Settings tab with Fonts and text open, a value being typed for font-name](figures/howto-fresh-install.png)
 
-When vtium-fonts' list already activates every font of the set, Activate missing says `Every font the configuration uses is active.` and changes nothing.
+When vtium-fonts' list already activates every font of the set, Activate needed fonts says `Every font the configuration uses is active.` and changes nothing.
 
 The save writes `/etc/vtium/vtium.conf` for the first time: the header, then this line.
 
@@ -71,7 +71,7 @@ The save writes `/etc/vtium/vtium.conf` for the first time: the header, then thi
 font-name=cullet-mono
 ```
 
-It writes `/etc/vtium/batch.conf` for the first time too. The file starts with the list of a fresh install, so the fonts vtium ships stay active, and adds the font that Activate missing activated:
+It writes `/etc/vtium/batch.conf` for the first time too. The file starts with the list of a fresh install, so the fonts vtium ships stay active, and adds the font that Activate needed fonts activated:
 
 ```
 /usr/share/fonts/noto/NotoColorEmoji.ttf
@@ -89,7 +89,7 @@ $ vtium config active
 
 `vtium config active` lists each active resource and the file that activates it.
 
-![A fresh install: what vtium uses with no files, font-name set in Settings, Activate missing, and the first Save writing vtium.conf and batch.conf](figures/scenario-fresh-install.svg)
+![A fresh install: what vtium uses with no files, font-name set in Settings, Activate needed fonts, and the first Save writing vtium.conf and batch.conf](figures/scenario-fresh-install.svg)
 
 ## Cullet Mono at 11 pt
 
@@ -142,7 +142,7 @@ These steps give the look `my-look` the font set `jetbrains-mono`, and activate 
 
 ![A look's card with the font set jetbrains-mono: two fonts not active, one missing, and [f] Fix on the action bar](figures/howto-jetbrains-mono.png)
 
-A font that is not installed shows as `✗ missing`, and Enter on its line says why. Fix and Activate missing activate only fonts that are installed and pass the trust rule. A missing font in a layer, such as Symbols Nerd Font Mono, is no problem: the font set renders without it.
+A font that is not installed shows as `✗ missing`, and Enter on its line says why. Fix and Activate needed fonts activate only fonts that are installed and pass the trust rule. A missing font in a layer, such as Symbols Nerd Font Mono, is no problem: the font set renders without it.
 
 The save changes one line of the look in `/etc/vtium/vtium.conf`:
 
@@ -204,8 +204,8 @@ These steps set `font-name` to `jetbrains-mono`, whose fonts are not active, and
 
 1. Press Alt+S, Enter on Fonts and text, Enter on `font-name`, type `jetbrains-mono`, and press Enter. Press Esc.
 2. Press Alt+P. The Problems screen lists, under Fonts, `3 fonts the configuration uses are not active`.
-3. Press `f`. The fix opens the Fonts tab and runs Activate missing: `Activated 3 fonts the configuration uses. [Ctrl+Z] undoes it.`
-4. Ctrl+Z takes the fix back, as `Undid Activate missing, 3 fonts.` says, and Ctrl+Y makes it again.
+3. Press `f`. The fix opens the Fonts tab and runs Activate needed fonts: `Activated 3 fonts the configuration uses. [Ctrl+Z] undoes it.`
+4. Ctrl+Z takes the fix back, as `Undid Activate needed fonts (3).` says, and Ctrl+Y makes it again.
 5. Press Ctrl+S, read the review, and press Ctrl+S to save.
 
 ![The Problems screen: one warning about a font that is not installed, what to do, the package that installs it, and [f] Fix](figures/howto-fix.png)

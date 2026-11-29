@@ -24,7 +24,7 @@ a list in root's folder replaces or turns off the package's list of the same nam
 a - line in batch.conf turns one path off, whichever list names it	crates/vtium-settings/src/batch.rs	Batch::parse
 vtium-config never copies a list into batch.conf, and writes a - line to deactivate a listed path	crates/vtium-config-core/src/batch/installed.rs	applied
 Space on the Fonts tab acts on a family or one style	crates/vtium-config-tab-fonts/src/act.rs	space_on
-Activate missing activates the fonts the configuration uses, as one change, and leaves fonts turned off on purpose off	crates/vtium-config-core/src/fontuse/activate.rs	activate
-Activate missing's button carries its count	crates/vtium-config-core/src/fontuse/activate/words.rs	button
+Activate needed fonts activates the fonts the configuration uses, as one change, and leaves fonts turned off on purpose off	crates/vtium-config-core/src/fontuse/activate.rs	activate
+Activate needed fonts's button carries its count	crates/vtium-config-core/src/fontuse/activate/words.rs	button
 Space on the Looks tab activates a color scheme or a pointer theme	crates/vtium-config-tab-looks/src/resources.rs	space
 a new color scheme is made and activated in one change	crates/vtium-config-core/src/schemes/mod.rs	created
