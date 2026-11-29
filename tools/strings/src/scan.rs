@@ -384,6 +384,7 @@ impl<'a> Scanner<'a> {
             ["test"] => true,
             [.., "::", "test"] => words.iter().all(|w| *w == "::" || is_name(w)),
             ["cfg", "(", "test", ")"] => true,
+            ["cfg", "(", inner @ .., ")"] if is_test_hooks_condition(inner) => true,
             ["cfg", "(", "all", "(", rest @ ..] => {
                 let mut depth = 0;
                 rest.iter().any(|w| {
@@ -812,6 +813,41 @@ fn generated(src: &str) -> bool {
                 || lower.contains("do not edit")
         })
     })
+}
+
+/// Whether a `cfg` condition holds only in test builds: `feature =
+/// "test-hooks"`, the feature only `[dev-dependencies]` turn on (ADR-1515),
+/// or an `any(...)` whose every alternative is `test` or that feature.
+fn is_test_hooks_condition(words: &[&str]) -> bool {
+    let hooks =
+        |w: &[&str]| matches!(w, ["feature", "=", f] if f.trim_matches('"') == "test-hooks");
+    if hooks(words) {
+        return true;
+    }
+    let ["any", "(", rest @ .., ")"] = words else {
+        return false;
+    };
+    let mut alternatives: Vec<Vec<&str>> = vec![Vec::new()];
+    let mut depth = 0;
+    for w in rest {
+        match *w {
+            "(" => depth += 1,
+            ")" => depth -= 1,
+            "," if depth == 0 => {
+                alternatives.push(Vec::new());
+                continue;
+            }
+            _ => {}
+        }
+        if let Some(last) = alternatives.last_mut() {
+            last.push(w);
+        }
+    }
+    alternatives.retain(|a| !a.is_empty());
+    !alternatives.is_empty()
+        && alternatives
+            .iter()
+            .all(|a| matches!(a.as_slice(), ["test"]) || hooks(a))
 }
 
 #[cfg(test)]

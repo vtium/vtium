@@ -266,9 +266,14 @@ impl<'a> Parser<'a> {
     /// its `;`, or the brace that closes the body of an item with one.
     fn item_end(&self, i: usize, to: usize) -> usize {
         let mut assigned = false;
+        // a `=` in a fn's signature, as in `-> impl Iterator<Item = char>`,
+        // is no assignment: a fn ends at its body
+        let mut is_fn = false;
         let mut k = i;
         while k < to {
-            if self.is_punct(k, "=") {
+            if self.is_ident(k, "fn") && !assigned {
+                is_fn = true;
+            } else if self.is_punct(k, "=") && !is_fn {
                 assigned = true;
             } else if self.is_punct(k, ";") {
                 return k;
@@ -589,6 +594,7 @@ impl<'a> Parser<'a> {
                 Some(Kind::Str) if strings_mention || i < attribute_end => {
                     self.string_mentions(i);
                 }
+                Some(Kind::Str) => self.format_mentions(i),
                 Some(Kind::Ident) if !self.in_use[i] && !self.def_name[i] => {
                     let name = self.text(i).trim_start_matches("r#");
                     if KEYWORDS.contains(&name) {
@@ -618,6 +624,46 @@ impl<'a> Parser<'a> {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// Records each inline format argument of the string literal at `i`,
+    /// `{NAME}` or `{NAME:spec}`, as a bare mention: `format!("{LIMIT}")`
+    /// names the constant `LIMIT`. `{{` is a literal brace.
+    fn format_mentions(&mut self, i: usize) {
+        let text = self.text(i);
+        let at = self.code[i].start;
+        let test = self.is_test(i);
+        let mut names = Vec::new();
+        let mut rest = text;
+        while let Some(open) = rest.find('{') {
+            let after = &rest[open + 1..];
+            if let Some(stripped) = after.strip_prefix('{') {
+                rest = stripped;
+                continue;
+            }
+            let end = after
+                .find(|c: char| !(c == '_' || c.is_alphanumeric()))
+                .unwrap_or(after.len());
+            let name = &after[..end];
+            let closes = after[end..].starts_with('}') || after[end..].starts_with(':');
+            if closes
+                && name
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c == '_' || c.is_alphabetic())
+            {
+                names.push(name.to_owned());
+            }
+            rest = &after[end..];
+        }
+        for name in names {
+            self.out.mentions.push(Mention {
+                name,
+                context: Context::Bare,
+                at,
+                test,
+            });
         }
     }
 

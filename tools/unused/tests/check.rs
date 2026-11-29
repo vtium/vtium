@@ -309,3 +309,73 @@ fn the_real_exemption_table_reads() {
     let rows = vtium_unused::check::read_exemptions(&text).unwrap();
     assert!(rows.iter().all(|r| !r.reason.is_empty()));
 }
+
+#[test]
+fn a_test_hook_behind_cfg_test_or_the_test_hooks_feature_is_no_finding() {
+    let found = findings(&tree("test-hooks", |files| {
+        edit(
+            files,
+            "crates/a/src/lib.rs",
+            "/// Only b's tests call it.\npub fn used_by_b_tests() {}",
+            "/// Only b's tests call it.\n#[cfg(any(test, feature = \"test-hooks\"))]\npub fn used_by_b_tests() {}",
+        );
+        edit(
+            files,
+            "crates/a/src/lib.rs",
+            "/// Nothing names it.\npub fn unused_fn() {}",
+            "/// Nothing names it.\n#[cfg(feature = \"test-hooks\")]\npub fn unused_fn() {}",
+        );
+    }));
+    assert!(
+        !found.contains(&"fn: used_by_b_tests".to_owned()),
+        "{found:?}"
+    );
+    assert!(!found.contains(&"fn: unused_fn".to_owned()), "{found:?}");
+    assert!(
+        found.contains(&"method: Thing::unused_method".to_owned()),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_const_named_as_an_inline_format_argument_is_used() {
+    let found = findings(&tree("format-arg", |files| {
+        edit(
+            files,
+            "crates/a/src/lib.rs",
+            "/// A limit that the README documents.",
+            "/// Says the limit.\npub fn say() -> String {\n    format!(\"at most {LIMIT_SAID} and {{literal}}\")\n}\n\n/// Named only in say's format string.\npub const LIMIT_SAID: usize = 4;\n\n/// A limit that the README documents.",
+        );
+        edit(
+            files,
+            "crates/b/src/main.rs",
+            "fn main() {",
+            "fn main() {\n    let _ = a::say();",
+        );
+    }));
+    assert!(
+        !found.contains(&"const: LIMIT_SAID".to_owned()),
+        "{found:?}"
+    );
+    assert!(!found.contains(&"fn: say".to_owned()), "{found:?}");
+}
+
+#[test]
+fn a_fn_returning_impl_trait_with_an_equals_ends_at_its_body() {
+    let found = findings(&tree("impl-eq", |files| {
+        edit(
+            files,
+            "crates/a/src/lib.rs",
+            "/// A limit that the README documents.",
+            "/// Its characters.\npub fn chars() -> impl Iterator<Item = char> {\n    \"ab\".chars()\n}\n\n/// b calls it; it calls chars.\npub fn count() -> usize {\n    chars().count()\n}\n\n/// A limit that the README documents.",
+        );
+        edit(
+            files,
+            "crates/b/src/main.rs",
+            "fn main() {",
+            "fn main() {\n    let _ = a::count();",
+        );
+    }));
+    assert!(!found.contains(&"fn: chars".to_owned()), "{found:?}");
+    assert!(!found.contains(&"fn: count".to_owned()), "{found:?}");
+}

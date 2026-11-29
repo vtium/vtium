@@ -18,7 +18,7 @@ It exits 1 when it finds anything. It is not yet part of the gate line: it joins
 
 | Kind | What it means | What to do |
 |---|---|---|
-| `fn`, `const`, `static`, `struct`, `enum`, `union`, `trait`, `type`, `method` | A bare `pub` item of a library crate, or a `pub` method or constant of an `impl Type` block, that no code outside tests names. | Delete it. If only tests call it, move it under `#[cfg(test)]`, or under a feature that only `[dev-dependencies]` turn on when another crate's tests need it. |
+| `fn`, `const`, `static`, `struct`, `enum`, `union`, `trait`, `type`, `method` | A bare `pub` item of a library crate, or a `pub` method or constant of an `impl Type` block, that no code outside tests names. | Delete it. If only tests call it, move it under `#[cfg(test)]`, or under the feature `test-hooks`, which only `[dev-dependencies]` turn on, when another crate's tests need it: `#[cfg(any(test, feature = "test-hooks"))]`, which the check reads as test code. |
 | `allow(dead_code)`, `expect(dead_code)` | Code outside tests turns rustc's warning off for the item, field, variant or module the line names. | Delete what the warning was about, or put it under `#[cfg(test)]` when only tests need it. |
 | `stale exemption` | A row of `tools/unused/exempt.tsv` that matches no finding. | Delete the row. |
 
