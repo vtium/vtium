@@ -1266,6 +1266,24 @@ features-check: ## Run clippy and rustdoc on each crate with no feature and with
 strings-check: ## Check the words of the crates tools/strings/crates.tsv lists: each string of more than one word in a words.rs, each words item used and documented, its placeholders named, its text on one line and free of the words forbidden.tsv lists, and no test repeating a text
 	cargo run -q --release -p vtium-strings -- check
 
+# make unused runs the unused-code check of ADR-1515, tools/unused. It
+# lists, as path:line: kind: name, every pub item of a workspace library
+# crate that no code outside tests names, every allow(dead_code) and
+# expect(dead_code) outside tests, and every row of tools/unused/exempt.tsv
+# that no item matches, then a table of the findings by crate and kind. It
+# fails when it finds any. It reads the source with the words check's lexer
+# and builds no crate, so it takes about half a second once the tool is
+# built. It is not yet a gate: it joins the gate line once the code it
+# finds is deleted. docs/contributing/unused.md says what to do with each
+# finding.
+#
+# References:
+# - ADR-1515 D1: the check and its findings.
+# - ADR-1515 D5: the order, a count, the deletion, then the gate.
+.PHONY: unused
+unused: ## List the pub items of the library crates that no code outside tests names, and each allow(dead_code) or expect(dead_code) outside tests, with a count by crate and kind
+	cargo run -q --release -p vtium-unused -- --counts
+
 site-api: api ## Copy the crates' interfaces into the built site under target/site/api (run make docs first)
 	@test -f target/site/index.html || { echo "target/site has no built site: run make docs first" >&2; exit 1; }
 	mkdir -p target/site/api
