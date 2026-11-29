@@ -247,7 +247,7 @@ To render text in a font you have not used yet, take these steps:
 7. Highlight a look and press Enter to open its card. Choose the new font set on its Font set line, and a size on its Size line. For a bitmap font, the Size line offers only the point sizes that draw the font's bitmap sizes. When your displays have different densities, these sizes are for the display with the lowest density.
 8. Press Ctrl+S twice to save. The look's new font set takes effect when vtium next starts on the VT, and Save offers to restart vtium for you.
 
-Moving the highlight never changes the console's font. `t` in the Looks tab switches the console to the highlighted font set for 10 seconds. Press `k` to keep it until you quit the tool. Any other key puts back the font the console used before, and so does the end of the 10 seconds. So a font that makes the screen unreadable undoes itself. To keep a font set after you quit, choose it on a look's card, then save. The trial needs a vtium console with the `allow-font-ops` key on.
+Moving the highlight never changes the console's font. `u` (Use) on a look in the Looks tab switches the console to the look's font set at its size, and asks whether to keep it for 10 seconds. Esc, any other key, or the end of the 10 seconds puts back the font the console used before. So a font that makes the screen unreadable undoes itself. Enter keeps the look: the console's terminal gets it in your draft, and Save's review opens, so one Save makes it the configuration's. Use needs a vtium console with the `allow-font-ops` key on.
 
 Under the list, both tabs preview the highlighted item, and `p` switches the preview between the sample characters and a picture of the console. What the preview shows depends on where the tool runs:
 
