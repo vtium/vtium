@@ -630,6 +630,10 @@ considered:
   - operator: aaronsb
     said: "also 'n problem' 'it stops Save' is also correct, but could be worded better. 'config file would be invalid' seems like it could be worded better."
     via: "the maintainer in conversation with the steering session, 2026-11-28, trying the fourth test install on padnoir (decision 156): the words about problems on Save's review say what to do"
+  - operator: aaronsb
+    said: "the other thing is when saving the configuration (control-s) with the offer to restart all the vt channels, it dumps to a screen that shows the application log lines and feels like it's outside of vtium-config. we should ensure that we have an actual screen for that save confirmation and vt reset action. otherwise I'm seeing log lines from the application itself"
+    via: the maintainer, in conversation with the steering session, 2026-11-28, trying the fifth test install on padnoir (decision 164)
+    covers: []
 status: accepted
 date: 2026-11-04
 deciders:
@@ -1376,6 +1380,8 @@ The figure shows the review screen on the Looks tab, for the look My-Look change
 ```
 
 On screen, the title is bold, the problems' heading amber, and the top row's letters bold and underlined as in D11's figure of the frame.
+
+> Note 2026-11-28, Save's last screen: the maintainer decided on the test laptop that Save's install and restart are screens of vtium-config (`considered`), after a save dropped to the shell, printed `apply`'s log lines there and asked there whether to restart. For the system's file, Save first reads `vtium console status` as the person, changing nothing, and asks on a screen before sudo whether to restart vtium. A yes starts vtium on each VT it enables for the heads and restarts it where it runs; a no leaves the new file for the next start on each VT; Esc goes back to the review. The install bundle's `MANIFEST` records the answer as `after enable` or `after restart`, as it records Save anyway's yes, and `apply` enables, starts and restarts vtium itself as root once it has written the files, with ADR-1201 D5's commands and words, so sudo asks once. The same bundle carries each font of the person's own that the document installs as a system font (D11), which `apply` writes and checks before the other files, so the one sudo makes the fonts, the files and the restart real together. The TUI runs the step with its screen up and sudo as `sudo -n`, and steps aside only where sudo needs the password, for the prompt alone; it never reads the password. What the step prints is captured and never reaches the terminal. Save's last screen says what happened in vtium-config's words: how many fonts of the person's own it installed and activated, where vtium now runs with the file, that it was not restarted, or what failed and what to do, with `[o]` for the whole output, and Enter leaves the done line on the tab. Run as root, the TUI asks the same question and never steps aside. `vtium config install` keeps its question at the terminal after the install. The tree gains `any.save.restart` and `any.save.done`, and the key table their rows.
 
 #### When the installed file changed on disk
 
