@@ -2,3 +2,5 @@
 # words check, make strings-check, covers only these. Each card that moves
 # a crate's words adds its crate here in the same change (ADR-1514 D5, D8).
 vtium-config-tab-settings
+vtium-config-tab-looks
+vtium-config-tab-help
