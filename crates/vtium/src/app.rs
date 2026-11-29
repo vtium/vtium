@@ -156,6 +156,9 @@ mod pointers;
 mod rapid;
 mod sessions;
 mod survive;
+pub(crate) mod trial;
+#[cfg(test)]
+mod trial_tests;
 mod turn;
 mod window_ops;
 
