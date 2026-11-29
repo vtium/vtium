@@ -1056,7 +1056,7 @@ impl App {
     }
 
     /// The head the keys type into, else the first: the one whose session
-    /// [`App::grid`], [`App::screen_text`] and [`App::term`] read.
+    /// [`App::grid`] and [`App::term`] read.
     fn shown(&self) -> Option<&Head> {
         self.heads().get(self.focus.unwrap_or(0))
     }
@@ -1127,7 +1127,8 @@ impl App {
         self.shown().and_then(Head::pty)
     }
 
-    /// The text of the shown head's screen rows, for tests and logs.
+    /// The text of the shown head's screen rows, for tests.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn screen_text(&self) -> Vec<String> {
         self.shown().map(Head::screen_text).unwrap_or_default()
     }

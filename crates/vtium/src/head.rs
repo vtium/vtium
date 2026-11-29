@@ -30,7 +30,7 @@ use vtium_platform::pty::{Pty, Size};
 use vtium_render::{
     Config as RenderConfig, DecorationColors, DrawState, Orientation, PointerShape, Profile,
 };
-use vtium_term::{Content, Mods, MouseButton, MouseEvent, MouseTracking, Terminal};
+use vtium_term::{Mods, MouseButton, MouseEvent, MouseTracking, Terminal};
 
 use crate::blink::Blink;
 use crate::config::{Config, keys};
@@ -452,7 +452,9 @@ fn pty_size(grid: (usize, usize), cell: (u32, u32)) -> Size {
 }
 
 /// The text of `console`'s screen rows.
+#[cfg(any(test, feature = "test-hooks"))]
 fn screen_text(console: &Console) -> Vec<String> {
+    use vtium_term::Content;
     console
         .term
         .terminal
@@ -830,6 +832,7 @@ impl Head {
 
     /// Whether the head shows its on-screen display, or is to show it at
     /// its next frame (ADR-1401 D5).
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn shows_osd(&self) -> bool {
         self.osd_shown
     }
@@ -949,6 +952,7 @@ impl Head {
     }
 
     /// The kernel's messages the head shows, oldest first.
+    #[cfg(test)]
     pub fn kernel_messages(&self) -> impl Iterator<Item = &str> {
         self.kernel.iter().map(String::as_str)
     }
@@ -1153,13 +1157,15 @@ impl Head {
         self.compose_notices();
     }
 
-    /// The text of the shown console's screen rows, for tests and logs.
+    /// The text of the shown console's screen rows, for tests.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn screen_text(&self) -> Vec<String> {
         screen_text(&self.console)
     }
 
     /// The URI of the link each console's screen hovers, in the ring's
     /// order, for tests.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn consoles_hovered(&self) -> Vec<Option<String>> {
         let hovered = |c: &Console| {
             let screen = c.term.terminal.screen();
@@ -1176,17 +1182,20 @@ impl Head {
     /// How many of the head's displays have a frame composing on its
     /// render thread, for tests: none, and the next frame a display shows
     /// is one composed after it.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn frames_out(&self) -> usize {
         self.views.values().filter(|v| v.away()).count()
     }
 
     /// The refresh interval that paces each of the head's displays'
     /// frames, in the order of their nodes and ids, for tests.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn refresh_intervals(&self) -> Vec<Option<Duration>> {
         self.views.values().map(|v| v.refresh).collect()
     }
 
     /// The URI the shown console's overlay row shows, for tests.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn link_overlay(&self) -> Option<String> {
         let terminal = &self.console.term.terminal;
         let frame = terminal
@@ -1197,6 +1206,7 @@ impl Head {
 
     /// The text of each console's screen rows, in the ring's order, for
     /// tests.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn consoles_text(&self) -> Vec<Vec<String>> {
         let mut all: Vec<Vec<String>> = self.hidden.iter().map(screen_text).collect();
         all.insert(self.at.min(all.len()), self.screen_text());
