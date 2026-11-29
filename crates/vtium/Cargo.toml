@@ -110,6 +110,8 @@ libc = "=0.2.191"
 xkbcommon = { version = "=0.9.0", default-features = false }
 
 [dev-dependencies]
+# The image store's count of its images, which the image tests read.
+vtium-image = { workspace = true, features = ["test-hooks"] }
 # `Link::wait_for_close`, which the broker's tests use to wait for the
 # drawer's end to close.
 vtium-broker-protocol = { workspace = true, features = ["test-support"] }

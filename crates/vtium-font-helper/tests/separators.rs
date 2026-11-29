@@ -140,7 +140,7 @@ fn drawn_among(
             at.cell.height,
         ),
         Size::Doubled(d) => (
-            engine.draw_doubled(at, (Variant::default(), d), &want),
+            engine.draw_doubled_clusters(at, (Variant::default(), d), &want, &[]),
             at.cell.height * d.rows(),
         ),
     };

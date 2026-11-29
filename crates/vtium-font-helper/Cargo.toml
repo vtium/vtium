@@ -88,7 +88,17 @@ vtium-render.workspace = true
 seccompiler = "=0.5.0"
 libc = "=0.2.191"
 
+[features]
+# What the tests and the fuzz targets use of the helper and nothing else
+# does: the parent's wall-clock bound on the parser, the family search
+# with no gate, and the encoders of the requests the console writes
+# itself. Only [dev-dependencies] lines and the fuzz targets' manifest turn
+# it on, so no shipped binary carries it.
+test-hooks = []
+
 [dev-dependencies]
+# The crate's own test hooks, for its integration tests.
+vtium-font-helper = { path = ".", features = ["test-hooks"] }
 # The tests read gzipped fonts back with the PSF loader.
 vtium-font = { workspace = true, features = ["psf", "gzip"] }
 # The xz encoder, for the tests' fixtures only.

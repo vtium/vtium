@@ -13,6 +13,10 @@ workspace = true
 
 [features]
 default = ["unifont", "unscii"]
+# What the tests and the fuzz targets use of a set and nothing else does:
+# how many chunks are held, and the check that decodes every chunk
+# (ADR-1515). Only [dev-dependencies] and the fuzz targets turn it on.
+test-hooks = []
 # the PSF loader, `Psf`: vtium-config reads PSF fonts with it, and the
 # console never parses a font file (ADR-1200 D6)
 psf = []
@@ -35,7 +39,7 @@ miniz_oxide = "0.8.9"
 
 [dev-dependencies]
 # the tests read the PSF fixtures with the features the console leaves out
-vtium-font = { path = ".", features = ["psf", "gzip"] }
+vtium-font = { path = ".", features = ["psf", "gzip", "test-hooks"] }
 
 [build-dependencies]
 miniz_oxide = "0.8.9"

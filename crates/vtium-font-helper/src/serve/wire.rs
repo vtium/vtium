@@ -84,7 +84,7 @@ pub const FRAME_SANDBOX: u32 = 14;
 /// and each codepoint u32 of the letters asked that the frit's sources
 /// cover, then the family of an installed outline font that covers the
 /// most of the rest, UTF-8, empty when none does
-/// ([`crate::sources::font_covering`]).
+/// ([`crate::sources::font_covering_in`]).
 pub const FRAME_COVERAGE: u32 = 15;
 /// A pointer picture, an answer to a [`POINTER`] ask
 /// ([`PointerPicture::payload`]).
@@ -616,7 +616,9 @@ pub enum Request {
 }
 
 /// The bytes of a [`Request::LeaveOut`] that leaves out the sources whose
-/// bits `mask` sets.
+/// bits `mask` sets, for the tests and the fuzz targets: the console
+/// writes its own.
+#[cfg(any(test, feature = "test-hooks"))]
 pub fn leave_out_request(mask: u32) -> Vec<u8> {
     let mut out = REQUEST_MAGIC.to_vec();
     put32(&mut out, LEAVE_OUT);
@@ -733,7 +735,9 @@ impl ActiveAsk {
         self.encode_as(ACTIVE)
     }
 
-    /// The bytes of the same request for a live trial ([`Request::Trial`]).
+    /// The bytes of the same request for a live trial ([`Request::Trial`]),
+    /// for the tests and the fuzz targets: the console writes its own.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn encode_trial(&self) -> Vec<u8> {
         self.encode_as(TRIAL)
     }

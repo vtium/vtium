@@ -270,11 +270,6 @@ pub(super) fn fall_back() -> Result<(), String> {
     Ok(())
 }
 
-/// The option that tells the helper whether to lock itself in, with the
-/// value `on` or `off`, which the console passes from vtium.conf's
-/// `helper-sandbox`. A helper started without it locks itself in.
-pub const SANDBOX_OPTION: &str = "--sandbox";
-
 /// Sandboxes the calling thread and the threads it starts later, when
 /// `on`: the socket filter, then the landlock domain, or the fallback
 /// filter where the kernel offers no landlock. With `on` false, which

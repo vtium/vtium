@@ -265,7 +265,9 @@ pub use engine::{
     DrawsNothing, Engine, Found, LeftOut, MadeSet, OwnCell, Paths, Step, default_fit,
     outline_version, steps,
 };
-pub use sandbox::{NoDomain, SANDBOX_OPTION, SHED_VAR, command, no_domain};
+pub use sandbox::{NoDomain, SHED_VAR, command, no_domain};
+#[cfg(any(test, feature = "test-hooks"))]
+pub use wire::leave_out_request;
 pub use wire::{
     ACTIVE, ACTIVE_BYTES_MAX, ACTIVE_PATH_MAX, ASK, ASK_MADE, ASK_PARTS, ActiveAsk, BATCH,
     COVERAGE, DESCRIBE, DescribeAsk, FILL, FIRST_MAX, FRAME_BYTES_MAX, FRAME_COVERAGE,
@@ -277,8 +279,8 @@ pub use wire::{
     POINTER_SVG, POINTER_XCURSOR, PointerAsk, PointerFile, PointerPicture, REASON_BYTES_MAX,
     REQUEST_MAGIC, Request, SANDBOX_DOMAIN, SANDBOX_DOMAIN_SHIFT, SANDBOX_FALLBACK,
     SANDBOX_SECCOMP_SHIFT, SANDBOX_SOCKETS, SOURCES, STOP, Sandboxed, ServeRequest, TRIAL,
-    cluster_width_code, doubled_code, leave_out_request, read_request, script_baseline,
-    script_code, script_of, shape_code, shape_of, style_code, style_of, write_frame,
+    cluster_width_code, doubled_code, read_request, script_baseline, script_code, script_of,
+    shape_code, shape_of, style_code, style_of, write_frame,
 };
 use wire::{FRAME_SET, cell_payload, failed, glyph_payload, len32, put32, reason, spaced_payload};
 

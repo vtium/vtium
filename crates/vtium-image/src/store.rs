@@ -665,7 +665,9 @@ impl Store {
         self.work
     }
 
-    /// The images both buffers hold.
+    /// The images both buffers hold, for the tests of this crate and of the
+    /// crates that hold a store, with the `test-hooks` feature.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn image_count(&self) -> usize {
         self.buffers.iter().map(|b| b.images.len()).sum()
     }

@@ -64,7 +64,7 @@ fn measure_a_screen_of_double_size_text() {
     for doubled in [Doubled::Width, Doubled::Height] {
         let took = fastest(5, || {
             engine
-                .draw_doubled(at, (Variant::default(), doubled), &want)
+                .draw_doubled_clusters(at, (Variant::default(), doubled), &want, &[])
                 .unwrap()
                 .unwrap();
         });

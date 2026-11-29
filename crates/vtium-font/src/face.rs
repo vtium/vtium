@@ -498,10 +498,6 @@ impl<F: Face> Font<F> {
         &self.face
     }
 
-    pub fn face_mut(&mut self) -> &mut F {
-        &mut self.face
-    }
-
     pub fn cell(&self) -> Cell {
         self.face.cell()
     }
