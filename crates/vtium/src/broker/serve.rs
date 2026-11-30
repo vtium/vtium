@@ -1,0 +1,328 @@
+//! How the broker serves the drawer's requests: the trait each server
+//! implements, the devices and the VT beside the other jobs, the refusal
+//! of a request that no job serves yet, and the process jobs, which run
+//! the sessions, the helpers and the power keys, and send the orders that
+//! no request asked for.
+//!
+//! References:
+//! - ADR-1400 D4, "What the broker does": the requests the broker serves and the orders it sends unasked.
+
+use std::io;
+use std::time::Instant;
+
+use vtium_platform::event_loop::Loop;
+
+use super::outbox::Outbox;
+use super::protocol::{Errno, Order, Request};
+use super::watch::Seen;
+use super::{devices, helpers, now, power, protocol, sessions};
+
+/// What the broker does for each of the drawer's requests other than
+/// ready, which the broker's loop handles itself. `serve` sends its answer
+/// through `out`, which queues the answer while the drawer's socket is
+/// full.
+pub trait Serve {
+    fn serve(&mut self, request: Request, out: &mut Outbox<'_>) -> io::Result<()>;
+
+    /// Runs once a turn of the broker's loop, at `now`: acts on what the
+    /// loop saw outside the drawer's requests, such as the VT's switches,
+    /// and sends what follows through `out`. Returns whether the drawer
+    /// must stop: the VT hung up, or a release ran out its bound. The
+    /// broker then stops the drawer and exits with a failure.
+    fn turn(&mut self, now: Instant, out: &mut Outbox<'_>) -> bool {
+        let _ = (now, out);
+        false
+    }
+
+    /// When the loop must run [`Serve::turn`] again, at the latest.
+    fn due(&self) -> Option<Instant> {
+        None
+    }
+
+    /// The drawer said that it runs: once at its start, and then at half
+    /// the watchdog's interval while its loop turns.
+    fn alive(&mut self) {}
+
+    /// Sends the orders that no request asked for, such as a session's
+    /// exit, once each turn of the loop while the drawer's socket is open.
+    /// It sends nothing while the queue of orders is full, and keeps what
+    /// it holds for a later turn.
+    fn tick(&mut self, _out: &mut Outbox<'_>) {}
+
+    /// Runs once, after the drawer has ended and the VT is back, however
+    /// the drawer ended.
+    fn end(&mut self) {}
+}
+
+/// The broker's requests as the broker serves them: the devices and the VT
+/// through [`devices::Devices`], and the rest through [`Jobs`].
+pub struct Served {
+    pub devices: devices::Devices,
+    pub jobs: Jobs,
+    /// The unit's notification socket, when systemd's watchdog watches
+    /// the broker: each word from the drawer that it runs goes on to the
+    /// watchdog as `WATCHDOG=1`.
+    pub watchdog: Option<vtium::survive::notify::Notifier>,
+}
+
+impl Serve for Served {
+    fn serve(&mut self, request: Request, out: &mut Outbox<'_>) -> io::Result<()> {
+        // The devices and the VT.
+        if devices::Devices::serves(&request) {
+            return self.devices.serve(request, now(), out);
+        }
+        self.jobs.serve(request, out)
+    }
+
+    fn tick(&mut self, out: &mut Outbox<'_>) {
+        self.jobs.tick(out);
+    }
+
+    fn turn(&mut self, now: Instant, out: &mut Outbox<'_>) -> bool {
+        self.devices.turn(now, out)
+    }
+
+    fn due(&self) -> Option<Instant> {
+        self.devices.due()
+    }
+
+    fn alive(&mut self) {
+        if let Some(notifier) = &self.watchdog
+            && let Err(e) = notifier.alive()
+        {
+            log::debug!(target: "broker", "vtium's root process cannot pass its drawing process's word on to systemd's watchdog: {e}");
+        }
+    }
+
+    fn end(&mut self) {
+        self.jobs.end();
+    }
+}
+
+/// The broker before it serves any request: each request that waits for
+/// an answer gets a refusal, and the others do nothing. The cards that
+/// move the devices, the VT, the sessions and the helpers into the broker
+/// replace it.
+pub struct Unserved;
+
+impl Serve for Unserved {
+    fn serve(&mut self, request: Request, out: &mut Outbox<'_>) -> io::Result<()> {
+        let refused = Err(Errno(
+            u16::try_from(libc::ENOSYS).unwrap_or(protocol::ERRNO_MAX),
+        ));
+        let answer = match request {
+            Request::OpenDevice { device, .. } => Order::Device {
+                device,
+                opened: refused,
+            },
+            Request::TakeMaster { device } => Order::Master {
+                device,
+                taken: false,
+            },
+            Request::OpenSession { console, .. } => Order::Pty {
+                console,
+                opened: refused,
+            },
+            Request::StartHelper { helper, .. } => Order::Helper {
+                helper,
+                started: refused,
+            },
+            other => {
+                log::debug!(target: "broker", "vtium's root process does not serve {other:?} yet");
+                return Ok(());
+            }
+        };
+        out.order(answer, None)
+    }
+}
+
+/// The broker's jobs: each request goes to the job that serves it.
+pub struct Jobs {
+    pub processes: Processes,
+}
+
+impl Serve for Jobs {
+    fn serve(&mut self, request: Request, out: &mut Outbox<'_>) -> io::Result<()> {
+        match request {
+            // The process jobs: sessions, helpers and the power keys.
+            Request::OpenSession { .. }
+            | Request::CloseSession { .. }
+            | Request::Winch { .. }
+            | Request::StartHelper { .. }
+            | Request::StopHelper { .. }
+            | Request::Power { .. } => self.processes.serve(request, out),
+            other => Unserved.serve(other, out),
+        }
+    }
+
+    fn tick(&mut self, out: &mut Outbox<'_>) {
+        self.processes.tick(out);
+    }
+
+    /// The sessions the keeper holds run on for the next vtium, and the
+    /// rest are hung up, as vtium in one process does at its exit.
+    fn end(&mut self) {
+        self.processes.sessions.end();
+    }
+}
+
+/// The broker's process jobs: the sessions, the helpers, the power keys,
+/// and `vtium blank` and `vtium wake`, which reach the broker as signals
+/// because the broker holds the VT open.
+///
+/// References:
+/// - ADR-1400 D4, "What the broker does": the sessions, the helpers, the
+///   power keys, reaping, the exits reported, and `vtium blank` and
+///   `vtium wake` passed on.
+pub struct Processes {
+    pub sessions: sessions::Sessions,
+    pub helpers: helpers::Helpers,
+    pub power: power::PowerKeys,
+    /// The orders no request asked for, in the order they came: the exits
+    /// of sessions and helpers, and blank and wake. They are at most as
+    /// many as the sessions and helpers that can end, and one blank or
+    /// wake.
+    pub(super) unasked: std::collections::VecDeque<Order>,
+    /// The blanks and wakes that signals asked for since the last turn.
+    pub(super) signalled: std::rc::Rc<std::cell::RefCell<Vec<vtium::blank::Order>>>,
+}
+
+impl Processes {
+    pub fn new(
+        sessions: sessions::Sessions,
+        helpers: helpers::Helpers,
+        power: power::PowerKeys,
+    ) -> Processes {
+        Processes {
+            sessions,
+            helpers,
+            power,
+            unasked: std::collections::VecDeque::new(),
+            signalled: std::rc::Rc::default(),
+        }
+    }
+
+    /// Names to the drawer each console whose session an earlier vtium
+    /// kept, as the first orders no request asks for, and ends the list
+    /// with [`Order::KeptEnd`]. The drawer waits for that end at its start,
+    /// so it knows every kept console before its heads start. It opens
+    /// each of them as its head starts, and closes each one it has no
+    /// place for.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "What the broker does": the broker keeps the pty
+    ///   masters through a restart.
+    /// - ADR-1401 D13: a head that starts opens the consoles whose
+    ///   sessions were kept, within the caps.
+    pub fn name_kept(&mut self) {
+        for console in self.sessions.kept() {
+            self.unasked.push_back(Order::Kept { console });
+        }
+        self.unasked.push_back(Order::KeptEnd);
+    }
+
+    /// Takes `SIGRTMIN+1` and `SIGRTMIN+2`, which `vtium blank` and
+    /// `vtium wake` send to the process that holds the VT, through `lp`,
+    /// and passes each on to the drawer as [`Order::Blank`] or
+    /// [`Order::Wake`].
+    pub fn listen(&self, lp: &Loop<Seen>) -> io::Result<()> {
+        let signalled = std::rc::Rc::clone(&self.signalled);
+        vtium::blank::listen_with(&lp.handle(), move |order, _: &mut Seen| {
+            signalled.borrow_mut().push(order);
+        })
+    }
+
+    fn serve(&mut self, request: Request, out: &mut Outbox<'_>) -> io::Result<()> {
+        match request {
+            Request::OpenSession {
+                console,
+                grid,
+                display,
+                truecolor,
+            } => match self.sessions.open(&console, &grid, display, truecolor) {
+                Ok(master) => {
+                    self.helpers.stop_login_picture(&console.head);
+                    out.order(
+                        Order::Pty {
+                            console,
+                            opened: Ok(()),
+                        },
+                        Some(master),
+                    )
+                }
+                Err(errno) => out.order(
+                    Order::Pty {
+                        console,
+                        opened: Err(errno),
+                    },
+                    None,
+                ),
+            },
+            Request::CloseSession { console } => {
+                self.sessions.close(&console);
+                self.helpers.stop_console(&console);
+                Ok(())
+            }
+            Request::Winch { console } => {
+                self.sessions.winch(&console);
+                Ok(())
+            }
+            Request::StartHelper { helper, kind } => {
+                match self.helpers.start(helper, &kind, &self.sessions) {
+                    Ok(socket) => out.order(
+                        Order::Helper {
+                            helper,
+                            started: Ok(()),
+                        },
+                        Some(socket),
+                    ),
+                    Err(errno) => out.order(
+                        Order::Helper {
+                            helper,
+                            started: Err(errno),
+                        },
+                        None,
+                    ),
+                }
+            }
+            Request::StopHelper { helper } => {
+                self.helpers.stop(helper);
+                Ok(())
+            }
+            Request::Power { key } => {
+                self.power.run(key);
+                Ok(())
+            }
+            other => Unserved.serve(other, out),
+        }
+    }
+
+    fn tick(&mut self, out: &mut Outbox<'_>) {
+        for (console, status) in self.sessions.reap() {
+            self.helpers.stop_console(&console);
+            self.unasked
+                .push_back(Order::SessionExit { console, status });
+        }
+        for (helper, status) in self.helpers.reap() {
+            self.unasked.push_back(Order::HelperExit { helper, status });
+        }
+        // Of several blanks and wakes still unsent, the last holds, as it
+        // does for vtium in one process, so a flood of signals while the
+        // drawer reads nothing keeps one order waiting.
+        if let Some(order) = self.signalled.borrow_mut().drain(..).next_back() {
+            self.unasked
+                .retain(|o| !matches!(o, Order::Blank | Order::Wake));
+            self.unasked.push_back(match order {
+                vtium::blank::Order::Blank => Order::Blank,
+                vtium::blank::Order::Wake => Order::Wake,
+            });
+        }
+        while !out.full()
+            && let Some(order) = self.unasked.pop_front()
+        {
+            if let Err(e) = out.order(order, None) {
+                log::warn!(target: "broker", "vtium's root process cannot tell its drawing process: {e}");
+            }
+        }
+    }
+}
