@@ -40,7 +40,7 @@ Someone may change the installed vtium.conf while you edit, for example by hand.
 
 Each file a save replaces goes into History, on the File menu. `[a] Use this version` loads an earlier file into the draft as one change, which Ctrl+Z takes back. On the command line, `vtium config history` lists the same files, and `vtium config restore N` copies one into the draft. `vtium config restore N --apply` also installs it.
 
-See [Change the configuration](../change-the-configuration.md) for both ways, and [Configure vtium](../configure.md) for every command.
+See [Change vtium's configuration](../change-the-configuration.md) for both ways, and [Configure vtium](../configure.md) for every command.
 
 ## Selection and the clipboard
 

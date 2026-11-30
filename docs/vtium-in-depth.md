@@ -87,7 +87,7 @@ On another distribution, you can run `make vt-shell` from a checkout of this rep
 
 vtium reads its configuration from `/etc/vtium/vtium.conf`. If the file does not exist, it uses the defaults. Packages include `/etc/vtium/vtium.conf.example`, which lists every setting and its default value.
 
-Run `vtium config tui` to open vtium-config, vtium's setup tool, in its full-screen view. It lets you inspect settings and preview fonts on the running console. Changes stay in a draft until you install them.
+Run `vtium config tui` to open vtium-config, vtium's setup tool, in its full-screen view. It lets you change settings, preview fonts and effects, and use a look on the running console before you keep it. Changes stay in a draft until you save them.
 
 You can also validate a configuration file before installing it with `vtium check-config FILE`. [Configure vtium](configure.md) explains both tools.
 

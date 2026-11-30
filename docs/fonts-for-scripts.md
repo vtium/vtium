@@ -101,7 +101,7 @@ font-name = noto-arabic
 look = arabic
 ```
 
-In `vtium config tui`, a terminal's card on the Flow tab sets the same `look` line, and Ctrl+S saves it. To make the change by hand, add the lines to `/etc/vtium/vtium.conf` as root, then run `vtium check-config`, which names a look or a font set it cannot find. [Configure vtium](configure.md) explains looks, heads and the install step, and [Change the configuration](change-the-configuration.md) shows a change made both ways.
+In `vtium config tui`, a terminal's card on the Flow tab sets the same `look` line, and Ctrl+S saves it. To make the change by hand, add the lines to `/etc/vtium/vtium.conf` as root, then run `vtium check-config`, which names a look or a font set it cannot find. [Configure vtium](configure.md) explains looks, heads and the install step, and [Change vtium's configuration](change-the-configuration.md) shows a change made both ways.
 
 ## Change the line spacing
 

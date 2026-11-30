@@ -125,7 +125,7 @@ vtium is now off the machine. A few things from this tutorial stay, and you can 
 
 ## What next
 
-- [Choose a font](fonts.md) sets the font that vtium renders in. In `vtium config tui`, you can try a font set on the live console before you keep it.
+- [Choose a font](fonts.md) sets the font that vtium renders in. In `vtium config tui`, you can use a look on the live console and keep it, or let the console go back.
 - [Install vtium and give it VTs](install.md) covers giving vtium every VT, upgrading, and moving to vtium from another terminal on a KMS/DRM VT.
 - [What vtium does](features.md) lists what vtium renders. [Concepts](concepts/index.md) explains how its pieces fit together.
 

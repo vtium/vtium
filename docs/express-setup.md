@@ -88,7 +88,7 @@ From your desktop, stop vtium on every VT, remove the packages, and remove the f
 $ sudo systemctl stop 'vtium@*'
 $ sudo pacman -Rs vtium vtium-fonts vtium-terminfo ttf-nerd-fonts-symbols-mono
 $ sudo rm -r /etc/vtium /var/lib/vtium
-$ rm -r ~/.config/vtium ~/.local/state/vtium
+$ rm -r ~/.config/vtium ~/.local/state/vtium ~/.cache/vtium-config
 ```
 
 The removal gives every VT back what it ran before vtium. `-s` also removes the fonts that `vtium-fonts` pulled in, unless another package needs them. If you kept a copy of `/etc/vtium`, put it back with `sudo cp -a /root/vtium-before /etc/vtium` instead of removing that folder. SDDM, your desktop and the kernel's console need no restore, because vtium does not change them.
