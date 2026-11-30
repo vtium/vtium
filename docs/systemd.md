@@ -80,7 +80,7 @@ Under an open policy, on systemd 254 and later, each failure still starts `OnFai
 
 `OnFailure=` and `Restart=` act when vtium exits, and a vtium whose main loop hangs never exits. While vtium holds its VT, the VT is in graphics mode with the keyboard off, and vtium reads Ctrl+Alt+F<n> itself. So a hung vtium would leave no key that reaches another VT. systemd's watchdog ends such a vtium.
 
-**Where:** the unit's `WatchdogSec=30s`, which `vtium-seat@.service` takes from `vtium@.service`. `Watchdog` in `crates/vtium/src/survive/notify.rs`, which the loop's turn in `crates/vtium/src/app/turn.rs` runs. Under the privilege split, `drawer_watchdog` in `crates/vtium/src/app/broker.rs` and the broker's loop in `crates/vtium/src/broker/mod.rs`.
+**Where:** the unit's `WatchdogSec=30s`, which `vtium-seat@.service` takes from `vtium@.service`. `Watchdog` in `crates/vtium/src/survive/notify.rs`, which the loop's turn in `crates/vtium/src/app/turn.rs` runs. Under the privilege split, `drawer_watchdog` in `crates/vtium/src/app/broker.rs` and the broker's loop in `crates/vtium/src/broker/turns.rs`.
 
 **With systemd:** systemd passes the interval in `WATCHDOG_USEC`. vtium's main loop sends `WATCHDOG=1` on the unit's notification socket at its first turn, and then every 15 s, half the interval. It sends it at the end of a turn, which a loop hung in a turn or in a wait for events never reaches. vtium writes the datagram itself, as it writes the store's.
 
@@ -518,7 +518,7 @@ These are still untested: runit and s6, and elogind. See [the issue about distri
 
 Tier 3's `heads-survive` restarts vtium's unit, and then kills vtium, under a closed policy. After each, the same logged-in shell leads its session on the same pty, at the same size. The shell answers a line typed on the console's keyboard.
 
-The tests in `crates/vtium/src/survive/tests.rs` test the store's datagrams, `READY=1` and the watchdog's `WATCHDOG=1` against a stand-in for the notification socket. The stand-in checks what systemd 262 checks. The tests in `crates/vtium/src/app/tests.rs` test the loop's word to the watchdog at half its interval, and the release that lets the VT go at its bound. The broker's tests in `crates/vtium/src/broker/mod.rs` test that each word from the drawer reaches the watchdog, and that a hung drawer that misses the release's bound is ended. Tier 3 runs vtium under the unit's `WatchdogSec=`, so a vtium that stopped telling the watchdog would be ended in each variant's run; no tier hangs vtium on purpose yet. Only unit tests test the holder, because no tier runs it on a host without systemd yet.
+The tests in `crates/vtium/src/survive/tests.rs` test the store's datagrams, `READY=1` and the watchdog's `WATCHDOG=1` against a stand-in for the notification socket. The stand-in checks what systemd 262 checks. The tests in `crates/vtium/src/app/tests.rs` test the loop's word to the watchdog at half its interval, and the release that lets the VT go at its bound. The broker's tests in `crates/vtium/src/broker/tests.rs` test that each word from the drawer reaches the watchdog, and that a hung drawer that misses the release's bound is ended. Tier 3 runs vtium under the unit's `WatchdogSec=`, so a vtium that stopped telling the watchdog would be ended in each variant's run; no tier hangs vtium on purpose yet. Only unit tests test the holder, because no tier runs it on a host without systemd yet.
 
 The unit tests stand in for PID 1, logind and the kernel (`crates/vtium/src/power.rs`, `crates/vtium/tests/power_keys.rs`).
 
