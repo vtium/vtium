@@ -151,7 +151,7 @@ With `split` in `FEATURES`, `make install` also stages the sysusers file `vtium-
 
 With both `libseat` and `logind` in `FEATURES`, `make install` also stages a second unit, `vtium-seat@.service`, and the PAM file `/etc/pam.d/vtium`. These two files run vtium in seat mode, which [Direct mode and seat mode](#direct-mode-and-seat-mode) describes. See [systemd.md](systemd.md) for details.
 
-`make install-tree` stages the same programs under `target/install-tree`: vtium, `vtium-config`, the VT unit and its getty fallback, the terminfo entry, the example configuration, and the frits. It also needs `tic`, which compiles the terminfo entry. Tier 3 is vtium's test harness on a virtual machine. It installs that tree in its guest.
+`make install-tree` stages the same programs under `target/install-tree`: vtium, `vtium-config`, the VT unit and its getty fallback, the terminfo entry, the example configuration, and the frits. It also needs `tic`, which compiles the terminfo entry. Tier 3 is vtium's test harness on a virtual machine. It installs that tree in its guest. `make install-tree INSTALL_TARGET=aarch64-unknown-linux-gnu` builds the same tree for an aarch64 machine, and `INSTALL_TARGET` defaults to `x86_64-unknown-linux-gnu`.
 
 ## What the install does to your VTs
 

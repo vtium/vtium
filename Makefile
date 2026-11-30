@@ -8,6 +8,28 @@
 # a release ships need at most glibc 2.36.
 X86_TARGET := x86_64-unknown-linux-gnu
 
+# The target make install-tree builds its binaries for, and with it make
+# minspec, make config-release, make image-release and make clipboard-release:
+# x86_64 by default, or aarch64-unknown-linux-gnu for a build for an aarch64
+# machine (make install-tree INSTALL_TARGET=aarch64-unknown-linux-gnu). The
+# builds link through tools/arm's wrappers against the target's bookworm
+# sysroot, INSTALL_ARCH, and make install-tree checks that each binary it
+# stages is a program for INSTALL_MACHINE, the machine readelf -h names in
+# the binary's header. The variable is read from make's command line; one
+# exported in the shell builds nothing different, as for FEATURES.
+INSTALL_TARGET := $(X86_TARGET)
+ifeq ($(INSTALL_TARGET),$(X86_TARGET))
+INSTALL_ARCH := amd64
+INSTALL_ENV := X86_64_UNKNOWN_LINUX_GNU
+INSTALL_MACHINE := Advanced Micro Devices X86-64
+else ifeq ($(INSTALL_TARGET),aarch64-unknown-linux-gnu)
+INSTALL_ARCH := arm64
+INSTALL_ENV := AARCH64_UNKNOWN_LINUX_GNU
+INSTALL_MACHINE := AArch64
+else
+$(error INSTALL_TARGET is $(X86_TARGET) or aarch64-unknown-linux-gnu, not '$(INSTALL_TARGET)')
+endif
+
 # The machine's cores, from which make gates and tier 3 choose how much to
 # run at once.
 CORES := $(shell nproc 2>/dev/null || echo 8)
@@ -76,7 +98,7 @@ endef
 # With images in FEATURES, make vt-install's console also starts its image
 # helper at VTIUM_DEV_IMAGE, and the helper make vt-install installs there,
 # VTIUM_IMAGE_BIN, is the release build of vtium-image unless named.
-VTIUM_MINSPEC := $(or $(CARGO_TARGET_DIR),target)/$(X86_TARGET)/minspec/vtium
+VTIUM_MINSPEC := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/minspec/vtium
 VTIUM_DEV_DIR := $(or $(CARGO_TARGET_DIR),target)/vt-dev
 VTIUM_DEV := $(VTIUM_DEV_DIR)/$(X86_TARGET)/minspec/vtium
 VTIUM_DEV_HELPER := /usr/local/bin/vtium-dev-font-helper
@@ -84,10 +106,10 @@ VTIUM_DEV_IMAGE := /usr/local/bin/vtium-dev-image
 # The line only a build with images carries, by which make vt-install tells a
 # console with images: tools/vt/vt-install.sh names it.
 VT_IMAGES_MARKER := $(shell sed -n "s/^images_marker='\(.*\)'$$/\1/p" tools/vt/vt-install.sh)
-CONFIG_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(X86_TARGET)/release/vtium-config
-FONT_HELPER_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(X86_TARGET)/release/vtium-font-helper
-IMAGE_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(X86_TARGET)/release/vtium-image
-CLIPBOARD_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(X86_TARGET)/release/vtium-clipboard
+CONFIG_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release/vtium-config
+FONT_HELPER_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release/vtium-font-helper
+IMAGE_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release/vtium-image
+CLIPBOARD_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release/vtium-clipboard
 VT_GOALS := vt-accept vt-login vt-check vt-shell
 VT_INSTALL_GOALS := vt-install vt-uninstall
 ifneq ($(filter $(VT_GOALS) $(VT_INSTALL_GOALS),$(MAKECMDGOALS)),)
@@ -206,16 +228,35 @@ echo "$(1): highest required $${top:-no GLIBC_ version}"; \
 [ "$$(printf '%s\nGLIBC_$(GLIBC_FLOOR)\n' "$$top" | sort -V | tail -n1)" = GLIBC_$(GLIBC_FLOOR) ] || { echo "$(1) needs $$top, over the floor GLIBC_$(GLIBC_FLOOR)" >&2; exit 1; }
 endef
 
-# The x86_64 builds link through tools/arm's wrappers against the bookworm
-# sysroot, as the ARM targets do; the wrappers are named for these targets
-# alone, so the default build and cargo test use the host's toolchain.
+# The install tree's builds link through tools/arm's wrappers against
+# INSTALL_TARGET's bookworm sysroot, and make vt-dev-console's through the
+# x86_64 ones, as the ARM targets do; the wrappers are named for these
+# targets alone, so the default build and cargo test use the host's
+# toolchain.
 ARM_WRAP := $(CURDIR)/tools/arm
-minspec install-tree vt-dev-console config-release image-release clipboard-release: export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = $(ARM_WRAP)/$(X86_TARGET)-cc
-minspec install-tree vt-dev-console config-release image-release clipboard-release: export PKG_CONFIG_x86_64_unknown_linux_gnu = $(ARM_WRAP)/$(X86_TARGET)-pkg-config
+INSTALL_GOALS := minspec install-tree config-release image-release clipboard-release
+$(INSTALL_GOALS): export CARGO_TARGET_$(INSTALL_ENV)_LINKER = $(ARM_WRAP)/$(INSTALL_TARGET)-cc
+$(INSTALL_GOALS): export PKG_CONFIG_$(subst -,_,$(INSTALL_TARGET)) = $(ARM_WRAP)/$(INSTALL_TARGET)-pkg-config
+vt-dev-console: export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = $(ARM_WRAP)/$(X86_TARGET)-cc
+vt-dev-console: export PKG_CONFIG_x86_64_unknown_linux_gnu = $(ARM_WRAP)/$(X86_TARGET)-pkg-config
 # The sysroot's directory, which moves when its pins change, so the
 # pkg-config crate reruns a build script whose search path it would leave,
 # as the arm targets' do below.
-minspec install-tree vt-dev-console config-release image-release clipboard-release: export PKG_CONFIG_SYSROOT_DIR_x86_64_unknown_linux_gnu := $(shell tools/arm/sysroot dir amd64)
+$(INSTALL_GOALS): export PKG_CONFIG_SYSROOT_DIR_$(subst -,_,$(INSTALL_TARGET)) := $(shell tools/arm/sysroot dir $(INSTALL_ARCH))
+vt-dev-console: export PKG_CONFIG_SYSROOT_DIR_x86_64_unknown_linux_gnu := $(shell tools/arm/sysroot dir amd64)
+# The VT review, make vt-install and tier 3 run the binaries on this
+# machine or in tier 3's x86_64 guest, so they take no other target.
+ifneq ($(filter $(VT_GOALS) $(VT_INSTALL_GOALS) tier3%,$(MAKECMDGOALS)),)
+ifneq ($(INSTALL_TARGET),$(X86_TARGET))
+$(error $(firstword $(filter $(VT_GOALS) $(VT_INSTALL_GOALS) tier3%,$(MAKECMDGOALS))) runs its binaries on $(X86_TARGET), so it takes no INSTALL_TARGET=$(INSTALL_TARGET))
+endif
+endif
+
+# check-machine FILE fails unless FILE is a program for INSTALL_MACHINE, so
+# make install-tree never stages a binary built for another target.
+define check-machine
+readelf -h $(1) | grep -q '^ *Machine: *$(INSTALL_MACHINE)$$' || { echo "$(1) is not a program for $(INSTALL_MACHINE), the machine of $(INSTALL_TARGET)" >&2; exit 1; }
+endef
 
 # The vtium crate's features the console binary is built with, named on
 # make's command line (make install-tree FEATURES='images logind'). None, the
@@ -265,9 +306,9 @@ endif
 endif
 
 .PHONY: minspec
-minspec: ## Build the minspec binary for x86_64 against the glibc 2.36 sysroot, target/x86_64-unknown-linux-gnu/minspec/vtium, with FEATURES='...', HWACCEL=on|off and DISPLAY_BUFFERS=1|2|3 when named (needs clang)
-	tools/arm/sysroot fetch amd64
-	$(build_settings)VTIUM_REVISION=$(or $(shell git describe --always --dirty 2>/dev/null),unknown) cargo rustc --profile minspec $(REMAP_PATHS) -p vtium --bin vtium --target $(X86_TARGET) $(if $(strip $(FEATURES)),--features '$(strip $(FEATURES))') -- $(RELR_LINK) $(ICF_LINK)
+minspec: ## Build the minspec binary for INSTALL_TARGET (default x86_64-unknown-linux-gnu) against its glibc 2.36 sysroot, target/INSTALL_TARGET/minspec/vtium, with FEATURES='...', HWACCEL=on|off and DISPLAY_BUFFERS=1|2|3 when named (needs clang)
+	tools/arm/sysroot fetch $(INSTALL_ARCH)
+	$(build_settings)VTIUM_REVISION=$(or $(shell git describe --always --dirty 2>/dev/null),unknown) cargo rustc --profile minspec $(REMAP_PATHS) -p vtium --bin vtium --target $(INSTALL_TARGET) $(if $(strip $(FEATURES)),--features '$(strip $(FEATURES))') -- $(RELR_LINK) $(ICF_LINK)
 	$(call check-relr,$(VTIUM_MINSPEC))
 	$(call check-paths,$(VTIUM_MINSPEC))
 	$(call check-glibc,$(VTIUM_MINSPEC))
@@ -407,19 +448,22 @@ endef
 GALLERY := tools/gallery/gallery
 
 .PHONY: config-release
-config-release: ## Build vtium-config, the configuration tool, and vtium-font-helper, the font helper, for x86_64 against the glibc 2.36 sysroot, target/x86_64-unknown-linux-gnu/release/vtium-config and vtium-font-helper
-	$(build_settings)cargo build --release -p vtium-config -p vtium-font-helper --target $(X86_TARGET)
+config-release: ## Build vtium-config, the configuration tool, and vtium-font-helper, the font helper, for INSTALL_TARGET (default x86_64-unknown-linux-gnu) against its glibc 2.36 sysroot, target/INSTALL_TARGET/release/vtium-config and vtium-font-helper
+	tools/arm/sysroot fetch $(INSTALL_ARCH)
+	$(build_settings)cargo build --release -p vtium-config -p vtium-font-helper --target $(INSTALL_TARGET)
 	$(call check-glibc,$(CONFIG_RELEASE))
 	$(call check-glibc,$(FONT_HELPER_RELEASE))
 
 .PHONY: image-release
-image-release: ## Build vtium-image, the image helper, for x86_64 against the glibc 2.36 sysroot, target/x86_64-unknown-linux-gnu/release/vtium-image
-	$(build_settings)cargo build --release -p vtium-image-helper --target $(X86_TARGET)
+image-release: ## Build vtium-image, the image helper, for INSTALL_TARGET (default x86_64-unknown-linux-gnu) against its glibc 2.36 sysroot, target/INSTALL_TARGET/release/vtium-image
+	tools/arm/sysroot fetch $(INSTALL_ARCH)
+	$(build_settings)cargo build --release -p vtium-image-helper --target $(INSTALL_TARGET)
 	$(call check-glibc,$(IMAGE_RELEASE))
 
 .PHONY: clipboard-release
-clipboard-release: ## Build vtium-clipboard, the program that copies text to the console's clipboard, for x86_64 against the glibc 2.36 sysroot, target/x86_64-unknown-linux-gnu/release/vtium-clipboard
-	cargo build --release -p vtium-clipboard --target $(X86_TARGET)
+clipboard-release: ## Build vtium-clipboard, the program that copies text to the console's clipboard, for INSTALL_TARGET (default x86_64-unknown-linux-gnu) against its glibc 2.36 sysroot, target/INSTALL_TARGET/release/vtium-clipboard
+	tools/arm/sysroot fetch $(INSTALL_ARCH)
+	cargo build --release -p vtium-clipboard --target $(INSTALL_TARGET)
 	$(call check-glibc,$(CLIPBOARD_RELEASE))
 
 # The color schemes every build ships, each NAME.palette in Ghostty's theme
@@ -454,15 +498,19 @@ install -Dm644 -t $(1)/man5 $(MAN_DIR)/vtium.conf.5
 endef
 
 .PHONY: install-tree
-install-tree: font-files-check minspec config-release clipboard-release $(if $(IMAGES),image-release) ## Stage vtium's install tree under DESTDIR (default target/install-tree), its console built with FEATURES='...' and its frits FRITS='...' when named (needs tic, and the font files make font-files and make cullet-mono stage)
+install-tree: font-files-check minspec config-release clipboard-release $(if $(IMAGES),image-release) ## Stage vtium's install tree under DESTDIR (default target/install-tree), its binaries built for INSTALL_TARGET (default x86_64-unknown-linux-gnu, or aarch64-unknown-linux-gnu), its console with FEATURES='...' and its frits FRITS='...' when named (needs tic, and the font files make font-files and make cullet-mono stage)
 	install -Dm755 $(VTIUM_MINSPEC) $(DESTDIR)/usr/bin/vtium
 	$(call check-relr,$(DESTDIR)/usr/bin/vtium)
+	$(call check-machine,$(DESTDIR)/usr/bin/vtium)
 	$(call check-glibc,$(DESTDIR)/usr/bin/vtium)
 	install -Dm755 $(CONFIG_RELEASE) $(DESTDIR)/usr/bin/vtium-config
+	$(call check-machine,$(DESTDIR)/usr/bin/vtium-config)
 	$(call check-glibc,$(DESTDIR)/usr/bin/vtium-config)
 	install -Dm755 $(FONT_HELPER_RELEASE) $(DESTDIR)/usr/bin/vtium-font-helper
+	$(call check-machine,$(DESTDIR)/usr/bin/vtium-font-helper)
 	$(call check-glibc,$(DESTDIR)/usr/bin/vtium-font-helper)
 	install -Dm755 $(CLIPBOARD_RELEASE) $(DESTDIR)/usr/bin/vtium-clipboard
+	$(call check-machine,$(DESTDIR)/usr/bin/vtium-clipboard)
 	$(call check-glibc,$(DESTDIR)/usr/bin/vtium-clipboard)
 	ln -sfn vtium-clipboard $(DESTDIR)/usr/bin/vticlip
 	tools/vt/units.sh --name vtium --exec /usr/bin/vtium --by 'make install-tree' --conflicts 'kmsconvt@%i.service'$(if $(PAM_SESSION), --seat) $(DESTDIR)/usr/lib/systemd/system
@@ -479,6 +527,7 @@ install-tree: font-files-check minspec config-release clipboard-release $(if $(I
 	$(call install-man,$(DESTDIR)/usr/share/man)
 ifneq ($(IMAGES),)
 	install -Dm755 $(IMAGE_RELEASE) $(DESTDIR)/usr/bin/vtium-image
+	$(call check-machine,$(DESTDIR)/usr/bin/vtium-image)
 	$(call check-glibc,$(DESTDIR)/usr/bin/vtium-image)
 	install -Dm644 $(VTIUM_INSTALL)/vtium-image.conf $(DESTDIR)/usr/lib/sysusers.d/vtium-image.conf
 	install -Dm755 $(GALLERY) $(DESTDIR)/usr/bin/vtium-gallery
