@@ -1,0 +1,19 @@
+# Claims of scenario-hand-edit-draft.svg, vtium.conf edited by hand while the draft has changes, in docs/change-the-configuration.md.
+element	file	symbol
+the draft keeps the installed file it was made from as its base	crates/vtium-config-core/src/versions/base.rs	Disk
+transition [Ctrl+S]: Save reads the installed file again	crates/vtium-config-tui/src/save/changed.rs	lines
+The file changed on disk since you opened it.	crates/vtium-config-tui/src/save/changed.rs	lines
+transition [u] Update	docs/architecture/platform/ADR-1403-keys.tsv	u.layer.save-changed
+transition [o] Overwrite	docs/architecture/platform/ADR-1403-keys.tsv	o.layer.save-changed
+transition [r] Revert	docs/architecture/platform/ADR-1403-keys.tsv	r.layer.save-changed
+Update is a three-way merge of the base, the file on disk and yours	crates/vtium-config-core/src/versions/merge.rs	merge
+Both sides changed the same lines in 1 place: 0 of 1 settled.	crates/vtium-config-tui/src/save/settle.rs	lines
+transition [m] keeps mine	docs/architecture/platform/ADR-1403-keys.tsv	m.layer.save-settle
+transition [i] takes the installed lines	docs/architecture/platform/ADR-1403-keys.tsv	i.layer.save-settle
+Undo names the merge Update from the installed file	crates/vtium-config-core/src/versions/words.rs	UPDATE
+Overwrite saves yours over the change on disk	crates/vtium-config-core/src/versions/overwrite.rs	overwrite
+Save installs the merged file	crates/vtium-config-core/src/drafts.rs	install
+vtium check-config checks the hand edit as vtium does at start	crates/vtium/src/notice.rs	check_config
+vtium-config install exits 3 when the installed vtium.conf changed after the draft was made	crates/vtium-config-core/src/outcome.rs	Fail::Changed
+vtium-config update brings the change into the draft	crates/vtium-config-core/src/versions/command.rs	update
+vtium-config install --overwrite	crates/vtium-config-core/src/drafts.rs	prepare_over

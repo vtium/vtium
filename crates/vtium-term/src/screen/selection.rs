@@ -342,6 +342,7 @@ impl Screen {
     }
 
     /// Whether anything is selected.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn has_selection(&self) -> bool {
         self.selection.active
     }

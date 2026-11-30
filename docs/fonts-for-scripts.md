@@ -59,7 +59,7 @@ When you build vtium from a checkout, name the sets in `FRITS` beside the defaul
 $ make install DESTDIR=DIR PREFIX=/usr FRITS='jetbrains-mono unifont-icons unscii-icons noto-arabic'
 ```
 
-`make install-fonts DESTDIR=DIR` stages the catalog apart from the sets and layers that a console package installs. The sets' files are in `crates/vtium-config/frits/scripts`, and the layers are in `crates/vtium-config/frits/layers`.
+`make install-fonts DESTDIR=DIR` stages the catalog apart from the sets and layers that a console package installs. It also writes the `vtium-fonts` package's list of the fonts it activates, which names the files of every font the catalog's sets and layers use. The sets' files are in `crates/vtium-config/frits/scripts`, and the layers are in `crates/vtium-config/frits/layers`.
 
 When a font is missing, vtium leaves it out and logs one line that names it. The characters it would have rendered then come from the next font in the set that has them. To see which fonts a set still lacks, run:
 
@@ -91,7 +91,17 @@ $ vtium config head set console --look arabic
 $ vtium config install
 ```
 
-[Configure vtium](configure.md) explains looks, heads and the install step.
+The commands keep their change in your draft, and `vtium config install` writes it to vtium.conf. These are the lines they add:
+
+```
+[look arabic]
+font-name = noto-arabic
+
+[head console]
+look = arabic
+```
+
+In `vtium config tui`, a terminal's card on the Flow tab sets the same `look` line, and Ctrl+S saves it. To make the change by hand, add the lines to `/etc/vtium/vtium.conf` as root, then run `vtium check-config`, which names a look or a font set it cannot find. [Configure vtium](configure.md) explains looks, heads and the install step, and [Change vtium's configuration](change-the-configuration.md) shows a change made both ways.
 
 ## Change the line spacing
 

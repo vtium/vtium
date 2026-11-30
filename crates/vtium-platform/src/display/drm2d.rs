@@ -535,6 +535,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
 
     /// Whether a swap carries its damage to the device. Damage clips go
     /// only with atomic commits (the operator's decision of 2026-10-26).
+    #[cfg(test)]
     pub fn supports_damage(&self, id: DisplayId) -> bool {
         !self.legacy
             && self

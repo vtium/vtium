@@ -8,7 +8,7 @@ In the commands below, `#` marks a command that you run as root, for example wit
 
 When vtium misbehaves on a VT, these steps get you out, in this order:
 
-1. Switch to another VT, or to your desktop's, with Ctrl+Alt and a function key from F1 to F12. On its own VT, vtium reads the keyboard itself. The kernel switches VTs only when vtium asks it to. So when vtium has stopped answering keys, those keys cannot take you off its VT. Then you take the next steps from another machine over ssh instead.
+1. Switch to another VT, or to your desktop's, with Ctrl+Alt and a function key from F1 to F12. On its own VT, vtium reads the keyboard itself. The kernel switches VTs only when vtium asks it to. So when vtium has stopped answering keys, those keys cannot take you off its VT. Under systemd, the unit's watchdog ends a vtium whose main loop hangs within 30 seconds, and Ctrl+Alt and a function key then work again. See [A hung vtium and the watchdog](systemd.md#a-hung-vtium-and-the-watchdog) for details. Without systemd, take the next steps from another machine over ssh instead.
 
 2. Restart that VT's vtium, from another VT, a desktop terminal, or another machine over ssh. A restart keeps the sessions on the VT running, and vtium draws their screens again. See [Keeping sessions through a restart](concepts/how-vtium-works.md#keeping-sessions-through-a-restart) for how. On VT 3:
 
@@ -74,12 +74,12 @@ This happens on a machine where vtium took the VTs in a release that did not yet
 
 ## A font that does not load
 
-A frit (a font set file) names its fonts in order. When vtium cannot use one of them, it renders that font's characters from the next font, and in the end from its built-in font. When it cannot render the frit at all, it renders its built-in font instead. The most likely reason is a font that is installed but not active. vtium renders only the fonts that `/etc/vtium/batch.conf` lists, and only when each file passes the trust rule. See [Active resources and the trust rule](concepts/resources.md) for details.
+A frit (a font set file) names its fonts in order. When vtium cannot use one of them, it renders that font's characters from the next font, and in the end from its built-in font. When it cannot render the frit at all, it renders its built-in font instead. The most likely reason is a font that is installed but not active. vtium renders only the fonts that `/etc/vtium/batch.conf` or a list in a `batch.d` folder names, and only when each file passes the trust rule. See [Active resources and the trust rule](concepts/resources.md) for details.
 
 Check these in turn:
 
 1. Run `vtium check-config` as your own user. For each font that a frit needs and vtium treats as missing, it names the frit, the font and the file, and says why. A line such as `Font set jetbrains-mono needs the font JetBrains Mono, and its file /usr/share/fonts/TTF/JetBrainsMono-Regular.ttf is not active` means that the font is installed but not on the list. A file that fails the trust rule comes with the check it failed, such as a folder that other users can write.
-2. Run `vtium config active` to see the list. Without a `batch.conf`, vtium uses the list of a fresh install, which holds only the fonts vtium ships and the console font that `/etc/vconsole.conf` names.
+2. Run `vtium config active` to see the list. Each line names the file that activates the path: `batch.conf`, the list of a fresh install, or a package's list such as `/usr/share/vtium/batch.d/vtium-fonts.conf`. Without a `batch.conf`, vtium uses the list of a fresh install, which holds the fonts vtium ships and the console font that `/etc/vconsole.conf` names. A line of `-` and the path in `batch.conf` turns a font off on purpose, even when a package's list names it.
 3. Activate the font's file:
 
     ```
@@ -87,6 +87,8 @@ Check these in turn:
     ```
 
     A font in your home folder cannot be activated, because root does not own it. Install it as a system font first, as [Choosing what vtium may use](install.md#choosing-what-vtium-may-use) shows.
+
+    In vtium-config, Alt+P opens the Problems screen, and `[f] Fix` on the problem for such a font activates the fonts the configuration uses. On the Fonts tab, `[A] Activate needed` does the same. It activates each font that the configuration uses and that is installed and trusted, and it leaves a font turned off on purpose off. Each is one change, which Ctrl+Z undoes and Ctrl+S saves to `batch.conf`.
 4. Log out of the VT and log in again. vtium reads the list again before the next login, so the font renders from then on, with no restart of vtium.
 
 If the font still does not render, read the log of that VT's vtium:
@@ -111,7 +113,7 @@ A line such as `the font monoid is not drawn (...)`, or `the font helper could n
 When a head does not show the color scheme that its look names, vtium could not use that color scheme. The head then shows the color scheme that the top of vtium.conf names, and in the end `legacy`. Check these in turn:
 
 - Run `vtium check-config`. It names each color scheme that vtium.conf names and cannot use, and says why. The name may match no built-in color scheme and no file `NAME.palette` in `/etc/vtium/palettes` or `/usr/share/vtium/palettes`. The file may have an error, which the check names with its line. A file may also take the name of a built-in color scheme, and vtium never reads such a file.
-- A color scheme of your own must be active. The color schemes that vtium installs are active from the first start, but a file you add to `/etc/vtium/palettes` is not. When the check says `The color scheme NAME is not active`, activate its file and log in again:
+- A color scheme of your own must be active. The color schemes that vtium installs are active from the first start, and so is a scheme you make on vtium-config's Looks tab once you save it. A file you add to `/etc/vtium/palettes` by hand is not. When the check says `The color scheme NAME is not active`, activate its file and log in again:
 
     ```
     $ vtium config activate /etc/vtium/palettes/NAME.palette --install

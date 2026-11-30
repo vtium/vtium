@@ -2,10 +2,10 @@
 //! D3) and the guards over a set of devices (D9), under the file's policy.
 //!
 //! Each vtium places devices for its own VT (D2). [`Config::walk_on`] and
-//! [`Config::place_on`] take that VT and follow D3's four steps: a rule
-//! whose head runs on other VTs only notes the head and reads on, and once
-//! a head is noted only a rule whose head's `vt` names this VT places the
-//! device; else it stays with the noted head, [`Place::Elsewhere`].
+//! [`Config::place_rescued_on`] take that VT and follow D3's four steps: a
+//! rule whose head runs on other VTs only notes the head and reads on, and
+//! once a head is noted only a rule whose head's `vt` names this VT places
+//! the device; else it stays with the noted head, [`Place::Elsewhere`].
 //! [`Config::walk`] and [`Config::place`] name no VT and read every head as
 //! running, as vtium placed devices before heads had a `vt`.
 //!
@@ -42,9 +42,9 @@ pub enum Place {
     /// The default head, `[head console]` of the compiled-in
     /// configuration, which vtium builds as its only head: under open, the
     /// display guard lights it when what survives of a file with errors
-    /// runs no head, and [`Config::place_on`] puts every display in it when
-    /// the file defines nothing ([`Config::uses_builtin`]). It is never a
-    /// head of the file.
+    /// runs no head, and [`Config::place_rescued_on`] puts every display in
+    /// it when the file defines nothing ([`Config::uses_builtin`]). It is
+    /// never a head of the file.
     DefaultHead,
     /// An input that roams, typing into the active head.
     Roaming,
@@ -62,14 +62,14 @@ pub enum Place {
     /// 4). On the VT placed for, a display stays dark and a keyboard types
     /// nowhere, though vtium watches a keyboard for the VT keys, under open
     /// and where its head is not isolated (D3, "Who switches VTs"). Only
-    /// [`Config::walk_on`] and [`Config::place_on`] give it.
+    /// [`Config::walk_on`] and [`Config::place_rescued_on`] give it.
     Elsewhere(usize),
     /// Under open, a display that no path catches on the VT placed for, and
     /// that no rule turns off, which shows a notice that says why there is
     /// no terminal on it (ADR-1401 D3): it is configured for the head at
     /// this index of [`Config::heads`], whose `vt` names other VTs, or with
-    /// `None` for no terminal. Only [`Config::place_on`] gives it; under
-    /// closed such a display stays blank.
+    /// `None` for no terminal. Only [`Config::place_rescued_on`] gives it;
+    /// under closed such a display stays blank.
     Unused(Option<usize>),
 }
 
@@ -433,6 +433,7 @@ impl Config {
     /// [`Config::place`] for the vtium on VT `vt`: each device walks the
     /// rules by [`Config::walk_on`], and the guards act for `vt`, as
     /// [`Config::place_rescued_on`] says.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn place_on(&self, devices: &[Identity], focus: Option<Place>, vt: u16) -> Placement {
         self.place_rescued_on(devices, &[], focus, vt)
     }

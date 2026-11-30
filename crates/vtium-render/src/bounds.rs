@@ -1,22 +1,50 @@
 //! The renderer's bounds: one source for the constants the code uses and
 //! for the table in this crate's README.
 //!
-//! The README table is generated from [`BOUNDS`], and
-//! `readme_table_matches_bounds` fails when the committed copy differs.
-//! `VTIUM_RENDER_BLESS=1 cargo test -p vtium-render readme_table` rewrites
-//! it.
+//! The README table is generated from `BOUNDS`, which only a test build
+//! holds, and `readme_table_matches_bounds` fails when the committed copy
+//! differs. `VTIUM_RENDER_BLESS=1 cargo test -p vtium-render readme_table`
+//! rewrites it.
 
 /// One bound and its account, a row of the README table.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct Bound {
-    name: &'static str,
     value: usize,
+    #[cfg(test)]
+    name: &'static str,
+    #[cfg(test)]
     what: &'static str,
+    #[cfg(test)]
     past: &'static str,
+    #[cfg(test)]
     cite: &'static str,
 }
 
-const POOL_BYTES: Bound = Bound {
+/// A [`Bound`] row, written in the README table's order. Only the test
+/// that checks the README reads the name and the text, so a build outside
+/// tests keeps the value alone.
+macro_rules! bound {
+    (
+        name: $name:expr,
+        value: $value:expr,
+        what: $what:expr,
+        past: $past:expr,
+        cite: $cite:expr $(,)?
+    ) => {
+        Bound {
+            value: $value,
+            #[cfg(test)]
+            name: $name,
+            #[cfg(test)]
+            what: $what,
+            #[cfg(test)]
+            past: $past,
+            #[cfg(test)]
+            cite: $cite,
+        }
+    };
+}
+
+const POOL_BYTES: Bound = bound! {
     name: "POOL_BYTES_PERFORMANCE",
     value: 64 * 1024 * 1024,
     what: "Bytes of glyph pixels each of the four glyph pools holds in the performance profile; minspec's pools hold two screens of their format",
@@ -24,7 +52,7 @@ const POOL_BYTES: Bound = Bound {
     cite: "ADR-1300 D3 and D4: it bounds the glyph cache's memory, and a full cache changes no pixel",
 };
 
-const ROW_SCRATCH: Bound = Bound {
+const ROW_SCRATCH: Bound = bound! {
     name: "ROW_SCRATCH_MAX",
     value: 1024 * 1024,
     what: "Bytes of the row scratch, where each run of a row's drawn cells is composed",
@@ -32,7 +60,7 @@ const ROW_SCRATCH: Bound = Bound {
     cite: "ADR-1300 D5: one 16-pixel row across 1366 pixels is 87,424 bytes",
 };
 
-const TIMER_SAMPLES: Bound = Bound {
+const TIMER_SAMPLES: Bound = bound! {
     name: "RENDER_TIMER_SAMPLES",
     value: 1024,
     what: "Frames whose time the render timer keeps in an interval, for the median and the 95th percentile",
@@ -40,7 +68,7 @@ const TIMER_SAMPLES: Bound = Bound {
     cite: "It keeps the timer's memory fixed: 1,024 frames is about 17 seconds at 60 frames a second",
 };
 
-const POINTER_SIDE: Bound = Bound {
+const POINTER_SIDE: Bound = bound! {
     name: "POINTER_SIDE_MAX",
     value: 64,
     what: "Pixels on the longest side of the pointer's arrow, which is a cell tall",
@@ -48,7 +76,7 @@ const POINTER_SIDE: Bound = Bound {
     cite: "64 by 64 is the cursor size DRM reports for `DRM_CAP_CURSOR_WIDTH` and `DRM_CAP_CURSOR_HEIGHT` when a driver sets none, so the arrow fits a cursor plane",
 };
 
-const XCURSOR_FILE: Bound = Bound {
+const XCURSOR_FILE: Bound = bound! {
     name: "XCURSOR_FILE_MAX",
     value: 16 * 1024 * 1024,
     what: "Bytes of one cursor theme file that the console reads and the font helper parses",
@@ -56,7 +84,7 @@ const XCURSOR_FILE: Bound = Bound {
     cite: "ADR-1309 D6: Adwaita's busy cursors are 4.7 MB, and the bound matches the font helper's largest frame",
 };
 
-const XCURSOR_TOC: Bound = Bound {
+const XCURSOR_TOC: Bound = bound! {
     name: "XCURSOR_TOC_MAX",
     value: 4096,
     what: "Entries in a cursor file's table of contents",
@@ -64,7 +92,7 @@ const XCURSOR_TOC: Bound = Bound {
     cite: "ADR-1309 D6: Adwaita's busy cursors have 360 entries",
 };
 
-const POINTER_SVG_BYTES: Bound = Bound {
+const POINTER_SVG_BYTES: Bound = bound! {
     name: "POINTER_SVG_BYTES_MAX",
     value: 1024 * 1024,
     what: "Bytes of an SVG pointer file that the console reads and sends to the font helper",
@@ -72,7 +100,7 @@ const POINTER_SVG_BYTES: Bound = Bound {
     cite: "ADR-1309 D4: vtium's own file is a few kilobytes",
 };
 
-const POINTER_THEME_PIXELS: Bound = Bound {
+const POINTER_THEME_PIXELS: Bound = bound! {
     name: "POINTER_THEME_PIXELS_MAX",
     value: 16_384,
     what: "Pixels of one shape's pictures that the console keeps from a cursor theme, across all the sizes it keeps",
@@ -80,7 +108,8 @@ const POINTER_THEME_PIXELS: Bound = Bound {
     cite: "ADR-1309 D6: four pictures of 64 by 64, so the ten shapes hold at most 640 KiB",
 };
 
-const PICTURE_SCREENS: Bound = Bound {
+#[cfg(any(test, feature = "images"))]
+const PICTURE_SCREENS: Bound = bound! {
     name: "PICTURE_CACHE_SCREENS",
     value: 2,
     what: "Screens of the display, in 4-byte pixels, that its scaled and turned copies of pictures hold, in a build with `images`",
@@ -88,7 +117,8 @@ const PICTURE_SCREENS: Bound = Bound {
     cite: "ADR-1100 D5: it bounds the memory a display's copies take, whatever pictures a program sends",
 };
 
-const PRESENT_FRAMES: Bound = Bound {
+#[cfg(any(test, feature = "gpu"))]
+const PRESENT_FRAMES: Bound = bound! {
     name: "PRESENT_HISTORY",
     value: 3,
     what: "Frames whose composed rectangles the GPU path's present keeps, to draw what a buffer of that age lacks, in a build with `gpu`",
@@ -96,7 +126,7 @@ const PRESENT_FRAMES: Bound = Bound {
     cite: "`display-buffers`, at most 3 buffers a display (ADR-1401 D2); ADR-1303 D6",
 };
 
-const FAILED: Bound = Bound {
+const FAILED: Bound = bound! {
     name: "FAILED_GLYPHS",
     value: 1024,
     what: "Glyphs the font drew nothing for that the glyph cache remembers, so the font is not asked for them again every frame",
@@ -104,7 +134,7 @@ const FAILED: Bound = Bound {
     cite: "It bounds the table's memory however many characters a screen shows that no font holds; the table keeps no expiry, since `Renderer::glyphs_changed` and `forget_glyphs` forget the glyphs whose characters arrive",
 };
 
-const MISSING: Bound = Bound {
+const MISSING: Bound = bound! {
     name: "MISSING_CHARS",
     value: 1024,
     what: "Characters the renderer keeps of the texts it drew as the font's missing glyph since the last arrival, so that the next arrival draws those cells again",
@@ -112,7 +142,8 @@ const MISSING: Bound = Bound {
     cite: "The maintainer's choice: past 1024 different characters, one full redraw at the next arrival costs less than keeping track of each of them, and a console rarely shows that many different characters as the missing glyph. It bounds the list's memory at 4 KiB, where a screen with no arrivals would otherwise collect characters for as long as it runs",
 };
 
-const GLYPH_TEXTURE: Bound = Bound {
+#[cfg(any(test, feature = "gpu"))]
+const GLYPH_TEXTURE: Bound = bound! {
     name: "GLYPH_TEXTURE_SIDE",
     value: 2048,
     what: "Pixels on the longer side of each texture a GPU glyph pool lays its slots out in, at most the GPU's largest texture, in a build with `gpu`",
@@ -120,7 +151,8 @@ const GLYPH_TEXTURE: Bound = Bound {
     cite: "2048 is the least `GL_MAX_TEXTURE_SIZE` OpenGL ES 3.0 allows, so every GPU takes the pools' textures; ADR-1300 D6",
 };
 
-const GLYPH_CEILING: Bound = Bound {
+#[cfg(any(test, feature = "gpu"))]
+const GLYPH_CEILING: Bound = bound! {
     name: "GLYPH_TEXTURE_CEILING",
     value: 512 * 1024 * 1024,
     what: "Bytes of the textures one display's GPU glyph pools and decoration sprites hold together, in a build with `gpu`",
@@ -128,7 +160,8 @@ const GLYPH_CEILING: Bound = Bound {
     cite: "It bounds the GPU memory a display's glyphs take at twice the 256 MiB the four pools' budgets hold together, which leaves room for the slots a frame holds past its budgets; the issue on GPU texture garbage collection; ADR-1303 D9",
 };
 
-const IDLE: Bound = Bound {
+#[cfg(any(test, feature = "gpu"))]
+const IDLE: Bound = bound! {
     name: "GPU_IDLE_FRAMES",
     value: 600,
     what: "Frames a GPU texture may go unused before the GPU path gives it back: a glyph pool's last texture with no glyph in it, a picture's texture no placement showed, and the copy of the pixels beneath that no draw read, in a build with `gpu`",
@@ -136,7 +169,8 @@ const IDLE: Bound = Bound {
     cite: "600 frames is ten seconds at 60 frames a second; ADR-1303 D9",
 };
 
-const COLOR_TABLE: Bound = Bound {
+#[cfg(any(test, feature = "filters"))]
+const COLOR_TABLE: Bound = bound! {
     name: "COLOR_TABLE_SIDE",
     value: 33,
     what: "Nodes on each side of a look's color table, which merges the look's color filters into one lattice of red, green and blue, in a build with `filters`",
@@ -144,7 +178,8 @@ const COLOR_TABLE: Bound = Bound {
     cite: "ADR-1304 D2: 33 is the size `.cube` files most often hold, it keeps the table under half a megabyte, and a gamma of 1.2 stays within one level of the exact curve",
 };
 
-const TWINS: Bound = Bound {
+#[cfg(any(test, feature = "scroll-pan"))]
+const TWINS: Bound = bound! {
     name: "TWIN_BUFFERS",
     value: 4,
     what: "Display buffers the pan remembers the stale copies of rows for, in a build with `scroll-pan`; a display flips between two or three buffers",
@@ -152,7 +187,8 @@ const TWINS: Bound = Bound {
     cite: "ADR-1310 D6: the pan draws a row's second copy only where a window reaches it; `display-buffers` allows at most 3 buffers a display (ADR-1401 D2)",
 };
 
-const COPY_LOG: Bound = Bound {
+#[cfg(any(test, feature = "scroll-pan"))]
+const COPY_LOG: Bound = bound! {
     name: "COPY_FRAMES",
     value: 4,
     what: "Frames whose changed areas the copy keeps, so that it copies into a display buffer that many frames old only those areas, in a build with `scroll-pan`",
@@ -160,7 +196,8 @@ const COPY_LOG: Bound = Bound {
     cite: "ADR-1310 D6 and ADR-1401 D2: the copy keeps its ring in system memory; `display-buffers` allows at most 3 buffers a display",
 };
 
-const OVERSCAN: Bound = Bound {
+#[cfg(any(test, feature = "scroll-pan"))]
+const OVERSCAN: Bound = bound! {
     name: "OVERSCAN_ROWS",
     value: 4,
     what: "Rows of the scrollback above the screen that a frame asks vtium-term to hand it at least, in a build with `scroll-pan`; spare pixel lines above the grid that show more rows ask for as many as they show",
@@ -169,7 +206,7 @@ const OVERSCAN: Bound = Bound {
 };
 
 /// Every bound, in the README table's order.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(crate) const BOUNDS: [Bound; 19] = [
     POOL_BYTES,
     ROW_SCRATCH,

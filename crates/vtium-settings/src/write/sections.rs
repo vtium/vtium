@@ -104,13 +104,20 @@ impl Lines {
 
     /// Inserts `text` as a whole line before the line numbered `n`, or at
     /// the end past the last line, giving the line before it an ending
-    /// where it has none, and returns the number of the line it wrote.
+    /// where it has none, and returns the number of the line it wrote. A
+    /// line with no ending that ends in a carriage return reads without
+    /// it, so it gains only the newline, and still reads as it did.
     fn insert(&mut self, n: usize, text: &str) -> usize {
         let at = n.saturating_sub(1).min(self.lines.len());
         if let Some(before) = at.checked_sub(1).and_then(|i| self.lines.get_mut(i))
             && !before.ends_with('\n')
         {
-            before.push_str(self.newline);
+            let ending = if before.ends_with('\r') {
+                "\n"
+            } else {
+                self.newline
+            };
+            before.push_str(ending);
         }
         self.lines.insert(at, format!("{text}{}", self.newline));
         at.saturating_add(1)

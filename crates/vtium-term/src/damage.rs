@@ -235,13 +235,6 @@ impl Damage {
         }
     }
 
-    /// Marks the cells of a box, as an image placement covers them.
-    pub fn mark_rect(&mut self, rows: Range<usize>, cols: Range<usize>) {
-        for row in rows.start..rows.end.min(self.rows) {
-            self.mark_cells(row, cols.clone());
-        }
-    }
-
     pub fn mark_all(&mut self) {
         self.all = self.now;
     }
@@ -426,24 +419,12 @@ mod tests {
     }
 
     #[test]
-    fn a_placement_marks_its_box() {
-        let mut d = Damage::new(6, 4);
-        let seen = d.checkpoint();
-        d.mark_rect(1..3, 2..4);
-        assert_eq!(
-            changed_cells(&d, seen),
-            vec![(1, 2), (1, 3), (2, 2), (2, 3)]
-        );
-    }
-
-    #[test]
     fn marks_clip_to_the_screen() {
         let mut d = Damage::new(4, 3);
         let seen = d.checkpoint();
         d.mark_cells(1, 3..100);
         d.mark_cells(7, 0..4);
         d.mark_rows(2..100);
-        d.mark_rect(2..9, 0..1);
         d.mark_cell(usize::MAX, usize::MAX);
         assert_eq!(
             changed_cells(&d, seen),

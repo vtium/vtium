@@ -22,12 +22,19 @@
 //! only once every claimed VT is held open (ADR-1500 D7, "Ready before the
 //! display manager").
 //!
+//! The socket also carries `WATCHDOG=1`, which tells systemd's watchdog
+//! that vtium's loop still turns ([`Watchdog`]). The unit sets
+//! `WatchdogSec=`, and systemd passes that interval in `WATCHDOG_USEC`.
+//! When the interval passes with no `WATCHDOG=1`, systemd ends vtium, and
+//! the unit's TTY settings give the VT and its keyboard back to the kernel.
+//!
 //! vtium writes the datagrams itself, so it links no libsystemd.
 
 use std::ffi::{OsStr, OsString};
 use std::io::{self, IoSlice};
 use std::os::fd::{BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
+use std::time::{Duration, Instant};
 
 use rustix::net::{
     AddressFamily, SendAncillaryBuffer, SendAncillaryMessage, SendFlags, SocketAddrUnix,
@@ -148,27 +155,157 @@ fn notification_socket(path: &[u8]) -> io::Result<(OwnedFd, SocketAddrUnix)> {
     Ok((socket, addr))
 }
 
+/// The unit's notification socket, for messages that carry no
+/// descriptor: `READY=1` and `WATCHDOG=1`.
+pub struct Notifier {
+    socket: OwnedFd,
+    addr: SocketAddrUnix,
+}
+
+impl Notifier {
+    /// The socket that `NOTIFY_SOCKET` in `env` names, or `None` without
+    /// it, as on a host without systemd or in a run by hand.
+    pub fn from_env(env: &[(OsString, OsString)]) -> Option<io::Result<Notifier>> {
+        let path = var(env, "NOTIFY_SOCKET")?;
+        Some(notification_socket(path.as_bytes()).map(|(socket, addr)| Notifier { socket, addr }))
+    }
+
+    /// Sends `text`, one datagram.
+    pub fn send(&self, text: &str) -> io::Result<()> {
+        let sent = sendmsg_addr(
+            &self.socket,
+            &self.addr,
+            &[IoSlice::new(text.as_bytes())],
+            &mut SendAncillaryBuffer::default(),
+            SendFlags::NOSIGNAL,
+        )?;
+        if sent != text.len() {
+            return Err(io::Error::from(io::ErrorKind::WriteZero));
+        }
+        Ok(())
+    }
+
+    /// Tells systemd's watchdog that vtium runs, with `WATCHDOG=1`.
+    pub fn alive(&self) -> io::Result<()> {
+        self.send("WATCHDOG=1\n")
+    }
+}
+
 /// Tells systemd that vtium has started, with `READY=1` on the
 /// notification socket that `NOTIFY_SOCKET` in `env` names
 /// (sd_notify(3)). Returns whether it sent it: without `NOTIFY_SOCKET`, as
 /// on a host without systemd or in a run by hand, it sends nothing.
 pub fn ready(env: &[(OsString, OsString)]) -> io::Result<bool> {
-    let Some(path) = var(env, "NOTIFY_SOCKET") else {
+    let Some(notifier) = Notifier::from_env(env) else {
         return Ok(false);
     };
-    let (socket, addr) = notification_socket(path.as_bytes())?;
-    let text = "READY=1\n";
-    let sent = sendmsg_addr(
-        &socket,
-        &addr,
-        &[IoSlice::new(text.as_bytes())],
-        &mut SendAncillaryBuffer::default(),
-        SendFlags::NOSIGNAL,
-    )?;
-    if sent != text.len() {
-        return Err(io::Error::from(io::ErrorKind::WriteZero));
-    }
+    notifier?.send("READY=1\n")?;
     Ok(true)
+}
+
+/// The variable through which the broker gives its drawing process the
+/// watchdog's interval, in microseconds, as `WATCHDOG_USEC` gives it to
+/// the broker. The drawing process has no notification socket of its own,
+/// so it tells the broker that it runs, and the broker tells systemd.
+pub const DRAWER_WATCHDOG: &str = "VTIUM_WATCHDOG_USEC";
+
+/// The interval, in microseconds, that the variable `name` of `env` holds,
+/// when it is a whole number above zero.
+pub fn interval(env: &[(OsString, OsString)], name: &str) -> Option<Duration> {
+    let usec: u64 = var(env, name)?.to_str()?.parse().ok()?;
+    (usec > 0).then(|| Duration::from_micros(usec))
+}
+
+/// The interval of systemd's watchdog for the process `pid`, from `env`:
+/// `WATCHDOG_USEC`, with `WATCHDOG_PID`, when it is set, naming `pid`, as
+/// sd_watchdog_enabled(3) reads them. `None` without them, as on a host
+/// without systemd, in a run by hand, or under a unit with no
+/// `WatchdogSec=`. The word goes to `NOTIFY_SOCKET` ([`Notifier`]).
+pub fn watchdog_interval(env: &[(OsString, OsString)], pid: u32) -> Option<Duration> {
+    let ours = match var(env, "WATCHDOG_PID") {
+        Some(p) => p.to_str().and_then(|p| p.parse::<u32>().ok()) == Some(pid),
+        None => true,
+    };
+    ours.then(|| interval(env, "WATCHDOG_USEC")).flatten()
+}
+
+/// The loop's word to a watchdog that it still turns. The loop calls
+/// [`Watchdog::turn`] at the end of each turn, a point that a loop hung in
+/// a dispatch or a turn never reaches, and the word goes out once every
+/// half of the watchdog's interval, as sd_watchdog_enabled(3) advises. So
+/// a loop that hangs for the whole interval stops the words, and the
+/// watchdog acts.
+pub struct Watchdog {
+    /// Half the watchdog's interval.
+    every: Duration,
+    /// When the next word is due.
+    due: Instant,
+    /// Sends one word: `WATCHDOG=1` to systemd, or, in the drawing
+    /// process, a word to the broker.
+    send: Box<dyn FnMut() -> io::Result<()>>,
+    /// A send failed and was logged, so the next failure is not.
+    failed: bool,
+}
+
+impl Watchdog {
+    /// A watchdog of `interval`, whose first word is due at `now`.
+    pub fn new(
+        interval: Duration,
+        now: Instant,
+        send: Box<dyn FnMut() -> io::Result<()>>,
+    ) -> Watchdog {
+        Watchdog {
+            every: interval.checked_div(2).unwrap_or_default(),
+            due: now,
+            send,
+            failed: false,
+        }
+    }
+
+    /// systemd's watchdog for this process, as `env` sets it
+    /// ([`watchdog_interval`]), sending `WATCHDOG=1` on the notification
+    /// socket. `None` without it, so vtium sends nothing. A socket that
+    /// cannot be opened is logged, and vtium sends nothing either.
+    pub fn systemd(env: &[(OsString, OsString)], pid: u32, now: Instant) -> Option<Watchdog> {
+        let interval = watchdog_interval(env, pid)?;
+        match Notifier::from_env(env)? {
+            Ok(notifier) => Some(Watchdog::new(
+                interval,
+                now,
+                Box::new(move || notifier.alive()),
+            )),
+            Err(e) => {
+                log::warn!(
+                    "vtium cannot reach systemd's notification socket, so systemd's watchdog may stop it: {e}"
+                );
+                None
+            }
+        }
+    }
+
+    /// When the next word is due, for the loop's wait.
+    pub fn due(&self) -> Instant {
+        self.due
+    }
+
+    /// Sends the word when it is due at `now`, and sets the next one half
+    /// an interval later. The first failure to send is logged.
+    pub fn turn(&mut self, now: Instant) {
+        if now < self.due {
+            return;
+        }
+        self.due = now.checked_add(self.every).unwrap_or(now);
+        match (self.send)() {
+            Ok(()) => self.failed = false,
+            Err(e) => {
+                if !std::mem::replace(&mut self.failed, true) {
+                    log::warn!(
+                        "vtium cannot tell systemd's watchdog that it runs, so systemd may stop it: {e}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// Runs `open`, which opens vtium's VT, and once it has, tells systemd

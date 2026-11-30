@@ -44,8 +44,8 @@
 //! the margins and tab stops, the scrollback and its view, and the
 //! selection, and carries printing, cursor movement, erasing, inserting,
 //! deleting and scrolling. Text is cut into grapheme clusters by UAX #29,
-//! with widths from the Unicode Character Database at
-//! [`UNICODE_VERSION`]. A [`Terminal`] feeds the bytes a program writes
+//! with widths from the Unicode Character Database, at the version this
+//! crate's README names. A [`Terminal`] feeds the bytes a program writes
 //! through `vtium-parse` and applies their actions to its screen.
 //!
 //! # Bounds
@@ -102,24 +102,23 @@ pub use screen::Reach;
 pub use screen::{Erase, Screen, WidthMethod};
 pub use scrollback::{
     MINSPEC_GRID, MINSPEC_PEAK, MINSPEC_REST, SB_MEMORY_DEFAULT, SB_MEMORY_DEFAULT_IMAGES,
-    SB_MEMORY_DEFAULT_MINSPEC, SB_SIZE_DEFAULT, sb_memory, sb_memory_cap, sb_memory_default,
-    sb_size, sb_size_cap, screens_bytes_max,
+    SB_MEMORY_DEFAULT_MINSPEC, SB_SIZE_DEFAULT, sb_memory, sb_memory_cap, sb_size, sb_size_cap,
 };
+#[cfg(any(test, feature = "test-hooks"))]
+pub use scrollback::{sb_memory_default, screens_bytes_max};
 pub use style::{Attrs, Color, Rgb, Script, Style, UnderlineStyle};
 pub use termcap::{Termcap, TermcapError};
 #[cfg(feature = "bidi")]
 pub use terminal::TextDirection;
 pub use terminal::{
-    BlankRequest, BlankTimeout, CursorStyle, DisplayRequest, Extent, GridRequest, Key, KeyEvent,
-    Mods, MouseButton, MouseEvent, MouseTracking, POINTER_QUERY_NAMES_MAX, POINTER_STACK_MAX,
-    PointerShape, Terminal, VersionError, clipboard_len,
+    BlankRequest, BlankTimeout, CursorStyle, DisplayRequest, Extent, FontRequest, FontTrial,
+    GridRequest, Key, KeyEvent, Mods, MouseButton, MouseEvent, MouseTracking,
+    POINTER_QUERY_NAMES_MAX, POINTER_STACK_MAX, PointerShape, Terminal, VersionError,
+    clipboard_len,
 };
 #[cfg(feature = "images")]
 pub use terminal::{ImageNote, ImageString};
-pub use unicode::{
-    ClusterWidth, Clusters, UNICODE_VERSION, cluster_width, cluster_width_with, clusters,
-    is_rtl_class,
-};
+pub use unicode::{ClusterWidth, Clusters, cluster_width, cluster_width_with, clusters};
 /// The image pipeline's types, which a build with images reaches through
 /// vtium-term (ADR-1100).
 #[cfg(feature = "images")]

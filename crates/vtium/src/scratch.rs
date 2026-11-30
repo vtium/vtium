@@ -6,16 +6,23 @@
 
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Each guard's own number within the process, so two tests that run as
+/// threads of one process never share a directory.
+static NEXT: AtomicU64 = AtomicU64::new(0);
 
 pub struct Scratch(PathBuf);
 
 impl Scratch {
-    /// The empty directory `vtium-<name>-<pid>` under the system's
-    /// temporary directory. A directory left at that path by an earlier
-    /// process with the same id is removed first.
+    /// The empty directory `vtium-<name>-<pid>-<n>` under the system's
+    /// temporary directory, `n` this guard's number within the process. A
+    /// directory left at that path by an earlier process with the same id
+    /// is removed first.
     #[expect(clippy::panic, reason = "a test's set-up fails loudly")]
     pub fn new(name: &str) -> Scratch {
-        let dir = std::env::temp_dir().join(format!("vtium-{name}-{}", std::process::id()));
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("vtium-{name}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         if let Err(e) = std::fs::create_dir_all(&dir) {
             panic!("{}: {e}", dir.display());
@@ -47,6 +54,42 @@ impl Drop for Scratch {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o700));
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A machine's places for the batch under `dir`: the batch file
+/// `etc/batch.conf`, root's lists in `etc/batch.d`, the packages' lists in
+/// `share/batch.d` beside the package's font folder `share/fonts`, and no
+/// console font. The folders it names do not exist until a test writes
+/// into them with [`file`].
+pub fn batch_places(dir: &Path) -> vtium_settings::batch::Places {
+    vtium_settings::batch::Places {
+        file: dir.join("etc/batch.conf"),
+        vconsole_conf: PathBuf::from("/dev/null"),
+        cmdline: PathBuf::from("/dev/null"),
+        fonts: dir.join("share/fonts"),
+        palettes: dir.join("share/palettes"),
+        ..vtium_settings::batch::Places::system()
+    }
+}
+
+/// Writes `text` to `path` with the mode `mode`, after making each folder
+/// on the way with the mode 0755, so that the owner and mode check passes
+/// the folders.
+#[expect(clippy::panic, reason = "a test's set-up fails loudly")]
+pub fn file(path: &Path, text: &[u8], mode: u32) {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let made = path.parent().map_or(Ok(()), |folder| {
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o755)
+            .create(folder)
+    });
+    let written = made
+        .and_then(|()| std::fs::write(path, text))
+        .and_then(|()| std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)));
+    if let Err(e) = written {
+        panic!("{}: {e}", path.display());
     }
 }
 

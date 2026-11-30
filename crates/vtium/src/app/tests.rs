@@ -9,7 +9,6 @@ use vtium_platform::event_loop::Loop;
 use vtium_platform::input::{InputEvent, KeyEvent, Mods as InputMods, PointerEvent};
 use vtium_platform::vt::VtEvent;
 use vtium_render::Depth;
-#[cfg(feature = "filters")]
 use vtium_render::Orientation;
 
 use super::devices::depth;
@@ -43,6 +42,9 @@ pub(super) struct Still {
     /// The kernel removed it, as drm2d finds a card gone at its first
     /// ENODEV.
     gone: bool,
+    /// How many times the loop told it to end its sleep at once, as at a
+    /// release of the VT past its bound.
+    pub(super) let_go: u32,
     /// Stands for the device's file, which closes when the device is
     /// dropped.
     file: Rc<()>,
@@ -103,6 +105,7 @@ impl Still {
             unblanks: 0,
             powered_down: 0,
             gone: false,
+            let_go: 0,
             file: Rc::new(()),
             flipping: false,
             kept: false,
@@ -239,6 +242,10 @@ impl Video for Still {
         if self.like_a_device {
             self.events.push(Event::Asleep);
         }
+    }
+    fn let_go_now(&mut self) {
+        self.let_go = self.let_go.saturating_add(1);
+        self.events.push(Event::Asleep);
     }
     fn wake_up(&mut self) -> io::Result<()> {
         if !self.awake {
@@ -490,7 +497,6 @@ fn still(app: &mut App) -> &mut Still {
     video.as_any().downcast_mut::<Still>().unwrap()
 }
 
-#[cfg(feature = "filters")]
 const ONE_HEAD: &str = "version = 1\n[head a]\n[rules]\ndisplay connector:mem/A -> a\n";
 
 // A modeset that gives a display a mode the head's vtlook does not
@@ -589,6 +595,43 @@ fn a_turn_checks_the_display_against_the_vtlook_s_min_dpi_again() {
     );
     app.input_event(turn(InputMods::LOGO, 0x2d), Instant::now());
     assert_eq!(holding(&app, &table), [true], "turned back");
+}
+
+// A rotation key turns the head a quarter turn for each press, and its
+// repeats turn nothing more. Each turn is a modeset that can take a
+// second on a large display, and a release read late, after the repeat's
+// delay, must not turn the head a second time.
+#[test]
+fn a_held_rotation_key_turns_the_head_once() {
+    let (_lp, mut app) = seat(Some(ONE_HEAD), no_fonts());
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    shown(&mut app);
+    let turn = |repeat: bool| {
+        InputEvent::Key(KeyEvent {
+            keycode: 0,
+            ascii: 0,
+            unshifted: 0,
+            shifted: 0,
+            base: None,
+            mods: InputMods::LOGO,
+            keysyms: vec![0x3d],
+            codepoints: vec![None],
+            repeat,
+        })
+    };
+    let orientation = |app: &App| app.heads.first().map(|h| h.orientation);
+    app.input_event(turn(false), Instant::now());
+    let once = orientation(&app);
+    assert!(
+        matches!(once, Some(Orientation::Right | Orientation::Left)),
+        "the press turns the head: {once:?}"
+    );
+    app.input_event(turn(true), Instant::now());
+    app.input_event(turn(true), Instant::now());
+    assert_eq!(orientation(&app), once, "a repeat turns nothing");
 }
 
 // A vtlook with `gpu = yes` draws on a head the GPU path draws. When
@@ -2071,7 +2114,7 @@ fn two_cells_and_a_late_one(dir: &Scratch) -> font::Sources {
 /// `font-paths` names. The batch lists the file, under the rule of the
 /// account the test runs as, below `dir`. The result is the seat and
 /// the font file's path.
-fn with_a_font_path(dir: &Scratch) -> (Loop<App>, App, String) {
+pub(super) fn with_a_font_path(dir: &Scratch) -> (Loop<App>, App, String) {
     use std::os::unix::fs::PermissionsExt;
     let sub = dir.join("fonts/sub");
     std::fs::create_dir_all(&sub).unwrap();
@@ -2563,6 +2606,65 @@ fn a_late_cell_lays_out_only_the_heads_that_take_it() {
     let columns = usize::try_from(320 / own.width).unwrap();
     assert_eq!(*a_columns, columns, "a's grid takes the late cell");
     assert_eq!(after.get(1).unwrap(), b_before, "b is not laid out");
+}
+
+// ADR-1200 D17 and ADR-1303 D10: a late answer for a font set with
+// strikes names the strike's cell, which is not the cell the display
+// draws in at the head's height, so the display line of each display
+// that takes the answer follows it and names the cell the display draws
+// in from the next frame. It follows when that cell is the one drawn
+// before, as when Terminus's 16x32 strike comes late at 40 pixels and
+// takes the 16x40 cell the built-in font drew in, and it follows once
+// when the cell moves.
+#[test]
+fn a_late_strike_logs_the_display_line_of_each_display_that_takes_it() {
+    let display = |cell: (u32, u32)| {
+        format!(
+            "Display A with backend [still] text renderer [cpu], cell size {}x{}",
+            cell.0, cell.1
+        )
+    };
+    for wider in [0, 2] {
+        crate::getty::tests::logged();
+        let (_lp, mut app, _dir) = struck_seat(&format!("late-named-{wider}"));
+        let at = app.heads.first().map(|h| h.font_size).unwrap();
+        let (width, height) = app.heads.first().unwrap().cell;
+        // The display's line comes once the render thread has told the
+        // loop which path draws the head; the deadline keeps the test
+        // from hanging when the thread never tells.
+        let end = Instant::now() + std::time::Duration::from_secs(10);
+        let mut setup = crate::getty::tests::logged();
+        while !setup.contains(&display((width, height))) && Instant::now() < end {
+            std::thread::yield_now();
+            app.turn(Instant::now());
+            setup.extend(crate::getty::tests::logged());
+        }
+        assert!(
+            setup.contains(&display((width, height))),
+            "the display's line names the cell it draws in before the answer: {setup:?}"
+        );
+        let strike = vtium_font::Cell {
+            width: width + wider,
+            height,
+        };
+        app.late_cell("t", at, Ok(helper::OwnCell::Bitmap(strike)));
+        let lines: Vec<String> = crate::getty::tests::logged()
+            .into_iter()
+            .filter(|l| l.starts_with("Display ") || l.contains("came after the wait"))
+            .filter(|l| !l.contains(" left over."))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                format!(
+                    "the frit t's own {}x{height} cell came after the wait: it draws in it from the next frame",
+                    strike.width
+                ),
+                display((strike.width, height)),
+            ],
+            "a strike {wider} pixels wider"
+        );
+    }
 }
 
 // ADR-1200 D17: a late answer takes the place of a missing answer
@@ -3827,6 +3929,81 @@ fn a_release_asked_during_the_last_scan_is_acknowledged_in_that_turn() {
     app.turn(Instant::now());
     assert_eq!(hotplugs(&mut app, &card0), 1, "card0 scanned");
     assert_eq!(released.get(), 1, "the VT went in the same turn");
+}
+
+// A display that never reports asleep, as when a render thread hangs in
+// a draw, keeps the VT no longer than the release's bound: vtium lets the
+// VT go at the bound, and the loop wakes for it with no event (ADR-1500
+// D7, the note of 2026-11-29). At the bound vtium first tells that card to
+// end its sleep at once, so it lets its displays go, as a DRM card drops
+// DRM master, and the program the VT goes to can take the card.
+// covers: platform.vt-switch
+#[test]
+fn a_release_that_does_not_finish_lets_the_vt_go_at_the_bound() {
+    let (mut app, asked, released, card0, card1) = asking_seat();
+    app.videos
+        .get_mut(&card1)
+        .and_then(|v| v.as_any().downcast_mut::<Still>())
+        .unwrap()
+        .like_a_device = false;
+    let start = Instant::now();
+    asked.set(true);
+    app.queued_devices = vec![hotplug(&card1)];
+    app.turn(start);
+    assert!(app.releasing.is_some(), "the release waits for card1");
+    assert_eq!(released.get(), 0, "card1 has not slept");
+    let wake = app.next_wake(start).unwrap();
+    assert!(
+        wake <= RELEASE_BOUND,
+        "the loop wakes for the bound: {wake:?}"
+    );
+    app.turn(start + RELEASE_BOUND - Duration::from_millis(1));
+    assert_eq!(released.get(), 0, "not before the bound");
+    app.turn(start + RELEASE_BOUND);
+    assert_eq!(released.get(), 1, "the VT goes at the bound");
+    let let_go = |app: &mut App, card: &Path| {
+        app.videos
+            .get_mut(card)
+            .and_then(|v| v.as_any().downcast_mut::<Still>())
+            .unwrap()
+            .let_go
+    };
+    assert_eq!(
+        (let_go(&mut app, &card0), let_go(&mut app, &card1)),
+        (0, 1),
+        "card1 lets its displays go with the VT, as a DRM card lets DRM master go"
+    );
+    assert!(app.releasing.is_none());
+    app.turn(start + RELEASE_BOUND + Duration::from_secs(1));
+    assert_eq!(released.get(), 1, "once");
+}
+
+// The loop tells its watchdog at its first turn that it turns, then once
+// each half interval, and waits no longer than the next word is due
+// (ADR-1500 D7, the note of 2026-11-29).
+#[test]
+fn the_loop_tells_its_watchdog_it_turns_at_half_the_interval() {
+    let (mut app, _, _, _, _) = asking_seat();
+    let start = Instant::now();
+    let words = Rc::new(std::cell::Cell::new(0_u32));
+    let counted = Rc::clone(&words);
+    app.set_watchdog(crate::survive::notify::Watchdog::new(
+        Duration::from_secs(30),
+        start,
+        Box::new(move || {
+            counted.set(counted.get() + 1);
+            Ok(())
+        }),
+    ));
+    app.turn(start);
+    assert_eq!(words.get(), 1, "the first turn");
+    let half = Duration::from_secs(15);
+    let wake = app.next_wake(start).unwrap();
+    assert!(wake <= half, "the loop wakes for the next word: {wake:?}");
+    app.turn(start + half - Duration::from_millis(1));
+    assert_eq!(words.get(), 1, "not before half the interval");
+    app.turn(start + half);
+    assert_eq!(words.get(), 2);
 }
 
 // A card scans once for all the hotplugs udev reported for it in one

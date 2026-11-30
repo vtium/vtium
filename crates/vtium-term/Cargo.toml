@@ -41,3 +41,18 @@ bidi = ["dep:unicode-bidi"]
 # - ADR-1310 D2: which rows the capture holds and what each carries.
 # - ADR-1310 D7: one internal feature that scroll-pan and smooth-scroll share.
 rows-beyond = []
+# Accessors that only tests read: whether a cell is blank, the counts of
+# what a line, the link store and the selection hold, and the image handler a terminal has
+# installed. This crate's tests under tests/ and the tests of the crates
+# that build on it turn it on through their [dev-dependencies], so a build
+# outside tests leaves the accessors out.
+#
+# References:
+# - ADR-1515: code that only tests name stays out of the shipped build.
+test-hooks = []
+
+[dev-dependencies]
+# The accessors that the tests under tests/ read.
+vtium-term = { path = ".", features = ["test-hooks"] }
+# The image store's count of its images, which the image tests read.
+vtium-image = { workspace = true, features = ["test-hooks"] }

@@ -120,13 +120,6 @@ pub(crate) struct Bar {
 
 /// A neighbour's glyph whose ink a cell receives (ADR-1306 D4).
 #[derive(Clone, Copy, Debug)]
-#[cfg_attr(
-    not(feature = "gpu"),
-    expect(
-        dead_code,
-        reason = "only the GPU path's composer reads a source's cell, own color and mark"
-    )
-)]
 pub(crate) struct Source {
     /// The glyph's text in the row's text buffer, its width and style.
     pub(crate) text: (usize, usize, FontWidth, Variant),
@@ -139,12 +132,16 @@ pub(crate) struct Source {
     pub(crate) color: Rgb,
     /// The glyph's first cell, its column and row, which the GPU path
     /// names to its shader.
+    #[cfg(feature = "gpu")]
     pub(crate) cell: (usize, usize),
     /// The color its ink takes in a cell that no mark covers, which is
-    /// `color` unless `marked`.
+    /// `color` unless `marked`; the GPU path's composer reads it.
+    #[cfg(feature = "gpu")]
     pub(crate) own: Rgb,
     /// A block cursor or the selection marks the receiving cell, so its
-    /// ink takes the mark's text color there.
+    /// ink takes the mark's text color there; the GPU path's composer
+    /// reads it.
+    #[cfg(feature = "gpu")]
     pub(crate) marked: bool,
     /// The piece of the glyph that sends the ink: the whole glyph, or on a
     /// line of double size the one-cell piece that `cell` draws.

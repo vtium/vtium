@@ -123,7 +123,9 @@ impl App {
         let frit = self.frits.get(name)?;
         if frit.helper.is_none() && !frit.refused {
             let record = Rc::clone(self.failures.entry(name.to_owned()).or_default());
-            let launcher = self.launcher.clone();
+            // the helper of a font set a granted trial tries reads the
+            // granted fonts too
+            let launcher = self.launcher_for(name);
             let started = match launcher.and_then(|l| self.helper_wake().map(|w| (l, w))) {
                 Ok((launcher, wake)) => {
                     let helper = Helper::new(
@@ -411,7 +413,9 @@ impl App {
     /// and the late one is dropped. A cell taken lays out again each head
     /// drawing the frit that takes it: for a bitmap first source's cell
     /// every such head, whatever its height, and for an outline source's
-    /// those drawing at `height` alone, so the next frame draws in it.
+    /// those drawing at `height` alone, so the next frame draws in it,
+    /// and each of its displays logs its display line again, naming the
+    /// cell it draws in.
     pub(super) fn late_cell(
         &mut self,
         name: &str,
@@ -472,12 +476,14 @@ impl App {
                         .is_some_and(|f| f.wants_own_cell(at, head.sized()))
             });
             // The cell's width can change at the height a view already
-            // draws at, so each view is rebuilt with the new face.
+            // draws at, so each view is rebuilt with the new face. The
+            // line above names the font's cell, so each display's line
+            // follows it, naming the cell the display draws in.
             if takes {
                 if let Some(head) = self.heads.get_mut(h) {
                     head.refont = true;
                 }
-                self.relayout(h);
+                self.relayout_told(h);
             }
         }
     }
@@ -544,6 +550,7 @@ impl App {
     /// What the console knows of frit `name`'s cell: the helper's answer to
     /// each cell query, or why there was none, by the height asked at
     /// (ADR-1200 D17).
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn frit_cells(&self, name: &str) -> Vec<(u32, Result<helper::OwnCell, helper::NoCell>)> {
         self.frits.get(name).map_or_else(Vec::new, |frit| {
             frit.own.iter().map(|(h, a)| (*h, a.clone())).collect()

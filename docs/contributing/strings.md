@@ -1,0 +1,70 @@
+# Editing the words vtium shows
+
+Every string of more than one word that vtium shows a person lives in a file named `words.rs`, beside the code that shows it. A screen's words can then be reworded in one file, without reading the code that draws the screen. The crates move to this one at a time, starting with vtium-config's Settings tab. `tools/strings/crates.tsv` lists the crates that have moved, and `make strings-check` holds those crates to the rules below. [ADR-1514](../architecture/project/ADR-1514-every-string-of-more-than-one-word-that-vtium-shows-a-person-lives-in-a-words-rs-beside-the-code-that-shows-it.md) records the decision.
+
+## What a words.rs holds
+
+A crate's `src/words.rs` holds the words of the files at the crate's root. A module folder with screens of its own, such as the Flow tab's `src/edit/`, has a `words.rs` of its own. So the folder of a words.rs says which screen or command it serves. The file starts with a module comment that names those screens or commands.
+
+Each string in it has three parts: a doc comment that says what it is for and where it shows, its name, and its text. The name says what the message says. A fixed text is a constant. A text that takes values is a small function, and each value is named inside the text, as `{n}` or `{key}`. A text that depends on a count writes each form in full. Two items of the Settings tab's words.rs show both forms:
+
+```rust
+/// Changed settings while no setting differs from the configuration as it
+/// was loaded.
+pub const NO_CHANGE: &str = "No setting has changed since the configuration was loaded.";
+
+/// How many settings a section holds.
+pub fn settings_count(n: usize) -> String {
+    match n {
+        1 => "1 setting".to_owned(),
+        n => format!("{n} settings"),
+    }
+}
+```
+
+Code names each string as `words::NAME`, as in `words::NO_CHANGE`, so a search for that path finds every place that shows it. A test compares against the same item and never repeats the text. A rewording therefore moves only the snapshots and goldens, which show the screen as a person sees it.
+
+A one-word label, such as a menu's title, a tab's name or a key's label, may stay in the code that draws it. Two tables keep their text in their rows, because several generated files read each row. ADR-1403's key table, `docs/architecture/platform/ADR-1403-keys.tsv`, holds what each key of vtium-config means and its label. vtium-settings' key table, `crates/vtium-settings/src/keys.rs`, holds each configuration key's description.
+
+## The loop
+
+1. **Find the string.** List the files with `find crates -name words.rs`, and pick one by its folder. Or search the words.rs files for a few words of the text, as in `grep -rn 'has changed' crates --include=words.rs`. For a key's help, open its row in ADR-1403's key table, or the key in vtium-settings' key table.
+2. **Edit only the text,** between the quotes. Keep each `{name}` as it is, and write a double quote inside the text as `\"`. Keep the text on one line, because the screen wraps it to its own width.
+3. **Check it.** Run `make strings-check`, which names each rule the edit breaks, such as a forbidden word or a lost placeholder. `cargo build` fails on a placeholder that names no value of the function.
+4. **See it.** `make tui-demo` opens vtium-config's screens in the current terminal, on the screen goldens' fixtures. `FIXTURE=large` opens the large machine, and `FIXTURE=book` the laptop of the design notes. For the console's words, build a package, or run the console on a VT as [the VT review](../vt-review.md) describes.
+5. **Write the snapshots again.** `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config-tab-<tab>` writes a tab's text snapshots again, and `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config --test screens` writes vtium-config's provisional screen goldens. A change to ADR-1403's key table needs `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config-widgets --test contract`. A key's description needs `VTIUM_BLESS=1 cargo test -p vtium generated_files` and `make man`. The written files go in a commit of their own, after the commit of the words, so its diff shows each screen the edit moved. A golden that the maintainer has already accepted changes only in such a commit.
+6. **Commit and hand it over.** Commit the words and the snapshots on a branch. The steering session merges the branch and runs the gates that it reaches.
+
+## What the check fails on
+
+`make strings-check` reads every `.rs` file under `crates/` and `tools/` with a lexer of its own, and builds no crate, so it takes well under a second. In the crates that `tools/strings/crates.tsv` lists, it fails on seven kinds of problem. Each line it prints names the file and line, the kind, and what to do.
+
+| Kind | What it means | What to do |
+|---|---|---|
+| words outside a words.rs | A string literal of more than one word in code outside tests and outside a words.rs. | Move the text into the words.rs beside the code, and name it as `words::NAME`. |
+| unused words item | No code outside tests names the item through `words::`. | Use the item, or remove it. |
+| no doc comment | An item has no `///` comment, or a words.rs has no `//!` module comment. | Say what the text is for and where it shows. |
+| unnamed placeholder | A text holds `{}`, `{:?}` or `{0}`. | Name the value, as `{n}` or `{key}`. |
+| line break | A text holds a line break, or runs onto a second line of the source. | Keep it on one line. A text of several lines, such as a command's usage, is an array of lines. |
+| repeated text | A test holds a literal equal to the whole text of a words constant of more than one word, in its own crate or in a crate its crate depends on. The message of an `expect` compares against nothing, so it never counts. | Compare against the words item. |
+| forbidden word | A text holds a word or phrase that `tools/strings/forbidden.tsv` lists, matched as whole words in any case. | Write what the table says instead. |
+
+A literal reads as words when it holds two words with blanks between them, and at least one of the two holds two letters in a row. A word is a run of letters, and a placeholder such as `{n}` counts as one. Punctuation may end the first word, as the comma of `"on, off"` does. So `"{n} settings"` reads as words, while `"Display"`, `"font-size"`, `"HDMI-A-1"` and `"{a} · {b}"` do not.
+
+The check passes over a literal in an attribute, in `include_str!` or `env!`, and in an argument of `info!`, `debug!`, `trace!`, a panic, an assertion or `expect`. Those are read by a developer, not shown to a person. A literal that reads as words but is never shown ends its line with a marker comment and a reason. A font's style name that vtium looks for in a file is one such literal:
+
+```rust
+let style = "Bold Italic"; // not on screen: a style name matched in a font file
+```
+
+A test is held only to the words it can name. Those are the words of its own crate, of each crate that its crate's `Cargo.toml` names under `[dependencies]` or `[dev-dependencies]`, and of each crate that one of those names under `[dependencies]` in turn. So a test of the Fonts tab may hold the same text as a words constant of the Looks tab, because the Fonts tab does not depend on the Looks tab and its tests cannot name that constant.
+
+A test is a file under a crate's `tests/`, `benches/`, `examples/` or `fuzz/` folder, a file named `tests.rs` or ending in `_tests.rs`, or anything under `#[cfg(test)]` or `#[test]`. A file whose first lines say it is generated is checked through its source.
+
+## Adding a word to the forbidden list
+
+`tools/strings/forbidden.tsv` has one row for each word or phrase: the word, what to write instead, and where the rule comes from, separated by tabs. Add a row whenever a word should go, and run `make strings-check` to find each text that still says it. A name in a text is not a word, so the check passes over the command `new-frit`, the option `--frit` and the file `NAME.frits/`. The list starts with book and chapter, from the maintainer's rule against literary words in the software. It also holds frit and frits, which [crates/AGENTS.md](https://github.com/vtium/vtium/blob/main/crates/AGENTS.md#strings-on-screen) replaces with "font set", and "the helper", which it replaces with "the font helper" or "the image helper".
+
+## Moving a crate
+
+A card that moves a crate's words into words.rs files adds the crate to `tools/strings/crates.tsv` in the same change. The card changes no text, so no snapshot and no golden moves. A snapshot that moves means a word changed, and the card finds out why and puts it back. The tool is `tools/strings`, and `cargo test -p vtium-strings` runs its own tests, each of which plants one kind of problem in a small tree and checks that the check names it.

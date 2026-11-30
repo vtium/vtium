@@ -1,0 +1,26 @@
+//! The words check, `make strings-check`. Every string of more than one
+//! word that vtium shows a person lives in a file named `words.rs`, beside
+//! the code that shows it. The check reads every `.rs` file under
+//! `crates/` and `tools/` with a lexer of its own, and fails, naming each
+//! `path:line`, on seven kinds of failure in the crates that
+//! `tools/strings/crates.tsv` lists: a string of more than one word
+//! outside a words.rs, a words item nothing uses, a words item or a
+//! words.rs without its comment, an unnamed placeholder, a line break in a
+//! text, a test that repeats a text, and a word that `forbidden.tsv`
+//! forbids. docs/contributing/strings.md gives the loop of a person who
+//! edits the words.
+//!
+//! References:
+//! - ADR-1514 D4: the tool, a crate with no dependency that lexes the
+//!   source itself, and no report.
+//! - ADR-1514 D5: the check and its seven kinds of failure.
+
+#![forbid(unsafe_code)]
+
+pub mod check;
+pub mod lex;
+pub mod rules;
+pub mod scan;
+pub mod tree;
+
+pub use check::{Finding, Report, Rule, check};

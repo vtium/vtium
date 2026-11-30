@@ -424,11 +424,11 @@ class ImplementationTest(unittest.TestCase):
             "budget": {"binary_bytes": t3_impl.BINARY_BUDGET, "met": True}})
 
     def test_budget(self):
-        # The operator's budget is the minspec binary's bytes, 4 MiB + 192 KiB
+        # The operator's budget is the minspec binary's bytes, 4 MiB + 256 KiB
         # (ADR-1200 D19): at it the run passes, one byte past it fails. The
         # rest of the tree does not count.
         budget = t3_impl.BINARY_BUDGET
-        self.assertEqual(budget, 4390912)
+        self.assertEqual(budget, 4456448)
         impl = t3_impl.tree(self.tree, self.tar)
         for size, met in ((budget, True), (budget + 1, False)):
             impl["binary_bytes"] = size
@@ -2366,6 +2366,61 @@ def timer_line(t, flips, frames, interval_ms=1000.0, cpu=(1.0, 1.0, 2.0, 3.0), d
             "damage_pct=%.2f skipped=%d skipped_cpu_ms=%.3f"
             % (before, t, pid, interval_ms, flips * 1000 / interval_ms, flips, frames, cpu[0],
                cpu[1], cpu[2], cpu[3], damage[0], damage[1], skipped[0], skipped[1]))
+
+
+class KeysAfterTest(unittest.TestCase):
+    def test_keys_after_wait_for_the_new_layout(self):
+        # The zoom out after sixel-evict lays the displays out again, and
+        # the next command is typed only once the console has logged the
+        # new layout, after the key, and the screen has settled.
+        with tempfile.TemporaryDirectory() as tmp:
+            serial = os.path.join(tmp, "serial.log")
+            old = b"Display Virtual-1 with backend [drm2d] text renderer [cpu], cell size 20x39\r\n"
+            with open(serial, "wb") as f:
+                f.write(old)
+
+            class Vm:
+                did = []
+
+                def keys(self, *qcodes):
+                    self.did.append(("keys", qcodes))
+
+                def wait_serial(self, marker, timeout, since=0):
+                    with open(serial, "rb") as f:
+                        found = marker.encode() in f.read()[since:]
+                    self.did.append(("logged", marker, since, found))
+                    if not found:
+                        raise RuntimeError("no %r within %d s" % (marker, timeout))
+
+            settled = t3img.Image(1, 1, b"\1\1\1")
+            last = t3img.Image(1, 1, b"\0\0\0")
+
+            def wait_stable(vm, path, want=None):
+                vm.did.append(("settled", path))
+                return settled
+
+            vm = Vm()
+            vm.serial = serial
+            with mock.patch.object(t3_scenario, "wait_stable", wait_stable):
+                # The layout logged before the key is not the one waited for.
+                with self.assertRaisesRegex(RuntimeError, "text renderer"):
+                    t3_scenario.keys_after(vm, "sixel-evict", "wait.ppm", last)
+                self.assertEqual(vm.did, [("keys", ("ctrl", "minus")),
+                                          ("logged", "text renderer [", len(old), False)])
+                vm.did.clear()
+
+                def keys(*qcodes):
+                    # The console takes the key and logs its new layout.
+                    vm.did.append(("keys", qcodes))
+                    with open(serial, "ab") as f:
+                        f.write(old.replace(b"20x39", b"20x38"))
+
+                vm.keys = keys
+                self.assertIs(t3_scenario.keys_after(vm, "sixel-evict", "wait.ppm", last), settled)
+                self.assertEqual([d[0] for d in vm.did], ["keys", "logged", "settled"])
+                vm.did.clear()
+                self.assertIs(t3_scenario.keys_after(vm, "sgr", "wait.ppm", last), last)
+                self.assertEqual(vm.did, [])
 
 
 class SysvinitTest(unittest.TestCase):

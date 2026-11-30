@@ -11,7 +11,9 @@
 //! - [`VtEvent::Release`]: the kernel asks for the VT. The owner puts the
 //!   input devices and the displays to sleep, and acknowledges the release
 //!   with [`Vt::acknowledge_release`] once every display reports
-//!   [`crate::display::Event::Asleep`], never before; or refuses it with
+//!   [`crate::display::Event::Asleep`], or once [`crate::RELEASE_BOUND_MS`]
+//!   has passed without it, so a hung display cannot keep the VT; or
+//!   refuses it with
 //!   [`Vt::refuse_release`]. A release the kernel no longer waits on, as
 //!   after another process set the VT's switching meanwhile, is taken
 //!   again: on a VT still shown the acknowledgement reports `Acquired` and

@@ -60,7 +60,7 @@ use keyboard::{KeyState, Keyboard, RepeatChange};
 use link::{Link, LoopLink};
 use pointer::Pointer;
 
-use crate::ioctl::{EV_ABS, EV_KEY, EV_REL, EV_SYN};
+use crate::ioctl::{EV_ABS, EV_KEY, EV_REL, EV_SYN, SYN_DROPPED, SYN_REPORT};
 use crate::vt::Vt;
 
 /// The pointer hides after this long without a frame, unless the
@@ -120,17 +120,11 @@ pub(crate) enum Opening<D> {
     Open(D),
     /// The device is not ready yet. [`Input`] keeps it and tries it again
     /// from the loop's timer after [`Open::retry_every`].
-    #[cfg_attr(
-        not(feature = "libseat"),
-        expect(dead_code, reason = "only the seat manager answers it")
-    )]
+    #[cfg(feature = "libseat")]
     Retry,
     /// The device is refused until the seat is vtium's again. [`Input`]
     /// keeps it and tries it again at its next wake-up.
-    #[cfg_attr(
-        not(any(feature = "libseat", feature = "split")),
-        expect(dead_code, reason = "only the seat manager and the broker answer it")
-    )]
+    #[cfg(any(feature = "libseat", feature = "split"))]
     Wake,
 }
 
@@ -188,6 +182,9 @@ struct Device<E> {
     told: Mods,
     /// Closed, and waiting to be opened again (see [`Opening`]).
     waiting: Option<Waiting>,
+    /// The kernel threw this reader's queued events away: the events up to
+    /// the next `SYN_REPORT` are what was left, and are skipped.
+    dropped: bool,
 }
 
 /// What a device that is not open yet waits for.
@@ -417,6 +414,7 @@ impl<O: Open + 'static> Input<O> {
             pointer_max: None,
             told: Mods::empty(),
             waiting: None,
+            dropped: false,
         });
         if self.awake > 0 && !self.wake_device(id) {
             return None;
@@ -564,12 +562,14 @@ impl<O: Open + 'static> Input<O> {
         };
         let mut dev = match opened {
             Ok(Opening::Open(dev)) => dev,
+            #[cfg(feature = "libseat")]
             Ok(Opening::Retry) => {
                 log::debug!(target: "input", "{} is not ready, trying again", device.node.display());
                 device.waiting = Some(Waiting::Timer);
                 self.arm_retry();
                 return true;
             }
+            #[cfg(any(feature = "libseat", feature = "split"))]
             Ok(Opening::Wake) => {
                 log::debug!(target: "input", "{} waits for the seat", device.node.display());
                 device.waiting = Some(Waiting::Wake);
@@ -630,6 +630,7 @@ impl<O: Open + 'static> Input<O> {
             _ => None,
         };
         device.open = Some(dev);
+        device.dropped = false;
         device.tell_mods(&mut self.queue);
         true
     }
@@ -736,10 +737,16 @@ impl<O: Open + 'static> Input<O> {
                     return;
                 }
             };
+            let mut resynced = false;
             for ev in buf.iter().take(n) {
-                self.event(id, *ev, now);
+                if self.event(id, *ev, now) {
+                    // The rest of this read is older than the keys just
+                    // read from the device, so it would undo them.
+                    resynced = true;
+                    break;
+                }
             }
-            if n < EVENTS_PER_READ {
+            if n < EVENTS_PER_READ && !resynced {
                 return;
             }
         }
@@ -752,14 +759,44 @@ impl<O: Open + 'static> Input<O> {
     }
 
     /// One evdev event, by type.
-    fn event(&mut self, id: DeviceId, ev: RawEvent, now: Instant) {
+    ///
+    /// A reader that falls behind, as vtium does while a turn draws for
+    /// long, loses the device's buffer: the kernel throws the queued events
+    /// away and sends `SYN_DROPPED`. The releases thrown away would leave
+    /// their keys held, and a held Super or Ctrl would ride on every key
+    /// typed after it. So vtium skips the events up to the next
+    /// `SYN_REPORT`, as the kernel's documentation asks, and then reads
+    /// from the device which keys are down ([`Input::resync`]). Reading
+    /// them makes the kernel drop the key events still queued, since the
+    /// keys read include them, and the events this read already took past
+    /// the report are older still: `true` tells the caller to skip them.
+    fn event(&mut self, id: DeviceId, ev: RawEvent, now: Instant) -> bool {
         let Some(device) = self.devices.iter_mut().find(|d| d.id == id) else {
-            return;
+            return false;
         };
+        if ev.kind == EV_SYN && ev.code == SYN_DROPPED {
+            if !device.dropped {
+                log::info!(
+                    target: "input",
+                    "{} dropped events vtium read too late, so vtium reads which keys are down",
+                    device.node.display()
+                );
+            }
+            device.dropped = true;
+            return false;
+        }
+        if device.dropped {
+            if ev.kind == EV_SYN && ev.code == SYN_REPORT {
+                device.dropped = false;
+                self.resync(id);
+                return true;
+            }
+            return false;
+        }
         let max = device.pointer_max.unwrap_or(self.pointer_max);
         let rescue = device.disposition == Some(Disposition::Rescue);
         let Some(probed) = device.probed.as_mut() else {
-            return;
+            return false;
         };
         let from = Some(id);
         // A device watched for the VT keys sends its keys alone.
@@ -828,6 +865,48 @@ impl<O: Open + 'static> Input<O> {
             _ => {}
         }
         // A key's change of the modifiers follows the key.
+        device.tell_mods(&mut self.queue);
+        false
+    }
+
+    /// Brings a keyboard to the keys down on its device, after the kernel
+    /// dropped events ([`Input::event`]): each key that is up now is
+    /// released, as its lost release would have released it. A device
+    /// that cannot say which keys are down has every key released.
+    fn resync(&mut self, id: DeviceId) {
+        let Some(device) = self.devices.iter_mut().find(|d| d.id == id) else {
+            return;
+        };
+        let rescue = device.rescue();
+        let down = match device.open.as_ref().map(EventDevice::keys_down) {
+            Some(Ok(down)) => down,
+            Some(Err(e)) => {
+                log::warn!(target: "input", "cannot read which keys are down on {}: {e}", device.node.display());
+                Vec::new()
+            }
+            None => return,
+        };
+        let Some(probed) = device.probed.as_mut() else {
+            return;
+        };
+        let leds_too = probed.caps.leds;
+        let Some(keyboard) = probed.keyboard.as_mut() else {
+            return;
+        };
+        for processed in keyboard.resync(&down) {
+            if let (Some(leds), true) = (processed.leds, leds_too)
+                && let Some(dev) = device.open.as_mut()
+            {
+                write_leds(dev, &device.node, leds);
+            }
+            if processed.repeat.is_some() {
+                // Only a stop: no press is dispatched here.
+                device.repeat_serial = device.repeat_serial.wrapping_add(1);
+            }
+            if let Some(key) = processed.release {
+                self.queue.push(Some(id), rescue, InputEvent::Release(key));
+            }
+        }
         device.tell_mods(&mut self.queue);
     }
 
@@ -920,13 +999,7 @@ impl<O: Open + 'static> Input<O> {
     /// or vtium's broker, in place of the opener (ADR-1400's L2 layer). A
     /// device open already is closed through the opener and opened again
     /// through the seat while the input is awake.
-    #[cfg_attr(
-        not(any(feature = "libseat", feature = "split")),
-        expect(
-            dead_code,
-            reason = "only a build with libseat or the split opens through another process"
-        )
-    )]
+    #[cfg(any(feature = "libseat", feature = "split"))]
     pub(crate) fn open_with(&mut self, seat: impl Open<Device = O::Device> + 'static) {
         let open: Vec<DeviceId> = self
             .devices

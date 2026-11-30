@@ -445,6 +445,7 @@ impl<T: Held> GlyphCache<T> {
     }
 
     /// Bytes of glyph pixels the cache holds.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn pixel_bytes(&self) -> u64 {
         self.pools.iter().fold(0, |n, p| n.saturating_add(p.bytes))
     }
@@ -675,6 +676,7 @@ impl<T: Held> GlyphCache<T> {
     /// make it; `missing` when the font drew it as its missing glyph.
     /// Otherwise it is drawn uncached: the cache keeps it as its spare
     /// until the next, and counts it.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn keep(
         &mut self,
         key: (&[char], Width, Variant),

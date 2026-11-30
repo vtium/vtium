@@ -43,15 +43,6 @@
     clippy::unreachable,
     clippy::todo
 )]
-// The drawer's side of the orders and statuses is wired by the split's
-// later cards; until then only the tests and the fuzz target read them.
-#![cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "the drawer reads the orders once the split's later cards land"
-    )
-)]
 
 use std::fmt;
 use std::io::{self, IoSlice, IoSliceMut};
@@ -1337,8 +1328,8 @@ impl Link {
     /// forks holds a copy of every descriptor until it runs its program.
     /// The wait is bounded only so that a test fails instead of hanging.
     /// Only tests have this method: the crate's own, and those of a crate
-    /// that turns on the `test-support` feature, as vtium's tests do.
-    #[cfg(any(test, feature = "test-support"))]
+    /// that turns on the `test-hooks` feature, as vtium's tests do.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn wait_for_close(&self) {
         assert!(
             matches!(self.hung_up_within(30), Ok(true)),

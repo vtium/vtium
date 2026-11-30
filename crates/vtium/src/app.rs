@@ -121,7 +121,7 @@ use crate::osd::Osd;
 use crate::power::{self, Power};
 #[cfg(doc)]
 use crate::respawn;
-use crate::term::{Clock, Term, View};
+use crate::term::{Clock, Term};
 use crate::video::Video;
 use crate::wait::Wait;
 
@@ -156,6 +156,9 @@ mod pointers;
 mod rapid;
 mod sessions;
 mod survive;
+pub(crate) mod trial;
+#[cfg(test)]
+mod trial_tests;
 mod turn;
 mod window_ops;
 
@@ -168,6 +171,18 @@ pub use input::term_key;
 /// so the kernel's SIGUSR2 for the switch back is answered before vtium
 /// ends.
 pub const LEAVE_WAIT: Duration = Duration::from_millis(100);
+
+/// How long a release of the VT waits for the displays to go to sleep.
+/// A display that has not reported asleep by then, as when a render
+/// thread hangs in a draw while it holds the display's buffer, does not
+/// keep the VT: vtium lets the VT go without it and logs a warning. Under
+/// the privilege split the broker bounds the release instead, with the
+/// same bound.
+///
+/// References:
+/// - ADR-1500 D7, the note of 2026-11-29: the bound in one process.
+/// - ADR-1400 D4, "What the broker does": the bound's value.
+pub const RELEASE_BOUND: Duration = Duration::from_millis(vtium_platform::RELEASE_BOUND_MS as u64);
 
 /// How long the on-screen display's brief line shows where `osd-timeout`
 /// is `never` (ADR-1401 D5): it answers one press, so it still goes.
@@ -361,7 +376,7 @@ pub struct App {
     routes: Routes,
     /// The keys each console received that are still held (ADR-1005 D7).
     held: held::HeldKeys,
-    /// The head the focus moved to since [`App::take_focus_move`].
+    /// The head the focus moved to since `App::take_focus_move`.
     focus_move: Option<usize>,
     /// The on-screen display, `osd` and `osd-timeout` (ADR-1401 D5).
     osd: Osd,
@@ -431,6 +446,13 @@ pub struct App {
     retaking: BTreeSet<PathBuf>,
     /// Devices a release waits on.
     releasing: Option<BTreeSet<PathBuf>>,
+    /// When the release lets the VT go whatever the devices it waits on,
+    /// [`RELEASE_BOUND`] after the kernel asked; `None` under the split,
+    /// where the broker bounds it.
+    release_by: Option<Instant>,
+    /// The word to systemd's watchdog that the loop still turns, sent at
+    /// the end of each turn when due; `None` without a watchdog.
+    watchdog: Option<crate::survive::notify::Watchdog>,
     /// Under the privilege split, vtium's root process, which starts the
     /// sessions and runs the power keys; `None` when vtium runs as one
     /// process.
@@ -474,6 +496,9 @@ pub struct App {
     /// resources, and the trust rule each resource passes: this
     /// machine's, or a test's.
     batch_places: (vtium_settings::batch::Places, vtium_settings::cullet::Rule),
+    /// The grants root writes for live trials of fonts the batch does not
+    /// make active, in this VT's run directory.
+    grants: crate::trial_grant::Grants,
     /// How many times a reading of the batch found it changed since vtium
     /// started. Each head keeps the count it last caught up with.
     batch_changes: u64,
@@ -624,6 +649,11 @@ impl App {
             (!forever)
                 .then(|| Duration::from_secs(config.number(&keys::DISPLAY_WAIT).unwrap_or(10))),
         );
+        // a test reads no grant of the host's; its own sets its folder
+        #[cfg(not(test))]
+        let grants = crate::trial_grant::Grants::of_vt(vt.number());
+        #[cfg(test)]
+        let grants = crate::trial_grant::Grants::default();
         #[cfg(feature = "images")]
         let image_helpers = Some(crate::head::images::hosts(&config, &inherited));
         #[cfg(not(feature = "images"))]
@@ -695,6 +725,7 @@ impl App {
                 vtium_settings::batch::Places::system(),
                 vtium_settings::cullet::Rule::new(font::trust()),
             ),
+            grants,
             batch_changes: 0,
             pointers: Vec::new(),
             frits: BTreeMap::new(),
@@ -710,6 +741,8 @@ impl App {
             retake_owed: false,
             retaking: BTreeSet::new(),
             releasing: None,
+            release_by: None,
+            watchdog: None,
             #[cfg(feature = "split")]
             broker: None,
             #[cfg(feature = "split")]
@@ -913,6 +946,7 @@ impl App {
 
     /// Puts the power keys' actions through `power`, a test's stand-in
     /// for PID 1, logind and the kernel.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn set_power(&mut self, power: Box<dyn Power>) {
         self.power = power;
     }
@@ -929,6 +963,7 @@ impl App {
 
     /// Runs `hook` before each frame of the head `name` is composed, a
     /// test's stand-in for a head whose frames are slow to draw.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn set_draw_hook(&mut self, name: &str, hook: Option<crate::head::DrawHook>) {
         if let Some(head) = self.heads.iter_mut().find(|h| h.name() == name) {
             head.draw_hook = hook;
@@ -938,6 +973,7 @@ impl App {
     /// Reads the font's sets from `sources` in place of the system's store
     /// and vconsole files: a test's stand-in. Each head's font is chosen
     /// again at its next display.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn set_font_sources(&mut self, sources: font::Sources) {
         if let Some(command) = &sources.helper {
             self.launcher =
@@ -952,6 +988,7 @@ impl App {
 
     /// Makes every head whose `hwaccel` is on make its GL context from
     /// `source`, in place of the render node of its card: a test's GPU.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn set_gpu_source(&mut self, source: crate::painter::GpuSource) {
         self.gpu_source = Some(source);
     }
@@ -1019,6 +1056,7 @@ impl App {
 
     /// The screen the display guard lights for a notice alone under the
     /// closed policy (ADR-1401 D9), which a closed file has.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn notice_screen(&self) -> Option<&Head> {
         self.heads.get(self.screen?)
     }
@@ -1026,13 +1064,15 @@ impl App {
     /// The notice the display named `connector` shows of its own, under
     /// open, while no path catches it on this VT (ADR-1401 D3): its words,
     /// and whether it is on the display now.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn display_notice(&self, connector: &str) -> Option<(&str, bool)> {
         let head = self.notice_head(connector)?;
         Some((head.notice()?, !head.views.is_empty()))
     }
 
     /// The screen that draws the notice of the display named `connector`
-    /// ([`App::display_notice`]).
+    /// (`App::display_notice`).
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn notice_head(&self, connector: &str) -> Option<&Head> {
         let (_, n) = self.notices.iter().find(|((_, c), _)| c == connector)?;
         self.heads.get(n.head)
@@ -1046,7 +1086,7 @@ impl App {
     }
 
     /// The head the keys type into, else the first: the one whose session
-    /// [`App::grid`], [`App::screen_text`] and [`App::term`] read.
+    /// [`App::grid`] and [`App::term`] read.
     fn shown(&self) -> Option<&Head> {
         self.heads().get(self.focus.unwrap_or(0))
     }
@@ -1081,11 +1121,12 @@ impl App {
     }
 
     /// The sprite policy and missing glyph of the first display's font.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn font_policy(&self) -> Option<(vtium_font::SpritePolicy, vtium_font::Missing)> {
         self.heads
             .iter()
             .find_map(|head| head.views.values().next())
-            .map(View::font_policy)
+            .map(crate::term::View::font_policy)
     }
 
     /// Each display's font cell, head by head in the head file's order,
@@ -1105,6 +1146,7 @@ impl App {
     }
 
     /// The shown head's terminal, for a test to take what it queued.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn term_mut(&mut self) -> Option<&mut Term> {
         let h = self.focus.unwrap_or(0);
         self.heads.get_mut(h).map(|head| &mut head.console.term)
@@ -1115,7 +1157,8 @@ impl App {
         self.shown().and_then(Head::pty)
     }
 
-    /// The text of the shown head's screen rows, for tests and logs.
+    /// The text of the shown head's screen rows, for tests.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn screen_text(&self) -> Vec<String> {
         self.shown().map(Head::screen_text).unwrap_or_default()
     }

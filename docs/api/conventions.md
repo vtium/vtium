@@ -14,7 +14,7 @@ A host can therefore feed a crate any amount of output from a program. The crate
 
 ## No panic on any input
 
-Nothing a program sends can make vtium-parse, vtium-term, vtium-image or vtium-render panic. Their `lib.rs` denies the lints that find a panic a program could reach: unchecked arithmetic, lossy casts, unchecked indexing, and `unwrap`, `expect`, `panic!`, `unreachable!` and `todo!`. Where a crate must still allow one, the code there carries `#[expect(..., reason = "...")]` with its reason. Every crate forbids `unsafe` code, apart from vtium-platform and vtium-image-helper, which hold vtium's unsafe code.
+Nothing a program sends can make vtium-parse, vtium-term, vtium-image or vtium-render panic. Their `lib.rs` denies the lints that find a panic a program could reach: unchecked arithmetic, lossy casts, unchecked indexing, and `unwrap`, `expect`, `panic!`, `unreachable!` and `todo!`. Where a crate must still allow one, the code there carries `#[expect(..., reason = "...")]` with its reason. Every crate's library forbids `unsafe` code, apart from vtium-platform and vtium-image-helper. Those two hold vtium's unsafe code, together with the broker module of the console binary, which a build with the `split` feature has.
 
 vtium's release builds set `panic = "abort"`, so a panic ends the console.
 

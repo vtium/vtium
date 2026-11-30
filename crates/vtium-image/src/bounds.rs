@@ -4,22 +4,51 @@
 //! Each bound is a [`Bound`] row holding its value, what happens past it,
 //! and where it comes from; the public constant takes its value from the
 //! row. Each value is a starting point that moves later by measurement
-//! on vtium. The README table is generated from [`BOUNDS`],
-//! and `readme_table_matches_bounds` fails when the committed copy
-//! differs; `VTIUM_IMAGE_BLESS=1 cargo test -p vtium-image readme_table`
-//! rewrites it.
+//! on vtium. The README table is generated from `BOUNDS`, which only a
+//! test build holds, and `readme_table_matches_bounds` fails when the
+//! committed copy differs;
+//! `VTIUM_IMAGE_BLESS=1 cargo test -p vtium-image readme_table` rewrites
+//! it.
 
 /// One bound and its account, a row of the README table.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct Bound {
-    name: &'static str,
     value: u64,
+    #[cfg(test)]
+    name: &'static str,
+    #[cfg(test)]
     what: &'static str,
+    #[cfg(test)]
     past: &'static str,
+    #[cfg(test)]
     cite: &'static str,
 }
 
-const IMAGES: Bound = Bound {
+/// A [`Bound`] row, written in the README table's order. Only the test
+/// that checks the README reads the name and the text, so a build outside
+/// tests keeps the value alone.
+macro_rules! bound {
+    (
+        name: $name:expr,
+        value: $value:expr,
+        what: $what:expr,
+        past: $past:expr,
+        cite: $cite:expr $(,)?
+    ) => {
+        Bound {
+            value: $value,
+            #[cfg(test)]
+            name: $name,
+            #[cfg(test)]
+            what: $what,
+            #[cfg(test)]
+            past: $past,
+            #[cfg(test)]
+            cite: $cite,
+        }
+    };
+}
+
+const IMAGES: Bound = bound! {
     name: "IMAGES_PER_BUFFER",
     value: 1024,
     what: "Images one buffer of a store holds, main or alternate",
@@ -27,7 +56,7 @@ const IMAGES: Bound = Bound {
     cite: "vtium's own: it bounds the store's bookkeeping, and the work an eviction does, whatever the byte budget allows",
 };
 
-const PLACEMENTS: Bound = Bound {
+const PLACEMENTS: Bound = bound! {
     name: "PLACEMENTS_PER_BUFFER",
     value: 4096,
     what: "Placements one buffer holds",
@@ -35,7 +64,7 @@ const PLACEMENTS: Bound = Bound {
     cite: "vtium's own: it bounds the placements a screen event walks and a frame draws, whatever the byte budget allows",
 };
 
-const SIDE: Bound = Bound {
+const SIDE: Bound = bound! {
     name: "IMAGE_SIDE_MAX",
     value: 65_535,
     what: "Pixels an image has a side, in every protocol",
@@ -43,7 +72,7 @@ const SIDE: Bound = Bound {
     cite: "The largest number 16 bits hold, far above the side of any display",
 };
 
-const CELL: Bound = Bound {
+const CELL: Bound = bound! {
     name: "CELL_MAX",
     value: 1024,
     what: "Pixels a cell has a side, the unit a placement measures its pixels in",
@@ -51,7 +80,7 @@ const CELL: Bound = Bound {
     cite: "vtium's own, far above the cell of any font vtium draws",
 };
 
-const BOX: Bound = Bound {
+const BOX: Bound = bound! {
     name: "BOX_CELLS_MAX",
     value: 10_000,
     what: "Cells a placement's box has in each direction, columns and rows each",
@@ -59,7 +88,7 @@ const BOX: Bound = Bound {
     cite: "vtium's own: it bounds the cells a placement's box marks and draws, checked against the columns and the rows each",
 };
 
-const RELATIVE_DEPTH: Bound = Bound {
+const RELATIVE_DEPTH: Bound = bound! {
     name: "RELATIVE_DEPTH_MAX",
     value: 8,
     what: "Relative kitty placements a chain holds below the placement it starts from, which is on a line or virtual",
@@ -67,7 +96,7 @@ const RELATIVE_DEPTH: Bound = Bound {
     cite: "The kitty spec's least: \"at least 8 levels\"; ADR-1100, D13",
 };
 
-const IMAGE_CHARGE: Bound = Bound {
+const IMAGE_CHARGE: Bound = bound! {
     name: "IMAGE_OVERHEAD",
     value: 512,
     what: "Bytes of the budget an image costs beside its pixels, which pay for its first placement",
@@ -75,7 +104,7 @@ const IMAGE_CHARGE: Bound = Bound {
     cite: "The store's bookkeeping for an image and its first placement; the maintainer, 2026-11-01",
 };
 
-const PLACEMENT_CHARGE: Bound = Bound {
+const PLACEMENT_CHARGE: Bound = bound! {
     name: "PLACEMENT_OVERHEAD",
     value: 256,
     what: "Bytes of the budget each placement of an image past its first costs, a piece a cut makes included",
@@ -83,7 +112,7 @@ const PLACEMENT_CHARGE: Bound = Bound {
     cite: "The store's bookkeeping for a placement",
 };
 
-const FRAMES: Bound = Bound {
+const FRAMES: Bound = bound! {
     name: "AUTO_FRAMES",
     value: 4,
     what: "Frames of the head's displays in RGBA that `image-storage-limit = auto` allows each console",
@@ -91,7 +120,7 @@ const FRAMES: Bound = Bound {
     cite: "The maintainer, 2026-11-01: four frames, held as a named constant so it is easy to adjust",
 };
 
-const FLOOR: Bound = Bound {
+const FLOOR: Bound = bound! {
     name: "AUTO_FLOOR",
     value: 16 << 20,
     what: "The fewest bytes `auto` allows a console, 16 MiB",
@@ -99,7 +128,7 @@ const FLOOR: Bound = Bound {
     cite: "The maintainer, 2026-11-01",
 };
 
-const CAP: Bound = Bound {
+const CAP: Bound = bound! {
     name: "AUTO_CAP",
     value: 192 << 20,
     what: "The most bytes `auto` allows a console, 192 MiB",
@@ -107,7 +136,7 @@ const CAP: Bound = Bound {
     cite: "The maintainer, 2026-11-01",
 };
 
-const FRAMES_COUNT: Bound = Bound {
+const FRAMES_COUNT: Bound = bound! {
     name: "FRAMES_MAX",
     value: 1024,
     what: "Frames one kitty animation holds, its root frame included",
@@ -115,7 +144,7 @@ const FRAMES_COUNT: Bound = Bound {
     cite: "ADR-1102, D1: a starting value, held as a named constant",
 };
 
-const FRAME_WHOLE: Bound = Bound {
+const FRAME_WHOLE: Bound = bound! {
     name: "FRAME_WHOLE_MAX",
     value: 65_536,
     what: "Bytes of a whole frame at or below which every frame of the image is composed into whole pixels when its command arrives, as a picture of 128 by 128 pixels is",
@@ -123,7 +152,7 @@ const FRAME_WHOLE: Bound = Bound {
     cite: "The maintainer, 2026-11-02: a starting value (ADR-1102, D1)",
 };
 
-const FRAME_CHAIN: Bound = Bound {
+const FRAME_CHAIN: Bound = bound! {
     name: "FRAME_CHAIN_MAX",
     value: 8,
     what: "Layers composing any frame applies, counted from the nearest whole frame or color beneath it",
@@ -131,7 +160,7 @@ const FRAME_CHAIN: Bound = Bound {
     cite: "The maintainer, 2026-11-02: a starting value (ADR-1102, D1)",
 };
 
-const FRAME_CACHE: Bound = Bound {
+const FRAME_CACHE: Bound = bound! {
     name: "FRAME_CACHE_FRAMES",
     value: 2,
     what: "Composed frames the store keeps for each image that holds a change frame, and the whole frames the frame allowance charges that image for its cache",
@@ -139,7 +168,7 @@ const FRAME_CACHE: Bound = Bound {
     cite: "The maintainer, 2026-11-02: a starting value (ADR-1102, D1)",
 };
 
-const FRAME_ALLOWANCE: Bound = Bound {
+const FRAME_ALLOWANCE: Bound = bound! {
     name: "FRAME_ALLOWANCE_FACTOR",
     value: 5,
     what: "Times the console's image budget that its frame allowance holds, for the frames past each animation's root frame",
@@ -147,7 +176,7 @@ const FRAME_ALLOWANCE: Bound = Bound {
     cite: "The maintainer, 2026-11-01, as kitty keeps its frames under a quota of five times its base (ADR-1102, D1)",
 };
 
-const FRAME_CHARGE: Bound = Bound {
+const FRAME_CHARGE: Bound = bound! {
     name: "FRAME_OVERHEAD",
     value: 64,
     what: "Bytes of the frame allowance each whole frame, and each layer of a change frame, costs beside its pixels",
@@ -155,7 +184,7 @@ const FRAME_CHARGE: Bound = Bound {
     cite: "ADR-1102, D1: a starting value",
 };
 
-const ITERM2_FILE: Bound = Bound {
+const ITERM2_FILE: Bound = bound! {
     name: "ITERM2_FILE_MAX",
     value: 16 << 20,
     what: "Bytes of decoded file an iTerm2 picture holds, 16 MiB, whether it comes in one `File=` string or in parts",
@@ -163,7 +192,7 @@ const ITERM2_FILE: Bound = Bound {
     cite: "ADR-1103, D1: a bound of vtium's own, where iTerm2's documentation gives none",
 };
 
-const ITERM2_PARTS: Bound = Bound {
+const ITERM2_PARTS: Bound = bound! {
     name: "ITERM2_PARTS_MAX",
     value: 65_536,
     what: "`FilePart=` strings one iTerm2 transfer in parts takes",
@@ -171,7 +200,7 @@ const ITERM2_PARTS: Bound = Bound {
     cite: "ADR-1103, D1",
 };
 
-const KITTY_REPLY: Bound = Bound {
+const KITTY_REPLY: Bound = bound! {
     name: "KITTY_REPLY_MAX",
     value: 320,
     what: "Bytes of one kitty graphics answer, `ESC _ G` to `ESC \\`, which holds only fixed messages and numbers vtium re-encodes. The longest answer is 255 bytes, a feature query's about `T` with every key at its widest value; the longest error answer is 182 bytes",
@@ -179,9 +208,10 @@ const KITTY_REPLY: Bound = Bound {
     cite: "ADR-1100, D16: an upload gets at most one answer, no longer than a named bound",
 };
 
-/// Every bound, in the README's order.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const BOUNDS: &[Bound] = &[
+/// Every bound, in the README's order, for the test that checks the
+/// README.
+#[cfg(test)]
+const BOUNDS: &[Bound] = &[
     IMAGES,
     PLACEMENTS,
     SIDE,

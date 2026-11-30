@@ -185,17 +185,20 @@ impl Screen {
     }
 
     /// The id parameter `link` was opened with, if it had one.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn link_id_param(&self, link: LinkId) -> Option<&str> {
         self.links.get(link).and_then(|(id, _)| id)
     }
 
     /// The bytes the link store charges for the links it holds, at most
     /// [`LINKS_BYTES_MAX`].
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn link_store_bytes(&self) -> usize {
         self.links.charged()
     }
 
     /// The bytes the link store holds on the heap, by capacity.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn link_store_heap(&self) -> usize {
         self.links.heap_bytes()
     }
@@ -230,6 +233,7 @@ impl Screen {
 
     /// The link under the pointer, valid until the next input, as
     /// [`link_at`](Self::link_at)'s is.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn hovered_link(&self) -> Option<LinkId> {
         self.hover.link
     }

@@ -1188,6 +1188,31 @@ fn a_sleep_goes_ahead_when_the_flip_never_completes() {
     assert!(events(&mut v).is_empty());
 }
 
+// A sleep that still waits for its flip ends at once when the loop lets
+// the VT go at the release's bound: the card drops DRM master, so the
+// program the VT goes to can take the card, and reports asleep. The flip
+// is left to the kernel, and its late event finds nothing flipping. A card
+// whose sleep already ended has nothing more to let go.
+//
+// References:
+// - ADR-1500 D7, its note of 2026-11-29: a release of the VT that does not finish lets the VT go at its bound.
+#[test]
+fn a_sleep_that_waits_for_its_flip_lets_go_at_once_when_told() {
+    let mut v = awake(one());
+    frame(&mut v, &[DOT]).unwrap();
+    v.sleep();
+    assert!(events(&mut v).is_empty(), "the sleep waits for the flip");
+    assert!(v.card().state().master);
+    v.let_go_now();
+    assert_eq!(events(&mut v), [Event::Asleep]);
+    assert!(!v.card().state().master, "DRM master went");
+    assert!(!lends(&mut v, A));
+    flip(&mut v);
+    assert!(events(&mut v).is_empty(), "the late flip lets nothing go");
+    v.let_go_now();
+    assert!(events(&mut v).is_empty(), "nothing more to let go");
+}
+
 #[test]
 fn a_sleep_blanks_the_shown_buffer() {
     let mut v = awake(one());

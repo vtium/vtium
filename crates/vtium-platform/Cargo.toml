@@ -51,6 +51,17 @@ scroll-pan = []
 # - ADR-1400 D4, "What the broker does": the split, and the note that
 #   builds it behind a feature.
 split = ["dep:vtium-broker-protocol"]
+# What only tests use: the accessors and switches of the GPU context's
+# fences, the stop handle of a loop, the reply bytes a pty holds, the
+# events a keymap gives for keys and its compose table, the raise of a
+# real-time signal in one thread, a stand-in display's lease on a token
+# and a fake VT on a logind seat. This crate's tests under tests/ and the
+# tests of the crates that build on it turn it on through their
+# [dev-dependencies], so a build outside tests leaves them out.
+#
+# References:
+# - ADR-1515: code that only tests name stays out of the shipped build.
+test-hooks = []
 
 [dependencies]
 calloop = { version = "0.14.4", features = ["signals"] }
@@ -89,9 +100,14 @@ libseat = { version = "=0.2.4", default-features = false, optional = true }
 pkg-config = { version = "=0.3.34", optional = true }
 
 [dev-dependencies]
+# The image store's count of its images, which the image helper's tests
+# read.
+vtium-image = { workspace = true, features = ["test-hooks"] }
 # The stand-in programs the image helper's tests write and copy, put in
 # place so that the kernel never refuses to run one as busy.
 vtium-testscript = { path = "../../tools/testscript" }
+# What the tests under tests/ use.
+vtium-platform = { path = ".", features = ["test-hooks"] }
 
 # One process, one thread: see the file's header.
 [[test]]

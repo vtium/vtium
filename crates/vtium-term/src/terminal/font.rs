@@ -21,6 +21,25 @@
 //!   host names a font, and once the host says the font in use has no
 //!   name the query can report
 //!   ([`Terminal::clear_font_name`](crate::Terminal::clear_font_name)).
+//! - `OSC 50 ; trial:SIZE:NAME ST`, `OSC 50 ; keep:NAME ST` and
+//!   `OSC 50 ; back:NAME ST` are vtium-config's Try live. The first starts
+//!   a live trial of NAME at SIZE points, the second ends it and keeps the
+//!   font and the size, and the third ends it and puts back NAME at the
+//!   size before the trial. SIZE is empty for the size in use, or 1 to 4
+//!   digits, where 0 asks for the automatic size. NAME takes the rules of
+//!   a plain request. The host reads the trial from
+//!   [`Terminal::take_font_switch`](crate::Terminal::take_font_switch). No
+//!   set, family or absolute path starts with these words and a colon, so
+//!   a terminal that does not know them refuses them as a relative path.
+//! - `OSC 50 ; trial:? ST` asks whether a live trial runs. The reply is
+//!   `OSC 50 ; trial:SIZE:NAME ST` while one does, NAME the font tried
+//!   and SIZE the size in points the console draws at, 0 for the
+//!   automatic size and empty for a size in pixels, and `OSC 50 ; trial:
+//!   ST` while none does, each ended as the query was. The host says
+//!   which trial runs with
+//!   [`Terminal::set_font_trial`](crate::Terminal::set_font_trial). A
+//!   terminal that does not know the trial's forms ignores this query, so
+//!   vtium-config tells such a console from one that refused the font.
 //! - xterm's font menu, a Pt starting with `#`, is ignored: vtium has no
 //!   menu.
 //!
@@ -31,6 +50,62 @@ use vtium_parse::StringEnd;
 
 use super::State;
 use super::reply::{Query, osc_end};
+
+/// A font set OSC 50 asked for, with the live trial the request starts or
+/// ends.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FontRequest {
+    /// The set's name, a family's or a font file's path, as a plain
+    /// request names it.
+    pub name: String,
+    /// What the request does to vtium-config's live trial, `None` for a
+    /// plain request.
+    pub trial: Option<FontTrial>,
+}
+
+/// What an OSC 50 request of vtium-config's Try live does to its trial.
+///
+/// References:
+/// - ADR-1201 D4, its note of 2026-11-28: the forms of the live trial's request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FontTrial {
+    /// `trial:SIZE:NAME`: starts a trial of the font at `points`, `None`
+    /// for the size in use and `Some(0)` for the automatic size.
+    Start { points: Option<u32> },
+    /// `keep:NAME`: ends the trial, and the font and the size stay.
+    Keep,
+    /// `back:NAME`: ends the trial and puts back NAME at the size the
+    /// console drew before the trial.
+    Back,
+}
+
+/// The most digits a trial's size has.
+const SIZE_DIGITS_MAX: usize = 4;
+
+/// The trial `pt` asks for and the font it names, or `None` where `pt` is
+/// no trial's request.
+fn trial(pt: &[u8]) -> Option<(FontTrial, &[u8])> {
+    if let Some(name) = pt.strip_prefix(b"keep:") {
+        return Some((FontTrial::Keep, name));
+    }
+    if let Some(name) = pt.strip_prefix(b"back:") {
+        return Some((FontTrial::Back, name));
+    }
+    let rest = pt.strip_prefix(b"trial:")?;
+    let mut parts = rest.splitn(2, |&b| b == b':');
+    let (size, name) = (parts.next()?, parts.next()?);
+    if size.len() > SIZE_DIGITS_MAX || !size.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let points = core::str::from_utf8(size).ok().and_then(|s| s.parse().ok());
+    Some((FontTrial::Start { points }, name))
+}
+
+/// Whether `pt` names a font a request can take: a set, a family or a
+/// font file's path.
+fn is_font(pt: &[u8]) -> bool {
+    is_set_name(pt) || core::str::from_utf8(pt).is_ok_and(is_family) || is_font_path(pt)
+}
 
 /// The longest name a frit takes (ADR-1200 D1).
 const NAME_MAX: usize = 64;
@@ -127,11 +202,25 @@ impl State {
                 osc_end(end)
             );
             self.reply(Query::Font, reply.as_bytes());
-        } else if is_set_name(pt)
-            || core::str::from_utf8(pt).is_ok_and(is_family)
-            || is_font_path(pt)
-        {
-            self.font_request = core::str::from_utf8(pt).ok().map(str::to_owned);
+        } else if pt == b"trial:?" {
+            let reply = format!(
+                "\x1b]50;trial:{}{}",
+                self.host.font_trial.as_deref().unwrap_or_default(),
+                osc_end(end)
+            );
+            self.reply(Query::FontTrial, reply.as_bytes());
+        } else {
+            let (trial, name) = match trial(pt) {
+                Some((trial, name)) => (Some(trial), name),
+                None => (None, pt),
+            };
+            if !is_font(name) {
+                return;
+            }
+            self.font_request = core::str::from_utf8(name).ok().map(|name| FontRequest {
+                name: name.to_owned(),
+                trial,
+            });
             // The input call returns here, so the host switches before
             // the next byte, and a query that follows names the new font.
             self.pause = true;

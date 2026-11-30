@@ -140,7 +140,7 @@ RELR_LINK := -C link-arg=-Wl,-z,pack-relative-relocs
 # linker keeps one copy of each set of functions whose machine code and
 # relocations are the same, and points every caller at that copy. Generic
 # code instantiated for types of the same layout folds this way, and the
-# binary shrinks by about 42 KB, which keeps it under the 4,390,912-byte
+# binary shrinks by about 42 KB, which keeps it under the 4,456,448-byte
 # budget that tier 3 holds the minspec binary to. The mode is all, not safe:
 # safe folds only functions whose address no code takes, and rustc emits no
 # address-significance table to tell the linker which those are, so safe
@@ -167,7 +167,7 @@ ICF_LINK := -C link-arg=-Wl,--icf=all
 # on, as calloop-0.14.4/src/sys.rs. rustc applies the last prefix that
 # matches a path, so the crates.io prefix, the more specific one, comes
 # last and wins over the cargo home's. The binary shrinks
-# by about 2.6 KB, which counts against the 4,390,912-byte budget that tier
+# by about 2.6 KB, which counts against the 4,456,448-byte budget that tier
 # 3 holds the minspec binary to, and its size no longer depends on where
 # the cargo home is. vtium's own sources already appear as paths relative
 # to the workspace, such as crates/vtium/src/main.rs. The flags go to every
@@ -339,10 +339,20 @@ FRIT_LAYERS := $(CONSOLE_FRIT_LAYERS)
 # pacman can install vtium-fonts beside any console package without two
 # packages owning one file.
 #
+# make install-fonts also writes the package's list of the fonts it
+# activates, share/vtium/batch.d/vtium-fonts.conf under PREFIX, where
+# vtium reads it beside batch.conf. tools/fonts/list writes it from the
+# whole catalog, the console packages' sets included, and
+# tools/fonts/packages.tsv, which names each font's Arch package and files.
+#
 # References:
 # - ADR-1204 D9: vtium-fonts ships the catalog beside the fonts it names.
+# - ADR-1205 D4, as amended on 2026-11-27: vtium-fonts activates every font
+#   file the catalog's sets and layers name, through a list it installs.
 FONTS_FRITS := $(filter-out $(CONSOLE_FRITS),$(sort $(basename $(notdir $(wildcard $(addsuffix /*.vtfrit,$(FRIT_DIRS)))))))
 FONTS_LAYERS := $(filter-out $(CONSOLE_FRIT_LAYERS),$(sort $(basename $(notdir $(wildcard $(FRIT_ROOT)/layers/*.vtlayer)))))
+FONT_LIST := share/vtium/batch.d/vtium-fonts.conf
+FONT_LIST_SETS := $(sort $(wildcard $(addsuffix /*.vtfrit,$(FRIT_DIRS)) $(FRIT_ROOT)/layers/*.vtlayer))
 frit_paths = $(foreach f,$(1),$(or $(firstword $(wildcard $(addsuffix /$(f).vtfrit,$(FRIT_DIRS)))),$(error no frit $(f) in $(FRIT_DIRS))))
 layer_paths = $(foreach l,$(1),$(or $(wildcard $(FRIT_ROOT)/layers/$(l).vtlayer),$(error no layer $(l) in $(FRIT_ROOT)/layers)))
 frit_files = $(call frit_paths,$(FRITS))
@@ -650,8 +660,10 @@ endif
 	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/licenses/$(PKGNAME) $(LICENSE_FILES)
 
 .PHONY: install-fonts
-install-fonts: ## Stage the font sets and layers the vtium-fonts package ships, FONTS_FRITS='...' and FONTS_LAYERS='...' (default the catalog but the sets and layers a console package ships), in /etc/vtium/fonts under DESTDIR=DIR
+install-fonts: ## Stage the font sets and layers the vtium-fonts package ships, FONTS_FRITS='...' and FONTS_LAYERS='...' (default the catalog but the sets and layers a console package ships), in /etc/vtium/fonts under DESTDIR=DIR, and the package's list of the fonts it activates, every font the catalog names, in share/vtium/batch.d/vtium-fonts.conf under PREFIX (default /usr/local; the vtium-fonts recipe names PREFIX=/usr)
 	$(call install_frits,$(call frit_paths,$(FONTS_FRITS)),$(call layer_paths,$(FONTS_LAYERS)))
+	install -dm755 $(DESTDIR)$(PREFIX)/$(dir $(FONT_LIST))
+	tools/fonts/list write $(DESTDIR)$(PREFIX)/$(FONT_LIST) $(FONT_LIST_SETS)
 
 .PHONY: install-terminfo
 install-terminfo: ## Stage vtium's terminfo entry, compiled as xterm-vtium and its alias vtium, under DESTDIR=DIR for PREFIX and PKGNAME (default vtium-terminfo) (needs tic)
@@ -856,7 +868,7 @@ conformance-issues: ## Check ADR-1000's issue column and the capability list aga
 .PHONY: test-tools
 # shellcheck gates at warning: its info notes differ between versions, and
 # the scripts' `A && B || die` is deliberate.
-test-tools: ## Test the VT review tools, the locale mode scripts with the real vtium-config, the tier 3 harness, the gallery tool, the tier 1 pictures tool's selection, naming, manifest and match check and its live path's parity with the pictures in a pty, the fuzz runner, the gate runner, the feature check's plan and the minspec size report, the fork-refs check, the prose check, the docs' claims check, the sysroot fetch, the stage check, the vendor archive's manifest and the release files' check, the font files' staging and check, and the Cullet Mono build's checks, the shader timing harness on llvmpipe without a VT, sudo, logind, a VM or nightly (shellcheck when installed), the scroll timing tool's ways and its frame loop on a counted display without a KMS device, the set writer without its deflate, the key table's crates built as a package names HWACCEL and DISPLAY_BUFFERS, that the console leaves the deflate out, and that make gates runs AGENTS.md's gate line
+test-tools: ## Test the VT review tools, the locale mode scripts with the real vtium-config, the tier 3 harness, the gallery tool, the tier 1 pictures tool's selection, naming, manifest and match check and its live path's parity with the pictures in a pty, the fuzz runner, the gate runner, the feature check's plan and the minspec size report, the fork-refs check, the prose check, the docs' claims check, the sysroot fetch, the stage check, the vendor archive's manifest and the release files' check, the font files' staging and check, the vtium-fonts package's list of active fonts and its table, and the Cullet Mono build's checks, the shader timing harness on llvmpipe without a VT, sudo, logind, a VM or nightly (shellcheck when installed), the scroll timing tool's ways and its frame loop on a counted display without a KMS device, the set writer without its deflate, the review tools of vtium-config's TUI with the design notes book's chapter 1 drawn again and compared with the book, the key table's crates built as a package names HWACCEL and DISPLAY_BUFFERS, that the console leaves the deflate out, and that make gates runs AGENTS.md's gate line
 	python3 -I tools/vt/tests/test_vt.py
 	python3 -I tools/vt/tests/test_accept.py
 	python3 -I tools/vt/tests/test_typepad.py
@@ -879,16 +891,18 @@ test-tools: ## Test the VT review tools, the locale mode scripts with the real v
 	python3 -I -B tools/vendor/test_archive.py
 	python3 -I -B tools/release/test_check.py
 	python3 -I -B tools/fonts/test_files.py
+	python3 -I -B tools/fonts/test_list.py
 	cargo test -q -p vtium-font --test set
 	cargo test -q -p vtium-tier1-shots --features draw
 	cargo test -q -p vtium-site
+	cargo test -q -p vtium-tui-review
 	$(call build-dir,$(CULLET_MONO_TARGET)) cargo test -q --manifest-path tools/cullet-mono/Cargo.toml --target-dir $(CULLET_MONO_TARGET)
 	$(call build-dir,$(SHADER_TIMING_TARGET)) cargo test -q --locked --manifest-path tools/shader-timing/Cargo.toml --target-dir $(SHADER_TIMING_TARGET)
 	$(call build-dir,$(SCROLL_TIMING_TARGET)) cargo test -q --locked --manifest-path tools/scroll-timing/Cargo.toml --target-dir $(SCROLL_TIMING_TARGET)
 	$(TEST_BUILD_SETTINGS)
 	@if cargo tree -p vtium --target $(X86_TARGET) -e no-dev,features -i vtium-font | grep -q 'feature "deflate"'; then echo "the console enables vtium-font's deflate feature, which only vtium-config takes (ADR-1200 D19)" >&2; exit 1; else echo "the console links no deflate"; fi
 	@$(check-gate-line)
-	@if command -v shellcheck >/dev/null; then shellcheck -S warning -x tools/vt/*.sh tools/vt/checks/*.sh tools/vt/sections/*.sh tools/vt/locale/*.sh tools/tier3/fetch-image.sh tools/tier3/fetch-debian.sh tools/tier3/showcase.sh tools/gallery/gallery tools/tier3/guest/setup tools/tier3/guest/t3 tools/tier3/guest/t3-agent tools/tier3/guest/t3-novt tools/tier3/guest/tier3-install tools/tier3/guest-sysvinit/setup tools/tier3/guest-sysvinit/tier3-install tools/tier3/guest-sysvinit/t3-console tools/arm/sysroot tools/arm/wrap tools/vendor/archive tools/fonts/files && echo "shellcheck: clean at warning"; else echo "shellcheck: not installed, skipped"; fi
+	@if command -v shellcheck >/dev/null; then shellcheck -S warning -x tools/vt/*.sh tools/vt/checks/*.sh tools/vt/sections/*.sh tools/vt/locale/*.sh tools/tier3/fetch-image.sh tools/tier3/fetch-debian.sh tools/tier3/showcase.sh tools/gallery/gallery tools/tier3/guest/setup tools/tier3/guest/t3 tools/tier3/guest/t3-agent tools/tier3/guest/t3-novt tools/tier3/guest/tier3-install tools/tier3/guest-sysvinit/setup tools/tier3/guest-sysvinit/tier3-install tools/tier3/guest-sysvinit/t3-console tools/arm/sysroot tools/arm/wrap tools/vendor/archive tools/fonts/files tools/fonts/list && echo "shellcheck: clean at warning"; else echo "shellcheck: not installed, skipped"; fi
 
 # The key table's crates' unit tests, built as the vtium package builds
 # them, with VTIUM_HWACCEL=on, VTIUM_DISPLAY_BUFFERS=3 (ADR-1500 D8) and
@@ -896,7 +910,7 @@ test-tools: ## Test the VT review tools, the locale mode scripts with the real v
 # builds keep their cache. --lib runs the unit tests alone and leaves out
 # every integration test.
 BUILD_SETTINGS_TARGET = $(or $(CARGO_TARGET_DIR),target)/build-settings
-TEST_BUILD_SETTINGS = VTIUM_HWACCEL=on VTIUM_DISPLAY_BUFFERS=3 $(call build-dir,$(BUILD_SETTINGS_TARGET)) cargo test -q --target-dir $(BUILD_SETTINGS_TARGET) -p vtium-settings -p vtium -p vtium-config --features vtium/gpu --lib
+TEST_BUILD_SETTINGS = VTIUM_HWACCEL=on VTIUM_DISPLAY_BUFFERS=3 $(call build-dir,$(BUILD_SETTINGS_TARGET)) cargo test -q --target-dir $(BUILD_SETTINGS_TARGET) -p vtium-settings -p vtium -p vtium-config -p vtium-config-core --features vtium/gpu --lib
 
 .PHONY: fuzz
 # FUZZ_TARGETS and FUZZ_TIME reach tools/fuzz/run through the environment;
@@ -1153,22 +1167,31 @@ tier1-play: ## Play one tier 1 case (CASE=NAME) or scenario (SCENARIO=NAME) in t
 	cargo build --release -p vtium-tier1-shots --features draw --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/tier1-play $(if $(CASE),case $(CASE),scenario $(SCENARIO))
 
-# What the maintainer reviews vtium-config's TUI screen goldens on
-# (crates/vtium-config/README.md, "Reviewing the screens"); neither is a gate.
+# What the maintainer reviews vtium-config's TUI screen goldens and the
+# design notes book on (tools/tui-review/README.md); none is a gate.
 # tui-shots plays the bytes the golden tests capture through vtium's
-# renderer into PNGs; tui-demo opens the TUI on the goldens' fixtures in a
-# throwaway home that tools/tui-review/demo removes afterwards.
+# renderer into PNGs; tui-demo opens the TUI on the goldens' fixtures or the
+# book's laptop in a throwaway home that tools/tui-review/demo removes
+# afterwards; tui-macro plays a macro with no terminal and writes each
+# screenshot as text, as the book's screens were drawn.
 TUI_SHOTS := $(or $(OUT),$(or $(CARGO_TARGET_DIR),target)/tui-shots)
-.PHONY: tui-shots tui-demo
+TUI_MACRO_OUT := $(or $(OUT),$(or $(CARGO_TARGET_DIR),target)/tui-macro/$(basename $(notdir $(MACRO))))
+.PHONY: tui-shots tui-demo tui-macro
 tui-shots: ## Draw every TUI screen golden as a PNG through vtium's renderer in unifont, into OUT=DIR (default target/tui-shots), the provisional ones included and marked
 	rm -rf $(TUI_SHOTS)/bytes
-	VTIUM_CONFIG_SHOTS=$(abspath $(TUI_SHOTS))/bytes cargo test -p vtium-config --test tui --test tui_flow --test tui_effects --test tui_fonts --test tui_looks --test tui_settings -- each_view_at_80x25_and_100x30 the_flow_view_s_states_at_80x25_and_120x32 the_effects_tab_previews_a_preset_at_80x25_and_100x30 the_fonts_tab_s_screens the_color_schemes_and_the_pointer_themes_at_80x25_and_100x30 a_settings_section_and_a_list_of_values_at_80x25_and_100x30
+	VTIUM_CONFIG_SHOTS=$(abspath $(TUI_SHOTS))/bytes cargo test -p vtium-config --test screens
 	cargo build --release -p vtium-tui-review --bin tui-shots
 	$(or $(CARGO_TARGET_DIR),target)/release/tui-shots crates/vtium-config/tests/screens $(TUI_SHOTS)/bytes $(TUI_SHOTS)
 
-tui-demo: ## Open vtium-config's TUI in this terminal on the screen goldens' fixtures, in a throwaway home removed afterwards (FIXTURE=draft, the default, or figure)
+tui-demo: ## Open vtium-config's TUI in this terminal on a screen goldens' fixture or the design notes book's laptop, in a throwaway home removed afterwards (FIXTURE=draft, the default, large or book)
 	cargo build -p vtium-config -p vtium-tui-review --bins
 	tools/tui-review/demo $(or $(FIXTURE),draft) $(or $(CARGO_TARGET_DIR),target)/debug/tui-demo $(or $(CARGO_TARGET_DIR),target)/debug/vtium-config
+
+tui-macro: ## Play MACRO=FILE with no terminal on the design notes book's laptop (or MACHINE=screenmap, large or fresh) at SIZE=100x30, and write each screenshot as text into OUT=DIR, a folder that does not exist yet (default target/tui-macro/NAME, emptied first); CONSOLE=vtium answers as a vtium console, and ARGS='...' passes tui-macro's other options
+	@[ -n "$(MACRO)" ] || { echo "make tui-macro takes MACRO=FILE" >&2; exit 2; }
+	cargo build -p vtium-tui-review --bin tui-macro
+	$(if $(OUT),,rm -rf '$(TUI_MACRO_OUT)')
+	$(or $(CARGO_TARGET_DIR),target)/debug/tui-macro --macro '$(MACRO)' --out '$(TUI_MACRO_OUT)' $(if $(MACHINE),--machine $(MACHINE)) $(if $(SIZE),--size $(SIZE)) $(if $(CONSOLE),--console $(CONSOLE)) $(ARGS)
 
 # The documentation site (ADR-1502): Zensical, pinned with hashes in
 # tools/site/requirements.txt, installed into a virtual environment under
@@ -1224,6 +1247,41 @@ api: ## Build the crates' interfaces with rustdoc into target/doc, failing on an
 .PHONY: features-check
 features-check: ## Run clippy and rustdoc on each crate with no feature and with each feature alone, failing on any warning and naming the crate and the features
 	RUSTDOCFLAGS="$(API_RUSTDOCFLAGS)" python3 -I -B tools/gates/features
+
+# make strings-check runs the words check of ADR-1514, tools/strings, on
+# the crates tools/strings/crates.tsv lists. It fails, naming each
+# path:line, on a string of more than one word outside a words.rs, a words
+# item that no code outside tests uses, a words item or a words.rs without
+# its comment, an unnamed placeholder or a line break in a text, a test that
+# repeats a text, and a word that tools/strings/forbidden.tsv forbids. The
+# tool lexes every .rs file under crates/ and tools/ and builds no crate,
+# so the check takes well under a second once the tool is built. It is a
+# gate of the gate line, and docs/contributing/strings.md gives the loop of
+# a person who edits the words.
+#
+# References:
+# - ADR-1514 D5: the check, its seven kinds of failure, and its place in
+#   the gate line.
+.PHONY: strings-check
+strings-check: ## Check the words of the crates tools/strings/crates.tsv lists: each string of more than one word in a words.rs, each words item used and documented, its placeholders named, its text on one line and free of the words forbidden.tsv lists, and no test repeating a text
+	cargo run -q --release -p vtium-strings -- check
+
+# make unused runs the unused-code check of ADR-1515, tools/unused. It
+# lists, as path:line: kind: name, every pub item of a workspace library
+# crate that no code outside tests names, every allow(dead_code) and
+# expect(dead_code) outside tests, and every row of tools/unused/exempt.tsv
+# that no item matches, then a table of the findings by crate and kind. It
+# fails when it finds any. It reads the source with the words check's lexer
+# and builds no crate, so it takes about half a second once the tool is
+# built. It is a gate of the gate line, after make strings-check, and
+# docs/contributing/unused.md says what to do with each finding.
+#
+# References:
+# - ADR-1515 D1: the check and its findings.
+# - ADR-1515 D5: the order, a count, the deletion, then the gate.
+.PHONY: unused
+unused: ## List the pub items of the library crates that no code outside tests names, and each allow(dead_code) or expect(dead_code) outside tests, with a count by crate and kind
+	cargo run -q --release -p vtium-unused -- --counts
 
 site-api: api ## Copy the crates' interfaces into the built site under target/site/api (run make docs first)
 	@test -f target/site/index.html || { echo "target/site has no built site: run make docs first" >&2; exit 1; }
@@ -1407,6 +1465,8 @@ docs/scripts/fork-refs
 docs/scripts/claims
 docs/scripts/prose --check
 docs/scripts/coverage
+make strings-check
+make unused
 make api
 make features-check
 make man-check

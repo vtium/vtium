@@ -38,8 +38,8 @@
 //! places one device by the first rule that matches it, reading nothing
 //! but the device's [`Identity`] and the rules, and [`Config::place`]
 //! places a set of devices and runs the guards over the result.
-//! [`Config::walk_on`] and [`Config::place_on`] do the same for the vtium
-//! on one VT, where a head runs only on the VTs its `vt` names.
+//! [`Config::walk_on`] and [`Config::place_rescued_on`] do the same for the
+//! vtium on one VT, where a head runs only on the VTs its `vt` names.
 //! [`Config::builtin`] is the compiled-in configuration, the parse of
 //! [`TEMPLATE`]. [`resolve`] decides what runs for each state the file can
 //! be in: missing, untrusted, valid, partly broken or broken, and
@@ -78,11 +78,13 @@ mod file;
 mod findings;
 pub mod fit;
 pub mod fontpath;
+pub mod grant;
 mod identity;
 pub mod keys;
 mod matching;
 mod messages;
 pub mod mounts;
+mod near;
 mod outcome;
 pub mod palette;
 mod parse;
@@ -101,9 +103,10 @@ pub use bounds::{
     VTLOOK_FILE_MAX, VTLOOK_SECTIONS_MAX,
 };
 pub use conf::{ConfEdit, Edit, KeyLine, edit_conf, key_line, setting, switch};
+#[cfg(any(test, feature = "test-hooks"))]
+pub use config::value_for;
 pub use config::{
     Config, Head, LABEL_MAX, Label, Look, Rule, Setting, TEMPLATE, Target, WhenDisplayLost,
-    value_for,
 };
 pub use error::{
     At, AtStart, Drops, Error, Fate, Mend, Note, PolicyFault, Problem, Quoted, Reason, Refusal,

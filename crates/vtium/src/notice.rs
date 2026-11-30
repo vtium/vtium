@@ -218,10 +218,6 @@ pub fn panic(
     }
 }
 
-/// The command that checks the configuration, as a notice names it: a
-/// placeholder's value, never words to translate.
-pub const CHECK_CONFIG: &str = "vtium check-config";
-
 /// The label of a count of a head file's errors past those listed
 /// (ADR-1401 D7), which the number follows.
 pub const MORE_ERRORS: &str = "More errors:";
@@ -300,7 +296,8 @@ pub mod check_config {
 
     /// The subcommand's help.
     pub const HELP: &str = "Usage: vtium check-config [OPTION]... [--no-devices]\n\
-\x20      [--with-frit FILE]... [--without-frit NAME]... [FILE]\n\n\
+\x20      [--with-frit FILE]... [--without-frit NAME]...\n\
+\x20      [--with-palette FILE]... [--without-palette NAME]... [FILE]\n\n\
 Checks vtium's configuration without applying it. It reads\n\
 /etc/vtium/vtium.conf (or the vtium.conf in --configdir, or FILE, to\n\
 check a file before you install it) and the other options, as vtium\n\
@@ -318,6 +315,19 @@ the installed font set NAME, and --without-frit NAME counts the font set\n\
 NAME as not installed. vtium-config passes them for the font sets that a\n\
 draft adds, replaces and removes, so that a look naming a font set the\n\
 draft adds gets no warning.\n\n\
+--with-palette FILE counts the color scheme file FILE, named\n\
+NAME.palette, as the active color scheme NAME in /etc/vtium/palettes,\n\
+and --without-palette NAME counts the color scheme NAME as removed from\n\
+there. vtium-config passes them for the color schemes that a draft adds,\n\
+replaces and removes, so that a look naming a color scheme the draft\n\
+adds gets no warning.\n\n\
+When --configdir names a directory other than /etc/vtium, such as a\n\
+test's, it reads the color schemes from the palettes folder in that\n\
+directory, then from the package's folder, and the list of active\n\
+fonts, color schemes, effects and pointer themes from batch.conf in that\n\
+directory. vtium-config installs them there for such a directory, so\n\
+the check reads what an earlier install wrote. --with-palette and\n\
+--without-palette then act on that palettes folder.\n\n\
 It exits 0 when it finds no error or warning. It exits 6 when the only\n\
 warnings are fonts that a font set needs and this machine lacks: a font\n\
 that is not installed, or one that lacks a character the set checks for.\n\
@@ -343,6 +353,78 @@ changes nothing.\n";
             "{} vtium uses its built-in font instead.",
             crate::font::refusal(name, path, reason)
         )
+    }
+
+    /// Where a `font-name` is set.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum FontNameSet<'a> {
+        /// At vtium.conf's top level.
+        TopLevel,
+        /// As `--font-name` on the command line.
+        CommandLine,
+        /// In the `[look NAME]` section of this name.
+        Look(&'a str),
+    }
+
+    /// Which package installs a font set of vtium's catalog.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum SetPackage {
+        /// Every vtium console package.
+        Console,
+        /// The vtium-fonts package.
+        Fonts,
+        /// None: the font set is not one of the catalog's.
+        None,
+    }
+
+    /// A `font-name`, set where `set` says, whose value `name` gives no
+    /// font vtium loads: no font set in the frits' directory `frits`, no
+    /// kbd console font in the folders `kbd`, and no built-in font. It
+    /// names the places vtium looked, and what to do: install `package`
+    /// for a font set of the catalog, or else correct the name or install
+    /// the font set.
+    pub fn font_not_found(
+        set: FontNameSet<'_>,
+        name: &str,
+        frits: &std::path::Path,
+        kbd: &[std::path::PathBuf],
+        package: SetPackage,
+    ) -> String {
+        let what = match set {
+            FontNameSet::TopLevel => format!(
+                "vtium.conf's top-level `font-name` names the font {name:?}, and this machine has no font of that name, so vtium draws its built-in font."
+            ),
+            FontNameSet::CommandLine => format!(
+                "`--font-name` on the command line names the font {name:?}, and this machine has no font of that name, so vtium draws its built-in font."
+            ),
+            FontNameSet::Look(look) => format!(
+                "Look {look:?} uses the font {name:?}, and this machine has no font of that name, so vtium draws that look in its built-in font."
+            ),
+        };
+        let folders: Vec<String> = kbd.iter().map(|p| crate::font::quoted(p)).collect();
+        let frits = crate::font::quoted(frits);
+        let file = format!("\"{}.vtfrit\"", name.escape_debug());
+        let looked = match folders.as_slice() {
+            [] => format!(
+                "vtium looked for the font set file {file} in {frits} and the category folders inside it."
+            ),
+            folders => format!(
+                "vtium looked for the font set file {file} in {frits} and the category folders inside it, and for a kbd console font named {name:?} in {}.",
+                super::listed(folders)
+            ),
+        };
+        let fix = match package {
+            SetPackage::Fonts => format!(
+                "The font set {name:?} is part of vtium's catalog: install the vtium-fonts package to add it."
+            ),
+            SetPackage::Console => format!(
+                "Every vtium console package, such as vtium or vtium-minspec, installs the font set {name:?}: reinstall the one this machine uses to put it back."
+            ),
+            SetPackage::None => {
+                format!("Correct the name, or put the font set file {file} in {frits}.")
+            }
+        };
+        format!("{what} {looked} {fix}")
     }
 
     /// `hwaccel` on in a build without the `gpu` feature (ADR-1303 D9).
@@ -532,6 +614,24 @@ changes nothing.\n";
         format!(
             "font-paths: other users cannot read {dir:?}. Before someone logs in, the font helper runs as nobody and cannot use the fonts there; they appear only after login."
         )
+    }
+
+    /// The looks of a file with no head, which no head uses, or `None`
+    /// when the file has no look.
+    pub fn looks_unused(looks: &[vtium_settings::Look]) -> Option<String> {
+        let names: Vec<String> = looks.iter().map(|l| format!("`{}`", l.name)).collect();
+        let (first, listed) = match names.as_slice() {
+            [] => return None,
+            [one] => (looks.first()?, format!("the look {one}")),
+            [rest @ .., last] => (
+                looks.first()?,
+                format!("the looks {} and {last}", rest.join(", ")),
+            ),
+        };
+        Some(format!(
+            "No head uses {listed}, because this file has no head. A `[head NAME]` section uses a look by naming it, as in `look = {}`.",
+            first.name
+        ))
     }
 
     /// A candidate vtium.conf that is not there.

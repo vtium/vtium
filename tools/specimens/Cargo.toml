@@ -31,7 +31,7 @@ vtium = { path = "../../crates/vtium", features = ["bidi"] }
 vtium-font.workspace = true
 vtium-render = { workspace = true, features = ["bidi"] }
 # generates the desktop frit's glyphs through the engine the helper runs
-vtium-config = { path = "../../crates/vtium-config" }
+vtium-font-helper.workspace = true
 # deflates the PNGs written and inflates the ones checked; vtium-font
 # already links this version
 miniz_oxide = "0.8.9"
@@ -41,4 +41,6 @@ vtium-tier2 = { path = "../tier2" }
 
 [dev-dependencies]
 # an outline font of known glyphs, as vtium-config's tests write theirs
-vtium-testfont = { path = "../testfont" }
+vtium-testfont = { path = "../testfont", features = ["test-hooks"] }
+# the family search with no gate, which tests/script_frits.rs runs
+vtium-font-helper = { workspace = true, features = ["test-hooks"] }

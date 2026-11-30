@@ -1,0 +1,21 @@
+# The unused-code check: `make unused` lists every `pub` item of a
+# workspace library crate that no code outside tests names, and every
+# allow(dead_code) and expect(dead_code) outside tests. It reads the
+# source with the lexer and the source tree of the words check,
+# tools/strings, and builds no crate.
+[package]
+name = "vtium-unused"
+description = "Lists the public items of vtium's library crates that no code outside tests names"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+vtium-strings = { path = "../strings" }
+
+[lints]
+workspace = true

@@ -118,6 +118,15 @@ pub trait Video: Any {
     }
     fn set_dpms(&mut self, id: DisplayId, dpms: Dpms) -> io::Result<()>;
     fn sleep(&mut self);
+    /// Ends a sleep that still waits on the device's work at once, and
+    /// lets the device go, as a DRM card lets DRM master go, so the
+    /// program the VT goes to can take it. The loop calls this on each
+    /// device still asleep only in part when a release of the VT reaches
+    /// its bound. A device whose sleep never waits has nothing to end.
+    ///
+    /// References:
+    /// - ADR-1500 D7, its note of 2026-11-29: a release of the VT that does not finish lets the VT go at its bound.
+    fn let_go_now(&mut self) {}
     fn wake_up(&mut self) -> io::Result<()>;
     fn unblank(&mut self) -> io::Result<()>;
     /// The user pressed a key or acted with the pointer (a move, a button
@@ -310,6 +319,9 @@ macro_rules! drm2d_video {
             }
             fn sleep(&mut self) {
                 <$device>::sleep(self);
+            }
+            fn let_go_now(&mut self) {
+                <$device>::let_go_now(self);
             }
             fn wake_up(&mut self) -> io::Result<()> {
                 <$device>::wake_up(self)
@@ -560,6 +572,7 @@ mod tests {
             self.gone
         }
         fn set_interrupt(&mut self, _: Interrupt) {}
+        fn let_go_now(&mut self) {}
         #[cfg(feature = "scroll-pan")]
         fn set_tall(&mut self, id: DisplayId, tall: Option<Tall>) -> io::Result<()> {
             self.tall.push((id, tall));
@@ -668,8 +681,9 @@ mod tests {
         assert_eq!(display_buffers(Some(4)), BUILD_BUFFERS);
     }
 
-    // Every feature of the crate but `default` adds to minspec, so each is
-    // one BUILD_BUFFERS gives three buffers for: a feature in Cargo.toml
+    // Every feature of the crate but `default` and `test-hooks`, which only
+    // the tests turn on, adds to minspec, so each is one BUILD_BUFFERS
+    // gives three buffers for: a feature in Cargo.toml
     // missing from FEATURES_ON_TOP, or one there Cargo.toml lacks, fails
     // this test. BUILD_BUFFERS is three exactly when any flag is on.
     #[test]
@@ -681,7 +695,7 @@ mod tests {
             .skip(1)
             .take_while(|l| !l.trim_start().starts_with('['))
             .filter_map(|l| l.split_once('=').map(|(name, _)| name.trim()))
-            .filter(|name| !name.starts_with('#') && *name != "default")
+            .filter(|name| !name.starts_with('#') && !["default", "test-hooks"].contains(name))
             .collect();
         features.sort_unstable();
         let mut named: Vec<&str> = FEATURES_ON_TOP.iter().map(|(name, _)| *name).collect();

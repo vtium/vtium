@@ -440,6 +440,31 @@ pub fn through_broker(link: Link, vt: u16) -> (Rc<Courier>, BrokerVt) {
     (courier, vt)
 }
 
+/// The drawing process's word to the root process that its loop still
+/// turns: [`Request::Ready`], the word it sends at its start, sent again
+/// at half the interval that the root process gives in `env`
+/// ([`crate::survive::notify::DRAWER_WATCHDOG`]). The root process passes
+/// each one on to systemd's watchdog, so a hung drawing process starves
+/// the watchdog as a hung vtium in one process does. `None` when the root
+/// process gives no interval, as without systemd's watchdog.
+///
+/// References:
+/// - ADR-1500 D7, the note of 2026-11-29: the watchdog, and the word
+///   through the root process under the split.
+pub fn drawer_watchdog(
+    env: &[(std::ffi::OsString, std::ffi::OsString)],
+    courier: &Rc<Courier>,
+    now: std::time::Instant,
+) -> Option<crate::survive::notify::Watchdog> {
+    let interval = crate::survive::notify::interval(env, crate::survive::notify::DRAWER_WATCHDOG)?;
+    let courier = Rc::clone(courier);
+    Some(crate::survive::notify::Watchdog::new(
+        interval,
+        now,
+        Box::new(move || courier.send(&Request::Ready)),
+    ))
+}
+
 impl App {
     /// Makes the root process that `courier` reaches start this vtium's
     /// sessions and run its power keys, and takes the root process's

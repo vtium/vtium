@@ -2,7 +2,7 @@ element	file	symbol
 a head is a terminal for one or more displays, with its own grid, look and consoles	crates/vtium-settings/src/config.rs	Head
 a console is one session of a head with its own screen and scrollback	crates/vtium/src/head/console.rs	Console
 a head that names no look uses the default look	crates/vtium-settings/src/config.rs	Config::look
-in vtium.conf a path is one head section and the rules that name it	crates/vtium-config/src/tui/paths.rs	read
+in vtium.conf a path is one head section and the rules that name it	crates/vtium-config-tab-flow/src/paths.rs	read
 vtium checks each device against the rules from the top, and the first match decides	crates/vtium-settings/src/place.rs	Config::walk_at
 a rule sends a device to a head, roaming, ignore or off	crates/vtium-settings/src/config.rs	Target
 an ignored input's keys reach no session, and an off display shows nothing	crates/vtium-settings/src/place.rs	Disposition
@@ -19,13 +19,13 @@ an input no rule names roams under open and is ignored under closed	crates/vtium
 a head is isolated as its isolated key says, else as the policy leaves it	crates/vtium-settings/src/place.rs	Config::isolated
 the policy's answer for an unset isolated key: no under open, yes under closed	crates/vtium-settings/src/outcome.rs	Policy::unset
 the vt key	crates/vtium-settings/src/keys.rs	key vt
-the Flow view states the policy on its third line	crates/vtium-config/src/tui/words/flow.rs	flow_policy
+the Flow tab states the policy on its CONFIGURATION line	crates/vtium-config-tab-flow/src/words.rs	policy
 with no sections vtium runs its built-in configuration	crates/vtium-settings/src/config.rs	Config::builtin
 the built-in configuration's lines	crates/vtium-settings/src/config.rs	TEMPLATE
 the built-in configuration ignores every input its classes do not name	crates/vtium-settings/templates/heads.conf	input * -> ignore
 vtium runs the built-in default only for an open file with no head and no rule	crates/vtium-settings/src/place.rs	Config::uses_builtin
-the default picture groups the keyboard and key classes as All keyboards	crates/vtium-config/src/tui/paths.rs	ANY_KEYBOARD
-the default picture groups the pointer classes as All mice and touchpads	crates/vtium-config/src/tui/paths.rs	POINTER_CLASSES
+the default picture groups the keyboard and key classes as All keyboards	crates/vtium-config-tab-flow/src/paths.rs	ANY_KEYBOARD
+the default picture groups the pointer classes as All mice and touchpads	crates/vtium-config-tab-flow/src/paths.rs	POINTER_CLASSES
 a head with no vt key runs on every VT	crates/vtium-settings/src/config.rs	Head::runs_on
 the kiosk file's admin head sets isolated = no	docs/heads/kiosk-admin.conf	isolated = no
 the kiosk file sends the spare port 3.3 to roaming	docs/heads/kiosk-admin.conf	input path:pci-0000:15:00.0-usb-0:3.3 -> roaming
@@ -36,17 +36,17 @@ two heads on different VTs can both show every display: a rule whose head runs e
 on VT 3 the keyboard on port 3.3 stays with panel and types into nothing	crates/vtium-settings/src/place.rs	Place::Elsewhere
 its Ctrl-Alt-F4 still switches to VT 4, since panel is not isolated	crates/vtium/src/head/route.rs	Routes::vt_keys
 switch-on-enter lets Enter on that keyboard switch to VT 4	crates/vtium-settings/src/place.rs	Config::switch_on_enter
-picture: each flow head carries vtium's own isolation answer	crates/vtium-config/src/flowmodel.rs	build
-picture: the roaming inputs line is drawn only beside a head that is not isolated	crates/vtium-config/src/tui/flowview.rs	isolated
-picture: the flow head's isolated field	crates/vtium-config/src/tui/flow.rs	Head
-pictures: the Flow view states each picture is drawn from	crates/vtium-config/tests/tui_flow.rs	the_flow_view_s_states_at_80x25_and_120x32
-picture of the kiosk: the machine it is drawn on	crates/vtium-config/tests/tui_flow.rs	kiosk_machine
-picture of the stations: the machine it is drawn on	crates/vtium-config/tests/tui_flow.rs	stations_machine
-picture of the default: the built-in default's sentence	crates/vtium-config/tests/screens/flow-default-120x32.txt	This is vtium's built-in default
-picture of the kiosk: kiosk's row has no roaming line	crates/vtium-config/tests/screens/flow-kiosk-admin-120x32.txt	policy closed: vtium ignores a keyboard that no rule names
+picture: each flow head carries vtium's own isolation answer	crates/vtium-config-core/src/flowmodel.rs	build
+picture: the roaming inputs line is drawn only beside a head that is not isolated	crates/vtium-config-tab-flow/src/page/layout.rs	isolated
+picture: the flow head's isolated field	crates/vtium-config-core/src/flow.rs	Head
+pictures: the Flow view's screen goldens each picture is drawn from	crates/vtium-config/tests/screens/provisional.tsv	flow-kiosk-admin-120x32
+picture of the kiosk: the machine it is drawn on	crates/vtium-config/tests/screens/flow-kiosk-admin-120x32.txt	KIOSK00001 · by EDID
+picture of the stations: the machine it is drawn on	crates/vtium-config/tests/screens/flow-stations-120x32.txt	MON0000001 · by EDID
+picture of the default: the built-in default's sentence	crates/vtium-config/tests/screens/flow-default-120x32.txt	vtium's built-in default: all displays show the console
+picture of the kiosk: kiosk's row has no roaming line	crates/vtium-config/tests/screens/flow-kiosk-admin-120x32.txt	policy closed: vtium ignores a keyboard no rule names
 picture of the stations: three stations, each on its port	crates/vtium-config/tests/screens/flow-stations-120x32.txt	station-3
-picture of two heads on two VTs: desk on VT 3	crates/vtium-config/tests/screens/flow-shared-vts-120x32.txt	font set proof · VT 3
-picture of two heads on two VTs: panel on VT 4	crates/vtium-config/tests/screens/flow-shared-vts-120x32.txt	default font set · VT 4
+picture of two heads on two VTs: desk, with the look big, on VT 3	crates/vtium-config/tests/screens/flow-shared-vts-120x32.txt	look big · VT 3
+picture of two heads on two VTs: panel, with the default look, on VT 4	crates/vtium-config/tests/screens/flow-shared-vts-120x32.txt	default look · VT 4
 under open, the anti-lockout guard makes every keyboard roam while none reaches a lit head, and makes a lit head the active head	crates/vtium-settings/src/place.rs	Config::place_at
 the anti-lockout guard's notice, word for word, on the active head	crates/vtium/src/notice.rs	anti_lockout
 the guard runs again as devices and displays change, and stops once a keyboard reaches a lit head	crates/vtium/src/app/guard.rs	App::guard
@@ -58,3 +58,5 @@ the rescue key's notice on a VT where no head runs, word for word	crates/vtium/s
 check-config notes when the rules ignore every keyboard, and when a head's only keyboard is one device	crates/vtium/src/check/conf.rs	device_findings
 the built-in configuration sends every keyboard to roaming	crates/vtium-settings/templates/heads.conf	input class:keyboard -> roaming
 a head can be the active head only when it is not isolated and runs on this VT	crates/vtium-settings/src/place.rs	Config::can_be_active
+picture of two heads on two VTs: the port pci-0:3.3 is not connected	crates/vtium-config/tests/screens/flow-shared-vts-120x32.txt	not connected
+picture of the default: a head with no look reads default look	crates/vtium-config/tests/screens/flow-default-120x32.txt	default look · every VT

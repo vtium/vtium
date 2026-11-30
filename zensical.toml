@@ -35,8 +35,11 @@ nav = [
   ] },
   { "How-to guides" = [
       "managing-vtium.md",
+      { "Set up vtium on an Arch desktop" = "express-setup.md" },
       { "Install vtium and give it VTs" = "install.md" },
       { "Configure vtium" = "configure.md" },
+      { "Change vtium's configuration" = "change-the-configuration.md" },
+      { "Get a usable console back" = "get-a-usable-console-back.md" },
       { "Choose a font" = "fonts.md" },
       { "Fonts for other scripts" = "fonts-for-scripts.md" },
       { "Set up heads" = "heads.md" },
@@ -86,6 +89,8 @@ nav = [
       { "The VT review" = "vt-review.md" },
       { "The Linux console's unverified rows" = "vt-review-linux.md" },
       { "Steering the work" = "contributing/steering.md" },
+      { "Editing the words vtium shows" = "contributing/strings.md" },
+      { "Finding code nothing uses" = "contributing/unused.md" },
       { "AGENTS.md" = "https://github.com/vtium/vtium/blob/main/AGENTS.md" },
       { "CONTRIBUTING.md" = "https://github.com/vtium/vtium/blob/main/CONTRIBUTING.md" },
       { "The crates' interfaces" = ["api/index.md"] },
@@ -124,6 +129,7 @@ not_in_nav = """
 /architecture/*/ADR-*.md
 /acceptance/*.md
 /design-notes/*.md
+/design-notes/vtium-config/*.md
 /specimens/*/README.md
 /specimens/simulated/*/README.md
 /showcase/text-and-fonts.md

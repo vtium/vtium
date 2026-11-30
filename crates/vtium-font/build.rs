@@ -3,8 +3,8 @@
 //! `data/unscii-8.hex` into `OUT_DIR/unscii-8.vtglass` with the `unscii`
 //! feature. It also packs the three strikes of vtium's built-in font,
 //! "vtium built-in", in every build: each is cut from its source with the
-//! list in `data/builtin-chars.txt` (`src/set/cut.rs`), and the list
-//! becomes `OUT_DIR/builtin_chars.rs`. Each set is a vitrified set
+//! list in `data/builtin-chars.txt` (`src/set/cut.rs`), and the list and
+//! the strikes' cells become `OUT_DIR/builtin_chars.rs`. Each set is a vitrified set
 //! (ADR-1200 D2) written by the set writer's own code, which this script
 //! includes, its 1-bit glyph chunks each deflated so the binary carries
 //! the font compressed.
@@ -15,26 +15,27 @@
 //! References:
 //! - ADR-1204 D1: the built-in font's list, its strikes and their sources.
 
+// The script packs the sets with the library's own files. It reads only
+// some of the bounds and of the format's constants, which the library
+// reads in full, so it allows those two files' others to go unused here.
 #[allow(dead_code)]
 #[path = "src/bounds.rs"]
 mod bounds;
-#[allow(dead_code)]
 #[path = "src/reach.rs"]
 mod reach;
-#[allow(dead_code)]
 #[path = "src/sha256.rs"]
 mod sha256;
-#[allow(dead_code)]
 #[path = "src/set"]
 mod set {
     pub mod cut;
+    #[allow(dead_code)]
     pub mod format;
+    pub mod own_list;
     // the deflate, whatever the crate's features: the built-in sets are
     // always deflated
     pub mod pack;
     pub mod write;
 }
-#[allow(dead_code)]
 #[path = "src/sprite"]
 mod sprite {
     pub mod spans;
@@ -89,6 +90,7 @@ fn main() {
         "src/bounds.rs",
         "src/sha256.rs",
         "src/set/cut.rs",
+        "src/set/own_list.rs",
         "src/set/format.rs",
         "src/set/write.rs",
         "src/sprite/spans.rs",
@@ -107,8 +109,9 @@ fn main() {
 }
 
 /// Cuts and packs the built-in font's strikes into `out`, and writes its
-/// list as `builtin_chars.rs`, the ranges the console's
-/// `set::own::holds` reads.
+/// list and its strikes' cells as `builtin_chars.rs`, the ranges the
+/// console's `set::own::holds` reads and the cells `set::own::choose`
+/// picks from.
 fn own(out: &std::path::Path) {
     const LIST: &str = "data/builtin-chars.txt";
     println!("cargo::rerun-if-changed={LIST}");
@@ -118,8 +121,16 @@ fn own(out: &std::path::Path) {
         .iter()
         .map(|(a, b)| format!("    (0x{a:04X}, 0x{b:04X}),\n"))
         .collect();
+    let cells: String = set::cut::STRIKES
+        .iter()
+        .map(|s| format!("({}, {}), ", s.width, s.height))
+        .collect();
     let list = format!(
-        "/// The ranges `{LIST}` lists.\npub(crate) const LIST: &[(u32, u32)] = &[\n{consts}];\n"
+        "/// The ranges `{LIST}` lists.\npub(crate) const LIST: &[(u32, u32)] = &[\n{consts}];\n\n\
+         /// Each strike's cell, its width and height, smallest first.\n\
+         const CELLS: [(u16, u16); {}] = [{}];\n",
+        set::cut::STRIKES.len(),
+        cells.trim_end_matches(", "),
     );
     std::fs::write(out.join("builtin_chars.rs"), list).expect("write the list");
     for strike in &set::cut::STRIKES {
@@ -148,7 +159,7 @@ fn own(out: &std::path::Path) {
             set::cut::Format::Bdf => "bdf",
         };
         let mut meta = vec![
-            ("name", set::cut::SET_NAME.to_owned()),
+            ("name", set::own_list::SET_NAME.to_owned()),
             ("source", strike.source.to_owned()),
             ("source-sha256", sha),
             ("source-format", format.to_owned()),

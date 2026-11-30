@@ -659,13 +659,15 @@ mod with {
         /// display, and a view moved into the scrollback is marked whole,
         /// as the store's other changes mark it. The cells read count as
         /// input work (D5).
+        #[cfg(any(test, feature = "test-hooks"))]
         pub fn mark_placeholders(&mut self, alt: bool, image: u32) {
             self.mark_placeholders_of(alt, &BTreeSet::from([image]), &[]);
         }
 
-        /// [`mark_placeholders`](Self::mark_placeholders) for every kitty
-        /// image id of `images` at once, and the cells where each box of
-        /// `floating` draws, through one read of the screen. A box follows
+        /// Marks changed the placeholder cells of every kitty image id of
+        /// `images` at once, as `mark_placeholders` does for one, and the
+        /// cells where each box of `floating` draws, through one read of
+        /// the screen. A box follows
         /// a virtual placement, so it lies `row` rows and `col` columns from
         /// the origin that placement's runs give (D13); a box whose virtual
         /// placement no run shows draws nowhere and marks nothing.

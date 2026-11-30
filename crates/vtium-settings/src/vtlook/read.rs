@@ -9,10 +9,17 @@
 //! it, so a check names every error the file holds. Any error at all
 //! makes the whole vtlook fail, and the head draws the built-in vtlook.
 //!
+//! A `[spatial FILTER]` section names one of the planned spatial filters,
+//! which vtium does not draw yet. The reader checks the section against
+//! the filter's declaration as it checks a color filter's, and keeps the
+//! filter apart as planned, so vtium draws the rest of the vtlook without
+//! it.
+//!
 //! References:
 //! - ADR-1304 D4: the file's place, its ownership rule, its syntax and its bounds.
 //! - ADR-1304 D6: the reading and checking stages, and that any error fails the whole vtlook.
 //! - ADR-1304 D7: the `[requires]` section.
+//! - ADR-1304 D3, its note of 2026-11-28: a planned filter reads in a vtlook and does nothing until its slice builds it.
 
 use std::path::{Path, PathBuf};
 
@@ -58,15 +65,21 @@ pub struct Vtlook {
     pub name: String,
     pub file: PathBuf,
     pub requires: Requires,
-    /// The spatial filters, in the order of their sections.
+    /// The spatial filters vtium draws, in the order of their sections.
     pub spatial: Vec<Filter>,
     /// The color filters, in the order of their sections.
     pub color: Vec<Filter>,
+    /// The planned filters, in the order of their sections: each checked
+    /// against its declaration, and drawn by nothing until vtium builds
+    /// it.
+    pub planned: Vec<Filter>,
 }
 
 impl Vtlook {
-    /// Whether it holds a filter. One that holds none changes no pixel,
-    /// and vtium draws it as it draws the built-in vtlook.
+    /// Whether it holds a filter that vtium draws. One that holds none
+    /// changes no pixel, and vtium draws it as it draws the built-in
+    /// vtlook, though it may name planned filters.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn holds_filters(&self) -> bool {
         !self.spatial.is_empty() || !self.color.is_empty()
     }
@@ -258,9 +271,9 @@ impl Reader<'_> {
     }
 }
 
-/// Reads a vtlook's bytes against the color filters `color`. The tests
-/// pass declarations of their own, since vtium's list is empty until the
-/// color layer arrives.
+/// Reads a vtlook's bytes against the color filters `color` and vtium's
+/// planned spatial filters. The tests pass color declarations of their
+/// own.
 pub fn read_text_with(
     name: &str,
     file: &Path,
@@ -280,6 +293,7 @@ pub fn read_text_with(
         requires: Requires::default(),
         spatial: Vec::new(),
         color: Vec::new(),
+        planned: Vec::new(),
     };
     check(&mut r, &sections, color, &mut look);
     if r.reports.is_empty() {
@@ -510,7 +524,9 @@ fn check(r: &mut Reader, sections: &[Section], color: &[&'static Declaration], l
                 if let Some(f) = filter_section(r, s, *layer, name, part, color) {
                     match layer {
                         Layer::Color => look.color.push(f),
-                        Layer::Spatial => look.spatial.push(f),
+                        // vtium draws no spatial filter yet, so each one
+                        // the reader knows is planned
+                        Layer::Spatial => look.planned.push(f),
                     }
                 }
             }
@@ -556,16 +572,14 @@ fn filter_section(
     part: Part,
     color: &[&'static Declaration],
 ) -> Option<Filter> {
-    let declaration = match layer {
-        Layer::Color => color.iter().copied().find(|d| d.name == name),
-        // the spatial filters' shader files arrive with the spatial layer
-        Layer::Spatial => None,
+    // the spatial filters' shader files arrive with the spatial layer, and
+    // until then a spatial section names a planned filter
+    let known = match layer {
+        Layer::Color => color,
+        Layer::Spatial => filter::PLANNED,
     };
-    let Some(declaration) = declaration else {
-        let names: Vec<&str> = match layer {
-            Layer::Color => color.iter().map(|d| d.name).collect(),
-            Layer::Spatial => Vec::new(),
-        };
+    let Some(declaration) = known.iter().copied().find(|d| d.name == name) else {
+        let names: Vec<&str> = known.iter().map(|d| d.name).collect();
         let message = if names.is_empty() {
             format!(
                 "found {}, but this build of vtium has no {} filters",
@@ -854,6 +868,62 @@ mod tests {
         assert!(empty.is_ok_and(|l| !l.holds_filters()));
     }
 
+    // A planned spatial filter's section reads: each parameter is checked
+    // against the filter's declaration and the rest take their defaults,
+    // and the filter is kept apart as planned, so nothing draws it and the
+    // vtlook draws its color filters alone. A value out of range is an
+    // error, as in a color filter's section.
+    //
+    // References:
+    // - ADR-1304 D3, its note of 2026-11-28: a planned filter reads and does nothing yet.
+    #[test]
+    fn a_planned_filter_reads_and_is_kept_apart() {
+        let text = "version = 1\n[spatial scanlines]\nperiod = 4\n[color gamma]\ngamma = 1.2\n[spatial curvature]\n";
+        let look = read_text_with("crt", &file("crt"), text.as_bytes(), FILTERS);
+        let Ok(look) = look else {
+            panic!("{look:?}");
+        };
+        assert!(look.spatial.is_empty());
+        let planned: Vec<(&str, usize)> = look
+            .planned
+            .iter()
+            .map(|f| (f.declaration.name, f.line))
+            .collect();
+        assert_eq!(planned, [("scanlines", 2), ("curvature", 6)]);
+        assert_eq!(
+            look.planned.first().map(|f| f.values.clone()),
+            Some(vec![
+                ("period", Value::Integer(4)),
+                ("strength", Value::Number(Fixed::of(0, 3000))),
+            ])
+        );
+        let colors: Vec<&str> = look.color.iter().map(|f| f.declaration.name).collect();
+        assert_eq!(colors, ["gamma"]);
+        // planned filters alone change no pixel
+        let only = read_text_with(
+            "lines",
+            &file("lines"),
+            b"version = 1\n[spatial sharpen]\n",
+            FILTERS,
+        );
+        assert!(only.is_ok_and(|l| !l.holds_filters() && l.planned.len() == 1));
+        let f = "/etc/vtium/looks/crt.vtlook";
+        assert_eq!(
+            errors(
+                "crt",
+                "version = 1\n[spatial scanlines]\nperiod = 12\nwidth = 2\n"
+            ),
+            [
+                format!(
+                    "{f}:3: spatial filter 1 of 1, scanlines: checking: period = 12, needs an integer from 2 to 8"
+                ),
+                format!(
+                    "{f}:4: spatial filter 1 of 1, scanlines: checking: found width, needs one of period or strength"
+                ),
+            ]
+        );
+    }
+
     // Each value outside its kind or range is an error that names the
     // filter and its place, the parameter, the value and what it needs.
     #[test]
@@ -935,12 +1005,13 @@ mod tests {
                 ),
             ]
         );
-        // vtium's own list holds the color filters and no spatial filter,
-        // so gamma reads, sepia is unknown and scanlines has no list at all
+        // vtium's own lists hold the color filters and the planned spatial
+        // filters, so gamma and scanlines read, and sepia and glow are
+        // unknown
         let own = read_text(
             "old",
             Path::new(f),
-            b"version = 1\n[color gamma]\n[color sepia]\n[spatial scanlines]\n",
+            b"version = 1\n[color gamma]\n[color sepia]\n[spatial scanlines]\n[spatial glow]\n",
         );
         let said: Vec<String> = own
             .err()
@@ -953,7 +1024,7 @@ mod tests {
             said,
             [
                 "color filter 2 of 2, sepia: checking: found sepia, needs gamma, contrast, tint, color-blind or cube",
-                "spatial filter 1 of 1, scanlines: checking: found scanlines, but this build of vtium has no spatial filters",
+                "spatial filter 2 of 2, glow: checking: found glow, needs scanlines, sharpen, mask, curvature or crt",
             ]
         );
     }

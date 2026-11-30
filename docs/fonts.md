@@ -58,11 +58,13 @@ The first line runs through sudo from your own shell on purpose. Your shell turn
 
 ## Active fonts
 
-vtium renders only the fonts that are active. A font is active when `/etc/vtium/batch.conf` lists its file. The file holds one absolute path on each line, and a line that starts with `#` is a comment. Only root can change the file, so only root decides which fonts the console renders. The same file lists the other resources that a look uses, such as color schemes.
+vtium renders only the fonts that are active. A font is active when `/etc/vtium/batch.conf` lists its file, or when a list in one of the two `batch.d` folders names it. The file holds one absolute path on each line, and a line that starts with `#` is a comment. Only root can change the file, so only root decides which fonts the console renders. The same file lists the other resources that a look uses, such as color schemes.
+
+A package can activate the fonts it ships with a list of its own, `NAME.conf` in `/usr/share/vtium/batch.d`. The `vtium-fonts` package installs `/usr/share/vtium/batch.d/vtium-fonts.conf`, which names the fonts that vtium's font sets use. Upgrading the package activates the fonts it newly ships, and removing it deactivates them. Root keeps lists of its own in `/etc/vtium/batch.d`. An entry there with the name of a package's list turns that list off, and a file there with paths of its own replaces it. A line of `-` followed by a path in `batch.conf` turns that one path off, whichever list names it. `vtium config active` shows which file activates each path.
 
 A fresh install activates the fonts that vtium ships in `/usr/share/vtium/fonts`: Terminus, GNU Unifont and Cullet Mono. It also activates the console font that `FONT=` names in `/etc/vconsole.conf`, the color schemes in `/usr/share/vtium/palettes`, and vtium's pointer file, `/usr/share/vtium/pointers.svg`. vtium uses this list while `batch.conf` does not exist, so the default font set `terminus` works with no setup. The built-in fonts are always active.
 
-vtium-config's Fonts tab and `vtium config activate` write `batch.conf` for you, as [Choosing a font with vtium config](#choosing-a-font-with-vtium-config) shows. To activate another font by hand, add the path of each of its files to `batch.conf`. Once the file exists, vtium uses only the paths it lists. So when you create the file, list the fonts, color schemes and pointer file that vtium ships too:
+vtium-config's Fonts tab and `vtium config activate` write `batch.conf` for you, as [Choosing a font with vtium config](#choosing-a-font-with-vtium-config) shows. To deactivate a font that a package's list names, vtium-config writes a `-` line for it. [Change vtium's configuration](change-the-configuration.md) shows each change both ways. To activate another font by hand, add the path of each of its files to `batch.conf`. Once the file exists, vtium uses the paths it lists and the lists in the `batch.d` folders, and no longer the list of a fresh install. So when you create the file, list the fonts, color schemes and pointer file that vtium ships too:
 
 ```
 $ ls -d /usr/share/vtium/fonts/* /usr/share/vtium/palettes/* /usr/share/vtium/pointers.svg | sudo tee /etc/vtium/batch.conf
@@ -75,7 +77,7 @@ When `/etc/vconsole.conf` names a console font, list that font's file as well, b
 $ ls /usr/share/kbd/consolefonts/ter-v16n.* | sudo tee -a /etc/vtium/batch.conf
 ```
 
-vtium reads `batch.conf` when it starts and again each time a session ends. A font you activate or deactivate therefore takes effect at the next login, and vtium needs no restart.
+vtium reads `batch.conf` and the lists when it starts and again each time a session ends. A font you activate or deactivate therefore takes effect at the next login, and vtium needs no restart. `vtium check-config` reads the same files, and names each listed path that it cannot use and why.
 
 A listed font file must also pass four checks:
 
@@ -232,37 +234,37 @@ Run this command inside a vtium console to open vtium-config's full-screen tool:
 $ vtium config tui
 ```
 
-Two of the tool's tabs work with fonts. The Fonts tab lists the font files on this machine and sets which of them vtium may use. The Looks tab combines fonts into font sets, and gives each look a font set and a size. The tool opens on its Flow tab. Press `1` for the Fonts tab and `3` for the Looks tab. [The TUI](configure.md#the-tui) describes every tab and its keys.
+Two of the tool's tabs work with fonts. The Fonts tab lists the font files on this machine as a tree, and sets which of them vtium may use. The Looks tab combines fonts into font sets, and gives each look a font set and a size. The tool opens on its Flow tab. Press `1` or Alt+N for the Fonts tab, and `3` or Alt+L for the Looks tab. [The TUI](configure.md#the-tui) describes every tab and its keys.
 
 To render text in a font you have not used yet, take these steps:
 
-1. Skip this step unless the font is in your own folder, such as `~/.local/share/fonts`. vtium cannot use such a font, because root does not own the file, so install it as a system font first. In the Fonts tab, highlight the font and press Enter to open its detail. Press Enter again. vtium-config shows the command, which copies the file into `/usr/local/share/fonts` through sudo, and asks before it runs the command.
-2. In the Fonts tab, highlight the font and press Space to activate it. For a font you installed in step 1, highlight the copy in `/usr/local/share/fonts`.
-3. In the Looks tab, highlight a font set and press `n` to open the form for a new font set. Type the font's family name, such as `JetBrains Mono`, in the first font field. Press Enter on each field, then Enter on the form's last row to add the font set to the install.
-4. Press `i` to install the draft. The install writes the new font set, and adds the font to the list of active fonts.
+1. Skip this step unless the font is in your own folder, such as `~/.local/share/fonts`. vtium cannot use such a font, because root does not own the file, so vtium-config installs it as a system font. In the Fonts tab, highlight the font's family or one of its styles and press Space. vtium-config shows what it copies into `/usr/local/share/fonts` and asks first. Press `y` to install the font and activate it in one step, and skip step 2. Save copies the files through sudo in step 4.
+2. In the Fonts tab, find the font's family in the tree. The tree goes from Bitmap or Outline to the class, such as Monospace, then to the family and its styles. Enter or Right opens a level, and `?` searches the names. Press Space on the family to activate every style of it, so that the console renders the family's own bold and italic. Press Space on one style to activate only that file. A font you installed and activated in step 1 is active already. Active fonts, below a divider at the end of the tree, lists every font vtium may use, with where its activation comes from.
+3. In the Looks tab, highlight a font set and press `n` to open the form for a new font set. Press Enter on the text font's field and pick the font from the list, or pick Other… and type the font's family name, such as `JetBrains Mono`. Press Enter on the name to type it, then Enter on the form's last row to add the font set.
+4. Press Ctrl+S. Save shows a review of what it changes: the new font set, the fonts it activates, and the lines of `vtium.conf`. Press Ctrl+S again to save.
 5. Log out and back in, because the console reads the list of active fonts again at the next login. Then run `vtium config tui` again.
-6. In the Looks tab, highlight the new font set and press `t` to try it on the console.
-7. Highlight a look and press Enter to open its card. Choose the new font set on its Font set line, and a size on its Size line. For a bitmap font, the Size line offers only the point sizes that draw the font's bitmap sizes. When your displays have different densities, these sizes are for the display with the lowest density.
-8. Press `s` to save the draft and `i` to install it. The look's new font set takes effect when vtium next starts on the VT, and the install offers to restart vtium for you.
+6. In the Looks tab, highlight a look and press Enter to open its card. Choose the new font set on its Font set line, and a size on its Size line. For a bitmap font, the Size line offers only the point sizes that draw the font's bitmap sizes. When your displays have different densities, these sizes are for the display with the lowest density.
+7. Press Esc to close the card, and `u` to use the look on the console. The console draws the look at once and asks whether to keep it.
+8. Press Enter to keep it. Save's review opens, and Ctrl+S saves. The look's color scheme and vtlook take effect when vtium next starts on the VT, and Save offers to restart vtium for you.
 
-Moving the highlight never changes the console's font. `t` in the Looks tab switches the console to the highlighted font set for 10 seconds. Press `k` to keep it until you quit the tool. Any other key puts back the font the console used before, and so does the end of the 10 seconds. So a font that makes the screen unreadable undoes itself. To keep a font set after you quit, choose it on a look's card, then save and install. The trial needs a vtium console with the `allow-font-ops` key on.
+Moving the highlight never changes the console's font. `u` (Use) on a look in the Looks tab switches the console to the look's font set at its size, and asks whether to keep it for 10 seconds. Esc, any other key, or the end of the 10 seconds puts back the font the console used before. So a font that makes the screen unreadable undoes itself. Enter keeps the look: the console's terminal gets it in your draft, and Save's review opens, so one Save makes it the configuration's. Use needs a vtium console with the `allow-font-ops` key on.
 
 Under the list, both tabs preview the highlighted item, and `p` switches the preview between the sample characters and a picture of the console. What the preview shows depends on where the tool runs:
 
-- In a vtium console with `allow-font-ops` on, the preview is text that the console draws in the font it uses now. To see a font set there, try it with `t`.
+- In a vtium console with `allow-font-ops` on, the preview is text that the console draws in the font it uses now. To see a font set there, use a look in it with `u`.
 - Anywhere else, the preview shows the highlighted font. If the terminal can show kitty graphics images, the preview is an image. Otherwise, the tool describes the character cell and the grid in words. The grid is the number of columns and rows of characters that fit on the display.
 
 An image of the sample characters is a specimen, a sample of every character the font covers, at its real size. A character that the font itself does not have shows in grey where the built-in font supplies it. It shows as an empty box where no font supplies it. `vtium config preview FONT` prints the same specimen. The Looks tab previews a look at the look's size. A vtium console shows images when vtium is built with the `images` feature.
 
 A head is one terminal of vtium, on one or more displays, and a look is what a head draws with: its font set, size, color scheme and vtlook. To give one head a font of its own, give that head a look of its own. See [The sections of vtium.conf](head-file.md#reading-the-sections) for details.
 
-Before it installs, the tool asks you to confirm. It tells you how many lines of vtium.conf change, and how many font sets it installs with them. Then it runs the one command that needs root, `sudo /usr/bin/vtium-config apply DIR`. sudo asks for your password once.
+Every change you make in the tool waits in its draft of the configuration until you save, and Ctrl+Z undoes the last one. Save's review lists the lines of vtium.conf that change, the font sets and active fonts that change with them, and any problems the check finds. Saving runs the one command that needs root, `sudo /usr/bin/vtium-config apply DIR`. sudo asks for your password once.
 
-That command checks each frit, the list of active fonts and the new vtium.conf with vtium's own checks. It writes the frits first, then the list, and vtium.conf last. It keeps each old file beside the new one as `NAME.bak`, such as `vtium.conf.bak`. vtium-config changes only the lines that need to change, so your comments stay. [When vtium-config asks for sudo](configure.md#when-vtium-config-asks-for-sudo) describes each step.
+That command checks each frit, each color scheme, the list of active fonts and the new vtium.conf with vtium's own checks. It writes the color schemes first, then the frits, then the list, and vtium.conf last. It keeps each old file beside the new one as `NAME.bak`, such as `vtium.conf.bak`. vtium-config changes only the lines that need to change, so your comments stay. [When vtium-config asks for sudo](configure.md#when-vtium-config-asks-for-sudo) describes each step.
 
 A font set that a look names takes effect when vtium next starts on the VT, like most changes to vtium.conf. Until then, each head keeps the font it had before the install. A restart of vtium keeps your sessions running. A font you activate takes effect sooner, at the next login. [The file](configure.md#the-file) says what vtium reads when.
 
-You can also run the tool in a terminal that is not vtium, such as a desktop terminal. There it shows the same lists and installs the same way. It does not send that terminal a font, and it tells you so. When the `allow-font-ops` key is off, the tool tells you that too, and says how to turn the key on in the Settings tab.
+You can also run the tool in a terminal that is not vtium, such as a desktop terminal. There it shows the same lists and saves the same way. It does not send that terminal a font, and it tells you so. When the `allow-font-ops` key is off, the tool tells you that too, and says how to turn the key on in the Settings tab.
 
 `vtium config new-frit` makes a frit, and `vtium config remove-frit` removes one, without the full-screen tool. Like the tool, each command keeps its change in your draft and installs nothing. `vtium config install` then installs the draft with its font sets. When `remove-frit` names a font set that only your draft adds, it takes that font set back out of the draft. A removal waits in the draft even while a look uses the font set. The check then names the look, and `install` refuses the draft until the look uses another font.
 

@@ -15,13 +15,13 @@ A look is a `[look NAME]` section of vtium.conf. A head names its look with `loo
 
 A setting that a look leaves out comes from the top of vtium.conf. So you can set a color scheme once for every head, and give one look its own. For example, a head on a large monitor could take a look with a bigger font and an amber effect, while the laptop's panel keeps the default look.
 
-The fonts, the color scheme and the files a vtlook reads must be active, which [Active resources and the trust rule](resources.md) explains. [The sections of vtium.conf](../head-file.md#reading-the-sections) describes the look's section.
+The fonts, the color scheme and the files a vtlook reads must be active, which [Active resources and the trust rule](resources.md) explains. [The sections of vtium.conf](../head-file.md#reading-the-sections) describes the look's section. You can edit the section by hand, or change a look on the Looks tab of `vtium config tui`, whose card beside the list shows each of these lines. See [Change vtium's configuration](../change-the-configuration.md) for both ways.
 
 ## Two ways to change the colors
 
 vtium changes the colors on screen at two different points.
 
-A color scheme decides what the numbered colors are. Programs name most colors by number, such as color 1 for red or the default background, and the color scheme gives each number its RGB value. vtium resolves each character cell through the color scheme as it draws the text. A program can change those colors in its own console with escape sequences, such as OSC 4, and a reset returns them to the color scheme's. [Color schemes](../palettes.md) lists the color schemes vtium installs, and the file format of your own.
+A color scheme decides what the numbered colors are. Programs name most colors by number, such as color 1 for red or the default background, and the color scheme gives each number its RGB value. vtium resolves each character cell through the color scheme as it draws the text. A program can change those colors in its own console with escape sequences, such as OSC 4, and a reset returns them to the color scheme's. [Color schemes](../palettes.md) lists the color schemes vtium installs, and the file format of your own. The Looks tab of `vtium config tui` makes, copies, renames and removes color schemes of your own, which Save installs in `/etc/vtium/palettes`.
 
 An effect changes the finished picture, after vtium has drawn the text. It reaches everything on the display: the text, the border, the pointer and vtium's own notices. A program cannot change it. For example, an amber effect shows a Dracula color scheme in shades of amber.
 
@@ -35,7 +35,7 @@ A vtlook (a file of frame filters) chooses the effects for a head. It is a file,
 - `color-blind` shows the screen as a viewer with a color vision deficiency sees it, or corrects the colors for that viewer.
 - `cube` maps each color through a color map, a `.cube` file that a color grading or calibration tool saves.
 
-vtium applies the filters in the order of their sections, so a vtlook can grade the colors warm and then tint them amber. A vtlook can also hold a `[requires]` section, which names the displays it suits, such as those of 24-bit color. A display that does not meet the requirements draws without the effect, and the head's other displays keep it. Spatial filters, which read the pixels around each pixel, such as scanlines, are not built yet. See [the frame filters issue](https://github.com/vtium/vtium/issues/219).
+vtium applies the filters in the order of their sections, so a vtlook can grade the colors warm and then tint them amber. A vtlook can also hold a `[requires]` section, which names the displays it suits, such as those of 24-bit color. A display that does not meet the requirements draws without the effect, and the head's other displays keep it. Spatial filters, which read the pixels around each pixel, such as scanlines, are not built yet. A vtlook can already name one, and vtium reads it and does nothing with it until the filter is built. See [Planned spatial filters](../looks.md#planned-spatial-filters), and [the frame filters issue](https://github.com/vtium/vtium/issues/219) for the filters as they arrive.
 
 [Vtlook files](../looks.md) gives the syntax, each filter's parameters, the requirements and the errors.
 
@@ -45,7 +45,7 @@ vtium installs six vtlooks in `/usr/share/vtium/looks`. Three are phosphor prese
 
 The built-in vtlook, `default`, holds no filter and changes no pixel. vtium-config calls it No filter. A head whose look names no vtlook draws it, and so does every head whose vtlook fails. A vtlook fails on an error in its file, or when a color map it reads is missing or not active. vtium then logs why. No file can take the name `default`, so the vtlook that every failure falls back to never fails itself.
 
-vtium-config's Effects tab lists No filter, the presets and your own vtlooks, then the color maps and the shaders. As you move through the list, it shows a picture of the console with the highlighted effect applied, and leaves the live console alone.
+vtium-config's Effects tab lists No filter, the presets and your own vtlooks, then the color maps and the shaders, and last every filter, each built or planned. Beside a highlighted vtlook, it shows the vtlook's chain of filters and a picture of a sample screen through the vtlook, and leaves the live console alone.
 
 ## How vtium draws a frame through a vtlook
 

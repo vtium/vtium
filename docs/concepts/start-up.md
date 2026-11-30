@@ -34,9 +34,9 @@ When vtium starts, it reads its configuration file, `/etc/vtium/vtium.conf`. Whe
 
 In each case, vtium runs its built-in configuration. The built-in configuration puts every display in one head, and every keyboard types into that head. So the session starts as usual, and you can log in. See [The default](flows.md#the-default-one-head-on-every-display) for details.
 
-**What to do.** Run the command that the notice names, `vtium check-config /etc/vtium/vtium.conf`. The command prints each error with its line. Fix the file, then restart vtium or reboot, because vtium reads the file only when it starts. To go back to the file you installed before, run `vtium config history` and `vtium config restore N`, then `vtium config install`.
+**What to do.** Run the command that the notice names, `vtium check-config /etc/vtium/vtium.conf`. The command prints each error with its line. Fix the file, then restart vtium or reboot, because vtium reads the file only when it starts. To go back to the file you installed before, run `vtium config history`, then `vtium config restore N --apply`.
 
-**How to avoid it.** Install vtium.conf with `vtium config install`. It refuses a file that fails `vtium check-config`, and it installs the file so that the file passes the ownership check. To check a file that you wrote yourself, run `vtium check-config FILE` before you install it. See [Configure vtium](../configure.md) for details.
+**How to avoid it.** Install vtium.conf with `vtium config install`. It refuses a file that fails `vtium check-config`, and it installs the file so that the file passes the ownership check. Save in `vtium config tui` runs the same check before it installs. To check a file that you wrote yourself, run `vtium check-config FILE` before you install it. See [Change vtium's configuration](../change-the-configuration.md) for both ways, and [Configure vtium](../configure.md) for details.
 
 ### vtium.conf has errors: running the parts without errors.
 
@@ -62,7 +62,7 @@ This is the panic screen.
 
 vtium then runs nothing. It turns on the boot display and shows this screen there for as long as it runs. The screen lists the file's first three errors, each with its line, and it counts the rest. Where the screen has room, it also shows a drawing of Tux, the Linux penguin, panicked, beside the text or above it. A build with image support draws a picture in place of the ASCII drawing. The drawing says nothing that the text does not. No keyboard types into anything. vtium does not open the keyboards at all, so no key switches to another VT either.
 
-**What to do.** Fix the file from outside this console: over ssh, on a serial console, or from other boot media with the disk mounted. `vtium check-config /etc/vtium/vtium.conf` prints every error. Over ssh, you can also put back the file you installed before, as the user who installed it: run `vtium config history` and `vtium config restore N`, then `vtium config install`. Then restart vtium, for example with `systemctl restart vtium@tty2.service`, or reboot. See [Recovery from outside](heads.md#recovery-from-outside) for details.
+**What to do.** Fix the file from outside this console: over ssh, on a serial console, or from other boot media with the disk mounted. `vtium check-config /etc/vtium/vtium.conf` prints every error. Over ssh, you can also put back the file you installed before, as the user who installed it: run `vtium config history`, then `vtium config restore N --apply`. Then restart vtium, for example with `systemctl restart vtium@tty2.service`, or reboot. See [Recovery from outside](heads.md#recovery-from-outside) for details.
 
 **How to avoid it.** vtium keeps no last good copy of a closed file, so check every change before it reaches the disk. `vtium config install` and `vtium config edit --install` install only a file that passes the check. For a file that you wrote yourself, run `vtium check-config FILE` first. Keep a way into the machine that needs no keyboard at this console, such as ssh or a serial console.
 

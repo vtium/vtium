@@ -247,21 +247,43 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 o.clear_front();
             }
         }
-        self.leave_modeset_flips();
+        self.leave_flips(false);
         self.waiting = Some(Waiting::Sleep);
         self.resolve();
         self.settle();
     }
 
-    /// Leaves each modeset's flip in flight to the kernel, so the sleep does
-    /// not wait for it: the flip counts as done, and its event, when it
-    /// comes, is dropped ([`Self::stale`]). The program that takes the card
-    /// may find that display busy for a commit that does not block until
-    /// the modeset ends, and a commit that blocks waits for it in the
-    /// kernel (ADR-1401 D2, "A VT release while display work runs").
-    fn leave_modeset_flips(&mut self) {
+    /// Ends a sleep that still waits for a flip at once, as the loop asks
+    /// when a release of the VT runs past its bound: every flip in flight
+    /// is left to the kernel, and the sleep finishes, so the card drops DRM
+    /// master and reports [`Event::Asleep`]. Without this, the VT would go
+    /// while vtium still held master, and the program the VT goes to could
+    /// not take the card, nor could the kernel's console restore its mode.
+    /// A card whose sleep has ended, or that is not asleep, keeps what it
+    /// holds.
+    ///
+    /// References:
+    /// - ADR-1500 D7, its note of 2026-11-29: a release of the VT that does not finish lets the VT go at its bound.
+    pub fn let_go_now(&mut self) {
+        if self.waiting != Some(Waiting::Sleep) {
+            return;
+        }
+        self.waiting = None;
+        self.leave_flips(true);
+        self.finish_sleep();
+        self.settle();
+    }
+
+    /// Leaves each modeset's flip in flight to the kernel, or every flip
+    /// where `all` is set, so the sleep does not wait for it: the flip
+    /// counts as done, and its event, when it comes, is dropped
+    /// ([`Self::stale`]). The program that takes the card may find that
+    /// display busy for a commit that does not block until the flip ends,
+    /// and a commit that blocks waits for it in the kernel (ADR-1401 D2, "A
+    /// VT release while display work runs").
+    fn leave_flips(&mut self, all: bool) {
         for o in &mut self.outputs {
-            if !(o.flipping && o.modeset_flip_no == Some(o.flips)) {
+            if !o.flipping || (!all && o.modeset_flip_no != Some(o.flips)) {
                 continue;
             }
             if let (Some(link), Some((t, _))) = (&self.link, o.flip_timer.take()) {
@@ -276,7 +298,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             o.modeset_flip = false;
             o.vblank = false;
             log::debug!(
-                "display {}: the sleep leaves its modeset's flip to the kernel",
+                "display {}: the sleep leaves its flip to the kernel",
                 o.name
             );
         }

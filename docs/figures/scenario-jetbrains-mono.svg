@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="712" viewBox="0 0 960 712" font-family="DejaVu Sans Mono, monospace">
+<title>A font set whose fonts are not active</title>
+<rect width="960" height="712" fill="#ffffff"/>
+<defs>
+<marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" fill="#1f2933"/></marker>
+</defs>
+<!-- the panels -->
+<rect x="16" y="16" width="448" height="510" fill="#fbecd0" stroke="#9aa5b1" stroke-width="1"/>
+<text x="32" y="40" font-size="14" fill="#1f2933">you, in vtium-config</text>
+<rect x="480" y="16" width="464" height="510" fill="#eef0f2" stroke="#9aa5b1" stroke-width="1"/>
+<text x="496" y="40" font-size="14" fill="#1f2933">the files it changes</text>
+<rect x="16" y="550" width="928" height="102" fill="#fbecd0" stroke="#9aa5b1" stroke-width="1"/>
+<text x="32" y="574" font-size="14" fill="#1f2933">or by hand, at a shell</text>
+<!-- you, in vtium-config -->
+<rect x="32" y="56" width="416" height="160" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="44" y="76" font-size="13" fill="#2f6fb0">[Alt+L], [Enter] on the look, Font set</text>
+<text x="44" y="92" font-size="12" fill="#1f2933">Pick jetbrains-mono in the list box. The card's</text>
+<text x="44" y="108" font-size="12" fill="#1f2933">Fonts by role then reads:</text>
+<text x="44" y="124" font-size="12" xml:space="preserve" fill="#3e4c59">Text          JetBrains Mono          ○ not active</text>
+<text x="44" y="140" font-size="12" xml:space="preserve" fill="#3e4c59">Nerd-symbols  Symbols Nerd Font Mono  ✗ missing</text>
+<text x="44" y="156" font-size="12" xml:space="preserve" fill="#3e4c59">Noto-emoji    Noto Color Emoji        ○ not active</text>
+<text x="44" y="172" font-size="12" fill="#1f2933">and the top row counts 1 problem. [Alt+P] shows it:</text>
+<text x="44" y="188" font-size="12" xml:space="preserve" fill="#3e4c59">"Fonts  3 fonts the configuration uses are not</text>
+<text x="44" y="204" font-size="12" fill="#3e4c59">active", 1 warning: Save still works.</text>
+<rect x="32" y="238" width="416" height="128" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="44" y="258" font-size="13" fill="#2f6fb0">[f] Fix, on the card or on the Problems screen</text>
+<text x="44" y="274" font-size="12" fill="#1f2933">The fix activates the fonts that are installed</text>
+<text x="44" y="290" font-size="12" fill="#1f2933">and trusted, as one change:</text>
+<text x="44" y="306" font-size="12" fill="#3e4c59">"Activated 3 fonts the configuration uses.</text>
+<text x="44" y="322" font-size="12" fill="#3e4c59">[Ctrl+Z] undoes it."</text>
+<text x="44" y="338" font-size="12" fill="#1f2933">Symbols Nerd Font Mono is not installed, so it</text>
+<text x="44" y="354" font-size="12" fill="#1f2933">stays missing, and the font set draws without it.</text>
+<rect x="32" y="388" width="416" height="80" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="44" y="408" font-size="13" fill="#2f6fb0">[Esc], [Ctrl+S], then [Ctrl+S] on the review</text>
+<text x="44" y="424" font-size="12" fill="#1f2933">The review adds "Fonts it activates or</text>
+<text x="44" y="440" font-size="12" fill="#1f2933">deactivates" below the lines of vtium.conf.</text>
+<text x="44" y="456" font-size="12" fill="#1f2933">sudo asks for your password once.</text>
+<text x="32" y="498" font-size="12" fill="#1f2933">Until Save, the activations wait beside your draft,</text>
+<text x="32" y="514" font-size="12" fill="#1f2933">in ~/.config/vtium/drafts/NAME.batch.</text>
+<!-- root's files -->
+<rect x="496" y="56" width="432" height="96" fill="#e6eef7" stroke="#2f6fb0" stroke-width="2"/>
+<text x="508" y="76" font-size="13" fill="#1f2933">/etc/vtium/vtium.conf</text>
+<text x="508" y="92" font-size="12" xml:space="preserve" fill="#1f2933"> [look console]</text>
+<text x="508" y="108" font-size="12" fill="#3e4c59">-font-name = cullet-mono</text>
+<text x="508" y="124" font-size="12" fill="#3b8f5a">+font-name = jetbrains-mono</text>
+<text x="508" y="140" font-size="12" xml:space="preserve" fill="#1f2933"> font-size = 11</text>
+<rect x="496" y="170" width="432" height="80" fill="#e6eef7" stroke="#2f6fb0" stroke-width="2"/>
+<text x="508" y="190" font-size="13" fill="#1f2933">/etc/vtium/batch.conf</text>
+<text x="508" y="206" font-size="12" fill="#3b8f5a">+/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf</text>
+<text x="508" y="222" font-size="12" fill="#3b8f5a">+/usr/share/fonts/TTF/JetBrainsMono-Bold.ttf</text>
+<text x="508" y="238" font-size="12" fill="#3b8f5a">+/usr/share/fonts/noto/NotoColorEmoji.ttf</text>
+<text x="496" y="280" font-size="12" fill="#1f2933">batch.conf lists the fonts and other resources vtium</text>
+<text x="496" y="296" font-size="12" fill="#1f2933">may use, one absolute path on each line. A font it</text>
+<text x="496" y="312" font-size="12" fill="#1f2933">does not list is not active, and vtium treats it</text>
+<text x="496" y="328" font-size="12" fill="#1f2933">as missing.</text>
+<text x="496" y="344" font-size="12" fill="#1f2933">With no batch.conf yet, the first Save writes one</text>
+<text x="496" y="360" font-size="12" fill="#1f2933">from the list of a fresh install, with these lines.</text>
+<line x1="56" y1="216" x2="56" y2="236" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<line x1="56" y1="366" x2="56" y2="386" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M 448 428 L 472 428 L 472 210 L 494 210" fill="none" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<!-- by hand -->
+<text x="32" y="594" font-size="12" fill="#2f6fb0">$ sudoedit /etc/vtium/batch.conf</text>
+<text x="357" y="594" font-size="12" fill="#1f2933">add the three paths, one on each line</text>
+<text x="32" y="610" font-size="12" fill="#2f6fb0">$ vtium-config activate PATH... --install</text>
+<text x="357" y="610" font-size="12" fill="#1f2933">the same lines, after the trust rule's check of each file</text>
+<text x="32" y="626" font-size="12" fill="#2f6fb0">$ vtium check-config</text>
+<text x="357" y="626" font-size="12" fill="#1f2933">names each line of batch.conf that vtium ignores, and why,</text>
+<text x="32" y="642" font-size="12" fill="#1f2933">and each font a font set needs that vtium would treat as missing. With only such fonts to report, it exits 6.</text>
+<!-- legend -->
+<rect x="24" y="676" width="24" height="14" fill="#fbecd0" stroke="#9aa5b1" stroke-width="1"/>
+<text x="56" y="688" font-size="13" fill="#1f2933">as you</text>
+<rect x="128" y="676" width="24" height="14" fill="#e6eef7" stroke="#9aa5b1" stroke-width="1"/>
+<text x="160" y="688" font-size="13" fill="#1f2933">as root</text>
+<text x="240" y="688" font-size="13" fill="#2f6fb0">[Ctrl+S]</text>
+<text x="312" y="688" font-size="13" fill="#1f2933">a key or a command</text>
+<text x="528" y="688" font-size="13" fill="#3b8f5a">+line</text>
+<text x="576" y="688" font-size="13" fill="#1f2933">added</text>
+<text x="636" y="688" font-size="13" fill="#3e4c59">-line</text>
+<text x="684" y="688" font-size="13" fill="#1f2933">removed</text>
+<line x1="760" y1="683" x2="796" y2="683" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text x="804" y="688" font-size="13" fill="#1f2933">the next step</text>
+</svg>

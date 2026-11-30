@@ -39,7 +39,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError, Weak};
 
-#[cfg(feature = "gpu")]
+#[cfg(all(test, feature = "gpu"))]
 use super::DmaBuf;
 use super::{Canvas, DisplayId};
 
@@ -150,14 +150,14 @@ pub struct Token {
     revoked: Arc<AtomicBool>,
 }
 
-/// What a token lends: the buffer's memory on the CPU path, or the buffer
-/// as a dma-buf on the GPU path.
+/// What a token lends: the buffer's memory, or, in a test of the GPU path,
+/// the buffer as a dma-buf.
 enum Lent {
     Memory {
         stride: u32,
         memory: Arc<Memory>,
     },
-    #[cfg(feature = "gpu")]
+    #[cfg(all(test, feature = "gpu"))]
     DmaBuf(Arc<DmaBuf>),
 }
 
@@ -214,9 +214,9 @@ impl Token {
         self
     }
 
-    /// A token for `buffer`, a dma-buf, for a stand-in display outside this
-    /// crate. Its buffer is index 0 and its size the dma-buf's.
-    #[cfg(feature = "gpu")]
+    /// A token for `buffer`, a dma-buf, as a stand-in display lends one.
+    /// Its buffer is index 0 and its size the dma-buf's.
+    #[cfg(all(test, feature = "gpu"))]
     pub fn new_dma_buf(id: DisplayId, age: u32, buffer: Arc<DmaBuf>) -> Token {
         let (width, height) = buffer.size();
         Token {
@@ -250,6 +250,7 @@ impl Token {
     /// The token with `lease`, the stand-in display's lease when it lent
     /// it, so the stand-in can tell a token that comes back too late as a
     /// real display does.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn leased(mut self, lease: u64) -> Token {
         self.lease = lease;
         self
@@ -334,7 +335,7 @@ impl Token {
     pub fn draw<R>(&mut self, draw: impl FnOnce(Canvas<'_>) -> R) -> Option<R> {
         let (stride, memory) = match &self.lent {
             Lent::Memory { stride, memory } => (*stride, memory),
-            #[cfg(feature = "gpu")]
+            #[cfg(all(test, feature = "gpu"))]
             Lent::DmaBuf(_) => return None,
         };
         let len = usize::try_from(u64::from(stride).checked_mul(u64::from(self.height))?).ok()?;
@@ -357,7 +358,7 @@ impl Token {
 
     /// The buffer as a dma-buf, for the GPU path to import; `None` for a
     /// token that lends memory.
-    #[cfg(feature = "gpu")]
+    #[cfg(all(test, feature = "gpu"))]
     pub fn dma_buf(&self) -> Option<&DmaBuf> {
         match &self.lent {
             Lent::DmaBuf(buffer) => Some(buffer),
@@ -370,7 +371,7 @@ impl Token {
     pub(crate) fn memory(&self) -> Option<&Memory> {
         match &self.lent {
             Lent::Memory { memory, .. } => Some(memory),
-            #[cfg(feature = "gpu")]
+            #[cfg(all(test, feature = "gpu"))]
             Lent::DmaBuf(_) => None,
         }
     }

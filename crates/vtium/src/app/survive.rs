@@ -149,11 +149,6 @@ impl App {
         id
     }
 
-    /// Whether the sessions outlive this vtium.
-    pub fn keeps_sessions(&self) -> bool {
-        self.survival.keeper.keeps()
-    }
-
     /// Hangs up the kept session `name` for the reason `why`, which is
     /// logged while its session still runs: with `forget`, the keeper
     /// drops its copy, and the session's leader gets SIGHUP before the

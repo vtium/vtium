@@ -14,6 +14,16 @@ workspace = true
 [features]
 # The minspec build is the default: the smallest complete console.
 default = []
+# The hooks the console's tests under tests/ drive App through: its input
+# and focus, its draw hook, font and GPU sources, power keys and running
+# VTs, and the notices, font policy and terminal it shows. Only the
+# crate's own [dev-dependencies] turn it on, so the shipped binary leaves
+# them out. It turns on vtium-term's hooks, because the head's hook that
+# reads each console's hovered link calls one of them.
+#
+# References:
+# - ADR-1515: code that only tests name stays out of the shipped build.
+test-hooks = ["vtium-term/test-hooks"]
 # Pictures (ADR-1100 D10): the store and the sixel and kitty handlers in
 # vtium-term, the compositor's pictures in vtium-render, vtium-image, and
 # the image helper's host in vtium-platform (ADR-1101).
@@ -110,9 +120,30 @@ libc = "=0.2.191"
 xkbcommon = { version = "=0.9.0", default-features = false }
 
 [dev-dependencies]
+# How many chunks a font set holds in memory, which the deferred store's
+# tests read.
+vtium-font = { workspace = true, features = ["test-hooks"] }
+# The image store's count of its images, which the image tests read.
+vtium-image = { workspace = true, features = ["test-hooks"] }
+# The App hooks that the tests under tests/ drive the console through.
+vtium = { path = ".", features = ["test-hooks"] }
 # `Link::wait_for_close`, which the broker's tests use to wait for the
 # drawer's end to close.
-vtium-broker-protocol = { workspace = true, features = ["test-support"] }
+vtium-broker-protocol = { workspace = true, features = ["test-hooks"] }
+# Whether a screen holds a selection, the image handlers a terminal has
+# installed, and the scrollback's default budget for a grid, which the
+# tests read.
+vtium-term = { workspace = true, features = ["test-hooks"] }
+# Whether a vtlook holds a filter vtium draws, which a test of the looks
+# reads.
+vtium-settings = { workspace = true, features = ["test-hooks"] }
+# The stand-in GL, the glyphs a test puts in at a wider reach bound, the
+# cache's bytes and the notice's default colors, which the tests use.
+vtium-render = { workspace = true, features = ["test-hooks"] }
+# A stand-in display's lease on a token, the events a keymap gives for
+# keys and its compose table, the GPU context's pending fences and a fake
+# VT on a logind seat, which the tests use.
+vtium-platform = { workspace = true, features = ["test-hooks"] }
 # The window size and the name of a kept pty, which the tests of the
 # sessions that survive a restart read (ADR-1401 D13); vtium-platform
 # already builds the same version with these features.
@@ -122,8 +153,15 @@ rustix = { version = "=1.1.6", default-features = false, features = ["std", "fs"
 calloop = { version = "=0.14.4", default-features = false }
 # The glyph helper's serve mode, which `tests/boot.rs` runs in a process of
 # its own as the helper an outline frit asks, so the console's tests meet
-# the checks the real helper makes.
-vtium-config = { path = "../vtium-config" }
+# the checks the real helper makes, and the helper's wire format, shaping
+# and font sources, which the unit tests compare against the console's.
+vtium-font-helper.workspace = true
+# The font files vtium-config finds and the `source=` line it writes for
+# one, which the font tests compare against the console's, and how
+# vtium-config counts the problems that `vtium check-config` reports. This
+# crate holds vtium-config's commands without its TUI, so the console's
+# tests do not build the TUI.
+vtium-config-core.workspace = true
 # The stand-in programs the tests write and copy, put in place so that
 # the kernel never refuses to run one as busy.
 vtium-testscript = { path = "../../tools/testscript" }

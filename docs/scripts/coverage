@@ -77,7 +77,8 @@ Tags:
     its rows; a tag there is an error. Ids in one tag
     are separated by commas or spaces, and a test may carry several tag
     lines. `covers:` matches in any case; a line holding `covers:` in any
-    other form, such as /* covers: x */, is an error.
+    other form, such as /* covers: x */, is an error, unless the word is
+    the end of a longer name, such as the constant D_COVERS.
 
     One of vtium's own replay cases written in the scenario language,
     tools/conformance/vtium/cases/NAME.case, carries the tag the same way,
@@ -132,7 +133,7 @@ FEATURE_ID = re.compile(rf'[a-z][a-z0-9]*(?:\.{WORD})+')
 
 RUST_TAG = re.compile(r'^\s*//[/!]?\s*covers:(.*)$', re.IGNORECASE)
 SCENARIO_TAG = re.compile(r'^\s*#+\s*covers:(.*)$', re.IGNORECASE)
-NEAR_MISS = re.compile(r'covers:', re.IGNORECASE)
+NEAR_MISS = re.compile(r'(?<![A-Za-z0-9_])covers:', re.IGNORECASE)
 TEST_ATTR = re.compile(r'^#\[\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*test\s*[\](]')
 RUST_FN = re.compile(
     r'^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?'

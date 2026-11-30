@@ -65,7 +65,7 @@ The packages install these files:
 | File | What it is |
 |---|---|
 | `/usr/bin/vtium` | vtium itself, with its subcommands `vtium console`, `vtium check-config`, `vtium config`, `vtium blank` and `vtium wake` |
-| `/usr/bin/vtium-config` | the configuration tool, which `vtium config` runs. It keeps your changes in a draft, and installs the draft as `/etc/vtium/vtium.conf`. `vtium config tui` opens its full-screen view, where you can also try a font set on the live console. `vtium config use-frit` switches the font. See [Configure vtium](configure.md) for details. The same program is also the font helper, which renders a font's glyphs for vtium. |
+| `/usr/bin/vtium-config` | the configuration tool, which `vtium config` runs. It keeps your changes in a draft, and installs the draft as `/etc/vtium/vtium.conf`. `vtium config tui` opens its full-screen view, where Ctrl+S saves the draft and `u` uses a look on the live console. `vtium config use-frit` switches the font. See [Configure vtium](configure.md) for details. The same program is also the font helper, which renders a font's glyphs for vtium. |
 | `/usr/lib/systemd/system/vtium@.service` | the unit that runs vtium on one VT in place of its getty |
 | `/usr/lib/systemd/system/vtium-getty@.service` | the fallback that starts a getty on the VT when vtium fails |
 | `/usr/bin/vtium-clipboard` and `/usr/bin/vticlip` | the clipboard tool. `vtium-clipboard copy` copies text from a file or a pipe to vtium's clipboard through OSC 52, and `vticlip` is a short name for it. |
@@ -128,7 +128,7 @@ vtium is packaged only for Arch so far. [The issue for Fedora, RHEL, Debian and 
 - `make install DESTDIR=DIR PREFIX=/usr` stages under DIR exactly the files that the `vtium` package ships.
 - `make install-terminfo DESTDIR=DIR PREFIX=/usr` stages the terminfo entry.
 
-`make install` builds vtium with the features that `FEATURES='...'` names. By default it names none. `make install` also stages the frits that `FRITS='...'` names. By default these are `terminus`, `cullet-mono`, `jetbrains-mono`, `unifont-icons` and `unscii-icons`, with the layers they use, and the font files of `terminus`, `cullet-mono` and Unifont. `make install-fonts` stages the frits that the `vtium-fonts` package ships. Two more variables set defaults that the build compiles in. `HWACCEL=on` or `off` sets the default of `hwaccel`. `DISPLAY_BUFFERS=1`, `2` or `3` sets the default of `display-buffers`. The Arch recipes name `FEATURES`, `HWACCEL` and `DISPLAY_BUFFERS`, and leave `FRITS` at its default. Both make targets refuse an empty DESTDIR, and they refuse `/`. So neither of them installs onto the machine itself. The [vtium-arch README](https://github.com/vtium/vtium-arch) describes how the Arch recipes use them.
+`make install` builds vtium with the features that `FEATURES='...'` names. By default it names none. `make install` also stages the frits that `FRITS='...'` names. By default these are `terminus`, `cullet-mono`, `jetbrains-mono`, `unifont-icons` and `unscii-icons`, with the layers they use, and the font files of `terminus`, `cullet-mono` and Unifont. `make install-fonts` stages the frits that the `vtium-fonts` package ships. It also writes the package's list of the fonts it activates, `share/vtium/batch.d/vtium-fonts.conf` under `PREFIX`, so the `vtium-fonts` recipe names `PREFIX=/usr`. Two more variables set defaults that the build compiles in. `HWACCEL=on` or `off` sets the default of `hwaccel`. `DISPLAY_BUFFERS=1`, `2` or `3` sets the default of `display-buffers`. The Arch recipes name `FEATURES`, `HWACCEL` and `DISPLAY_BUFFERS`, and leave `FRITS` at its default. Both make targets refuse an empty DESTDIR, and they refuse `/`. So neither of them installs onto the machine itself. The [vtium-arch README](https://github.com/vtium/vtium-arch) describes how the Arch recipes use them.
 
 Some package builds run with no network, as Debian's does. Such a build takes the crates that vtium builds with from the release:
 
@@ -331,9 +331,9 @@ You can remove `kmscon` afterwards with `pacman -R kmscon`, if you want to. vtiu
 
 ## Choosing what vtium may use
 
-vtium draws only from the active resources: the fonts, color schemes, color maps, shaders and pointer themes that `/etc/vtium/batch.conf` lists. Each one must also pass the trust rule. Root owns the file and every folder above it, nobody else can write them, none of them is a symbolic link, and the filesystem stays mounted. [Active resources and the trust rule](concepts/resources.md) explains why.
+vtium draws only from the active resources: the fonts, color schemes, color maps, shaders and pointer themes that `/etc/vtium/batch.conf` lists, and those that a list in `/usr/share/vtium/batch.d/` or `/etc/vtium/batch.d/` names. Each one must also pass the trust rule. Root owns the file and every folder above it, nobody else can write them, none of them is a symbolic link, and the filesystem stays mounted. [Active resources and the trust rule](concepts/resources.md) explains why.
 
-The package writes no `batch.conf`. While the file does not exist, vtium uses the list of a fresh install. That list holds vtium's own fonts in `/usr/share/vtium/fonts`, the console font that `/etc/vconsole.conf` names, the color schemes in `/usr/share/vtium/palettes`, and vtium's pointer pictures. Every other font waits until you activate it, those of `vtium-fonts` and the fonts that the `jetbrains-mono` frit names included.
+The package writes no `batch.conf`. While the file does not exist, vtium uses the list of a fresh install. That list holds vtium's own fonts in `/usr/share/vtium/fonts`, the console font that `/etc/vconsole.conf` names, the color schemes in `/usr/share/vtium/palettes`, and vtium's pointer pictures. A package can also activate the fonts it ships, with a list of them in `/usr/share/vtium/batch.d/`. Once the `vtium-fonts` package installs its list, `/usr/share/vtium/batch.d/vtium-fonts.conf`, the fonts that vtium's font sets name are active, the `jetbrains-mono` frit's included. `vtium config active` shows whether that list is there. Every other font waits until you activate it. Root can turn a package's list off from `/etc/vtium/batch.d/`, and turn one path off with a `-` line in `batch.conf`, as [Active fonts](fonts.md#active-fonts) describes.
 
 `vtium config active` lists what is active now, one resource on each line: its kind, its path, and its state. Without a `batch.conf`, a last line says that the list is the list of a fresh install. To activate a font, give its full path:
 
@@ -343,7 +343,7 @@ $ vtium config activate /usr/share/fonts/TTF/JetBrainsMono-Regular.ttf --install
 
 `activate` first checks the trust rule, and it changes nothing when a path fails. It keeps the change in your draft, beside the draft's vtium.conf. `--install` then installs the draft through sudo, which writes `/etc/vtium/batch.conf`. The first such install writes the list of a fresh install with your change, so the fonts vtium ships stay active. Without `--install`, the change waits until `vtium config install`, and `vtium config revert` drops it. A pointer theme is activated by its folder, such as `/usr/share/icons/Adwaita`.
 
-`vtium config deactivate PATH` takes a resource off the list the same way. When a look uses the resource, `deactivate` names the look and says what it renders without it. The built-in font is always active, and `deactivate` refuses it.
+`vtium config deactivate PATH` takes a resource off the list the same way. For a resource that a package's list names, it writes a line of `-` and the path in `batch.conf`. When a look uses the resource, `deactivate` names the look and says what it renders without it. The built-in font is always active, and `deactivate` refuses it.
 
 A change to the list takes effect at the next login on each head, and vtium needs no restart.
 
@@ -356,7 +356,7 @@ $ vtium config activate /usr/local/share/fonts/MyMono.ttf --install
 
 The first command copies the file into `/usr/local/share/fonts`, owned by root with mode 0644, through `sudo vtium-config apply`. It shows that command and asks before it runs it. When `/usr/local/share/fonts` already holds a different file of that name, it shows both files and asks before it replaces the old one.
 
-In `vtium config tui`, the Fonts tab activates fonts, the Effects tab activates color maps and shaders, and the Looks tab activates color schemes and pointer themes. In each of these tabs, Space activates or deactivates the highlighted item. [Active fonts](fonts.md#active-fonts) shows how to write `batch.conf` by hand.
+In `vtium config tui`, the Fonts tab activates fonts, the Effects tab activates color maps and shaders, and the Looks tab activates color schemes and pointer themes. In each of these tabs, Space activates or deactivates the highlighted item. The Fonts tab lists the fonts as a tree, and Space there acts on a whole family or on one style. Its `[A] Activate needed` activates every font that the configuration uses and that is installed and trusted, and it leaves a font turned off on purpose off. On the command line, `vtium config activate --needed` does the same in your draft, and lists apart the fonts it leaves off and those it cannot activate. Each change waits in the draft until Ctrl+S saves it, and Ctrl+Z undoes it. [Active fonts](fonts.md#active-fonts) shows how to write `batch.conf` by hand, and [Change vtium's configuration](change-the-configuration.md) shows each change both ways.
 
 ## Upgrading and removing
 

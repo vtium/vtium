@@ -113,6 +113,8 @@ pub(crate) struct Node {
     /// ENODEV, as evdev answers on a file that `EVIOCREVOKE` revoked
     /// (`evdev_revoke`), so the device has no name and no bitmaps.
     pub(crate) revoked: bool,
+    /// The keys `EVIOCGKEY` reports down.
+    pub(crate) down: Vec<u16>,
 }
 
 /// The stand-in devices by node, shared with the test.
@@ -218,6 +220,18 @@ impl EventDevice for FakeDevice {
     fn write_leds(&mut self, leds: &[(u16, bool)]) -> io::Result<()> {
         self.0.borrow_mut().leds.push(leds.to_vec());
         Ok(())
+    }
+
+    /// As evdev's `EVIOCGKEY`, it also throws away the key events still
+    /// queued, which the keys it reports already include
+    /// (`evdev_handle_get_val` in `drivers/input/evdev.c`).
+    fn keys_down(&self) -> io::Result<Vec<u16>> {
+        let mut n = self.0.borrow_mut();
+        if n.revoked {
+            return Err(io::Error::from(rustix::io::Errno::NODEV));
+        }
+        n.queue.retain(|ev| ev.kind != EV_KEY);
+        Ok(n.down.clone())
     }
 
     fn watch(&self) -> Option<io::Result<OwnedFd>> {

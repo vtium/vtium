@@ -189,6 +189,7 @@ impl Process {
 
 /// Raises `SIGRTMIN+offset` in the calling thread alone, as a test does
 /// to reach its own loop without signalling any other thread.
+#[cfg(any(test, feature = "test-hooks"))]
 pub fn raise(offset: u8) -> io::Result<()> {
     let n = number(offset).ok_or_else(|| invalid(offset))?;
     #[expect(unsafe_code, reason = "libc's pthread_kill takes a raw thread handle")]

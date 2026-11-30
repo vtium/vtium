@@ -433,13 +433,6 @@ impl State {
 
     /// The limits D11's settings give the handlers: XTSMGRAPHICS reads the
     /// register count and the largest picture from them.
-    #[cfg_attr(
-        not(test),
-        allow(
-            dead_code,
-            reason = "XTSMGRAPHICS, which the sixel handler's build adds, calls it"
-        )
-    )]
     pub(super) fn image_limits(&self) -> Limits {
         self.images.limits
     }
@@ -659,6 +652,7 @@ impl Terminal {
     }
 
     /// The handler the router sends `which` to, if one is installed.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn image_handler(&self, which: ImageString) -> Option<&dyn Handler> {
         let slot = match which {
             ImageString::Sixel => &self.state.images.sixel,

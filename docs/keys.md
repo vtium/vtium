@@ -11,7 +11,7 @@ vtium keeps the keys in the table below for itself. Two words in the table need 
 | Shift+PageUp, Shift+PageDown | scrolls the view a page through the scrollback, on the main screen | `key-page-up`, `key-page-down` |
 | Ctrl+Shift+Up, Ctrl+Shift+Down | moves the view to the shell prompt above or below, on the main screen. This works when the shell marks its prompts with OSC 133. | `key-prompt-up`, `key-prompt-down` |
 | Ctrl+=, Ctrl+- | zooms the console in and out | `key-zoom-in`, `key-zoom-out` |
-| Super+=, Super+- | rotates the head clockwise and counterclockwise | `key-rotate-cw`, `key-rotate-ccw` |
+| Super+=, Super+- | turns the head a quarter turn clockwise or counterclockwise for each press | `key-rotate-cw`, `key-rotate-ccw` |
 | Ctrl+Shift+Delete | resets the console on screen, as the `reset` command does | `key-reset` |
 | Shift+Insert, the middle button | pastes the selection | `key-paste` for the key |
 | Ctrl+click on a link | copies the link's address into the selection. vtium does not open the link. | none |
@@ -39,7 +39,7 @@ By default, no key reboots, powers off or suspends the machine. To get such a ke
 
 You change vtium's keys in vtium.conf. It is the one place where they are set. Each key binding in the last column above is an ordinary line of the file. You can edit that line by hand in any text editor. When there is no vtium.conf, or the file sets none of these keys, vtium uses the keys in the table.
 
-vtium-config, vtium's configuration tool, edits the same lines through its Settings view and its `set` command. vtium reads the file the same way, whichever of the two wrote it. In vtium-config, an empty value binds no key. The word `default` returns a key binding to its default.
+vtium-config, vtium's configuration tool, edits the same lines through its Settings tab and its `set` command. vtium reads the file the same way, whichever of the two wrote it. In vtium-config, an empty value binds no key. The word `default` returns a key binding to its default. The Settings tab's Changed settings section lists each key you changed since the configuration was loaded, and Ctrl+S saves them. [Change vtium's configuration](change-the-configuration.md) shows a change made both ways.
 
 A line names one or more key combinations, separated by commas. A combination starts with its modifiers, each in angle brackets: `<Shift>`, `<Ctrl>`, `<Alt>`, or `<Logo>` for Super. The key's name follows. Write the name the way xkb writes it. xkb is the keyboard layout system of Linux desktops. Examples are `Delete`, `Prior` for Page Up, and `equal`. For example, the lines below make three changes:
 

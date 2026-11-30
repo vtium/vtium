@@ -397,9 +397,11 @@ impl App {
             bell |= console.term.terminal.take_bell();
         }
         // The terminal takes OSC 50 only under `allow-font-ops`.
-        if let Some(name) = head.console.term.terminal.take_font_request() {
-            self.switch_font(h, &name);
+        if let Some(request) = head.console.term.terminal.take_font_switch() {
+            self.font_request(h, request, now);
         }
+        // A live trial that vtium-config did not end ends by itself.
+        self.end_trial_due(h, now, false);
         // And XTWINOPS 8 only under `allow-window-ops`.
         let grid = self
             .heads

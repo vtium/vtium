@@ -54,7 +54,7 @@ pub use frits::{
     refusal, trust, whole_height, with_layers,
 };
 pub use named::{
-    FONT_DIRS, builtin_named, by_name, font_folders, frit_named, qualifying, trusted_folder, wanted,
+    builtin_named, by_name, font_folders, frit_named, qualifying, trusted_folder, wanted,
 };
 
 /// Each sprite range and the key that sets its source alone.
@@ -298,6 +298,10 @@ pub fn own_face(cell: Cell) -> Option<DisplayFace> {
         Shared::default(),
     )))
 }
+
+#[cfg(test)]
+#[expect(clippy::expect_used, reason = "a test fails by panicking")]
+mod lists_tests;
 
 #[cfg(test)]
 #[expect(

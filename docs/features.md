@@ -79,8 +79,8 @@ vtium's main process never parses a font file. A frit is a font set file, `/etc/
 - Three fonts are built into the vtium binary. Unifont and Unscii-8 draw the first frame and every character a frit lacks. A third font, cut from Unscii-8 and Terminus, draws vtium's own notices and on-screen display.
 - vtium renders only the fonts that root has activated in `/etc/vtium/batch.conf`, and only from root-owned files on a filesystem that stays mounted. A fresh install activates the fonts vtium ships and the console font. See [Active resources and the trust rule](concepts/resources.md) for details.
 - `vtium config use-frit` switches the running console's font through OSC 50. Ctrl+= and Ctrl+- zoom the font. A switch or a zoom lasts until the session ends. Then vtium returns the head to the font and size that vtium.conf names.
-- `vtium config tui`, run at a terminal, opens vtium-config's full-screen tool. The tool opens on its Flow tab, which draws the configuration as six columns. The columns run from the displays, through the rules, heads and looks, to the input devices. The tab places the devices that are plugged in now. Every change goes into a draft of your own. Only Install writes `/etc/vtium/vtium.conf`. Install runs one `sudo vtium-config apply DIR`, the only step that runs as root. For scripts, every change the tab makes is also a `vtium config` command with fixed exit statuses. The tool needs a terminal of at least 80 by 25 cells.
-- The tool's Fonts tab lists the font files on this machine, with what each covers and the sizes it supplies, and sets which of them vtium may use. Its Looks tab lists the font sets. In a vtium console, `t` in the Looks tab tries the highlighted font set on the live console through OSC 50. So you judge each font set on the real console.
+- `vtium config tui`, run at a terminal, opens vtium-config's full-screen tool. The tool opens on its Flow tab, which draws the configuration as paths, from the displays through each terminal to the keyboards and mice. The tab places the devices that are plugged in now. The tool treats the configuration as one document: every change goes into a draft of your own, Ctrl+Z undoes it, and only Save writes `/etc/vtium/vtium.conf`. Save runs one `sudo vtium-config apply DIR`, the only step that runs as root. For scripts, the `vtium config` commands make the same changes, with fixed exit statuses. The tool needs a terminal of at least 80 by 25 cells.
+- The tool's Fonts tab lists the font files on this machine, with what each covers and the sizes it supplies, and sets which of them vtium may use. Its Looks tab lists the looks and the font sets. In a vtium console, `u` in the Looks tab applies the highlighted look to the live console through OSC 50 and asks whether to keep it. So you judge each look on the real console before you save it.
 - `vtium config new-frit` makes a frit of the fonts you name, in the order you name them. Run with no fonts at a terminal, it opens the same tool at the Looks tab's form for a new font set. `vtium config preview` draws a sample of each font you name, as the helper would draw it, and writes nothing. [configure.md](configure.md) walks through the draft and the Flow tab, and [fonts.md](fonts.md) walks through the fonts.
 
 ## Images
@@ -127,7 +127,7 @@ Tier 3 measures minspec in a virtual machine guest with 1 vCPU and 512 MB of mem
 
 | Measure | Value |
 |---|---|
-| Console binary | 4,356,352 bytes. A tier 3 run fails past a budget of 4,390,912 bytes (4 MiB + 192 KiB). |
+| Console binary | 4,356,352 bytes. A tier 3 run fails past a budget of 4,456,448 bytes (4 MiB + 256 KiB). |
 | Install tree, the font helper included | 7.63 MiB |
 | Peak resident memory at 320×240, 8×8 cells | 5.81 MiB |
 | Peak resident memory at 640×480, 8×16 cells | 7.77 MiB |

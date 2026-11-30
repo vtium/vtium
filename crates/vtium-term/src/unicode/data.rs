@@ -48,7 +48,9 @@
 //! from U+0000, and [`RUN_PROPS`] its property word, read through the
 //! constants below.
 
-/// The Unicode Character Database version of the tables.
+/// The Unicode Character Database version of the tables, which only
+/// the tests read.
+#[cfg(test)]
 pub(super) const VERSION: &str = "18.0.0";
 
 /// Grapheme_Cluster_Break, one of the `GCB_` values.

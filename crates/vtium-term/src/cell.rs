@@ -173,6 +173,7 @@ impl Cell {
 
     /// Whether the cell is [`Cell::BLANK`]. Trailing blank cells are what
     /// a line drops when it is trimmed.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn is_blank(self) -> bool {
         self == Self::BLANK
     }

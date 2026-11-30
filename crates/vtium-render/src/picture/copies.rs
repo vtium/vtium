@@ -269,6 +269,7 @@ impl<K: Name, V> Copies<K, V> {
         core::mem::take(&mut self.gone)
     }
 
+    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn counts(&self) -> PictureCounts {
         PictureCounts {
             copies: self.entries.len(),

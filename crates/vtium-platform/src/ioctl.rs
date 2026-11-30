@@ -610,6 +610,11 @@ pub(crate) fn kd_set_kb_mode(fd: BorrowedFd<'_>, mode: u32) -> io::Result<()> {
 
 /// `EV_SYN`, `linux/input-event-codes.h`.
 pub(crate) const EV_SYN: u16 = 0x00;
+/// `SYN_REPORT`, `linux/input-event-codes.h`: the end of a frame.
+pub(crate) const SYN_REPORT: u16 = 0;
+/// `SYN_DROPPED`, `linux/input-event-codes.h`: the reader's buffer
+/// overflowed, and the kernel threw its queued events away.
+pub(crate) const SYN_DROPPED: u16 = 3;
 /// `EV_KEY`, `linux/input-event-codes.h`.
 pub(crate) const EV_KEY: u16 = 0x01;
 /// `EV_REL`, `linux/input-event-codes.h`.
@@ -699,7 +704,7 @@ pub(crate) const INPUT_PROP_ACCELEROMETER: u16 = 0x06;
 /// `EV_CNT`, `linux/input-event-codes.h`: `EV_MAX + 1`.
 const EV_CNT: usize = 0x20;
 /// `KEY_CNT`, `linux/input-event-codes.h`: `KEY_MAX + 1`.
-const KEY_CNT: usize = 0x300;
+pub(crate) const KEY_CNT: usize = 0x300;
 /// `REL_CNT`, `linux/input-event-codes.h`: `REL_MAX + 1`.
 const REL_CNT: usize = 0x10;
 /// `ABS_CNT`, `linux/input-event-codes.h`: `ABS_MAX + 1`.
@@ -744,6 +749,8 @@ const EVIOCGPROP: Opcode = opcode::read::<PropBits>(b'E', 0x09);
 const EVIOCGBIT_EV: Opcode = opcode::read::<EvBits>(b'E', 0x20);
 /// `EVIOCGBIT(EV_KEY, len)`.
 const EVIOCGBIT_KEY: Opcode = opcode::read::<KeyBits>(b'E', 0x21);
+/// `EVIOCGKEY(len)`: `_IOC(_IOC_READ, 'E', 0x18, len)`, the keys down.
+const EVIOCGKEY: Opcode = opcode::read::<KeyBits>(b'E', 0x18);
 /// `EVIOCGBIT(EV_REL, len)`.
 const EVIOCGBIT_REL: Opcode = opcode::read::<RelBits>(b'E', 0x22);
 /// `EVIOCGBIT(EV_ABS, len)`.
@@ -811,6 +818,15 @@ pub(crate) fn evdev_key_bits(fd: BorrowedFd<'_>) -> io::Result<KeyBits> {
     #[expect(unsafe_code, reason = "an ioctl rustix does not wrap")]
     // SAFETY: as in `evdev_ev_bits`.
     let bits = unsafe { ioctl(fd, Getter::<EVIOCGBIT_KEY, KeyBits>::new())? };
+    Ok(bits)
+}
+
+/// The keys and buttons down on the device now.
+pub(crate) fn evdev_keys_down(fd: BorrowedFd<'_>) -> io::Result<KeyBits> {
+    #[expect(unsafe_code, reason = "an ioctl rustix does not wrap")]
+    // SAFETY: EVIOCGKEY writes at most the length its number encodes, the
+    // size of the array, as `unsigned long`s.
+    let bits = unsafe { ioctl(fd, Getter::<EVIOCGKEY, KeyBits>::new())? };
     Ok(bits)
 }
 
@@ -1229,6 +1245,7 @@ mod tests {
         assert_eq!(EVIOCGPROP, ioc_read(b'E', 0x09, size_of::<PropBits>()));
         assert_eq!(EVIOCGBIT_EV, ioc_read(b'E', 0x20, size_of::<EvBits>()));
         assert_eq!(EVIOCGBIT_KEY, ioc_read(b'E', 0x21, size_of::<KeyBits>()));
+        assert_eq!(EVIOCGKEY, ioc_read(b'E', 0x18, size_of::<KeyBits>()));
         assert_eq!(EVIOCGBIT_REL, ioc_read(b'E', 0x22, size_of::<RelBits>()));
         assert_eq!(EVIOCGBIT_ABS, ioc_read(b'E', 0x23, size_of::<AbsBits>()));
         assert_eq!(EVIOCGABS_X, ioc_read(b'E', 0x40, 24));

@@ -85,13 +85,16 @@ pub fn storable(name: &str) -> bool {
 /// The variables systemd sets for the service that vtium is, which no
 /// session inherits: the descriptors passed at a restart, the
 /// notification socket, the size of the file-descriptor store, the id of
-/// the unit's run, the stream of its journal and its main process.
-const SYSTEMD_ONLY: [&str; 8] = [
+/// the unit's run, the stream of its journal and its main process, and
+/// the watchdog's interval and the process it watches.
+const SYSTEMD_ONLY: [&str; 10] = [
     "LISTEN_FDS",
     "LISTEN_PID",
     "LISTEN_FDNAMES",
     "NOTIFY_SOCKET",
     "FDSTORE",
+    "WATCHDOG_USEC",
+    "WATCHDOG_PID",
     "INVOCATION_ID",
     "JOURNAL_STREAM",
     "SYSTEMD_EXEC_PID",

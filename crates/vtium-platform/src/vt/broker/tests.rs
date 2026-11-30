@@ -98,12 +98,19 @@ fn a_release_past_the_bound_still_loses_the_devices() {
     assert!(s.holder.turn(before).is_empty());
     assert_eq!(s.holder.due(), Some(start + RELEASE_BOUND));
     assert!(
+        !s.holder.stops_drawer(),
+        "the drawer runs on before the bound"
+    );
+    assert!(
         s.node_calls().is_empty(),
         "nothing is let go before the bound"
     );
     assert!(!s.console.calls().contains(&Call::Reldisp(Reldisp::Allow)));
 
     assert!(s.holder.turn(start + RELEASE_BOUND).is_empty());
+    // A drawer that missed the bound is hung, or its displays are, so the
+    // broker stops it (ADR-1500 D7, the note of 2026-11-29).
+    assert!(s.holder.stops_drawer(), "the broker stops the drawer");
     assert_eq!(
         s.node_calls(),
         [
@@ -161,6 +168,11 @@ fn the_drawers_answer_ends_the_release_before_the_bound() {
     );
     assert_eq!(s.console.0.borrow().on_screen, 5);
     assert_eq!(s.holder.due(), None);
+    assert!(s.holder.turn(now + RELEASE_BOUND).is_empty());
+    assert!(
+        !s.holder.stops_drawer(),
+        "an answered release stops nothing"
+    );
 }
 
 /// The row's first test, its second half: after the drawer's end the

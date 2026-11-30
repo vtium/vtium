@@ -100,6 +100,17 @@ fn crlf_files_keep_crlf() {
     );
 }
 
+// A last line with no newline that ends in a carriage return reads as
+// the line without it, so the newline a new line below it needs completes
+// that carriage return, and the line still reads as it did.
+#[test]
+fn a_last_line_ending_in_a_carriage_return_gains_only_the_newline() {
+    assert_eq!(
+        edit_conf("bell\r\nfont-size=1\r", &[Edit::Set("font-name", "x")]).expect("the edit"),
+        "bell\r\nfont-size=1\r\nfont-name=x\r\n"
+    );
+}
+
 #[test]
 fn unset_comments_out_every_line_that_sets_the_key() {
     let text = "font-size=10\n# a note\n  font-size = 11 # big\n";

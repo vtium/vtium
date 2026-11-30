@@ -33,6 +33,7 @@ mod conf;
 mod drawer;
 mod frits;
 mod notes;
+mod palettes;
 mod resources;
 use resources::{
     batch_findings, font_files, font_needs, palette_findings, pointer_findings, vtlook_findings,
@@ -44,10 +45,11 @@ pub use conf::{
 use conf::{Helpers, same_file};
 #[cfg(feature = "split")]
 pub use drawer::Reader;
-pub use frits::{DraftFrits, with_frit_name};
-use frits::{font_name_frit, frit_layers, named_frit};
+pub use frits::{CONSOLE_FONT_FOLDERS, DraftFrits, with_frit_name};
+use frits::{font_name_frit, font_name_not_found, frit_layers, named_frit};
 use notes::{counts, warnings_of};
 pub use notes::{notes, semantics, warnings};
+pub use palettes::{DraftPalettes, with_palette_name};
 
 /// The subcommand's name, which stands among the options.
 pub const SUBCOMMAND: &str = "check-config";
@@ -63,6 +65,15 @@ pub const WITH_FRIT: &str = "--with-frit";
 /// The subcommand's option that counts the font set it names as not
 /// installed.
 pub const WITHOUT_FRIT: &str = "--without-frit";
+
+/// The subcommand's option that counts the color scheme file it names,
+/// `NAME.palette`, as the active color scheme NAME in the administrator's
+/// palette folder.
+pub const WITH_PALETTE: &str = "--with-palette";
+
+/// The subcommand's option that counts the color scheme it names as
+/// removed from the administrator's palette folder.
+pub const WITHOUT_PALETTE: &str = "--without-palette";
 
 /// The subcommand's help.
 pub const HELP: &str = check_config::HELP;
@@ -94,9 +105,14 @@ pub struct Host {
     /// The root under which systemd's unit links say which VTs vtium is
     /// enabled on: `/`, or a scratch directory in a test.
     pub systemd_root: PathBuf,
+    /// The folders where the font helper finds a kbd console font by its
+    /// name, which a `font-name` that names no font set is looked up in:
+    /// [`CONSOLE_FONT_FOLDERS`], or scratch folders in a test.
+    pub console_fonts: Vec<PathBuf>,
     /// The batch file, the list of active fonts, color schemes, effects and
-    /// pointer themes:
-    /// [`vtium_settings::batch::BATCH_FILE`], or a scratch file in a test.
+    /// pointer themes: [`vtium_settings::batch::BATCH_FILE`], `batch.conf`
+    /// in the configuration directory that `--configdir` names where it is
+    /// not `/etc/vtium`, or a scratch file in a test.
     pub batch: PathBuf,
 }
 
@@ -111,9 +127,31 @@ impl Host {
             frits: font::frits(config),
             frit_trust: font::trust(),
             systemd_root: PathBuf::from("/"),
-            batch: PathBuf::from(vtium_settings::batch::BATCH_FILE),
+            console_fonts: CONSOLE_FONT_FOLDERS.iter().map(PathBuf::from).collect(),
+            batch: other_configdir(config).map_or_else(
+                || PathBuf::from(vtium_settings::batch::BATCH_FILE),
+                |dir| dir.join("batch.conf"),
+            ),
         }
     }
+}
+
+/// The configuration directory that `--configdir` names in `config`, where
+/// it is not `/etc/vtium`, the one the system's files sit in. vtium-config
+/// installs the color schemes and the list of active resources into such a
+/// directory, as `palettes/` and `batch.conf`, so check-config reads them
+/// there too.
+///
+/// References:
+/// - ADR-1403 D8, "A draft's font set changes": under `--configdir`, the color schemes found are the installed ones, in the directory's `palettes` folder.
+/// - ADR-1205 D4: the batch file an install to another directory writes is that directory's `batch.conf`.
+fn other_configdir(config: &Config) -> Option<PathBuf> {
+    let dir = Path::new(config.text(&keys::CONFIGDIR)?);
+    let system = match keys::CONFIGDIR.default {
+        vtium_settings::keys::Default::Text(system) => Path::new(system),
+        _ => Path::new("/etc/vtium"),
+    };
+    (dir != system).then(|| dir.to_path_buf())
 }
 
 /// What vtium.conf's sections are checked against of the machine.
@@ -242,6 +280,7 @@ fn outcome_with(
         sources,
         gate: Some(&gate),
         draft: loaded.draft_frits.clone(),
+        console_fonts: host.console_fonts.clone(),
         ..Settings::of(&loaded.config, &host.frits, host.frit_trust.clone())
     };
     // a candidate that is the installed file is checked as the start
@@ -270,6 +309,15 @@ fn outcome_with(
         &settings.trust,
         &settings.draft,
     );
+    // a top-level font-name that gives no font vtium loads, which a start
+    // reads only from a file it trusts or from the command line
+    let not_found = font_name_not_found(&loaded.config, &settings).filter(|_| {
+        !(heads.refused
+            && matches!(
+                loaded.config.origin(&keys::FONT_NAME),
+                Some(Origin::File { .. })
+            ))
+    });
     let font_name = named_frit(&loaded.config, settings.frits, &settings.draft);
     let layers = font_name
         .as_ref()
@@ -300,7 +348,7 @@ fn outcome_with(
         .zip(loaded.config.origin(&keys::VTLOOK))
         .filter(|(_, origin)| !(heads.refused && matches!(origin, Origin::File { .. })))
         .map(|(name, origin)| (name, origin.to_string()));
-    let vtlooks = vtlook_findings(
+    let (vtlooks, vtlook_notes) = vtlook_findings(
         top_vtlook,
         path,
         &heads.vtlooks,
@@ -323,11 +371,19 @@ fn outcome_with(
         .filter(|(_, origin)| !(heads.refused && matches!(origin, Origin::File { .. })))
         .map(|(value, origin)| (value, origin.to_string()));
     let pointers = pointer_findings(top_pointer, path, &heads.pointers, &gate);
-    let folders = vtium_settings::palette::FOLDERS.map(Path::new);
-    let (schemes, scheme_notes) =
-        palette_findings(top_palette, path, &heads.palettes, &folders, &gate);
+    let folders = palettes::folders(&loaded.config);
+    let folders: Vec<&Path> = folders.iter().map(PathBuf::as_path).collect();
+    let (schemes, scheme_notes) = palette_findings(
+        top_palette,
+        path,
+        &heads.palettes,
+        &folders,
+        &loaded.draft_palettes,
+        &gate,
+    );
     let stderr: Vec<String> = stderr
         .into_iter()
+        .chain(not_found)
         .chain(refused)
         .chain(layers)
         .chain(needs.warnings)
@@ -352,6 +408,7 @@ fn outcome_with(
             .chain(needs.notes)
             .chain(heads.notes)
             .chain(scheme_notes)
+            .chain(vtlook_notes)
             .collect(),
         status,
     }
@@ -439,5 +496,9 @@ pub fn main(
     out.status
 }
 
+#[cfg(test)]
+mod lists_tests;
+#[cfg(test)]
+mod palettes_tests;
 #[cfg(test)]
 mod tests;

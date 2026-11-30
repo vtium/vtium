@@ -4,7 +4,7 @@
 //! vtium-render forbids unsafe code, so it never calls GL itself. It draws
 //! through this trait. The binary implements it with an adapter over
 //! vtium-platform's safe GL type, and the renderer's tests implement it with
-//! [`StandIn`](super::StandIn), which records the calls and draws nothing.
+//! `StandIn`, which records the calls and draws nothing.
 //! Both check every call through one [`Ledger`](super::Ledger). The crate's
 //! README lists what the ledger refuses, and what only a real driver can
 //! refuse, which the stand-in cannot see.

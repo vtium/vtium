@@ -1,0 +1,17 @@
+# The words check of ADR-1514: `make strings-check` fails on a string of
+# more than one word outside a words.rs, and on six more ways a words.rs
+# can break its rules, in the crates crates.tsv lists. It reads the source
+# with a lexer of its own and builds no crate, so it depends on nothing.
+[package]
+name = "vtium-strings"
+description = "Checks that the words vtium shows a person live in words.rs files, by the rules of ADR-1514"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true

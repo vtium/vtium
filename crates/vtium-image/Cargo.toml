@@ -13,3 +13,9 @@ workspace = true
 
 [dependencies]
 vtium-parse.workspace = true
+
+[features]
+# What other crates' tests read of a store and nothing else does, such as
+# `Store::image_count`. Only a [dev-dependencies] line turns it on, so the
+# console never carries it.
+test-hooks = []

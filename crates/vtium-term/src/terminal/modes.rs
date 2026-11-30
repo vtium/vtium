@@ -137,32 +137,34 @@ pub(crate) enum Mode {
     DetectDirection,
 }
 
-/// One mode.
+/// One mode. The name, the terminfo capabilities, the citation and the
+/// tests are the documents' columns, which only their test reads, so a
+/// build outside tests keeps the rest alone.
 #[derive(Debug)]
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "the documents' columns, read by their test")
-)]
 pub(crate) struct Row {
     /// A DEC private mode (`?`), or an ANSI mode.
     pub(crate) dec: bool,
     pub(crate) number: u32,
+    #[cfg(test)]
     pub(crate) name: &'static str,
     pub(crate) status: Status,
     pub(crate) initial: Initial,
     pub(crate) reset: Reset,
     pub(crate) host: Host,
     /// The terminfo capabilities whose strings set or reset the mode.
+    #[cfg(test)]
     pub(crate) terminfo: &'static str,
+    #[cfg(test)]
     pub(crate) spec: &'static str,
     /// The tests that set and reset the mode, `file::function` under the
     /// crate's `tests/`.
+    #[cfg(test)]
     pub(crate) tests: &'static [&'static str],
     /// The accessors, for a supported row.
     pub(crate) mode: Option<Mode>,
 }
 
-#[cfg_attr(not(test), allow(dead_code, reason = "read by the documents' test"))]
+#[cfg(test)]
 impl Row {
     /// ADR-1000's id for the row.
     pub(crate) fn id(&self) -> String {
@@ -174,12 +176,17 @@ const ANSI: bool = false;
 const DEC: bool = true;
 const SET: Initial = Initial::Set;
 const RESET: Initial = Initial::Reset;
+#[cfg(test)]
 const FIXED: &[&str] =
     &["modes.rs::ignored_and_refused_modes_answer_their_fixed_state_and_change_nothing"];
+#[cfg(test)]
 const ALWAYS: &[&str] =
     &["modes.rs::modes_vtium_always_or_never_has_answer_their_fixed_state_and_change_nothing"];
+#[cfg(test)]
 const MOUSE: &[&str] = &["modes.rs::mouse_tracking_reports_by_its_mode"];
+#[cfg(test)]
 const SGR_MOUSE: &[&str] = &["modes.rs::sgr_mouse_encodings_report_cells_or_pixels"];
+#[cfg(test)]
 const SIXEL_MODES: &[&str] = &[
     "sixel.rs::the_sixel_modes_are_offered_while_sixel_is",
     "sixel.rs::decsdm_places_a_picture_at_the_top_left_and_leaves_the_cursor",
@@ -193,13 +200,17 @@ macro_rules! row {
         Row {
             dec: $dec,
             number: $n,
+            #[cfg(test)]
             name: $name,
             status: Status::$status,
             initial: $initial,
             reset: Reset::$reset,
             host: Host::$host,
+            #[cfg(test)]
             terminfo: $terminfo,
+            #[cfg(test)]
             spec: $spec,
+            #[cfg(test)]
             tests: $tests,
             mode: $mode,
         }
@@ -207,7 +218,7 @@ macro_rules! row {
 }
 
 /// The test of DECSTR and RIS that each supported bidi row names.
-#[cfg(any(test, feature = "bidi"))]
+#[cfg(test)]
 const BIDI_RESETS: &str = "bidi.rs::decstr_and_ris_return_the_paragraph_to_its_defaults";
 
 /// The accessors of the bidi rows: none in a build without the bidi

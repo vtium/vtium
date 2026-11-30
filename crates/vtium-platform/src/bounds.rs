@@ -3,22 +3,50 @@
 //!
 //! Each bound is a [`Bound`] row holding its value, what happens past it,
 //! and where it comes from; the constant takes its value from the row. The
-//! README table is generated from [`BOUNDS`], and
-//! `readme_table_matches_bounds` fails when the committed copy differs.
+//! README table is generated from `BOUNDS`, which only a test build holds,
+//! and `readme_table_matches_bounds` fails when the committed copy differs.
 //! `VTIUM_PLATFORM_BLESS=1 cargo test -p vtium-platform readme_table`
 //! rewrites it.
 
 /// One bound and its account, a row of the README table.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) struct Bound {
-    name: &'static str,
     value: usize,
+    #[cfg(test)]
+    name: &'static str,
+    #[cfg(test)]
     what: &'static str,
+    #[cfg(test)]
     past: &'static str,
+    #[cfg(test)]
     cite: &'static str,
 }
 
-const READ: Bound = Bound {
+/// A [`Bound`] row, written in the README table's order. Only the test
+/// that checks the README reads the name and the text, so a build outside
+/// tests keeps the value alone.
+macro_rules! bound {
+    (
+        name: $name:expr,
+        value: $value:expr,
+        what: $what:expr,
+        past: $past:expr,
+        cite: $cite:expr $(,)?
+    ) => {
+        Bound {
+            value: $value,
+            #[cfg(test)]
+            name: $name,
+            #[cfg(test)]
+            what: $what,
+            #[cfg(test)]
+            past: $past,
+            #[cfg(test)]
+            cite: $cite,
+        }
+    };
+}
+
+const READ: Bound = bound! {
     name: "READ_MAX",
     value: 16 * 1024,
     what: "Bytes one read takes from the pty",
@@ -26,7 +54,7 @@ const READ: Bound = Bound {
     cite: "The size of the one buffer each read fills, made once for the pty",
 };
 
-const READS: Bound = Bound {
+const READS: Bound = bound! {
     name: "READS_PER_TURN",
     value: 50,
     what: "Reads one readiness event makes before the loop serves its other sources",
@@ -34,7 +62,7 @@ const READS: Bound = Bound {
     cite: "Keeps one readiness event from holding the loop with many short reads; `READ_BUDGET` bounds the bytes",
 };
 
-const BUDGET: Bound = Bound {
+const BUDGET: Bound = bound! {
     name: "READ_BUDGET",
     value: 64 * 1024,
     what: "Bytes one readiness event reads from the pty before the loop serves its other sources",
@@ -42,7 +70,7 @@ const BUDGET: Bound = Bound {
     cite: "ADR-1401 D2, where one head cannot delay another head's frames or any input",
 };
 
-const HIGH: Bound = Bound {
+const HIGH: Bound = bound! {
     name: "REPLY_HIGH",
     value: 64 * 1024,
     what: "Replies queued for the child, past which its output is no longer read",
@@ -50,7 +78,7 @@ const HIGH: Bound = Bound {
     cite: "Keeps a child that queries and never reads the replies from growing vtium's memory: it stalls itself instead",
 };
 
-const LOW: Bound = Bound {
+const LOW: Bound = bound! {
     name: "REPLY_LOW",
     value: 16 * 1024,
     what: "Replies queued for the child below which reading resumes after a stall",
@@ -58,7 +86,7 @@ const LOW: Bound = Bound {
     cite: "A quarter of `REPLY_HIGH`, so a child that reads slowly does not stall and resume at every reply",
 };
 
-const CEILING: Bound = Bound {
+const CEILING: Bound = bound! {
     name: "REPLY_MAX",
     value: 256 * 1024,
     what: "Replies queued for the child, a ceiling only a consumer that does not stop at `REPLY_HIGH` reaches",
@@ -66,7 +94,7 @@ const CEILING: Bound = Bound {
     cite: "Four times `REPLY_HIGH`: bounds the replies' memory even for a consumer that does not stop",
 };
 
-const MOTION: Bound = Bound {
+const MOTION: Bound = bound! {
     name: "MOTION_COALESCE_AT",
     value: 4 * 1024,
     what: "Bytes queued for the child from which pointer motion reports are coalesced",
@@ -74,7 +102,7 @@ const MOTION: Bound = Bound {
     cite: "vtium/vtium#20",
 };
 
-const EXIT_FEED: Bound = Bound {
+const EXIT_FEED: Bound = bound! {
     name: "EXIT_FEED_MAX",
     value: 64 * 1024,
     what: "Bytes fed after the child exits before the exit is told, unless a read finds nothing more first",
@@ -82,7 +110,7 @@ const EXIT_FEED: Bound = Bound {
     cite: "vtium/vtium#20: the screen shows the output the child left, and a process the child started that writes on cannot hold the exit back",
 };
 
-const FLIP_WAIT: Bound = Bound {
+const FLIP_WAIT: Bound = bound! {
     name: "FLIP_WAIT_MS",
     value: 1000,
     what: "Milliseconds each page flip in flight waits for its completion event: a swap's, a cursor commit's or a modeset's, and a modeset or a sleep waiting on it. A commit the card refused as busy waits as long for the event of the display's next vblank",
@@ -90,7 +118,8 @@ const FLIP_WAIT: Bound = Bound {
     cite: "The operator's decision on vtium/vtium#18: a lost flip event never leaves a display swapping for good, and no wait stops the loop",
 };
 
-const FENCE_WAIT: Bound = Bound {
+#[cfg(any(test, feature = "gpu"))]
+const FENCE_WAIT: Bound = bound! {
     name: "GPU_FENCE_WAIT_MS",
     value: 2000,
     what: "Milliseconds a head's render thread waits for the GPU to finish a frame, on the fence the frame ended with, in a build with `gpu`",
@@ -98,7 +127,7 @@ const FENCE_WAIT: Bound = Bound {
     cite: "ADR-1303 D7",
 };
 
-const WAKE_RETRY: Bound = Bound {
+const WAKE_RETRY: Bound = bound! {
     name: "WAKE_RETRY_MS",
     value: 50,
     what: "Milliseconds between tries to wake a DRM card that failed to wake, as while another process holds DRM master, and between tries to unblank a framebuffer",
@@ -106,7 +135,7 @@ const WAKE_RETRY: Bound = Bound {
     cite: "vtium/vtium#19: a try soon after the process that held DRM master lets it go",
 };
 
-const RETRIES: Bound = Bound {
+const RETRIES: Bound = bound! {
     name: "WAKE_RETRIES",
     value: 2 * FLIP_WAIT.value / WAKE_RETRY.value,
     what: "Tries to wake a DRM card after a wake-up, a hotplug scan or an unblank's modeset failed, and to unblank a framebuffer after `FBIOBLANK` failed",
@@ -114,7 +143,7 @@ const RETRIES: Bound = Bound {
     cite: "Twice `FLIP_WAIT_MS` at `WAKE_RETRY_MS`, so the tries outlast the sleep of a process that held DRM master before, which a flip in flight delays by up to `FLIP_WAIT_MS`. vtium/vtium#19",
 };
 
-const WAKE_RETRY_SLOW: Bound = Bound {
+const WAKE_RETRY_SLOW: Bound = bound! {
     name: "WAKE_RETRY_SLOW_MS",
     value: 1000,
     what: "Milliseconds between tries to wake a DRM card once its `WAKE_RETRIES` fast tries ran out, while its VT is shown",
@@ -122,7 +151,7 @@ const WAKE_RETRY_SLOW: Bound = Bound {
     cite: "The operator's decision on vtium/vtium#36: a display wakes about a second after the program that held DRM master lets go, with no key press, as on a kiosk with no keyboard",
 };
 
-const DAMAGE_CLIPS: Bound = Bound {
+const DAMAGE_CLIPS: Bound = bound! {
     name: "DAMAGE_CLIPS_MAX",
     value: 128,
     what: "Damage rectangles one swap sends, its frame's and those of earlier frames whose swaps failed",
@@ -130,7 +159,7 @@ const DAMAGE_CLIPS: Bound = Bound {
     cite: "vtium/vtium#18",
 };
 
-const INPUT_READS: Bound = Bound {
+const INPUT_READS: Bound = bound! {
     name: "INPUT_READS_PER_TURN",
     value: 16,
     what: "Reads of 16 events each that one readiness event makes on an input device before the loop serves its other sources",
@@ -138,7 +167,7 @@ const INPUT_READS: Bound = Bound {
     cite: "vtium/vtium#19: a device that keeps its buffer full cannot hold the loop",
 };
 
-const RETAKE_QUIET: Bound = Bound {
+const RETAKE_QUIET: Bound = bound! {
     name: "RETAKE_QUIET_MS",
     value: 10_000,
     what: "Milliseconds with no re-take of the VT after which the next re-take is logged as a warning again",
@@ -146,7 +175,8 @@ const RETAKE_QUIET: Bound = Bound {
     cite: "vtium/vtium#19: a steady stream of input on the tty cannot fill the log",
 };
 
-const SEAT_RETRY: Bound = Bound {
+#[cfg(any(test, feature = "libseat"))]
+const SEAT_RETRY: Bound = bound! {
     name: "SEAT_RETRY_MS",
     value: 100,
     what: "With `libseat`: milliseconds between tries to open the seat while seatd still holds it for its previous client, and between tries to open a device that the seat manager answers `EBUSY` for",
@@ -154,7 +184,8 @@ const SEAT_RETRY: Bound = Bound {
     cite: "Short beside a seat manager's handover of the seat from its previous client, and served by a loop timer, so no try waits on the loop (vtium/vtium#34). No timer runs while vtium waits for its VT to be shown. The kernel notifies tty0's `active` attribute at each switch, and vtium opens the seat at that event",
 };
 
-const SEAT_OPENS: Bound = Bound {
+#[cfg(any(test, feature = "libseat"))]
+const SEAT_OPENS: Bound = bound! {
     name: "SEAT_OPENS_MAX",
     value: 50,
     what: "With `libseat`: tries to open the seat while the seat manager answers that it is busy",
@@ -162,7 +193,8 @@ const SEAT_OPENS: Bound = Bound {
     cite: "About 5 s at `SEAT_RETRY_MS`. seatd 0.9.3 refuses a new client while another client is active on the seat, and it refuses by hanging up without an error (seatd/seat.c, `seat_add_client`; seatd/client.c, `handle_open_seat`). The refusal ends when seatd removes the other client, at that client's hang-up or close of the seat (`seat_remove_client`). No event tells vtium when that happens. seatd sends nothing to a process that is not its client, and libseat reports nothing before a seat opens. So vtium tries again",
 };
 
-const DEVICE_OPENS: Bound = Bound {
+#[cfg(any(test, feature = "libseat"))]
+const DEVICE_OPENS: Bound = bound! {
     name: "DEVICE_OPENS_MAX",
     value: 20,
     what: "With `libseat`: tries to open one device while the seat manager answers `EBUSY`",
@@ -170,7 +202,8 @@ const DEVICE_OPENS: Bound = Bound {
     cite: "About 2 s at `SEAT_RETRY_MS`. logind answers `EBUSY` while another process holds the card's DRM master (systemd's src/login/logind-session-device.c, `session_device_open`; the kernel's drivers/gpu/drm/drm_auth.c, `drm_setmaster_ioctl`). The kernel sends no event when a DRM master is dropped, so vtium tries again. vtium takes `ENODEV` and `EACCES` as final. A card the kernel is still adding answers `ENODEV`, but the device monitor reports a card only at the event that finds the card open. Both seat managers open a device as root, so neither answers `EACCES` for a while",
 };
 
-const SCOPE_JOB: Bound = Bound {
+#[cfg(any(test, feature = "logind"))]
+const SCOPE_JOB: Bound = bound! {
     name: "SCOPE_JOB_MS",
     value: 2000,
     what: "With `logind`, in the libseat build under logind: milliseconds the whole move of a login child into a scope of its own may take: the connection to the system bus, the request, the wait for systemd's job, and the job's cancel, which keeps the last 500 ms",
@@ -178,15 +211,15 @@ const SCOPE_JOB: Bound = Bound {
     cite: "The 2 s bound vtium already gives logind's answer; systemd finishes a transient scope's job at once, since the scope only adopts a running process (ADR-1400 D3). sd-bus's own defaults, 25 s a call and 90 s for authentication, would hold the loop far longer",
 };
 
-const RELEASE: Bound = Bound {
+const RELEASE: Bound = bound! {
     name: "RELEASE_BOUND_MS",
     value: 10_000,
-    what: "Under the privilege split: milliseconds the broker waits for the drawer to let its devices go after it tells the drawer that the VT is asked for",
-    past: "The broker drops DRM master on each card, revokes each input device and lets the VT go, whether the drawer answered or not, so a hung drawer cannot keep the VT",
-    cite: "ADR-1400 D4, which sets the bound at 10 s, a constant in the code and not a key of vtium.conf. A hung drawer holds up a switch away from vtium's VT for at most this long",
+    what: "Milliseconds a release of the VT waits for vtium's displays to let go: in one process, from the kernel's request; under the privilege split, from the broker's word to the drawer that the VT is asked for",
+    past: "In one process, vtium lets the VT go with the displays' work left and logs a warning. Under the split, the broker drops DRM master on each card, revokes each input device and lets the VT go, whether the drawer answered or not, then stops the drawer and exits with a failure, so a hung drawer cannot keep the VT",
+    cite: "ADR-1400 D4, which sets the bound at 10 s, a constant in the code and not a key of vtium.conf, and ADR-1500 D7's note of 2026-11-29, which gives vtium in one process the same bound. A hung display holds up a switch away from vtium's VT for at most this long",
 };
 
-const RESOURCE_READS: Bound = Bound {
+const RESOURCE_READS: Bound = bound! {
     name: "RESOURCE_READS",
     value: 8,
     what: "Reads of a DRM card's CRTC and connector lists, read again while a count is larger than the list read, as a connector plugged in between two reads makes it",
@@ -194,7 +227,7 @@ const RESOURCE_READS: Bound = Bound {
     cite: "vtium/vtium#89; drm-ffi's `get_resources` read twice and set each list's length to the count read, past its buffer",
 };
 
-const BLOB: Bound = Bound {
+const BLOB: Bound = bound! {
     name: "BLOB_MAX",
     value: 4096,
     what: "Bytes of a KMS property blob vtium reads, as a connector's `PATH`",
@@ -202,7 +235,7 @@ const BLOB: Bound = Bound {
     cite: "the kernel builds a DisplayPort multi-stream connector's `PATH` in a 255-byte buffer; drm-ffi's `get_property_blob` read a blob of any length the kernel gave",
 };
 
-const MODES: Bound = Bound {
+const MODES: Bound = bound! {
     name: "MODES_MAX",
     value: 1024,
     what: "Modes of a DRM connector vtium reads",
@@ -210,7 +243,7 @@ const MODES: Bound = Bound {
     cite: "vtium/vtium#192; the kernel sets no limit on a connector's modes, so the bound keeps a card from growing vtium's memory",
 };
 
-const ENCODERS: Bound = Bound {
+const ENCODERS: Bound = bound! {
     name: "ENCODERS_MAX",
     value: 32,
     what: "Encoders of a DRM connector vtium reads",
@@ -218,7 +251,7 @@ const ENCODERS: Bound = Bound {
     cite: "vtium/vtium#192; the kernel gives a card at most 32 encoders, since it keeps their indices in 32-bit masks (`__drm_encoder_init`)",
 };
 
-const OBJECT_PROPERTIES: Bound = Bound {
+const OBJECT_PROPERTIES: Bound = bound! {
     name: "OBJECT_PROPERTIES_MAX",
     value: 64,
     what: "Properties of one KMS object (a connector, CRTC or plane) vtium reads",
@@ -226,7 +259,7 @@ const OBJECT_PROPERTIES: Bound = Bound {
     cite: "vtium/vtium#192; the kernel attaches at most 64 properties to an object (`DRM_OBJECT_MAX_PROPERTY`)",
 };
 
-const PLANES: Bound = Bound {
+const PLANES: Bound = bound! {
     name: "PLANES_MAX",
     value: 32,
     what: "Planes of a DRM card vtium reads",
@@ -234,7 +267,7 @@ const PLANES: Bound = Bound {
     cite: "vtium/vtium#192; the kernel gives a card at most 32 planes, since it keeps their indices in 32-bit masks (`__drm_universal_plane_init`)",
 };
 
-const PROPERTIES: Bound = Bound {
+const PROPERTIES: Bound = bound! {
     name: "UDEV_PROPERTIES_MAX",
     value: 128,
     what: "udev properties an input device's identity keeps for a head file's `udev:` match",
@@ -242,7 +275,7 @@ const PROPERTIES: Bound = Bound {
     cite: "ADR-1401 D4; vtium/vtium#47",
 };
 
-const PROPERTY: Bound = Bound {
+const PROPERTY: Bound = bound! {
     name: "UDEV_PROPERTY_MAX",
     value: 512,
     what: "Bytes of one udev property, its name and value, or of one sysfs attribute an input device's identity reads (its name, unique id, vendor and product)",
@@ -250,7 +283,7 @@ const PROPERTY: Bound = Bound {
     cite: "ADR-1401 D4; vtium/vtium#47",
 };
 
-const IMAGE_CRASHES: Bound = Bound {
+const IMAGE_CRASHES: Bound = bound! {
     name: "IMAGE_CRASHES_MAX",
     value: 3,
     what: "Image helper crashes one console's session takes: a worker killed by a signal, a helper that ends with an exit status other than 0, or a reply that fails a check; a helper that idles out as a request goes out fails that request and counts nothing",
@@ -258,7 +291,7 @@ const IMAGE_CRASHES: Bound = Bound {
     cite: "ADR-1101 D8, the maintainer (2026-11-01): a picture that crashes the helper cannot restart it without end",
 };
 
-const IMAGE_BASE: Bound = Bound {
+const IMAGE_BASE: Bound = bound! {
     name: "IMAGE_HELPER_BASE",
     value: 64 << 20,
     what: "Bytes of address space the image helper has beyond three copies of a request's `max_bytes`, for its code and libraries",
@@ -267,7 +300,7 @@ const IMAGE_BASE: Bound = Bound {
 };
 
 /// Every bound, in the README table's order.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(crate) const BOUNDS: [Bound; 31] = [
     READ,
     READS,
@@ -391,9 +424,7 @@ pub(crate) const DEVICE_OPENS_MAX: usize = DEVICE_OPENS.value;
 #[cfg(feature = "logind")]
 pub(crate) const SCOPE_JOB_MS: usize = SCOPE_JOB.value;
 
-/// Milliseconds the broker waits for the drawer to let its devices go at a
-/// release.
-#[cfg(feature = "split")]
+/// Milliseconds a release of the VT waits for vtium's displays to let go.
 pub const RELEASE_BOUND_MS: usize = RELEASE.value;
 
 /// Reads of a DRM card's CRTC and connector lists before one fails.

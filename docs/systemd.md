@@ -76,6 +76,28 @@ Under an open policy, on systemd 254 and later, each failure still starts `OnFai
 
 **Build feature:** none.
 
+### A hung vtium and the watchdog
+
+`OnFailure=` and `Restart=` act when vtium exits, and a vtium whose main loop hangs never exits. While vtium holds its VT, the VT is in graphics mode with the keyboard off, and vtium reads Ctrl+Alt+F<n> itself. So a hung vtium would leave no key that reaches another VT. systemd's watchdog ends such a vtium.
+
+**Where:** the unit's `WatchdogSec=30s`, which `vtium-seat@.service` takes from `vtium@.service`. `Watchdog` in `crates/vtium/src/survive/notify.rs`, which the loop's turn in `crates/vtium/src/app/turn.rs` runs. Under the privilege split, `drawer_watchdog` in `crates/vtium/src/app/broker.rs` and the broker's loop in `crates/vtium/src/broker/mod.rs`.
+
+**With systemd:** systemd passes the interval in `WATCHDOG_USEC`. vtium's main loop sends `WATCHDOG=1` on the unit's notification socket at its first turn, and then every 15 s, half the interval. It sends it at the end of a turn, which a loop hung in a turn or in a wait for events never reaches. vtium writes the datagram itself, as it writes the store's.
+
+Under the privilege split, the broker is the unit's main process, and only it may write to the socket (`NotifyAccess=main`). The broker gives the drawer the interval in `VTIUM_WATCHDOG_USEC`. At half the interval, the drawer's loop sends the broker the `Ready` it sends at its start, and the broker passes each one on as `WATCHDOG=1`. So a hung drawer, or a hung broker, starves the watchdog.
+
+When 30 s pass with no `WATCHDOG=1`, systemd ends the unit's main process with `SIGABRT`, the default of `WatchdogSignal=`. Under the split, the drawer then dies with the broker. The unit's `TTYReset=`, `TTYVHangup=` and `TTYVTDisallocate=` reset the VT to text mode with the kernel's keyboard, so Ctrl+Alt+F<n> switches VTs again. The unit's result is `watchdog`, a failure, so `Restart=` and `OnFailure=` act as [A failure falls back to getty](#a-failure-falls-back-to-getty) describes. A person sees the frozen screen for at most 30 s, then a cleared VT. Under a closed policy, vtium starts again 100 ms later and takes its kept sessions back. Under an open policy, the getty takes the VT.
+
+The interval leaves room for a long turn that is not a hang. A hotplug may search up to 16 placements of the displays, each a modeset on a slow card, and a first start opens its GPU context. The interval is also three times the bound on a VT release, below.
+
+A VT release waits at most 10 s for vtium's displays to sleep. Past that bound, vtium in one process lets the VT go with the displays' work left, and logs one warning. Under the split, the broker lets the VT go itself and stops the drawer, which it kills when the drawer does not stop within 5 s. The broker then puts the VT back and exits with a failure, which `Restart=` and `OnFailure=` act on.
+
+**Without systemd:** No `WATCHDOG_USEC` is set, so vtium sends nothing, and nothing ends a hung vtium. The release's bound holds as with systemd.
+
+**Under elogind:** As without systemd.
+
+**Build feature:** none for the watchdog. The broker's part needs `split`.
+
 ### Giving VTs to vtium
 
 **Where:** `vtium console`, in `crates/vtium/src/console.rs`, and the packages' install scripts in [vtium-arch](https://github.com/vtium/vtium-arch).
@@ -224,7 +246,7 @@ Tier 3's `sysvinit-no-udev` proves that vtium draws and reads its keyboard with 
 
 ### The run state
 
-**Where:** the directory `/run/vtium/<tty>/`. So far it holds only the holder's socket, `hold` (`crates/vtium/src/survive/hold.rs`). The holder is the process that keeps sessions alive across a restart, as [Sessions that survive a vtium restart](#sessions-that-survive-a-vtium-restart) describes.
+**Where:** the directory `/run/vtium/<tty>/`. It holds the holder's socket, `hold` (`crates/vtium/src/survive/hold.rs`), and, while vtium-config's Use tries a font that is not active, root's grant for that trial, `trial-grant` (`crates/vtium/src/trial_grant.rs`). `sudo vtium-config apply` writes the grant, and makes the directory, owned by root with mode 0755, where it is missing. The console drops the grant when the trial ends without `keep:`; after `keep:` it keeps the grant until it switches to another font or the session ends. vtium removes one left from an earlier run when it starts. The holder is the process that keeps sessions alive across a restart, as [Sessions that survive a vtium restart](#sessions-that-survive-a-vtium-restart) describes.
 
 **With systemd:** With the unit's file-descriptor store, vtium needs no holder, so it makes no run directory yet. The rest of the state planned for the directory is not built yet. An example is a candidate staged for [the trial of an installed configuration](https://github.com/vtium/vtium/issues/331). When vtium needs the directory, it creates it itself, as it does without systemd. The unit sets no `RuntimeDirectory=`.
 
@@ -496,7 +518,7 @@ These are still untested: runit and s6, and elogind. See [the issue about distri
 
 Tier 3's `heads-survive` restarts vtium's unit, and then kills vtium, under a closed policy. After each, the same logged-in shell leads its session on the same pty, at the same size. The shell answers a line typed on the console's keyboard.
 
-The tests in `crates/vtium/src/survive/tests.rs` test the store's datagrams against a stand-in for the notification socket. The stand-in checks what systemd 262 checks. Only unit tests test the holder, because no tier runs it on a host without systemd yet.
+The tests in `crates/vtium/src/survive/tests.rs` test the store's datagrams, `READY=1` and the watchdog's `WATCHDOG=1` against a stand-in for the notification socket. The stand-in checks what systemd 262 checks. The tests in `crates/vtium/src/app/tests.rs` test the loop's word to the watchdog at half its interval, and the release that lets the VT go at its bound. The broker's tests in `crates/vtium/src/broker/mod.rs` test that each word from the drawer reaches the watchdog, and that a hung drawer that misses the release's bound is ended. Tier 3 runs vtium under the unit's `WatchdogSec=`, so a vtium that stopped telling the watchdog would be ended in each variant's run; no tier hangs vtium on purpose yet. Only unit tests test the holder, because no tier runs it on a host without systemd yet.
 
 The unit tests stand in for PID 1, logind and the kernel (`crates/vtium/src/power.rs`, `crates/vtium/tests/power_keys.rs`).
 

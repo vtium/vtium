@@ -25,6 +25,11 @@
 //! through that table. A table vtium cannot build puts the head on the
 //! built-in vtlook, with the same kind of log line as a read that fails.
 //!
+//! A vtlook may name planned spatial filters, which vtium reads and does
+//! not draw yet. The head draws the vtlook's color filters alone, on
+//! either path, and vtium logs one line that names the planned filters.
+//! That line is a note, not an error of the vtlook.
+//!
 //! Each display is checked against the vtlook's `[requires]` section. A
 //! display that does not meet it draws the built-in vtlook alone, while
 //! the head's other displays keep the look, and vtium logs one line that
@@ -46,6 +51,7 @@
 //! - ADR-1304 D7: a display that does not meet the requirements draws the built-in vtlook, with one log line, and vtium checks it again when its mode, its depth or the head's path changes.
 //! - ADR-1304 D10: a build without `filters` logs once and draws the built-in vtlook.
 //! - ADR-1304 D12: the built-in vtlook reads no file.
+//! - ADR-1304 D3, its note of 2026-11-28: a planned filter reads and does nothing, and vtium logs it once for the head, as it logs the CPU path's skip of the spatial layer.
 
 use crate::config::{Config, keys};
 use crate::term::Term;
@@ -266,7 +272,26 @@ pub(crate) fn choose(head: &str, config: &Config) -> Chosen {
     if let Some(said) = said {
         log::warn!(target: "look", "{said}");
     }
+    if let Some(said) = planned(head, &chosen) {
+        log::info!(target: "look", "{said}");
+    }
     chosen
+}
+
+/// The line vtium logs for head `head` when the vtlook it chose names
+/// planned filters: their names, and that the head draws the vtlook
+/// without them. The head draws the vtlook's other filters, so the line
+/// is a note.
+#[cfg(feature = "filters")]
+fn planned(head: &str, chosen: &Chosen) -> Option<String> {
+    vtlook::planned_line(chosen.vtlook.as_ref()?, head)
+}
+
+/// A build without frame filters reads no vtlook, so it names no planned
+/// filter.
+#[cfg(not(feature = "filters"))]
+fn planned(_head: &str, _chosen: &Chosen) -> Option<String> {
+    None
 }
 
 /// Reads the vtlook `name` for head `head`, as the account vtium runs as
@@ -559,6 +584,58 @@ mod tests {
                     && s.ends_with("head desk draws the built-in vtlook instead")),
             "{said:?}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // A vtlook that names a planned filter reads, and the planned filter
+    // does nothing: the head's table is the one its color filters alone
+    // make, so both paths draw the same pixels as without the filter's
+    // section. vtium logs one line for the head that names the planned
+    // filter, and none for a vtlook that names no planned filter.
+    //
+    // References:
+    // - ADR-1304 D3, its note of 2026-11-28: a planned filter reads and does nothing yet.
+    #[cfg(feature = "filters")]
+    #[test]
+    fn a_planned_filter_reads_and_changes_no_pixel() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let dir = std::env::temp_dir().join(format!("vtium-look-planned-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_default();
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755));
+        let me = std::fs::metadata(&dir).map_or(0, |m| m.uid());
+        let trust = vtium_settings::Trust::owner(me).below(&dir);
+        let write = |name: &str, text: &str| {
+            let path = dir.join(format!("{name}.vtlook"));
+            std::fs::write(&path, text).unwrap_or_default();
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644));
+        };
+        write(
+            "crt",
+            "version = 1\n[spatial scanlines]\nperiod = 4\n[color tint]\ncolor = 255,176,0\n",
+        );
+        write("amber", "version = 1\n[color tint]\ncolor = 255,176,0\n");
+        write("lines", "version = 1\n[spatial sharpen]\n");
+        let cubes = Cubes::active(&dir, &[]);
+        let gate = cubes.gate();
+        let (crt, said) = read_in("console", "crt", &[dir.as_path()], &trust, &gate);
+        assert_eq!(said, None);
+        let (amber, _) = read_in("console", "amber", &[dir.as_path()], &trust, &gate);
+        assert!(crt.table.is_some());
+        assert_eq!(crt.table, amber.table);
+        assert_eq!(
+            planned("console", &crt),
+            Some(format!(
+                "vtlook crt ({}): the planned filter scanlines does nothing yet, so head console draws the vtlook without it",
+                dir.join("crt.vtlook").display()
+            ))
+        );
+        assert_eq!(planned("console", &amber), None);
+        // planned filters alone build no table, as the built-in vtlook does
+        let (lines, said) = read_in("console", "lines", &[dir.as_path()], &trust, &gate);
+        assert_eq!(said, None);
+        assert!(lines.vtlook.is_some() && lines.table.is_none());
+        assert!(planned("console", &lines).is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

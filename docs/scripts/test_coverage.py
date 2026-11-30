@@ -109,6 +109,16 @@ class Scenarios(unittest.TestCase):
         self.assertEqual(tests, {'ctl.tabs': set()})
         self.assertEqual(errors, [f'{rel}:2: unknown id `ctl.no-such-row`'])
 
+    def test_covers_inside_a_name_is_no_tag_and_a_block_comment_tag_is_an_error(self):
+        for line, wrong in (
+            ('pub const D_COVERS: &str = "Covers";', False),
+            ('let covers: Vec<u32> = Vec::new();', True),
+            ('/* covers: DEC-1 */', True),
+        ):
+            errors = []
+            coverage.read_tag(coverage.RUST_TAG, line, 'f.rs:1', [], errors)
+            self.assertEqual(bool(errors), wrong, line)
+
     def test_the_trees_scenarios_read_without_error(self):
         found, errors = [], []
         counts = coverage.scan(found, errors)

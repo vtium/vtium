@@ -2,7 +2,7 @@
 
 A vtlook (a file of frame filters) chooses the filters a head applies to its picture. A frame filter changes the finished picture before the display shows it, such as a color correction or an amber tint. This page describes the file: where it lives, its syntax, its display requirements, the built-in vtlook, and the errors vtium reports.
 
-vtium has five color filters, which change the color of each pixel: `gamma`, `contrast`, `tint`, `color-blind`, and `cube`, which reads a color table from a file. Spatial filters, which read the pixels around each pixel, such as scanlines, are not built yet. See [the frame filters issue](https://github.com/vtium/vtium/issues/219) for the filters as they arrive.
+vtium has five color filters, which change the color of each pixel: `gamma`, `contrast`, `tint`, `color-blind`, and `cube`, which reads a color table from a file. Spatial filters, which read the pixels around each pixel, are planned: `scanlines`, `sharpen`, `mask`, `curvature` and `crt`. See [Planned spatial filters](#planned-spatial-filters) for what a vtlook that names one does today, and [the frame filters issue](https://github.com/vtium/vtium/issues/219) for the filters as they arrive.
 
 vtium draws a vtlook only in a build with the `filters` feature. The `vtium` and `vtium-git` packages build it from 0.1.0-alpha.10 on, and the minspec builds leave it out. `vtium --version` names `filters` on its `features` line when the build has it. See [An effect that does not apply](troubleshooting.md#an-effect-that-does-not-apply) for what a build without it does.
 
@@ -94,6 +94,37 @@ gamma = 0.9
 ```
 
 The table holds 33 steps in each of red, green and blue, and vtium blends between them. A filter that bends hard near black, such as a gamma of 2, can be off by a few levels in the darkest tones.
+
+## Planned spatial filters
+
+A spatial filter reads the pixels around each pixel, as scanlines or sharpening do. vtium does not draw any spatial filter yet. A vtlook can still name a planned one in a `[spatial FILTER]` section, so a vtlook you write today keeps working once the filter is built. vtium reads the section and checks its values, as it checks a color filter's. It then draws the vtlook's color filters and does nothing with the planned ones. vtium logs one line for each head whose vtlook names a planned filter, and `vtium check-config` prints a note for each one. A planned filter is not an error. vtium-config's Effects tab lists the built and the planned filters in its Filters group, and marks each planned one "planned: vtium reads it and does nothing yet".
+
+| Filter | Parameters, with their defaults | What it will do |
+|---|---|---|
+| `scanlines` | `period`, 2 to 8, default 3; `strength`, 0 to 1, default 0.3 | Darkens the last row of every `period` rows of the picture by `strength`. |
+| `sharpen` | `amount`, 0 to 2, default 0.5 | Sharpens edges against the four nearest pixels. |
+| `mask` | `kind`, `grille`, `grille-lite`, `slot` or `shadow`, default `grille`; `strength`, 0 to 1, default 0.3; `size`, 1 to 4, default 1 | Multiplies the picture by a CRT's phosphor pattern. |
+| `curvature` | none yet | Bends the picture as a CRT's glass did. |
+| `crt` | `pitch-x`, 1 to 8, default 1; `pitch-y`, 1 to 8, default 3 | Draws the picture as a CRT, with scanlines, a phosphor mask and a warp. |
+
+This vtlook tints the screen amber now, and adds scanlines once vtium builds them:
+
+```vtlook
+# /etc/vtium/looks/crt.vtlook: an amber phosphor, with scanlines to come.
+version = 1
+
+[spatial scanlines]
+period = 3
+
+[color tint]
+color = 255,176,0
+```
+
+vtium logs this line for the head:
+
+```text
+vtlook crt (/etc/vtium/looks/crt.vtlook): the planned filter scanlines does nothing yet, so head console draws the vtlook without it
+```
 
 ## Color tables from .cube files
 
@@ -237,6 +268,33 @@ min-dpi = any       # any, or 1 to 1000: the density fonts are sized at
 max-dpi = any
 min-fps = any       # any, refresh or 1 to 1000: the frame rate to keep
 gpu = any           # any; yes for the GPU path only; no for the CPU path only
+
+# Spatial filters are planned: vtium reads their sections and checks their
+# values, and does nothing with them yet. Once built, they run on the GPU
+# path only, before the turn.
+
+# [spatial scanlines]
+# Planned. Darkens the last row of every period rows of the picture.
+# period = 3        # integer, 2 to 8: rows from one line to the next
+# strength = 0.3    # number, 0 to 1: how much each line darkens
+
+# [spatial sharpen]
+# Planned. Sharpens edges against the four nearest pixels.
+# amount = 0.5      # number, 0 to 2: how strongly
+
+# [spatial mask]
+# Planned. Multiplies the picture by a CRT's phosphor pattern.
+# kind = grille     # grille, grille-lite, slot or shadow: the pattern
+# strength = 0.3    # number, 0 to 1: how much the pattern darkens
+# size = 1          # integer, 1 to 4: the pattern's scale on the panel
+
+# [spatial curvature]
+# Planned. Bends the picture as a CRT's glass did.
+
+# [spatial crt]
+# Planned. Draws the picture as a CRT: scanlines, a phosphor mask and a warp.
+# pitch-x = 1       # integer, 1 to 8: pixels across one beam texel
+# pitch-y = 3       # integer, 1 to 8: pixels down one beam texel
 
 # Color filters run on both paths, merged into one table, after the turn.
 

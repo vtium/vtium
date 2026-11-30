@@ -42,7 +42,10 @@ pub(super) const TOP_HEADS: &str = "the heads whose look names no vtlook of its 
 /// it lists the vtlook's errors, each starting with the file and line at
 /// fault, the vtlook's or a `.cube` file's, and then each place in
 /// vtium.conf that names the vtlook. It also reports a file named
-/// `default.vtlook` in any of `folders`, which vtium never reads.
+/// `default.vtlook` in any of `folders`, which vtium never reads. These
+/// are the first list, which counts against the file. The second list is
+/// notes: for each vtlook that reads, one note for each planned filter it
+/// names, which vtium reads and does nothing with yet.
 ///
 /// References:
 /// - ADR-1304 D4: vtium refuses a file named default.vtlook, and its note of 2026-11-19 gives the two folders and the administrator's file winning on a name.
@@ -50,6 +53,7 @@ pub(super) const TOP_HEADS: &str = "the heads whose look names no vtlook of its 
 /// - ADR-1304 D6: check-config lists every error of the reading and checking stages, each report whole.
 /// - ADR-1304 D9: a `.cube` file sits beside the administrator's vtlooks.
 /// - ADR-1205 D4: a `.cube` file counts as missing unless the batch lists it and it passes the trust rule.
+/// - ADR-1304 D3, its note of 2026-11-28: a planned filter reads, so check-config notes it and never counts it as an error.
 #[cfg(feature = "filters")]
 pub(super) fn vtlook_findings(
     top: Option<(&str, String)>,
@@ -58,7 +62,7 @@ pub(super) fn vtlook_findings(
     folders: &[&Path],
     trust: &Trust,
     gate: &vtium_settings::cullet::Gate,
-) -> Vec<String> {
+) -> (Vec<String>, Vec<String>) {
     use vtium_settings::vtlook::{self, DEFAULT, SUFFIX};
     // a `.cube` file sits in the administrator's folder, the first one
     let cubes = vtlook::Cubes {
@@ -71,12 +75,15 @@ pub(super) fn vtlook_findings(
             names.push(name);
         }
     }
-    let mut out = Vec::new();
+    let (mut out, mut notes) = (Vec::new(), Vec::new());
     for name in names {
         let failure = match vtlook::find(name, folders, trust) {
             Err(failure) => failure,
             Ok(look) => match vtlook::table_with(&look, &cubes) {
-                Ok(_) => continue,
+                Ok(_) => {
+                    notes.extend(vtlook::planned_notes(&look));
+                    continue;
+                }
                 Err(failure) => failure,
             },
         };
@@ -125,12 +132,12 @@ pub(super) fn vtlook_findings(
                 .map(|r| format!("{}: {r}", r.at())),
         );
     }
-    out
+    (out, notes)
 }
 
 /// [`vtlook_findings`] in a build without frame filters, which reads no
 /// vtlook: for each place that names one, it says that the heads that
-/// place chooses for draw the built-in vtlook.
+/// place chooses for draw the built-in vtlook. It has no notes.
 ///
 /// References:
 /// - ADR-1304 D10: check-config warns of a vtlook in a build without `filters`, as it warns of `hwaccel` in a build without `gpu`.
@@ -142,7 +149,7 @@ pub(super) fn vtlook_findings(
     _folders: &[&Path],
     _trust: &Trust,
     _gate: &vtium_settings::cullet::Gate,
-) -> Vec<String> {
+) -> (Vec<String>, Vec<String>) {
     let none = |heads: &str, name: &str| {
         format!(
             "This build of vtium has no frame filters, so {heads} draw the built-in vtlook instead of vtlook {name}."
@@ -153,7 +160,7 @@ pub(super) fn vtlook_findings(
         let heads = format!("the heads that use look {look}");
         at(conf, Some(*line), none(&heads, name)).to_string()
     });
-    top.into_iter().chain(looks).collect()
+    (top.into_iter().chain(looks).collect(), Vec::new())
 }
 
 /// What check-config says of the pointer files that `pointer-theme` names:
@@ -264,17 +271,22 @@ fn pointer_file_findings(
 }
 
 /// What check-config says of the batch file, the list of active fonts,
-/// color schemes, effects and pointer themes: the first list counts
-/// against the file, and the second is notes. A missing file is a note
+/// color schemes, effects and pointer themes, and of the lists in the
+/// packages' folder and in root's: the first list counts against the
+/// configuration, and the second is notes. A missing batch file is a note
 /// that says what vtium uses in its place and how to create the file. A
 /// file vtium cannot use, because it fails the owner and mode check, is
 /// too large or cannot be read, counts, and so does each line vtium
-/// ignores. Each finding reads as the console's log writes it. When vtium
-/// ignores more lines than it lists, the line that counts the rest comes
-/// last.
+/// ignores. When vtium ignores more lines of the batch file than it lists,
+/// the line that counts the rest comes after its findings. Each finding of
+/// the lists counts too, after the batch file's: a list vtium refuses, one
+/// past the count of a folder or past the merged batch's bound, and each
+/// line of a list vtium ignores. Each finding reads as the console's log
+/// writes it, a finished sentence that names the file first.
 ///
 /// References:
 /// - ADR-1205 D4, its notes of 2026-11-18 and 2026-11-19: check-config says the batch file is missing and how to create it, and names a file vtium ignores and why.
+/// - ADR-1205 D4, as amended on 2026-11-27: check-config names each list vtium refuses or leaves out, and each line of a list it ignores.
 pub(super) fn batch_findings(read: &vtium_settings::batch::Read) -> (Vec<String>, Vec<String>) {
     use vtium_settings::batch::Finding;
     let (mut counted, mut notes) = (Vec::new(), Vec::new());
@@ -285,6 +297,7 @@ pub(super) fn batch_findings(read: &vtium_settings::batch::Read) -> (Vec<String>
         }
     }
     counted.extend(read.more_line());
+    counted.extend(read.list_findings.iter().map(ToString::to_string));
     (counted, notes)
 }
 
@@ -304,7 +317,9 @@ pub(super) const LOOK_INSTEAD: &str = "draw the color scheme that vtium.conf's t
 /// first list counts against the file, and the second is notes.
 ///
 /// It reads each named file once from `folders` through `gate`, as the
-/// start reads it: a file the trust rule refuses, or one the batch does not
+/// start reads it, with the color schemes the draft `draft` adds and
+/// removes counted in place of the first folder's, the administrator's: a
+/// file the trust rule refuses, or one the batch does not
 /// list, names the file and why, as a file with errors does. A name no folder holds is a warning, since the heads
 /// that name it draw the palette below it. A file with errors lists each
 /// error with its file and line, then each place in vtium.conf that names
@@ -319,6 +334,7 @@ pub(super) fn palette_findings(
     conf: &Path,
     looks: &[(String, String, usize)],
     folders: &[&Path],
+    draft: &super::DraftPalettes,
     gate: &vtium_settings::cullet::Gate,
 ) -> (Vec<String>, Vec<String>) {
     use vtium_settings::palette;
@@ -347,7 +363,7 @@ pub(super) fn palette_findings(
                     });
             top.chain(looks).collect::<Vec<_>>()
         };
-        match palette::read(name, folders, gate) {
+        match draft.read(name, folders, gate) {
             Ok(Some(scheme)) => {
                 notes.extend(scheme.ignored.iter().map(|i| {
                     let follows = matches!(i.key.as_str(), "config-file" | "theme");
@@ -752,6 +768,7 @@ mod tests {
             sources: None,
             gate: Some(&gate),
             draft: DraftFrits::default(),
+            console_fonts: Vec::new(),
         };
         let prefix = format!("{}:", file.display());
         font_files(&file, &settings)

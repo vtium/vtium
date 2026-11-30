@@ -326,6 +326,10 @@ pub struct Helper {
     /// test that moves its clock only once the helper's frames are in.
     #[cfg(test)]
     taken: u64,
+    /// How many times [`Helper::begin_again`] started the helper afresh,
+    /// for a test that counts the helper's restarts.
+    #[cfg(test)]
+    begun: u32,
     /// The pointer ask the helper has not answered whole, its frames so
     /// far, and when it was sent.
     pointer: Option<(crate::pointer_file::Reply, Instant)>,
@@ -392,6 +396,8 @@ impl Helper {
             root: None,
             #[cfg(test)]
             taken: 0,
+            #[cfg(test)]
+            begun: 0,
             pointer: None,
             pointer_done: None,
             pointers_only: false,
@@ -470,6 +476,17 @@ impl Helper {
         }
     }
 
+    /// The active fonts' request this helper sends first at each start.
+    pub(crate) fn active_request(&self) -> Option<&[u8]> {
+        self.launcher.active()
+    }
+
+    /// How many times the helper was started afresh, for a test.
+    #[cfg(test)]
+    pub(crate) fn begun(&self) -> u32 {
+        self.begun
+    }
+
     /// Starts the frit's helper afresh under the active fonts of
     /// `launcher`, the console's launcher once a new login found the batch
     /// changed. vtium ends the running helper and forgets every cell, every
@@ -487,6 +504,10 @@ impl Helper {
     /// References:
     /// - ADR-1205 D4, its note of 2026-11-19: an activation or a deactivation takes effect at the next login, with no restart.
     pub fn begin_again(&mut self, launcher: &Launcher) {
+        #[cfg(test)]
+        {
+            self.begun = self.begun.saturating_add(1);
+        }
         self.launcher.active.clone_from(&launcher.active);
         self.deferred.extend(self.late.drain(..));
         self.stop();

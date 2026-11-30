@@ -465,7 +465,9 @@ fn data_rs(starts: &[u32], words: &[u16]) -> String {
         //! constants below.\n\n";
     let _ = writeln!(
         out,
-        "/// The Unicode Character Database version of the tables.\n\
+        "/// The Unicode Character Database version of the tables, which only\n\
+         /// the tests read.\n\
+         #[cfg(test)]\n\
          pub(super) const VERSION: &str = \"{VERSION}\";\n"
     );
     let constant = |out: &mut String, doc: Option<&str>, name: &str, value: u16| {
