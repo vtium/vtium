@@ -151,6 +151,10 @@ impl App {
                 }
                 Grab::ZoomIn => self.zoom(h, Zoom::In),
                 Grab::ZoomOut => self.zoom(h, Zoom::Out),
+                // A quarter turn a press: each turn is a modeset, and a
+                // release read after the repeat's delay must not turn the
+                // head again.
+                Grab::RotateCw | Grab::RotateCcw if key.repeat => {}
                 Grab::RotateCw | Grab::RotateCcw => {
                     head.orientation = layout::rotate(head.orientation, g == Grab::RotateCw);
                     self.relayout(h);

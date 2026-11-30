@@ -9,7 +9,6 @@ use vtium_platform::event_loop::Loop;
 use vtium_platform::input::{InputEvent, KeyEvent, Mods as InputMods, PointerEvent};
 use vtium_platform::vt::VtEvent;
 use vtium_render::Depth;
-#[cfg(feature = "filters")]
 use vtium_render::Orientation;
 
 use super::devices::depth;
@@ -498,7 +497,6 @@ fn still(app: &mut App) -> &mut Still {
     video.as_any().downcast_mut::<Still>().unwrap()
 }
 
-#[cfg(feature = "filters")]
 const ONE_HEAD: &str = "version = 1\n[head a]\n[rules]\ndisplay connector:mem/A -> a\n";
 
 // A modeset that gives a display a mode the head's vtlook does not
@@ -597,6 +595,43 @@ fn a_turn_checks_the_display_against_the_vtlook_s_min_dpi_again() {
     );
     app.input_event(turn(InputMods::LOGO, 0x2d), Instant::now());
     assert_eq!(holding(&app, &table), [true], "turned back");
+}
+
+// A rotation key turns the head a quarter turn for each press, and its
+// repeats turn nothing more. Each turn is a modeset that can take a
+// second on a large display, and a release read late, after the repeat's
+// delay, must not turn the head a second time.
+#[test]
+fn a_held_rotation_key_turns_the_head_once() {
+    let (_lp, mut app) = seat(Some(ONE_HEAD), no_fonts());
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    shown(&mut app);
+    let turn = |repeat: bool| {
+        InputEvent::Key(KeyEvent {
+            keycode: 0,
+            ascii: 0,
+            unshifted: 0,
+            shifted: 0,
+            base: None,
+            mods: InputMods::LOGO,
+            keysyms: vec![0x3d],
+            codepoints: vec![None],
+            repeat,
+        })
+    };
+    let orientation = |app: &App| app.heads.first().map(|h| h.orientation);
+    app.input_event(turn(false), Instant::now());
+    let once = orientation(&app);
+    assert!(
+        matches!(once, Some(Orientation::Right | Orientation::Left)),
+        "the press turns the head: {once:?}"
+    );
+    app.input_event(turn(true), Instant::now());
+    app.input_event(turn(true), Instant::now());
+    assert_eq!(orientation(&app), once, "a repeat turns nothing");
 }
 
 // A vtlook with `gpu = yes` draws on a head the GPU path draws. When
