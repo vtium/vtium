@@ -156,10 +156,14 @@ fn read_checked(dir: &Path, owner: u32) -> Option<Taken> {
         .read_to_end(&mut bytes)
         .ok()?;
     let grant = Grant::parse(&bytes)?;
+    #[expect(
+        clippy::useless_conversion,
+        reason = "stat's fields are 64 bits wide on some architectures and narrower on others"
+    )]
     let id = Id {
-        dev: stat.st_dev,
-        ino: stat.st_ino,
-        ctime: (stat.st_ctime, stat.st_ctime_nsec),
+        dev: u64::from(stat.st_dev),
+        ino: u64::from(stat.st_ino),
+        ctime: (i64::from(stat.st_ctime), u64::from(stat.st_ctime_nsec)),
     };
     Some(Taken { grant, id })
 }
