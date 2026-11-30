@@ -43,6 +43,9 @@ pub(super) struct Still {
     /// The kernel removed it, as drm2d finds a card gone at its first
     /// ENODEV.
     gone: bool,
+    /// How many times the loop told it to end its sleep at once, as at a
+    /// release of the VT past its bound.
+    pub(super) let_go: u32,
     /// Stands for the device's file, which closes when the device is
     /// dropped.
     file: Rc<()>,
@@ -103,6 +106,7 @@ impl Still {
             unblanks: 0,
             powered_down: 0,
             gone: false,
+            let_go: 0,
             file: Rc::new(()),
             flipping: false,
             kept: false,
@@ -239,6 +243,10 @@ impl Video for Still {
         if self.like_a_device {
             self.events.push(Event::Asleep);
         }
+    }
+    fn let_go_now(&mut self) {
+        self.let_go = self.let_go.saturating_add(1);
+        self.events.push(Event::Asleep);
     }
     fn wake_up(&mut self) -> io::Result<()> {
         if !self.awake {
@@ -3891,11 +3899,13 @@ fn a_release_asked_during_the_last_scan_is_acknowledged_in_that_turn() {
 // A display that never reports asleep, as when a render thread hangs in
 // a draw, keeps the VT no longer than the release's bound: vtium lets the
 // VT go at the bound, and the loop wakes for it with no event (ADR-1500
-// D7, the note of 2026-11-29).
+// D7, the note of 2026-11-29). At the bound vtium first tells that card to
+// end its sleep at once, so it lets its displays go, as a DRM card drops
+// DRM master, and the program the VT goes to can take the card.
 // covers: platform.vt-switch
 #[test]
 fn a_release_that_does_not_finish_lets_the_vt_go_at_the_bound() {
-    let (mut app, asked, released, _, card1) = asking_seat();
+    let (mut app, asked, released, card0, card1) = asking_seat();
     app.videos
         .get_mut(&card1)
         .and_then(|v| v.as_any().downcast_mut::<Still>())
@@ -3916,6 +3926,18 @@ fn a_release_that_does_not_finish_lets_the_vt_go_at_the_bound() {
     assert_eq!(released.get(), 0, "not before the bound");
     app.turn(start + RELEASE_BOUND);
     assert_eq!(released.get(), 1, "the VT goes at the bound");
+    let let_go = |app: &mut App, card: &Path| {
+        app.videos
+            .get_mut(card)
+            .and_then(|v| v.as_any().downcast_mut::<Still>())
+            .unwrap()
+            .let_go
+    };
+    assert_eq!(
+        (let_go(&mut app, &card0), let_go(&mut app, &card1)),
+        (0, 1),
+        "card1 lets its displays go with the VT, as a DRM card lets DRM master go"
+    );
     assert!(app.releasing.is_none());
     app.turn(start + RELEASE_BOUND + Duration::from_secs(1));
     assert_eq!(released.get(), 1, "once");

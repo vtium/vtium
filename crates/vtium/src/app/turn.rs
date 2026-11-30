@@ -70,7 +70,8 @@ impl App {
         // keyboards from a console.
         self.let_go_of_held_keys();
         // A display that never reports asleep does not keep the VT past
-        // the release's bound (ADR-1500 D7, the note of 2026-11-29).
+        // the release's bound, nor DRM master once the VT goes (ADR-1500
+        // D7, the note of 2026-11-29).
         let late = self.release_by.is_some_and(|by| now >= by);
         if let Some(r) = &self.releasing
             && (r.is_empty() || late)
@@ -82,6 +83,14 @@ impl App {
                     cards.join(", "),
                     RELEASE_BOUND.as_secs()
                 );
+                // Each card still asleep only in part lets go first, as a
+                // DRM card drops DRM master, so the program the VT goes to
+                // can take it.
+                for node in r.clone() {
+                    if let Some(video) = self.videos.get_mut(&node) {
+                        video.let_go_now();
+                    }
+                }
             }
             self.releasing = None;
             self.release_by = None;
