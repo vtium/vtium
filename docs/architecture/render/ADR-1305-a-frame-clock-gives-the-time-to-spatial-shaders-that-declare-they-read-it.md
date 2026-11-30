@@ -298,6 +298,8 @@ One slice builds the clock, in two parts. It follows ADR-1304's slice for the sp
 
 The parameters of `roll` and `glow` follow ADR-1304 D1's kinds, and the slice sets them.
 
+> Note 2026-11-30: ADR-1304 D8 gives the name `glow` to a bloom, a spatial filter that the maintainer decided on this date to ship before this record's slice. The afterglow shader of part 2 therefore ships as `afterglow`, and each mention of the shader `glow` in this record means `afterglow`. The slice still follows ADR-1304's slice for the spatial layer, and comes after the bloom.
+
 ## What the other records change to fit
 
 ADR-1303 is accepted and names "that step's record" and "its own record" where this record belongs. When this record is accepted, these passages change, each with a dated note:
