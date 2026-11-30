@@ -34,7 +34,7 @@ These tests check what vtium does with the sequences on this page.
 - `the_looks_tab_s_caption_says_how_the_font_makes_superscripts` in [crates/vtium-config-tab-looks/tests/caption.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-config-tab-looks/tests/caption.rs)
 - `check_notes_a_script_source_outside_the_range` in [crates/vtium-config/tests/commands.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-config/tests/commands.rs)
 - `away_from_a_terminal_each_font_is_a_line_of_text` in [crates/vtium-config/tests/preview.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-config/tests/preview.rs)
-- `script_source_names_smaller_sizes_of_the_source_above_it` in [crates/vtium-font-helper/src/frit.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-font-helper/src/frit.rs)
+- `script_source_names_smaller_sizes_of_the_source_above_it` in [crates/vtium-font-helper/src/frit/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-font-helper/src/frit/tests.rs)
 - `an_ask_made_says_how_each_script_glyph_was_made` in [crates/vtium-font-helper/src/serve/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-font-helper/src/serve/tests.rs)
 - `a_bitmap_script_glyph_is_its_normal_glyph_made_small_by_vtium_font` in [crates/vtium-font-helper/tests/script.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-font-helper/tests/script.rs)
 - `a_bitmap_script_glyph_takes_its_style_after_it_is_made_small` in [crates/vtium-font-helper/tests/script.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-font-helper/tests/script.rs)

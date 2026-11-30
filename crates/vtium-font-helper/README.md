@@ -8,7 +8,7 @@ Fonts, frits and the files they name are untrusted input. Every decoder lives he
 
 | Path | What it is |
 |---|---|
-| `src/frit.rs` | Frits in vtium.conf's line syntax, read strictly. |
+| `src/frit.rs`, `src/frit/` | Frits in vtium.conf's line syntax, read strictly. `frit.rs` holds the types of a frit, `parse.rs` the reader, `layers.rs` the files of a frit's layers and the messages about them, and `needs.rs` the ranges of `cover=` and `check=` and the keys that say which font a source needs. |
 | `src/sources.rs` | Each source, found and read: kbd names as `setfont` finds them, files, vconsole.conf and the kernel command line, the kernel's VT font behind the `Consoles` seam, and the built-ins. The `Gate` that lets the console's helper read only the active fonts. |
 | `src/child.rs` | The parser's child process, `--parse`: its limits and the request it reads. Its parent's side lives in `tests/common/parser.rs`. `preview`, `fonts` and the TUI reach fonts through the helper, `serve`, under its own sandbox. |
 | `src/describe.rs` | What a font file is, as the font helper reads it in its sandbox: each face's family, style and version, bitmap or outline, monospaced or not, the scripts its character map covers, its groups, its bitmap strikes and its coverage. Also the bounded frame that carries the description, and its decoder, which replaces control characters in names. |
@@ -16,7 +16,8 @@ Fonts, frits and the files they name are untrusted input. Every decoder lives he
 | `src/bdf.rs` | vtium-config's own BDF reader. It gives a `bdf:` source's glyphs at the font's own cell. |
 | `src/hex.rs` | vtium-config's own reader of GNU Unifont's `.hex` format. It gives a `hex:` source's glyphs at their 8×16 cell. |
 | `src/cover.rs`, `src/cover.rs.sha256` | The named `cover=` sets as range tables, and their SHA-256. `tools/cover-tables` generates them, and nobody edits them by hand. |
-| `src/outline.rs` | Outline fonts: the request, and the bounded answer that the parent checks. Also the rasteriser that the parser runs, where swash places each glyph in its cell as R8 or premultiplied RGBA. |
+| `src/outline.rs` | Outline fonts: the request, and the bounded answer that the parent checks. |
+| `src/outline/raster.rs`, `src/outline/raster/` | The rasteriser that the parser runs, which places each glyph in its cell as R8 or premultiplied RGBA. `raster.rs` reads a face's metrics and draws each glyph a request asks for, `drawer.rs` draws one face's outlines, COLR layers and bitmaps, `synth.rs` makes synthetic bold and italic, and `place.rs` places each glyph in its cells. |
 | `src/outline/strike.rs` | Color bitmap strikes: the `sbix`, `CBLC` and `CBDT` tables read with read-fonts, and each glyph's PNG image decoded with the png crate, every count, offset and image size checked first. |
 | `src/shaping/` | Clusters (vtium/vtium#144). Each cluster is judged by what it holds, shaped with HarfRust, and drawn whole by swash. `data.rs` holds the Unicode tables that `gen-shaping/` generates, and nobody edits it by hand. |
 | `src/xcursor.rs` | The reader of a desktop cursor theme's files, the Xcursor format, which the helper runs for the console's pointer (ADR-1309 D6). It keeps the first frame of each size, at most 64 pixels a side, within a budget of pixels. |
