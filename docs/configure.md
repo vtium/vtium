@@ -103,13 +103,15 @@ Your drafts and everything else the tool keeps live under your home directory:
 | Path | What it holds |
 |---|---|
 | `~/.config/vtium/drafts/NAME.conf` | each draft, a whole vtium.conf |
+| `~/.config/vtium/drafts/NAME.batch`, `NAME.frits/`, `NAME.palettes/` | the draft's changes to the active resources, its font sets and its color schemes, which Save installs with it |
 | `~/.config/vtium/vtium-config.conf` | the tool's own settings. `draft = NAME` names the draft you work on. `history = N` sets how many replaced files the installed history keeps, 10 unless you set it. |
 | `~/.config/vtium/library.conf` | the library: looks, heads and rules you keep apart from any draft, in vtium.conf's section syntax |
 | `~/.config/vtium/installed/DRAFT-N.conf` | the installed history: each file an install replaced, numbered for each draft |
 | `~/.local/state/vtium/bases/NAME.base` | each draft's base: the SHA-256 of the installed file the draft was made from or last installed as |
 | `~/.local/state/vtium/drafts/` | the install bundles that an install hands to its root step ([below](#when-vtium-config-asks-for-sudo)) |
+| `~/.cache/vtium-config/fonts` | the font helper's description of each font file, so the TUI's Fonts tab asks only about new or changed files when it starts |
 
-`XDG_CONFIG_HOME` moves these files from `~/.config`, and `XDG_STATE_HOME` moves them from `~/.local/state`. The tool never keeps drafts in `/etc`. `/etc` holds only the installed file.
+`XDG_CONFIG_HOME` moves these files from `~/.config`, `XDG_STATE_HOME` moves them from `~/.local/state`, and `XDG_CACHE_HOME` moves them from `~/.cache`. The tool never keeps drafts in `/etc`. `/etc` holds only the installed file.
 
 A draft may be unfinished. The tool writes every change you make to the draft, whatever the check says. So you can build a configuration in any order. After each change, the tool runs `vtium check-config` on the draft and prints what the check finds. It ends with a state line, such as:
 
@@ -140,11 +142,12 @@ These commands change the draft. `vtium config --help` lists every command, and 
 | `vtium config head add NAME [--look L]`, `head set NAME ...`, `head rm NAME` | adds a head, changes its keys or its name, or deletes it |
 | `vtium config look add NAME [--frit F] [--size PT]`, `look set NAME ...`, `look rm NAME [--force]` | adds a look, changes its keys or its name, or deletes it |
 | `vtium config edit [--install]` | opens the draft in your editor, as `visudo` opens sudoers |
-| `vtium config install` | checks the draft and installs it as `/etc/vtium/vtium.conf` |
+| `vtium config install [--overwrite] [--force]` | checks the draft and installs it as `/etc/vtium/vtium.conf` |
+| `vtium config update` | brings into the draft a change that someone made to the installed vtium.conf |
 | `vtium config revert` | throws away the draft's changes, its font set and color scheme changes among them, and copies the installed file back over it |
 | `vtium config new` | empties the draft to the short comment, `version = 1` and one look, `[look default]`, so that it sets no setting |
 | `vtium config history`, `restore [N] [--apply]`, `restore --default` | lists the files earlier installs replaced, newest first, and copies one into the draft; `--apply` then installs the draft; `--default` installs vtium's default configuration, after a yes |
-| `vtium config draft list`, `draft new [NAME]`, `draft switch NAME`, `draft rm [NAME]` | lists the drafts, makes one, makes another the one you work on, or deletes one |
+| `vtium config draft list`, `draft new [NAME]`, `draft switch NAME`, `draft rename NAME NEW`, `draft rm [NAME]` | lists the drafts, makes one, makes another the one you work on, renames one, or deletes one |
 | `vtium config library ...` | copies looks, heads and rules between the draft and the library |
 
 A rule's number N is its place in `[rules]`, counted from 1, as `flow` prints it.
@@ -212,7 +215,7 @@ Everything `vtium config` does runs as you, apart from one step of an install. I
 
 An install takes three steps:
 
-1. **As you,** vtium-config first checks that the installed file has not changed since the draft was made from it. If it has changed, vtium-config refuses the draft with exit status 3, and asks nothing. It then checks the draft with `vtium check-config`. It refuses a draft that fails the check, with exit status 1. Missing fonts are the one exception. When the check exits 6 because its only warnings are about missing fonts, vtium-config shows the warnings and installs the draft. Last, it builds an install bundle in a new directory under `~/.local/state/vtium/drafts/`, named for the time. The bundle holds the new vtium.conf and the font sets that the draft's folder adds or replaces, and it lists the font sets the draft removes. When the draft changes which fonts, color schemes or other resources are active, the bundle also holds the new `batch.conf`. That file lists the resources vtium may use, as [Active resources and the trust rule](concepts/resources.md) explains. A font of your own that the draft installs as a system font travels in the bundle too. The bundle also holds a list of each file that it replaces. The list gives the SHA-256 of each of those files as it is when the install starts.
+1. **As you,** vtium-config first checks that the installed file has not changed since the draft was made from it. If it has changed, vtium-config refuses the draft with exit status 3 and asks nothing, unless you give `--overwrite`. It then checks the draft with `vtium check-config`. It refuses a draft that fails the check, with exit status 1, with two exceptions. The first is missing fonts. When the check exits 6 because its only warnings are about missing fonts, vtium-config shows the warnings and installs the draft. The second is a draft whose only problem is that it has no complete route. At a terminal, `vtium config install` asks before it installs that draft, and `--force` installs it without asking. Last, it builds an install bundle in a new directory under `~/.local/state/vtium/drafts/`, named for the time. The bundle holds the new vtium.conf and the font sets that the draft's folder adds or replaces, and it lists the font sets the draft removes. When the draft changes which fonts, color schemes or other resources are active, the bundle also holds the new `batch.conf`. That file lists the resources vtium may use, as [Active resources and the trust rule](concepts/resources.md) explains. A font of your own that the draft installs as a system font travels in the bundle too. The bundle also holds a list of each file that it replaces. The list gives the SHA-256 of each of those files as it is when the install starts.
 2. **As root,** one command runs: `sudo /usr/bin/vtium-config apply DIR`, where DIR is the bundle's directory. sudo asks for your password here. The TUI first runs it as `sudo -n`, which never asks, and steps aside for sudo's prompt only where sudo then needs your password. The command takes no option that names a path or a program, so a sudo rule can allow exactly that command. The command reads the bundle without following links. It refuses the bundle, and writes nothing, when a file it would replace has changed since the install started. It checks every file before it writes any. It checks each frit with vtium's frit reader, and the new vtium.conf with the console's own `vtium check-config`, counting the font sets the bundle adds and removes. It checks `batch.conf` with vtium's own reader, and checks each resource that the file adds against the trust rule. It then writes the system fonts first, and checks each copy against the trust rule. Then it writes the frits, then `batch.conf`, then vtium.conf, and removes the removed frits last. So vtium.conf never names a frit or a resource that is not there yet. It writes each new file beside the old one, with mode 0644, and renames it into place. It keeps the old file as `NAME.bak`, such as `vtium.conf.bak`. This step is one short process. It takes about 20 ms on the maintainer's machine, check included. A large vtium.conf or many frits take longer.
 3. **As you again,** vtium-config saves the file that the install replaced in your installed history. It records the new installed file as the draft's base. The draft and the installed file are then the same.
 
@@ -419,6 +422,23 @@ The Settings tab groups the settings into sections, such as Fonts and text, Colo
 ### The Help tab
 
 The Help tab has a page for each tab, for the menus and Save, for the mouse, and for the commands, and an About page. Each tab's page lists its keys and what each one does there.
+
+### Macros
+
+A macro is a short text file, usually named `NAME.vtmacro`, that drives the TUI with one step on each line. A step presses a key, such as `Alt+N` or `Ctrl+S`, types text, as in `Type "cullet"`, or clicks a label, as in `Click "built-in"`. `Expect` checks what the screen shows, `Sleep` pauses, and `Screenshot` writes the screen. A line that starts with `#` is a comment. This macro opens the Settings tab, searches its settings for the font size, and checks that the screen shows it:
+
+```
+# Find the font size among the settings.
+Alt+S
+Expect At settings
+Type "?font-size"
+Enter
+Expect "font-size"
+```
+
+`vtium config tui --macro FILE` plays the macro in the TUI, and any key you press stops it. A macro plays on a scratch copy of your draft, so its Save and its actions only say what they would do. `--macro -` reads the steps from standard input as they arrive, for example over ssh. `--macro-debug DIR` writes the screen after each step into a new folder DIR. The command exits 0 when every step passed, 1 when a step failed or the run was refused, and 2 when the macro does not parse.
+
+`--live` plays the macro on the real configuration and runs the real commands, Save through sudo included. The macro must also start with the line `Set Live`, so that a macro written for a test never runs live by accident. vtium-config logs each real command in the system journal before it runs it. `no-allow-macro-live` in `/etc/vtium/vtium.conf` turns live runs off for the whole machine. Each problem's `[f] Fix` is a macro too, which vtium-config plays on your open configuration.
 
 ## Edit the file as root
 

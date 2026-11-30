@@ -36,7 +36,7 @@ There are three ways to write a frit, and all three give the same file:
 - `vtium config new-frit FONT...` makes a frit of the fonts you name, in the order you name them. `vtium config new-frit` with no fonts, run at a terminal, opens vtium config's full-screen tool at the Looks tab's form for a new font set.
 - `vtium config new-frit --template` prints a frit with each key explained. `vtium config new-frit --from FILE` adds the frit you wrote from that template to your draft, and `vtium config install` installs it. This way, a script or a package can make a frit without answering questions.
 
-Installing a frit asks for sudo once. On the command line, `vtium config install` installs the frits of your draft with vtium.conf. In `vtium config tui`, Save shows a review of the font sets it changes before it asks for sudo. See [Change the configuration](../change-the-configuration.md) for both, and for a frit you write by hand.
+Installing a frit asks for sudo once. On the command line, `vtium config install` installs the frits of your draft with vtium.conf. In `vtium config tui`, Save shows a review of the font sets it changes before it asks for sudo. See [Change vtium's configuration](../change-the-configuration.md) for both, and for a frit you write by hand.
 
 vtium reads a frit only when it passes the same ownership check as vtium.conf. Root must own the frit, and no other user may be able to change it or any folder above it. When a frit fails that check, vtium does not read it. vtium logs the file and the reason, and draws with its built-in fonts. `vtium check-config` reports the same refusal.
 

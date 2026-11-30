@@ -1,6 +1,6 @@
 # From keyboards to displays
 
-vtium can drive several displays and many keyboards from one VT. You decide which keyboard types into which display in vtium's configuration file, `/etc/vtium/vtium.conf`. This page explains the idea behind those lines. Each picture draws one configuration as a flow, from the displays on the left to the keyboards and mice on the right. The pictures come from the Flow tab of vtium-config, vtium's configuration tool. The file is what vtium reads, so you can write these lines by hand or let vtium-config write them. See [Change the configuration](../change-the-configuration.md) for both ways, and [Configure vtium](../configure.md) for the tool itself.
+vtium can drive several displays and many keyboards from one VT. You decide which keyboard types into which display in vtium's configuration file, `/etc/vtium/vtium.conf`. This page explains the idea behind those lines. Each picture draws one configuration as a flow, from the displays on the left to the keyboards and mice on the right. The pictures come from the Flow tab of vtium-config, vtium's configuration tool. The file is what vtium reads, so you can write these lines by hand or let vtium-config write them. See [Change vtium's configuration](../change-the-configuration.md) for both ways, and [Configure vtium](../configure.md) for the tool itself.
 
 ## The parts of a path
 
@@ -182,7 +182,7 @@ Under the open policy, two guards keep you from locking yourself out. The anti-l
 
 **What to do.** As soon as a keyboard reaches a lit head through its own rule, the guard stops. Each keyboard then goes back to where its rule sends it. For example, the guard stops when you plug the monitor back in.
 
-To send a keyboard somewhere else for good, change its rule in vtium.conf. Then restart vtium or reboot. See [Change the configuration](../change-the-configuration.md) for how.
+To send a keyboard somewhere else for good, change its rule in vtium.conf. Then restart vtium or reboot. See [Change vtium's configuration](../change-the-configuration.md) for how.
 
 **How to avoid it.** Before you install a file, run `vtium check-config` with your keyboards and displays connected. It notes when the rules ignore every keyboard, and when a head's only keyboard is one device. Keep a rule below your own rules that sends every keyboard somewhere you can use it, such as `input class:keyboard -> roaming`, as the built-in configuration does.
 

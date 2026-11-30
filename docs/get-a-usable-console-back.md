@@ -142,6 +142,6 @@ $ vtium check-config
 
 vtium-config's restart question restarts vtium on every VT where it runs, so the last line is needed only after a hand edit. In seat mode, the unit is `vtium-seat@tty3`. `vtium console status` names the unit that runs on each VT.
 
-From a terminal of at least 80×25, `vtium-config tui` opens the TUI. There, File › History lists the earlier files, and the Looks tab changes the look itself. [Restore an earlier version](change-the-configuration.md#restore-an-earlier-version) shows the steps. Only on a vtium console can the TUI try a look live.
+From a terminal of at least 80×25, `vtium-config tui` opens the TUI. There, File › History lists the earlier files, and the Looks tab changes the look itself. [Restore an earlier version](change-the-configuration.md#restore-an-earlier-version) shows the steps. Only on a vtium console can the TUI use a look on the console itself, with `u`.
 
 When vtium.conf leaves no keyboard able to type, you recover the machine as you recover any misconfigured Linux system. See [Recovery from outside](concepts/heads.md#recovery-from-outside) for details.
