@@ -601,6 +601,8 @@ pub(crate) struct Keyboard {
     /// The presses dispatched whose keys are still held, each released
     /// once.
     held: Vec<KeyEvent>,
+    /// The evdev codes of the keys down, as the events read so far say.
+    down: Vec<u16>,
     special: Special,
 }
 
@@ -611,6 +613,7 @@ impl Keyboard {
             compose: keymap.compose.as_ref().map(new_compose_state),
             repeat: None,
             held: Vec::new(),
+            down: Vec::new(),
             special: Special::of(&keymap.keymap),
         }
     }
@@ -623,8 +626,11 @@ impl Keyboard {
     /// (ADR-1005, D8).
     pub(crate) fn process(&mut self, state: KeyState, code: u16) -> Processed {
         let mut out = Processed::default();
-        if state == KeyState::Repeated {
-            return out;
+        match state {
+            KeyState::Repeated => return out,
+            KeyState::Pressed if !self.down.contains(&code) => self.down.push(code),
+            KeyState::Released => self.down.retain(|&c| c != code),
+            KeyState::Pressed => {}
         }
         let keycode = Keycode::new(u32::from(code).saturating_add(EVDEV_KEYCODE_OFFSET));
         let mut syms: Vec<Keysym> = self.state.key_get_syms(keycode).to_vec();
@@ -733,6 +739,40 @@ impl Keyboard {
             }
         }
         None
+    }
+
+    /// Brings the keyboard to the keys `down` on the device, after the
+    /// kernel threw events away. Each key the events left down that is up
+    /// now is released as its release would have been read: its release is
+    /// dispatched when its press was, and its repeat stops. Each key down
+    /// now whose press was lost counts in the modifiers and the layout, as
+    /// a held Shift does, but is not dispatched, since the press is over by
+    /// the time vtium learns of it.
+    pub(crate) fn resync(&mut self, down: &[u16]) -> Vec<Processed> {
+        let up: Vec<u16> = self
+            .down
+            .iter()
+            .copied()
+            .filter(|code| !down.contains(code))
+            .collect();
+        let mut out: Vec<Processed> = up
+            .into_iter()
+            .map(|code| self.process(KeyState::Released, code))
+            .collect();
+        for &code in down {
+            if self.down.contains(&code) {
+                continue;
+            }
+            self.down.push(code);
+            let keycode = Keycode::new(u32::from(code).saturating_add(EVDEV_KEYCODE_OFFSET));
+            if self.state.update_key(keycode, xkb::KeyDirection::Down) & xkb::STATE_LEDS != 0 {
+                out.push(Processed {
+                    leds: Some(self.leds()),
+                    ..Processed::default()
+                });
+            }
+        }
+        out
     }
 
     /// The press the repeat timer sends again.

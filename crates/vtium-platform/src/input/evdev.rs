@@ -162,6 +162,9 @@ pub(crate) trait EventDevice {
     /// Writes `EV_LED` events.
     fn write_leds(&mut self, leds: &[(u16, bool)]) -> io::Result<()>;
 
+    /// The keys and buttons down on the device now, each by its code.
+    fn keys_down(&self) -> io::Result<Vec<u16>>;
+
     /// A second descriptor for the loop to watch; `None` for a device
     /// without one.
     fn watch(&self) -> Option<io::Result<OwnedFd>>;
@@ -275,6 +278,12 @@ impl EventDevice for Evdev {
         } else {
             Err(io::Error::from(io::ErrorKind::WriteZero))
         }
+    }
+
+    fn keys_down(&self) -> io::Result<Vec<u16>> {
+        let bits = ioctl::evdev_keys_down(self.fd.as_fd())?;
+        let count = u16::try_from(ioctl::KEY_CNT).unwrap_or(u16::MAX);
+        Ok((0..count).filter(|&code| bit_is_set(&bits, code)).collect())
     }
 
     fn watch(&self) -> Option<io::Result<OwnedFd>> {
