@@ -102,7 +102,7 @@
 <text x="615" y="622" font-size="12" text-anchor="middle" fill="#1f2933">glyphs, which</text>
 <text x="615" y="638" font-size="12" text-anchor="middle" fill="#1f2933">vtium checks</text>
 <rect x="672" y="500" width="272" height="140" fill="#e5f1e8" stroke="#9aa5b1" stroke-width="1"/>
-<text x="808" y="522" font-size="14" text-anchor="middle" fill="#1f2933">vtium-config serve</text>
+<text x="808" y="522" font-size="14" text-anchor="middle" fill="#1f2933">vtium-font-helper</text>
 <text x="808" y="542" font-size="13" text-anchor="middle" fill="#1f2933">the font helper</text>
 <text x="808" y="562" font-size="12" text-anchor="middle" fill="#1f2933">as nobody, in a sandbox;</text>
 <text x="808" y="578" font-size="12" text-anchor="middle" fill="#1f2933">opens only the active font</text>

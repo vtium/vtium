@@ -1,8 +1,8 @@
 //! `vtium config` (ADR-1201 D12) replacing its process with the tool, for
 //! real. The process that runs `vtium::config_tool::run` is this test
 //! binary again, its [`child`] test alone, in a role named by
-//! `VTIUM_CONFIG_TOOL_CHILD`, with the configuration's `font-helper`
-//! naming the stand-in, as the glyph helper's tests name theirs. The
+//! `VTIUM_CONFIG_TOOL_CHILD`, with the stand-in's path in place of the
+//! one vtium is built with. The
 //! stand-in is a shell: `/bin/sh` itself, or a copy of it this test owns,
 //! so the tool vtium runs is a program it trusts. The child's exec
 //! replaces the whole test process, so what the stand-in writes to `OUT`,
@@ -49,11 +49,9 @@ fn child() {
         return;
     };
     let tool = PathBuf::from(std::env::var_os("TOOL").expect("TOOL names the tool"));
-    let arg = OsString::from(format!("--font-helper={}", tool.display()));
-    let config = vtium::config::load(&[arg], &mut |_| Ok(None)).config;
     let args: Vec<OsString> = ARGS.iter().map(OsString::from).collect();
     let status = vtium::config_tool::run(
-        &config,
+        &tool,
         &args,
         |command| {
             if role == "swapped" {

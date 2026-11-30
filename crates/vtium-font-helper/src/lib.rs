@@ -16,12 +16,14 @@
 //! range or a named set of [`cover`]; [`sources`] finds and reads them;
 //! [`decode`]'s decoders parse a bitmap font into the bounded [`glyphs`]
 //! form, which [`font`] holds at its own cell, as [`bdf`] reads a BDF font
-//! and [`hex`] a `.hex` font into it, and [`outline`] rasterises an outline font. [`serve`] is the helper the console starts, which
+//! and [`hex`] a `.hex` font into it, and [`outline`] rasterises an outline font. [`serve`] is the helper the
+//! console starts, which
 //! draws a frit's glyphs at a cell and sends them in the glyph chunk
 //! format, under the seccomp filters of [`seccomp`]; [`child`] is the parser's child process.
 //!
-//! vtium-config re-exports each module at its root, and its binary runs
-//! the helper as `vtium-config serve`.
+//! The crate's binary, `vtium-font-helper`, is the helper's own program,
+//! which the console and vtium-config start ([`serve::run`]); it links none
+//! of vtium-config's TUI. vtium-config re-exports each module at its root.
 
 /// A message made once from `format!`'s arguments and kept for the rest of
 /// the run, for a reader whose errors are `&'static str` and whose message

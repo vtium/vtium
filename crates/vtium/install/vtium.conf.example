@@ -969,9 +969,8 @@
 ## graphics, and decodes PNG and zlib-compressed images. vtium runs as root
 ## and does neither itself.
 ##
-## vtium opens the program once, when it starts, and runs every helper from
-## that open file. So a newly installed helper takes effect when vtium
-## restarts.
+## vtium opens the program once, at its start, and runs every helper from that
+## open file. So an upgraded helper takes effect when vtium restarts.
 ##
 ## vtium refuses a helper whose path is not absolute, or that is not a regular
 ## file. It refuses a helper that is setuid or setgid. It also refuses a
@@ -1016,9 +1015,8 @@
 ## The font helper: the program vtium starts to draw a font set's characters.
 ## It runs as `nobody` when vtium runs as root.
 ##
-## vtium opens the program once, when it starts, and runs every helper from
-## that open file. So a newly installed helper takes effect when vtium
-## restarts.
+## vtium opens the program once, at its start, and runs every helper from that
+## open file. So an upgraded helper takes effect when vtium restarts.
 ##
 ## vtium refuses a helper whose path is not absolute, or that is not a regular
 ## file. It refuses a helper that is setuid or setgid. It also refuses a
@@ -1027,7 +1025,7 @@
 ## vtium starts the helper through `/proc/self/fd`, so `/proc` must be
 ## mounted.
 
-#font-helper=/usr/bin/vtium-config
+#font-helper=/usr/bin/vtium-font-helper
 
 # -- Helper sandbox ----------------------------------------------------------
 

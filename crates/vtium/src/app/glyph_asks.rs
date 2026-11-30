@@ -268,6 +268,7 @@ impl App {
         self.resume_climbs();
         self.end_cell_waits();
         self.start_held_fills(now);
+        self.output_holds(now);
     }
 
     /// The cells the displays of each head drawing frit `name` draw at

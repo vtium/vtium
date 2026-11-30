@@ -96,7 +96,7 @@
 #                    removes /etc/vtium, which holds vtium.conf, the font
 #                    sets and their built glyphs, the font files tier 3
 #                    installs for vtium, and the font helper
-#                    /usr/bin/vtium-config, then starts the unit again and
+#                    /usr/bin/vtium-font-helper, then starts the unit again and
 #                    waits until it is active; answers the PID of vtium
 #                    before, "gone PATH" or "kept PATH" for each path, the
 #                    unit's state, and the new vtium's PID and age
@@ -181,7 +181,7 @@ bare_root=${T3_AGENT_ROOT:-}
 # The kernel's debugfs, which `planes` reads, below T3_AGENT_ROOT too.
 debugfs=${T3_AGENT_ROOT:-}/sys/kernel/debug
 bare_paths=(/etc/vtium /usr/local/share/tier3-fonts /usr/local/share/fonts/vtium-tier3
-            /usr/local/share/fonts/vtium-showcase /usr/bin/vtium-config)
+            /usr/local/share/fonts/vtium-showcase /usr/bin/vtium-font-helper)
 
 # The privileged step that apply-root runs, the console that runs its
 # check, and the folder for its bundles, below T3_AGENT_ROOT too.

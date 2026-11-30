@@ -45,7 +45,7 @@ transition the characters to draw: the screen's, asked first	crates/vtium/src/he
 transition the characters to draw: the fill, while nothing is asked	crates/vtium/src/helper.rs	Helper::fill
 transition glyphs at the character cell's size; vtium checks each one	crates/vtium/src/helper/answers.rs	Helper::glyphs
 transition vtium checks each answer's length before it reads it	crates/vtium/src/helper.rs	FRAME_BYTES_MAX
-vtium-config serve, the font helper	crates/vtium-font-helper/src/serve.rs	SERVE_ARG
+vtium-font-helper, the font helper	crates/vtium-font-helper/src/serve/args.rs	run
 the font helper runs as nobody	crates/vtium/src/helper/launcher.rs	nobody
 the font helper runs in a sandbox	crates/vtium-font-helper/src/serve/sandbox.rs	lock_out
 the font helper opens only the active font files	crates/vtium-font-helper/src/sources.rs	family_missing

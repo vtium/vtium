@@ -342,12 +342,12 @@ fn the_font_helper_starts_with_the_consoles_locale() {
         vec![("LANG".into(), "ja_JP.UTF-8".into())],
     );
     let started = |app: &App| app.launcher.as_ref().unwrap().args().to_vec();
-    assert_eq!(started(&app), ["serve", "--locale", "ja_JP.UTF-8"]);
+    assert_eq!(started(&app), ["--locale", "ja_JP.UTF-8"]);
     app.set_font_sources(font::Sources {
         helper: Some(crate::helper::Command::system(shell).unwrap()),
         ..font::Sources::default()
     });
-    assert_eq!(started(&app), ["serve", "--locale", "ja_JP.UTF-8"]);
+    assert_eq!(started(&app), ["--locale", "ja_JP.UTF-8"]);
 }
 
 /// What the start runs for a trusted head file holding `text`.
@@ -2076,6 +2076,110 @@ fn a_console_hidden_during_the_wait_answers_once_shown_in_the_new_cell() {
         String::from_utf8(head.console.term.terminal.take_replies()).unwrap(),
         "\x1b]50;t\x07\x1b[6;8;10t"
     );
+}
+
+/// An app whose shown console switched with OSC 50 to the font set `t`,
+/// whose helper never answers, and then asked for the set's name and its
+/// cell at `at`: the console holds its replies for the late cell. The
+/// font set's text is `frit`.
+fn paused_at(name: &str, frit: &str, at: Instant) -> (Scratch, Loop<App>, App) {
+    let dir = Scratch::new(name);
+    std::fs::write(dir.join("t.vtfrit"), frit).unwrap();
+    let fonts = font::Sources {
+        frits: dir.to_path_buf(),
+        trust: font::trust().below(&dir),
+        helper: Some(helper::Command {
+            program: helper::stand_in_shell().to_path_buf(),
+            args: vec!["-c".into(), "exec sleep 30".into()],
+            account: None,
+        }),
+        ..no_fonts()
+    };
+    let (lp, mut app) = seat_with(&[], None, fonts);
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    shown(&mut app);
+    let mut replies = Vec::new();
+    let term = app.term_mut().unwrap();
+    term.parse(b"\x1b]50;t\x07\x1b]50;?\x07\x1b[16t", &mut |r| {
+        replies.extend_from_slice(r)
+    });
+    app.turn(at);
+    assert_eq!(replies, b"", "the replies wait for the cell");
+    assert!(app.term().unwrap().terminal.replies_held());
+    (dir, lp, app)
+}
+
+/// Whether head 0 shows the notice that its console's output paused.
+fn shows_pause(app: &App) -> bool {
+    app.heads
+        .first()
+        .and_then(Head::notice)
+        .is_some_and(|n| n.contains(crate::words::OUTPUT_PAUSED))
+}
+
+// A console whose output waits for the font helper's late cell says why
+// once the wait has lasted a second, and the notice goes as the cell comes
+// and the output flows again. Turns are given their time, so the test
+// counts turns, not wall time.
+//
+// References:
+// - Decision 185 of 2026-11-30 (vtium/vtium#477): a notice when a hold
+//   lasts past 1 s.
+#[test]
+fn a_paused_output_says_why_after_a_second_until_the_cell_comes() {
+    let base = Instant::now();
+    let (_dir, _lp, mut app) = paused_at("app-pause-notice", "source=kbd:x\n", base);
+    assert!(!shows_pause(&app), "no notice at once");
+    app.turn(base + Duration::from_millis(900));
+    assert!(!shows_pause(&app), "nor before a second");
+    app.turn(base + crate::head::PAUSE_NOTICE_AFTER);
+    assert!(shows_pause(&app), "the notice after a second");
+    let own = vtium_font::Cell {
+        width: 10,
+        height: 8,
+    };
+    let frit = app.frits.get_mut("t").unwrap();
+    assert!(
+        frit.helper
+            .as_mut()
+            .unwrap()
+            .answer_late(Ok(helper::OwnCell::Bitmap(own)))
+    );
+    app.turn(base + Duration::from_millis(1100));
+    assert!(
+        !app.term().unwrap().terminal.replies_held(),
+        "the hold ended"
+    );
+    assert!(!shows_pause(&app), "and the notice went with it");
+}
+
+// A font helper that never answers holds a console's output only for the
+// short bound at each start: the hold ends, with the font set given up
+// and the replies sent from the cell the head kept, within the start and
+// the restarts' bounds, about 8 s, where the general bound held it for
+// about 40 s.
+//
+// References:
+// - Decision 185 of 2026-11-30 (vtium/vtium#477): about 8 s at worst.
+#[test]
+fn a_helper_that_never_answers_holds_the_output_at_most_about_eight_seconds() {
+    let base = Instant::now();
+    let (_dir, _lp, mut app) = paused_at("app-pause-worst", "source=kbd:x\n", base);
+    let worst = Duration::from_millis(helper::CELL_ANSWER_MS * u64::from(helper::RESTARTS_MAX + 1));
+    let step = Duration::from_millis(250);
+    let mut at = base;
+    while app.term().unwrap().terminal.replies_held() && at < base + Duration::from_secs(60) {
+        at += step;
+        app.turn(at);
+    }
+    let held = at - base;
+    assert!(held <= worst + step, "the output was held {held:?}");
+    let given_up = app.helper("t").is_none_or(|h| h.failed().is_some());
+    assert!(given_up, "the font set was given up");
+    assert!(!shows_pause(&app), "the notice went with the hold");
 }
 
 /// The OSC 50 and XTWINOPS 16 replies that the console `id` of head 0

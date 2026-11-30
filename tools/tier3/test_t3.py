@@ -603,6 +603,8 @@ class ImplementationTest(unittest.TestCase):
             setup = f.read()
         self.assertIn('if [ -d "$disc"/deferred-frits ]; then', setup)
         self.assertIn('if [ -f "$disc"/helper-held ]; then', setup)
+        # the program held is the font helper, its own program
+        self.assertIn("> /usr/bin/vtium-font-helper", setup)
 
     def test_fonts_disc(self):
         # A variant drawing with the test fonts carries them, which
@@ -8063,8 +8065,8 @@ class BuiltinFontTest(unittest.TestCase):
         self.assertIsNone(t3_builtin.bare_verdict(t3_builtin.parse_bare(self.GOOD)))
         for change, why in (
                 (("gone /etc/vtium", "kept /etc/vtium"), "the agent did not remove /etc/vtium: kept"),
-                (("gone /usr/bin/vtium-config", "rm: cannot remove"),
-                 "the agent did not remove /usr/bin/vtium-config: no answer"),
+                (("gone /usr/bin/vtium-font-helper", "rm: cannot remove"),
+                 "the agent did not remove /usr/bin/vtium-font-helper: no answer"),
                 (("started vtium@tty2.service", "Job failed"),
                  "vtium's unit did not start again: its state is active"),
                 (("unit vtium@tty2.service active", "unit vtium@tty2.service failed"),
@@ -8102,7 +8104,7 @@ esac
                      os.path.join(root, "usr/bin")):
             os.makedirs(path)
         for path in ("etc/vtium/vtium.conf", "etc/vtium/fonts/minspec-16.vtfrit",
-                     "usr/local/share/fonts/vtium-tier3/a.otf", "usr/bin/vtium-config",
+                     "usr/local/share/fonts/vtium-tier3/a.otf", "usr/bin/vtium-font-helper",
                      "usr/bin/vtium"):
             with open(os.path.join(root, path), "w") as f:
                 f.write("x\n")

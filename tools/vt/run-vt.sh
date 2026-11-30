@@ -48,7 +48,7 @@
 # after its modeset is done, as NNN-modeset-<N>.state, and as end-<N>.state once
 # vtium has stopped. Each copy is written as the user, who must be able to write DIR; a
 # line in vtium's log names it.
-# --helper names the glyph helper vtium-config built with the binary, held
+# --helper names the font helper vtium-font-helper built with the binary, held
 # to the binary's rules. The run copies it, owned by root and mode 0755, into
 # /run/vtium-vt/, a directory only root can write, and runs vtium with
 # --font-helper naming the copy, so a review run starts the helper built with
@@ -941,7 +941,7 @@ carry=(/bin/sh -c 'h=$1 c=$2; shift 2; exec /usr/bin/env VTIUM_HEAD="$h" VTIUM_C
 	sh '$VTIUM_HEAD' '$VTIUM_CONSOLE')
 once=(--oneshot)
 helper_opt=()
-[ -z "$helper" ] || helper_opt=(--font-helper="$stage/vtium-config")
+[ -z "$helper" ] || helper_opt=(--font-helper="$stage/vtium-font-helper")
 [ -z "$image" ] || helper_opt+=(--image-helper="$stage/vtium-image")
 helper_opt+=(--font-frits="$stage/frits")
 debug_opt=()
@@ -968,7 +968,7 @@ stage_made=1
 		copy 0644 "${frit_srcs[i]}" "${frit_files[i]}" "$stage/frits/${frit_files[i]##*/}"
 	done
 	copy 0755 "$bin_src" "$bin" "$stage/vtium"
-	[ -z "$helper" ] || copy 0755 "$helper_src" "$helper" "$stage/vtium-config"
+	[ -z "$helper" ] || copy 0755 "$helper_src" "$helper" "$stage/vtium-font-helper"
 	[ -z "$image" ] || copy 0755 "$image_src" "$image" "$stage/vtium-image"
 	show tic -x -e xterm-vtium -o "$stage/terminfo" "$terminfo_src"
 	[ -n "$dry" ] || tic -x -e xterm-vtium -o "$stage/terminfo" "$terminfo_copy"

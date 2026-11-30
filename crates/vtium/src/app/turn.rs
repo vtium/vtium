@@ -361,6 +361,7 @@ impl App {
             due.extend(head.figures.due);
             due.extend(head.hangup_due);
             due.extend(head.notice_due);
+            due.extend(head.pause_notice_due());
             due.extend(head.kernel_due());
             due.extend(head.osd_due);
             due.extend(head.brief_due());

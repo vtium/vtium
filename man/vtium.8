@@ -115,8 +115,8 @@ Set the kernel's console log level. vtium shows a kernel message on screen only 
 .SH HELPER PROGRAMS
 vtium starts two helper programs, each in a process of its own, so that it never parses a font file or an image itself.
 .TP
-\fBvtium\-config serve\fR
-The font helper, which reads the fonts that a font set names and renders their glyphs for the console. vtium starts it at the path that the \fBfont\-helper\fR setting names.
+\fBvtium\-font\-helper\fR
+The font helper, which reads the fonts that a font set names and renders their glyphs for the console, in a sandbox. vtium starts it at the path that the \fBfont\-helper\fR setting names. Nobody runs it by hand.
 .TP
 \fBvtium\-image\fR
 The image helper, in a build with image support. vtium-image decodes the images that programs send, in a sandbox, under an account of its own that its sysusers file creates. vtium starts it with the \fBimage\-helper\fR setting's path. Nobody runs it by hand.

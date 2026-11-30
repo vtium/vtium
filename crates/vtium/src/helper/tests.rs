@@ -3919,6 +3919,54 @@ fn a_hung_helper_that_owes_a_late_cell_is_started_again() {
     assert_eq!(hung.len(), 1, "the hung helper is ended once: {hung:?}");
 }
 
+// A late cell answer that holds a console's output, as after a font
+// switch, is due within CELL_ANSWER_MS, not ANSWER_MS. A helper that sends
+// nothing for that bound is ended and started again, and the question is
+// asked again under the same short bound. Once the hold ends, the next
+// answer is due within ANSWER_MS again.
+//
+// References:
+// - Decision 185 of 2026-11-30 (vtium/vtium#477): about 2 s for a cell
+//   question that holds a console's output.
+#[test]
+fn a_cell_question_that_holds_output_is_due_within_the_short_bound() {
+    let mut s = StandIn::new("cell-held-bound", HELD, &cell_frame(FRAME_OWN_CELL, 8, 16));
+    let short = Duration::from_millis(20);
+    assert!(s.helper.own_cell(16, short, &t0).unwrap_err().late);
+    let held = t0();
+    s.helper.holds_output(true, held);
+    let bound = Duration::from_millis(CELL_ANSWER_MS);
+    let due = s.helper.deadline().unwrap();
+    assert!(
+        due <= after(held, bound),
+        "due {:?} after the hold began",
+        due - held
+    );
+    crate::getty::tests::logged();
+    let _ = s.helper.poll(due);
+    let hung: Vec<String> = crate::getty::tests::logged()
+        .into_iter()
+        .filter(|l| l.contains("gave no answer for 2 s"))
+        .collect();
+    assert_eq!(
+        hung.len(),
+        1,
+        "the hung helper is ended at the short bound: {hung:?}"
+    );
+    assert!(s.helper.failed().is_none());
+    // the started helper is asked again, under the same bound
+    let again = s.helper.deadline().unwrap();
+    assert!(again <= after(due, bound), "{:?}", again - due);
+    // the hold ends, and the bound is the general one again
+    s.helper.holds_output(false, due);
+    let general = s.helper.deadline().unwrap();
+    assert!(
+        general >= after(due, Duration::from_millis(ANSWER_MS)),
+        "{:?}",
+        general - due
+    );
+}
+
 // A query at 16 pixels is answered late, as when a program switches
 // with OSC 50 to a font set whose cell comes after the wait. The
 // program switches back and to the same font set again within the
@@ -4228,22 +4276,26 @@ fn font_helper_names_the_program_vtium_opens() {
         crate::config::load(&args, &mut |_: &Path| Ok(None)).config
     };
     assert_eq!(program(&config(&[])), Path::new(PROGRAM));
+    // the font helper is a program of its own, which takes no `serve`
+    if option_env!("VTIUM_FONT_HELPER").is_none() {
+        assert_eq!(PROGRAM, "/usr/bin/vtium-font-helper");
+    }
     let shell = stand_in_shell();
     let sh = config(&[&format!("--font-helper={}", shell.display())]);
     assert_eq!(program(&sh), shell);
     let opened = Launcher::configured(&sh).unwrap();
     assert_eq!(opened.command.program, shell);
-    assert_eq!(opened.command.args, ["serve"]);
+    assert_eq!(opened.command.args, Vec::<std::ffi::OsString>::new());
     // the console's locale goes with it, for the built-in font the
     // helper leaves characters to
     let localized = opened.with_locale("ja_JP.UTF-8");
-    assert_eq!(localized.command.args, ["serve", "--locale", "ja_JP.UTF-8"]);
+    assert_eq!(localized.command.args, ["--locale", "ja_JP.UTF-8"]);
     // helper-sandbox=off goes with it too, and on adds nothing
     let helper = format!("--font-helper={}", shell.display());
     let off = Launcher::configured(&config(&[&helper, "--helper-sandbox=off"])).unwrap();
-    assert_eq!(off.command.args, ["serve", "--sandbox", "off"]);
+    assert_eq!(off.command.args, ["--sandbox", "off"]);
     let on = Launcher::configured(&config(&[&helper, "--helper-sandbox=on"])).unwrap();
-    assert_eq!(on.command.args, ["serve"]);
+    assert_eq!(on.command.args, Vec::<std::ffi::OsString>::new());
     let why = Launcher::configured(&config(&["--font-helper=sh"])).unwrap_err();
     assert!(why.contains("is not absolute"), "{why}");
 }

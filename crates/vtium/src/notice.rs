@@ -789,11 +789,11 @@ pub mod blank {
 pub mod config_tool {
     use std::fmt::Display;
 
-    /// vtium refused the tool at the glyph helper's path for `why`, the
-    /// helper's own reason, which names the path.
+    /// vtium refused the tool at the path it was built with for `why`,
+    /// which names the path.
     pub fn refused(why: &str) -> String {
         format!(
-            "vtium config: {why}. vtium config runs vtium-config from the path in the font-helper setting."
+            "vtium config: {why}. vtium config runs vtium-config from the path vtium was built with."
         )
     }
 
