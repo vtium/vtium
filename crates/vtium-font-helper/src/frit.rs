@@ -2581,9 +2581,14 @@ sha256={c}
     // writes beside it and its check compares
     #[test]
     fn the_named_sets_are_the_tables_the_generator_wrote() {
-        let digest =
-            vtium_font::sha256_hex(&vtium_font::Sha256::digest(include_bytes!("cover.rs")));
-        assert_eq!(digest, include_str!("cover.rs.sha256").trim());
+        let digest = vtium_font::sha256_hex(&vtium_font::Sha256::digest(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/cover.rs"
+        ))));
+        assert_eq!(
+            digest,
+            include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cover.rs.sha256")).trim()
+        );
     }
 
     #[test]

@@ -2953,7 +2953,10 @@ mod tests {
     fn a_bitmap_request_draws_its_glyphs_hinted_fully_at_one_bit() {
         use super::{OutlineRequest, rasterise};
         use crate::frit::Hinting;
-        let font: &[u8] = include_bytes!("../tests/fixtures/DejaVuSansMono-ascii.ttf");
+        let font: &[u8] = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/DejaVuSansMono-ascii.ttf"
+        ));
         let draw = |hinting| {
             rasterise(&OutlineRequest {
                 font: font.into(),
