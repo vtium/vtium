@@ -15,7 +15,7 @@ A look is a `[look NAME]` section of vtium.conf. A head names its look with `loo
 
 A setting that a look leaves out comes from the top of vtium.conf. So you can set a color scheme once for every head, and give one look its own. For example, a head on a large monitor could take a look with a bigger font and an amber effect, while the laptop's panel keeps the default look.
 
-The fonts, the color scheme and the files a vtlook reads must be active, which [Active resources and the trust rule](resources.md) explains. [The sections of vtium.conf](../head-file.md#reading-the-sections) describes the look's section. You can edit the section by hand, or change a look on the Looks tab of `vtium config tui`, whose card beside the list shows each of these lines. See [Change the configuration](../change-the-configuration.md) for both ways.
+The fonts, the color scheme and the files a vtlook reads must be active, which [Active resources and the trust rule](resources.md) explains. [The sections of vtium.conf](../head-file.md#reading-the-sections) describes the look's section. You can edit the section by hand, or change a look on the Looks tab of `vtium config tui`, whose card beside the list shows each of these lines. See [Change vtium's configuration](../change-the-configuration.md) for both ways.
 
 ## Two ways to change the colors
 

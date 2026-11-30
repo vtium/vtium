@@ -36,7 +36,7 @@ In each case, vtium runs its built-in configuration. The built-in configuration 
 
 **What to do.** Run the command that the notice names, `vtium check-config /etc/vtium/vtium.conf`. The command prints each error with its line. Fix the file, then restart vtium or reboot, because vtium reads the file only when it starts. To go back to the file you installed before, run `vtium config history`, then `vtium config restore N --apply`.
 
-**How to avoid it.** Install vtium.conf with `vtium config install`. It refuses a file that fails `vtium check-config`, and it installs the file so that the file passes the ownership check. Save in `vtium config tui` runs the same check before it installs. To check a file that you wrote yourself, run `vtium check-config FILE` before you install it. See [Change the configuration](../change-the-configuration.md) for both ways, and [Configure vtium](../configure.md) for details.
+**How to avoid it.** Install vtium.conf with `vtium config install`. It refuses a file that fails `vtium check-config`, and it installs the file so that the file passes the ownership check. Save in `vtium config tui` runs the same check before it installs. To check a file that you wrote yourself, run `vtium check-config FILE` before you install it. See [Change vtium's configuration](../change-the-configuration.md) for both ways, and [Configure vtium](../configure.md) for details.
 
 ### vtium.conf has errors: running the parts without errors.
 

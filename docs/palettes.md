@@ -66,7 +66,7 @@ The editor shows the scheme's 16 colors in two columns, then the foreground, bac
 
 Each of these keys makes one change to the configuration, which Ctrl+Z undoes. A scheme you make is written to `/etc/vtium/palettes/NAME.palette` when you save with Ctrl+S, and its path is added to `/etc/vtium/batch.conf`. The save checks the file with vtium's own palette reader first. A new, renamed or removed scheme reaches a VT when vtium next starts there, as the section below says. An activation or a deactivation alone takes effect at the next login after you save. On a look's card, the color scheme line offers the scheme that vtium.conf sets first, then the built-in schemes, then the active palette files.
 
-The files stay the source of truth, so you can make the same change by hand. Write the palette file as root, add its path to `batch.conf`, and set the `palette` line. Then run `vtium check-config`, which reads vtium.conf with the palette files and names a scheme that is missing, not active or has an error. [Change the configuration](change-the-configuration.md) shows both ways for each change.
+The files stay the source of truth, so you can make the same change by hand. Write the palette file as root, add its path to `batch.conf`, and set the `palette` line. Then run `vtium check-config`, which reads vtium.conf with the palette files and names a scheme that is missing, not active or has an error. [Change vtium's configuration](change-the-configuration.md) shows both ways for each change.
 
 ## When vtium reads a color scheme
 

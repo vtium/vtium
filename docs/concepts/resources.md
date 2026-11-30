@@ -94,7 +94,7 @@ You can edit `batch.conf` by hand as root, and `vtium check-config` then reports
 - On the Effects tab, Space acts on a color map or a shader.
 - On the Looks tab, Space acts on a color scheme or a pointer theme. A color scheme you make there with New or Copy is activated in the same change.
 
-See [Change the configuration](../change-the-configuration.md) for both ways, and [Choosing what vtium may use](../install.md#choosing-what-vtium-may-use) for the steps.
+See [Change vtium's configuration](../change-the-configuration.md) for both ways, and [Choosing what vtium may use](../install.md#choosing-what-vtium-may-use) for the steps.
 
 A font in your home folder cannot be activated, because root does not own it. vtium-config can install it as a system font first, which copies it into `/usr/local/share/fonts` as root. [Choosing a font with vtium config](../fonts.md#choosing-a-font-with-vtium-config) gives the steps in order.
 

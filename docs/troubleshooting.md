@@ -8,7 +8,7 @@ In the commands below, `#` marks a command that you run as root, for example wit
 
 When vtium misbehaves on a VT, these steps get you out, in this order:
 
-1. Switch to another VT, or to your desktop's, with Ctrl+Alt and a function key from F1 to F12. On its own VT, vtium reads the keyboard itself. The kernel switches VTs only when vtium asks it to. So when vtium has stopped answering keys, those keys cannot take you off its VT. Then you take the next steps from another machine over ssh instead.
+1. Switch to another VT, or to your desktop's, with Ctrl+Alt and a function key from F1 to F12. On its own VT, vtium reads the keyboard itself. The kernel switches VTs only when vtium asks it to. So when vtium has stopped answering keys, those keys cannot take you off its VT. Under systemd, the unit's watchdog ends a vtium whose main loop hangs within 30 seconds, and Ctrl+Alt and a function key then work again. See [A hung vtium and the watchdog](systemd.md#a-hung-vtium-and-the-watchdog) for details. Without systemd, take the next steps from another machine over ssh instead.
 
 2. Restart that VT's vtium, from another VT, a desktop terminal, or another machine over ssh. A restart keeps the sessions on the VT running, and vtium draws their screens again. See [Keeping sessions through a restart](concepts/how-vtium-works.md#keeping-sessions-through-a-restart) for how. On VT 3:
 
