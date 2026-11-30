@@ -64,6 +64,46 @@ pub fn frit(frits: &Path, name: &str) -> Option<PathBuf> {
         .find(|path| std::fs::metadata(path).is_ok_and(|m| m.is_file()))
 }
 
+/// The name of a frit in `frits` that differs from `name` only in ASCII
+/// case, where [`frit`] finds none for `name` itself: the first, in the
+/// order [`frit`] searches the directory and its category folders, and in
+/// name order within a folder. Frit names match case-sensitively, so such
+/// a frit is the likely meaning of a name that finds no font.
+///
+/// References:
+/// - ADR-1200 D1: frit names, matched case-sensitively.
+/// - ADR-1204 D9: the directory itself first, then each category folder.
+pub fn frit_in_other_case(frits: &Path, name: &str) -> Option<String> {
+    if !frit_name(name) {
+        return None;
+    }
+    std::iter::once(frits.to_path_buf())
+        .chain(CATEGORIES.iter().map(|c| frits.join(c)))
+        .find_map(|folder| {
+            let mut stems: Vec<String> = std::fs::read_dir(&folder)
+                .ok()?
+                .filter_map(Result::ok)
+                .filter_map(|entry| {
+                    let file = entry.file_name();
+                    let stem = file.to_str()?.strip_suffix(".vtfrit")?;
+                    let regular = std::fs::metadata(entry.path()).is_ok_and(|m| m.is_file());
+                    (stem != name && stem.eq_ignore_ascii_case(name) && frit_name(stem) && regular)
+                        .then(|| stem.to_owned())
+                })
+                .collect();
+            stems.sort_unstable();
+            stems.into_iter().next()
+        })
+}
+
+/// The start's journal line for a font `name` that is no frit's name in
+/// `frits` while a frit's name differs from it only in case
+/// ([`frit_in_other_case`]): it names that frit and tells the person to
+/// correct the name.
+pub fn other_case_warning(frits: &Path, name: &str) -> Option<String> {
+    frit_in_other_case(frits, name).map(|set| crate::words::font_set_in_other_case(name, &set))
+}
+
 /// The smallest and largest size a frit's `size=` names, in points, from
 /// the key table, which vtium-config reads it within too.
 use crate::config::keys::{FRIT_SIZE_MAX, FRIT_SIZE_MIN};
