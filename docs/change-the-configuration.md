@@ -278,11 +278,13 @@ Each save keeps the file it replaces, in `~/.config/vtium/installed/`. These ste
 
 The save writes the earlier version as `/etc/vtium/vtium.conf`, and the file it replaces joins History in turn.
 
-On the command line, `vtium config history` lists the same versions, newest first, and `vtium config restore N` copies one into the draft. By hand, `sudo vtium-config apply` keeps the file each save replaced as `/etc/vtium/vtium.conf.bak`, so this puts back the previous file:
+On the command line, `vtium config history` lists the same versions, newest first. `vtium config restore N` copies one into the draft, and `vtium config restore N --apply` also installs it, with the same sudo as a save. By hand, `sudo vtium-config apply` keeps the file each save replaced as `/etc/vtium/vtium.conf.bak`, so this puts back the previous file:
 
 ```
 $ sudo cp /etc/vtium/vtium.conf.bak /etc/vtium/vtium.conf
 $ vtium check-config
 ```
+
+`vtium config restore --default` installs vtium's default configuration instead, after it asks you. [Get a usable console back](get-a-usable-console-back.md) covers a console whose font leaves it too small or unreadable.
 
 ![Restore an earlier version: History, a version loaded as one change, Save installing it, and Undo](figures/scenario-restore-version.svg)

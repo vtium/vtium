@@ -12,5 +12,5 @@ a file changed on disk offers Update, Overwrite and Revert	crates/vtium-config-t
 undo goes on past a Save	crates/vtium-config-core/src/document/mod.rs	Documents::saved
 Use this version loads an earlier file as one change	crates/vtium-config-tui/src/history/mod.rs	use_version
 vtium config install checks and installs the draft	crates/vtium-config-core/src/flowcli/mod.rs	Command::install
-vtium config restore copies an earlier file into the draft	crates/vtium-config-core/src/flowcli/mod.rs	Command::restore
+vtium config restore copies an earlier file into the draft, and with --apply installs it	crates/vtium-config-core/src/flowcli/restore.rs	Command::restore
 your own color schemes live in /etc/vtium/palettes as NAME.palette, and the shipped ones in the package's folder	crates/vtium-settings/src/palette.rs	FOLDERS
