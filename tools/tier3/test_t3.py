@@ -6967,7 +6967,7 @@ class ShowcaseTest(unittest.TestCase):
         # is not one.
         rtl = "crates/vtium-term/tests/bidi_frame.rs"
         self.assertTrue(self.drives(["3: test: x", rtl, "the_cursor_is_drawn_on_its_logical_cell"]))
-        self.assertTrue(self.drives(["test: x", "crates/vtium/src/term.rs",
+        self.assertTrue(self.drives(["test: x", "crates/vtium/src/term/tests.rs",
                                      "a_synchronized_update_that_waits_is_never_drawn_in_part"]))
         self.assertFalse(self.drives(["3: the cursor", rtl,
                                       "the_cursor_is_drawn_on_its_logical_cell"]))
