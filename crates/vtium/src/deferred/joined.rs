@@ -20,7 +20,9 @@
 
 use vtium_font::{Glyph, Variant, Width};
 
-use super::{DeferredFace, Layers, Sides, Text, data, is_ignorable, is_mark, lock};
+use super::layers::Layers;
+use super::unicode::{Sides, is_ignorable, is_mark};
+use super::{DeferredFace, Text, data, lock};
 
 /// ZERO WIDTH JOINER.
 const ZWJ: char = '\u{200d}';
