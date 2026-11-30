@@ -14,12 +14,23 @@
 
 use std::any::Any;
 use std::io;
-use std::sync::Mutex;
+use std::path::PathBuf;
+#[cfg(feature = "gpu")]
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use vtium_font::Unifont;
-use vtium_platform::display::{Dpms, Event, Memory, Rect, Tall};
+use vtium_font::{Font, Unifont};
+use vtium_platform::display::{
+    DisplayId, Dpms, Event, Memory, Rect, SwapError, Swapped, Tall, Token,
+};
+use vtium_render::{Config as RenderConfig, DrawState, Orientation};
 
+use crate::font::DisplayFace;
+use crate::pointer_file::Store as PointerFile;
+use crate::video::Video;
+
+use super::scroll::{Way, tall_for};
 use super::*;
 
 const ID: DisplayId = DisplayId(1);

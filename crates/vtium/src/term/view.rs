@@ -1,0 +1,1397 @@
+//! One display drawing a session's terminal: the view, which takes each
+//! frame with the buffer token its display lends, the job a head's render
+//! thread composes into that buffer, and the swap that presents it.
+//!
+//! References:
+//! - ADR-1401 D2: the three steps of a frame, and when a display draws.
+
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
+
+use vtium_font::{Font, Missing, SpritePolicy};
+use vtium_platform::display::{DisplayId, Rect as DisplayRect, SwapError, Swapped, Token};
+use vtium_render::{
+    Arrow, Config as RenderConfig, Depth, DrawState, Mapped, Orientation, Rect as RenderRect,
+    RenderTimer, Renderer, Stats,
+};
+use vtium_term::Age;
+
+use crate::font::DisplayFace;
+use crate::head::DrawHook;
+use crate::pointer::Pointer;
+use crate::pointer_file::Store as PointerFile;
+use crate::sync::{Draw, Wait};
+use crate::video::Video;
+
+use super::overlay::Overlay;
+#[cfg(feature = "scroll-pan")]
+use super::scroll::tall_for;
+use super::scroll::{ScrollDraw, Way};
+use super::snapshot::Snapshot;
+use super::{Term, earliest, echoed};
+
+/// What a display's frames are drawn with: its renderer, which keeps the
+/// history of each cell, so it knows what a buffer of any age lacks. The
+/// view holds it between frames, and the head's render thread while it
+/// composes one.
+pub struct Drawing {
+    pub renderer: Renderer<DisplayFace>,
+    /// The way the renderer drew its last frame: a frame drawn another way
+    /// first makes the renderer forget what it drew, since each way keeps
+    /// its own record of what each buffer holds.
+    pub(super) way: Option<Way>,
+}
+
+/// The renderer's rectangle of the display's rectangle `r`.
+fn render_rect(r: &DisplayRect) -> RenderRect {
+    RenderRect {
+        x: r.x,
+        y: r.y,
+        width: r.width,
+        height: r.height,
+    }
+}
+
+/// The display's rectangle of the renderer's rectangle `r`.
+#[cfg(feature = "scroll-pan")]
+fn display_rect(r: &RenderRect) -> DisplayRect {
+    DisplayRect {
+        x: r.x,
+        y: r.y,
+        width: r.width,
+        height: r.height,
+    }
+}
+
+/// A frame for a head's render thread to compose: a display's drawing,
+/// the token of the display's buffer it is drawn into, the screen and what
+/// the frame shows beyond it.
+pub struct Job {
+    pub key: (PathBuf, DisplayId),
+    generation: u64,
+    drawing: Box<Drawing>,
+    token: Token,
+    snapshot: Arc<Snapshot>,
+    since: Age,
+    state: DrawState,
+    /// The pointer's tip, wherever it is drawn.
+    tip: Option<(u32, u32)>,
+    hook: Option<DrawHook>,
+    overlay: Overlay,
+    orientation: Orientation,
+    /// The areas the overlay last covered, where it changed since: the
+    /// renderer draws them again in every buffer.
+    gone: Vec<DisplayRect>,
+    /// The display lost its picture: the frame is drawn whole, whatever
+    /// the buffer's age.
+    whole: bool,
+    /// When the oldest key whose echo this frame carries was sent.
+    echo: Option<Instant>,
+    /// How the frame draws a scroll.
+    scroll: ScrollDraw,
+}
+
+impl Job {
+    /// Composes the frame straight into the token's buffer, writing only:
+    /// the renderer draws the cells the buffer lacks at its age, the whole
+    /// picture at age 0, and the overlay goes over them. With `gpu`, the
+    /// head's GPU path, the frame is drawn through the display's pipeline
+    /// and what the buffer lacks is read back into it; a frame the GPU path
+    /// fails, or does not draw, is drawn on the CPU path whole.
+    pub fn compose(self, gpu: OnGpu<'_>) -> Composed {
+        #[cfg(not(feature = "gpu"))]
+        let _ = gpu;
+        if let Some(hook) = &self.hook {
+            hook();
+        }
+        let mut drawing = self.drawing;
+        let mut token = self.token;
+        for r in &self.gone {
+            drawing.renderer.redraw_area(render_rect(r));
+        }
+        let frame = self.snapshot.frame(self.since);
+        let grid = (frame.cols(), frame.rows());
+        let (size, screen) = (token.size(), token.screen());
+        let (way, unfit) = Way::of(self.scroll, &token, &drawing.renderer, self.orientation);
+        // each way keeps its own record of what a buffer holds
+        if drawing.way.is_some_and(|w| w != way) {
+            drawing.renderer.forget_history();
+        }
+        drawing.way = Some(way);
+        // the GPU path draws only into a buffer the screen's size, the
+        // `redraw` way
+        #[cfg(feature = "gpu")]
+        let gpu = gpu.filter(|_| way == Way::Redraw && !unfit);
+        // the count of rows the screen moved, as the frame's scroll record
+        // states it; a frame drawn whole puts the pan's window at rest
+        #[cfg(feature = "scroll-pan")]
+        let (scrolled, rest) = {
+            let scrolled = frame.scrolled();
+            let rest = self.whole || scrolled.is_none();
+            (
+                scrolled.and_then(|n| i64::try_from(n).ok()).unwrap_or(0),
+                rest,
+            )
+        };
+        let mut failed_gpu = None;
+        let mut refused_gpu = None;
+        let drawn = token
+            .draw(|canvas| {
+                let stride = usize::try_from(canvas.stride).ok()?;
+                // the pan draws over the whole buffer, and every other way
+                // into the window at the buffer's start
+                let mapped = if way == Way::Redraw { screen } else { size };
+                let mut target = Mapped::new(canvas.pixels, mapped.0, mapped.1, stride)?;
+                let age = if self.whole || unfit { 0 } else { canvas.age };
+                #[cfg(feature = "gpu")]
+                let on_gpu = gpu.and_then(|g| {
+                    g.draw(
+                        &self.key,
+                        &mut drawing.renderer,
+                        &frame,
+                        (&mut target, size),
+                        self.orientation,
+                        age,
+                        &self.state,
+                    )
+                });
+                #[cfg(not(feature = "gpu"))]
+                let on_gpu: Option<OnGpuFrame> = None;
+                #[cfg_attr(not(feature = "scroll-pan"), expect(unused_mut, reason = "no pan"))]
+                let mut window: Option<u32> = None;
+                let (rects, stats) = match (way, on_gpu) {
+                    #[cfg(feature = "scroll-pan")]
+                    (Way::Pan, _) => {
+                        let (drawn, src) = drawing.renderer.draw_pan(
+                            &frame,
+                            &mut target,
+                            age,
+                            &self.state,
+                            scrolled,
+                            rest,
+                        );
+                        window = Some(src);
+                        (drawn.damage.to_vec(), drawn.stats)
+                    }
+                    #[cfg(feature = "scroll-pan")]
+                    (Way::Copy, _) => {
+                        let drawn = drawing.renderer.draw_copy(
+                            &frame,
+                            &mut target,
+                            age,
+                            &self.state,
+                            scrolled,
+                            rest,
+                        );
+                        (drawn.damage.to_vec(), drawn.stats)
+                    }
+                    (Way::Redraw, Some(OnGpuFrame::Drawn(damage, stats))) => (damage, stats),
+                    (Way::Redraw, other) => {
+                        match other {
+                            // after a failed GPU frame the buffer may hold
+                            // part of it, and the renderer may have recorded
+                            // it as drawn: the renderer forgets its history,
+                            // so the CPU path draws the frame whole at any age
+                            Some(OnGpuFrame::Failed(why)) => {
+                                failed_gpu = Some(why);
+                                drawing.renderer.forget_history();
+                            }
+                            Some(OnGpuFrame::Refused(why)) => refused_gpu = Some(why),
+                            Some(OnGpuFrame::Drawn(..)) | None => {}
+                        }
+                        let drawn = drawing.renderer.draw(&frame, &mut target, age, &self.state);
+                        (drawn.damage.to_vec(), drawn.stats)
+                    }
+                };
+                let mut damage: Vec<DisplayRect> = rects
+                    .iter()
+                    .map(|r| DisplayRect {
+                        x: r.x,
+                        y: r.y,
+                        width: r.width,
+                        height: r.height,
+                    })
+                    .collect();
+                let (most_cols, most_rows) = drawing.renderer.grid_size();
+                let grid = (grid.0.min(most_cols), grid.1.min(most_rows));
+                let overlaid = match window {
+                    // over the pan, the overlay lands where the window shows
+                    // each place of the screen, on both copies of a line;
+                    // its damage in the buffer comes at the swap
+                    #[cfg(feature = "scroll-pan")]
+                    Some(_) => {
+                        let mut over = drawing.renderer.pan_overlay(&mut target);
+                        let overlaid = self.overlay.draw_over(
+                            &mut drawing.renderer,
+                            grid,
+                            self.orientation,
+                            screen,
+                            &mut over,
+                        );
+                        // the overlay's pixels lie on lines that a scroll
+                        // moves, so the cells under it are drawn again at
+                        // the next frame, wherever their lines went
+                        for r in &overlaid {
+                            drawing.renderer.redraw_area(render_rect(r));
+                        }
+                        overlaid
+                    }
+                    _ => {
+                        let overlaid = self.overlay.draw_over(
+                            &mut drawing.renderer,
+                            grid,
+                            self.orientation,
+                            screen,
+                            &mut target,
+                        );
+                        damage.extend_from_slice(&overlaid);
+                        overlaid
+                    }
+                };
+                Some((damage, overlaid, stats, window))
+            })
+            .flatten();
+        let (damage, overlaid, stats, window) = drawn.unwrap_or_default();
+        #[cfg(feature = "scroll-pan")]
+        let panned = match window {
+            // the window the frame's rows are drawn for; a buffer the ring
+            // fits always holds it, so a refusal never happens, and would
+            // only make the next frame draw whole
+            Some(src) => {
+                if !token.set_window(src) {
+                    drawing.renderer.forget_history();
+                }
+                true
+            }
+            // a tall buffer drawn the `redraw` way shows its first screen
+            None if unfit => {
+                token.set_window(0);
+                false
+            }
+            None => false,
+        };
+        #[cfg(not(feature = "scroll-pan"))]
+        let panned = window.is_some();
+        let at = self.tip.and_then(|t| drawing.renderer.pointer_at(t));
+        Composed {
+            key: self.key,
+            generation: self.generation,
+            drawing,
+            token,
+            damage,
+            overlaid,
+            panned,
+            stats,
+            at,
+            tip: self.tip,
+            failed_gpu,
+            refused_gpu,
+            back_on_gpu: false,
+            left_gpu: None,
+            echo: self.echo,
+        }
+    }
+}
+
+/// What the head's GPU path did with a display's frame (ADR-1303 D9).
+pub enum OnGpuFrame {
+    /// It drew the frame into the display's buffer: the damage and the
+    /// figures.
+    Drawn(Vec<RenderRect>, Stats),
+    /// The frame failed, for this reason, and the CPU path draws it.
+    Failed(String),
+    /// The display's set-up failed at its size, for this reason, and the
+    /// CPU path draws the whole head while the display keeps that size.
+    Refused(String),
+}
+
+/// The head's GPU path, which a frame is drawn through when there is one.
+#[cfg(feature = "gpu")]
+pub type OnGpu<'a> = Option<&'a mut crate::gpu::head::HeadGpu>;
+
+/// A build without `gpu` has no GPU path: always `None`.
+#[cfg(not(feature = "gpu"))]
+pub type OnGpu<'a> = Option<&'a mut std::convert::Infallible>;
+
+/// A frame composed, back from the render thread with its token.
+pub struct Composed {
+    pub key: (PathBuf, DisplayId),
+    generation: u64,
+    drawing: Box<Drawing>,
+    token: Token,
+    damage: Vec<DisplayRect>,
+    /// The areas the overlay drew over.
+    overlaid: Vec<DisplayRect>,
+    /// The frame was drawn over the pan, so the overlay's damage in the
+    /// buffer comes from the renderer at the swap.
+    panned: bool,
+    pub stats: Stats,
+    /// Why the GPU path failed this frame, which the CPU path drew
+    /// instead (ADR-1303 D9).
+    pub failed_gpu: Option<String>,
+    /// Why the GPU path could not set up the display at this frame's size:
+    /// the CPU path draws the whole head until the display's size changes
+    /// or it leaves the head (ADR-1303 D9).
+    pub refused_gpu: Option<String>,
+    /// The head draws on the GPU path again from this frame, since no
+    /// display of it is at a size the GPU path could not set up (ADR-1303
+    /// D9).
+    pub back_on_gpu: bool,
+    /// Why the head's GPU path ended with this frame: the head draws on
+    /// the CPU path from now on (ADR-1303 D9).
+    pub left_gpu: Option<String>,
+    /// Where the display's cursor plane shows the pointer's tip.
+    at: Option<(i32, i32)>,
+    tip: Option<(u32, u32)>,
+    /// When the oldest key whose echo this frame carries was sent.
+    echo: Option<Instant>,
+}
+
+/// What [`View::prepare`] made of a draw.
+pub enum Prepared {
+    /// A hold, a display that lends no token now or a frame in flight
+    /// keeps it for later.
+    Later,
+    /// The display's buffer does not fit the view, which is made again.
+    Nothing,
+    Job(Box<Job>),
+}
+
+/// What [`View::present`] did with a frame composed, or
+/// [`View::send_kept`] with a frame the display kept.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Presented {
+    /// A frame or a cursor change was queued.
+    pub queued: bool,
+    /// The time the frames queued took to compose: the frame, with the
+    /// frame kept from a busy swap that it was drawn over.
+    pub compose: std::time::Duration,
+}
+
+/// What a frame cost to compose, as the render timer counts it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Cost {
+    cpu: std::time::Duration,
+    damage_px: u64,
+    misses: u32,
+    /// When the oldest key whose echo the frame carries was sent.
+    echo: Option<Instant>,
+}
+
+impl Cost {
+    /// This cost with `kept`'s, the cost of a frame the display kept from
+    /// a busy swap, which the frame now swapped was drawn over and carries.
+    fn with(self, kept: Option<Cost>) -> Cost {
+        let Some(kept) = kept else {
+            return self;
+        };
+        Cost {
+            cpu: self.cpu.saturating_add(kept.cpu),
+            damage_px: self.damage_px.saturating_add(kept.damage_px),
+            misses: self.misses.saturating_add(kept.misses),
+            echo: earliest(self.echo, kept.echo),
+        }
+    }
+}
+
+/// The interval between a display's refreshes at `refresh_mhz`, `None`
+/// where the display reports no rate.
+fn refresh(refresh_mhz: Option<u32>) -> Option<std::time::Duration> {
+    refresh_mhz
+        .filter(|&m| m > 0)
+        .and_then(|m| 1_000_000_000_000_u64.checked_div(u64::from(m)))
+        .map(std::time::Duration::from_nanos)
+}
+
+/// The number the next drawing any view makes takes. Numbering every
+/// drawing apart, across views, keeps a frame composing for a view that
+/// is gone from being shown by the view made after it for the same
+/// display, as when a monitor swapped on its connector is removed and
+/// added in one turn.
+static NEXT_DRAWING: AtomicU64 = AtomicU64::new(1);
+
+/// One display drawing the terminal.
+pub struct View {
+    pub id: DisplayId,
+    /// Here between frames; `None` while the render thread composes one.
+    pub(super) drawing: Option<Box<Drawing>>,
+    /// The number of the drawing the view draws with, which no other
+    /// drawing has: a frame composed with another is dropped.
+    generation: u64,
+    /// The terminal's checkpoint after this view's last frame was taken.
+    since: Age,
+    pub wait: Wait,
+    /// The term's [`Term::keys`] when the display's last flip completed,
+    /// or `None` after a switch to another console's term until the next
+    /// flip completes. While the term has counted a key since, a key's
+    /// window is open on this display ([`View::flipped`], ADR-1401 D2).
+    flipped_keys: Option<u64>,
+    /// The term's answered keys ([`Term::answered`]) when this view's last
+    /// frame was taken, or `None` before the view's first frame and after a
+    /// switch to another console's term, until the next frame is taken. A frame taken while the term has
+    /// answered more keys carries the echo of the first of them.
+    answered: Option<u64>,
+    /// When the oldest key was sent whose echo a frame carried that the
+    /// display has not presented yet, as a frame the render thread could
+    /// not take or one the display dropped and draws again.
+    echo_owed: Option<Instant>,
+    /// A draw waits for the display to take a frame, as after its flip in
+    /// flight, or for the frame composing.
+    pub pending: bool,
+    /// The cost of the frame the display refused as busy while a flip was
+    /// in flight. The display keeps that frame, and the view sends it once
+    /// the flip ends ([`View::send_kept`]), unless a newer frame is drawn
+    /// over it first and carries it.
+    pub(super) kept: Option<Cost>,
+    /// A draw waits for the hold's end.
+    pub owed: bool,
+    /// A synchronized update ended, and this display has not yet taken the
+    /// finished frame to draw ([`Term::unshown`]).
+    pub unshown: bool,
+    /// The display lost its picture and draws whole, through a hold.
+    pub lost: bool,
+    /// How the view draws a scroll, which its head sets.
+    pub scroll: ScrollDraw,
+    /// The buffers the view last asked its display for: `None` before the
+    /// first ask, and then a buffer taller than the screen or, as `None`
+    /// within, one the screen's size.
+    #[cfg(feature = "scroll-pan")]
+    asked: Option<Option<vtium_platform::display::Tall>>,
+    /// The way of drawing a scroll the log last said this view takes, and
+    /// the way `scroll-draw` asked for then.
+    #[cfg(feature = "scroll-pan")]
+    told: Option<(ScrollDraw, ScrollDraw)>,
+    /// How many rows of history above the screen this view asks its
+    /// frames to hold, which the term reads through a weak reference
+    /// ([`Term::rows_above`]).
+    #[cfg(feature = "scroll-pan")]
+    rows_above: Rc<std::cell::Cell<usize>>,
+    /// The columns and rows the log last said fit on the display, and the
+    /// pixels left over, so a layout that does not change logs nothing
+    /// more ([`View::fit_changed`]).
+    fit_told: std::cell::Cell<Option<vtium_settings::fit::Fit>>,
+    /// The log said once that the GPU path failed one of the display's
+    /// frames.
+    pub gpu_failure_logged: bool,
+    pub timer: Option<RenderTimer>,
+    /// The render timer's line for the display, which the console draws
+    /// in the on-screen display's box under `render-timer=osd` or `both`:
+    /// the figures of the last second the timer reported.
+    pub timer_line: Option<String>,
+    pub size: (u32, u32),
+    pub refresh: Option<std::time::Duration>,
+    /// The height the display's font was asked for.
+    pub height: u32,
+    pub orientation: vtium_render::Orientation,
+    /// Who draws the pointer: the display's cursor plane or the renderer.
+    pub pointer: Pointer,
+    /// The console's pointer file store: the pictures the pointer draws in
+    /// place of vtium's own, and where it asks for its cell height.
+    pointer_file: PointerFile,
+    /// The drawing's font cell, the rows line spacing adds to it, arrow,
+    /// depth and font policy, read while the render thread holds it.
+    cell: vtium_font::Cell,
+    band: vtium_font::spacing::Band,
+    arrow: Arrow,
+    depth: Depth,
+    policy: (SpritePolicy, Missing),
+    /// The glyphs to forget, and those that arrived, while the drawing
+    /// was away.
+    forgotten: Vec<char>,
+    arrived: Vec<char>,
+    /// The areas the overlay covered in the last frame composed.
+    overlaid: Vec<DisplayRect>,
+    /// When the frame composing was taken.
+    sent: Option<Instant>,
+    /// What vtium draws over the next frame.
+    pub overlay: Overlay,
+    /// The overlay the last frame took, `None` when unknown.
+    overlay_sent: Option<Overlay>,
+    /// The color table of the head's vtlook that this display draws with,
+    /// `None` for the built-in vtlook ([`View::set_colors`]).
+    #[cfg(feature = "filters")]
+    colors: Option<Arc<vtium_render::filter::Table>>,
+    /// The drawing's renderer holds `colors` already.
+    #[cfg(feature = "filters")]
+    pub(super) colors_held: bool,
+    /// The line that says which requirement of the head's vtlook this
+    /// display does not meet, `None` while it meets them all.
+    #[cfg(feature = "filters")]
+    unmet: Option<String>,
+}
+
+impl View {
+    pub fn new(
+        id: DisplayId,
+        font: Font<DisplayFace>,
+        size: (u32, u32),
+        refresh_mhz: Option<u32>,
+        config: RenderConfig,
+        measure: bool,
+        pointer_file: PointerFile,
+    ) -> View {
+        let renderer = Renderer::new(font, size.0, size.1, config);
+        let mut view = View {
+            id,
+            height: 0,
+            orientation: config.orientation,
+            cell: renderer.font().cell(),
+            band: renderer.font().face().band(),
+            arrow: renderer.arrow().clone(),
+            depth: renderer.depth(),
+            policy: (renderer.font().policy(), renderer.font().missing()),
+            drawing: None,
+            generation: 0,
+            since: Age::NEVER,
+            wait: Wait::default(),
+            flipped_keys: Some(0),
+            // A display that joins while vtium runs starts from the keys
+            // the term has already answered, so its first frame times no
+            // key sent before it joined.
+            answered: None,
+            echo_owed: None,
+            pending: false,
+            kept: None,
+            owed: false,
+            unshown: false,
+            lost: true,
+            scroll: ScrollDraw::default(),
+            #[cfg(feature = "scroll-pan")]
+            asked: None,
+            #[cfg(feature = "scroll-pan")]
+            told: None,
+            #[cfg(feature = "scroll-pan")]
+            rows_above: Rc::default(),
+            fit_told: std::cell::Cell::new(None),
+            gpu_failure_logged: false,
+            timer: measure.then(RenderTimer::new),
+            timer_line: None,
+            size,
+            refresh: refresh(refresh_mhz),
+            pointer: Pointer::default(),
+            pointer_file,
+            forgotten: Vec::new(),
+            arrived: Vec::new(),
+            overlaid: Vec::new(),
+            sent: None,
+            overlay: Overlay::default(),
+            overlay_sent: None,
+            #[cfg(feature = "filters")]
+            colors: None,
+            #[cfg(feature = "filters")]
+            colors_held: true,
+            #[cfg(feature = "filters")]
+            unmet: None,
+        };
+        view.install(renderer);
+        view
+    }
+
+    /// The columns and rows of the drawing's cell that fit on the display,
+    /// and the pixels left over on each axis, when they differ from what
+    /// the log last said for this view; `None` when they do not. The view
+    /// then remembers them, so each layout is told once.
+    ///
+    /// References:
+    /// - ADR-1310 D12, "vtium logs it": once whenever the display's layout changes.
+    pub fn fit_changed(&self) -> Option<vtium_settings::fit::Fit> {
+        let cell = (self.cell.width, self.cell.height);
+        let fit = vtium_settings::fit::Fit::of(
+            self.size,
+            cell,
+            matches!(
+                self.orientation,
+                vtium_render::Orientation::Left | vtium_render::Orientation::Right
+            ),
+        );
+        (self.fit_told.replace(Some(fit)) != Some(fit)).then_some(fit)
+    }
+
+    /// The drawing's renderer, the one frames are drawn with from now on.
+    fn install(&mut self, renderer: Renderer<DisplayFace>) {
+        self.cell = renderer.font().cell();
+        self.band = renderer.font().face().band();
+        self.arrow = renderer.arrow().clone();
+        self.depth = renderer.depth();
+        self.policy = (renderer.font().policy(), renderer.font().missing());
+        self.drawing = Some(Box::new(Drawing {
+            renderer,
+            way: None,
+        }));
+        self.generation = NEXT_DRAWING.fetch_add(1, Ordering::Relaxed);
+        self.forgotten.clear();
+        self.arrived.clear();
+        self.overlaid.clear();
+        self.overlay_sent = None;
+        #[cfg(feature = "filters")]
+        {
+            self.colors_held = self.colors.is_none();
+        }
+        self.drop_kept();
+    }
+
+    /// Draws with `font`, asked for at `height`, turned as `config` says,
+    /// from here on: a new renderer, which draws the next frame whole. A
+    /// frame composing with the renderer before is dropped.
+    pub fn rebuild(&mut self, font: Font<DisplayFace>, height: u32, config: RenderConfig) {
+        let config = RenderConfig {
+            depth: self.depth,
+            ..config
+        };
+        self.install(Renderer::new(font, self.size.0, self.size.1, config));
+        self.height = height;
+        self.orientation = config.orientation;
+        self.since = Age::NEVER;
+        self.lost = true;
+        self.pointer.reset();
+    }
+
+    /// The display's new size, which a modeset set in place on the same
+    /// connector: the view takes `size` and draws from here on with a new
+    /// renderer at that size, with `font` at the height it had, so the
+    /// next frame is drawn whole. The view's size is always its
+    /// renderer's: it changes only with the renderer.
+    pub fn resize(&mut self, font: Font<DisplayFace>, size: (u32, u32), config: RenderConfig) {
+        self.size = size;
+        self.rebuild(font, self.height, config);
+    }
+
+    /// The display's refresh rate, `refresh_mhz`, read again at a set-up
+    /// that may have given it a new mode: the view's frames are paced at
+    /// its interval.
+    pub fn set_refresh(&mut self, refresh_mhz: Option<u32>) {
+        self.refresh = refresh(refresh_mhz);
+    }
+
+    /// Draws another screen from the next frame, as a console switch
+    /// shows: the checkpoint the view kept is the other screen's history,
+    /// so the next frame draws every cell, in every buffer.
+    pub fn show_another(&mut self) {
+        self.since = Age::NEVER;
+        self.lost = true;
+        self.drop_kept();
+        // The other screen's term counts its own keys.
+        self.flipped_keys = None;
+        self.answered = None;
+        self.echo_owed = None;
+    }
+
+    /// The display's flip completed, as its flip event says, while it shows
+    /// `term`. A key opens a window on each display, and the window closes
+    /// at the first flip of that display that completes after the key was
+    /// sent: this one. A key sent while the window is open closes with it
+    /// (ADR-1401 D2).
+    pub fn flipped(&mut self, term: &Term) {
+        self.flipped_keys = Some(term.keys());
+    }
+
+    /// Whether a key's window is open on the display: a key went to the
+    /// program since the display's last flip completed. Inside the window,
+    /// every change of the screen draws at once.
+    pub(crate) fn after_key(&self, term: &Term) -> bool {
+        self.flipped_keys != Some(term.keys())
+    }
+
+    /// Whether the view's renderer draws pictures, which a head needs of
+    /// every display before it offers sixel and kitty graphics (ADR-1100
+    /// D10): the CPU compositor draws them in a build with images.
+    pub fn draws_placements(&self) -> bool {
+        vtium_render::DRAWS_PLACEMENTS
+    }
+
+    /// The font's cell.
+    pub fn cell(&self) -> vtium_font::Cell {
+        self.cell
+    }
+
+    /// The rows line spacing adds to the font's cell above and below its
+    /// text band (ADR-1302 D13).
+    pub fn band(&self) -> vtium_font::spacing::Band {
+        self.band
+    }
+
+    /// The font's cell with the rows line spacing adds to it: what a
+    /// frit's glyphs for this view are asked for and held by.
+    pub fn spaced(&self) -> vtium_font::spacing::SpacedCell {
+        vtium_font::spacing::SpacedCell {
+            cell: self.cell,
+            band: self.band,
+        }
+    }
+
+    /// The pointer's arrow, as the renderer draws it.
+    pub fn arrow(&self) -> &Arrow {
+        &self.arrow
+    }
+
+    pub fn depth(&self) -> Depth {
+        self.depth
+    }
+
+    /// The font's sprite policy and missing glyph.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn font_policy(&self) -> (SpritePolicy, Missing) {
+        self.policy
+    }
+
+    /// Draws with `colors`, the color table of the head's vtlook as this
+    /// display takes it, or with none for the built-in vtlook. The
+    /// renderer takes it at the next draw, while a frame is composing
+    /// too, and each renderer a zoom, turn or font change makes takes it
+    /// as well. The table the view draws with already changes nothing, so
+    /// a check that gives the same answer again draws no frame whole.
+    ///
+    /// References:
+    /// - ADR-1304 D2: every display of the head draws through the head's table.
+    #[cfg(feature = "filters")]
+    pub fn set_colors(&mut self, colors: Option<Arc<vtium_render::filter::Table>>) {
+        let same = match (&self.colors, &colors) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        };
+        if !same {
+            self.colors = colors;
+            self.colors_held = false;
+        }
+    }
+
+    /// Records `unmet`, the line that says which requirement of the head's
+    /// vtlook the display does not meet, or `None` when it meets them all.
+    /// Returns the line before when `unmet` differs from it, so that vtium
+    /// logs each new answer once, and not again at each check that gives
+    /// the same answer.
+    #[cfg(feature = "filters")]
+    pub fn set_unmet(&mut self, unmet: Option<String>) -> Option<Option<String>> {
+        (self.unmet != unmet).then(|| std::mem::replace(&mut self.unmet, unmet))
+    }
+
+    /// The color table this display draws with, for the tests.
+    #[cfg(all(test, feature = "filters"))]
+    pub(crate) fn colors(&self) -> Option<&Arc<vtium_render::filter::Table>> {
+        self.colors.as_ref()
+    }
+
+    /// Hands the drawing's renderer the display's color table when it
+    /// does not hold it yet. A renderer that cannot take it for want of
+    /// memory keeps the table it had, and vtium logs why, naming the
+    /// display by its connector on `video`.
+    #[cfg(feature = "filters")]
+    fn hand_colors(&mut self, video: &dyn Video) {
+        if self.colors_held {
+            return;
+        }
+        let Some(drawing) = self.drawing.as_mut() else {
+            return;
+        };
+        self.colors_held = true;
+        if let Err(e) = drawing.renderer.set_color_table(self.colors.as_deref()) {
+            log::warn!(
+                target: "look",
+                "display {} keeps its previous colors: vtium has no memory for the vtlook's color table: {e}",
+                video.name(self.id)
+            );
+        }
+    }
+
+    /// Whether a frame of this view is composing.
+    pub fn away(&self) -> bool {
+        self.drawing.is_none()
+    }
+
+    /// Forgets the glyphs cached for `chars`, now or when the drawing
+    /// comes back.
+    pub fn forget_glyphs(&mut self, chars: &[char]) {
+        match &mut self.drawing {
+            Some(d) => d.renderer.forget_glyphs(chars),
+            None => self.forgotten.extend_from_slice(chars),
+        }
+    }
+
+    /// Whether the next frame draws again cells that showed the font's
+    /// missing glyph after an arrival ([`Renderer::redraws_missing`]).
+    /// While a frame is composing, whether an arrival waits to reach the
+    /// drawing, which may have such cells.
+    pub fn redraws_missing(&self) -> bool {
+        match &self.drawing {
+            Some(d) => d.renderer.redraws_missing(),
+            None => !self.forgotten.is_empty() || !self.arrived.is_empty(),
+        }
+    }
+
+    /// The glyphs of `chars` arrived: the cells showing them draw again,
+    /// now or when the drawing comes back.
+    pub fn glyphs_changed(&mut self, chars: &[char]) {
+        match &mut self.drawing {
+            Some(d) => d.renderer.glyphs_changed(chars),
+            None => self.arrived.extend_from_slice(chars),
+        }
+    }
+
+    /// Lets go of the finished frame this view owes when its display
+    /// cannot take a frame by itself. A display takes the frame on its own
+    /// when it is ready for a frame, when its flip ends, or when the frame
+    /// it is composing comes back. A display that is none of these waits
+    /// for something outside the terminal: its card was handed to another
+    /// program, the device sleeps and cannot wake while another program
+    /// holds DRM master, the display is blanked, or its connector went
+    /// offline. Such a display would hold the head's terminal stopped for
+    /// as long as that lasts, so it owes no frame, and the display draws
+    /// the screen as it is when it comes back. `video` is `None` when the
+    /// display's device is gone.
+    ///
+    /// References:
+    /// - ADR-1401 D2, the note of 2026-11-17: the parser stops at a
+    ///   frame's end only until the displays that can draw take the frame.
+    pub fn settle(&mut self, video: Option<&dyn Video>) {
+        if !self.unshown {
+            return;
+        }
+        let takes = video
+            .is_some_and(|v| v.ready_for_frame(self.id) || v.is_flipping(self.id) || self.away());
+        if !takes {
+            self.unshown = false;
+        }
+    }
+
+    /// Whether the loop's pass at `now` draws this view of `term` on
+    /// `video`. `now_all`: vtium asks every display of the head to draw at
+    /// once for something other than the program's output, such as a key,
+    /// the pointer, a paste, a blink timer, glyphs that arrived for a font,
+    /// an animated picture's next frame, a notice or the on-screen display;
+    /// `frame_end`: a synchronized update ended, or its timeout ended the
+    /// hold; `holding`: a hold keeps the last frame.
+    ///
+    /// vtium draws output that no key caused at most once a refresh, and
+    /// anything a key caused as soon as it can (ADR-1401 D2). A draw that
+    /// cannot wait goes ahead at once: the display lost its picture,
+    /// `now_all` asked, the output came inside a key's window, or the
+    /// display takes a frame that such a draw waited for. With three
+    /// buffers it composes into the third while a flip is in flight. A key
+    /// opens a window on each display, which closes at the first flip of
+    /// the display that completes after the key was sent ([`View::flipped`]).
+    /// Inside the window, every change of the screen draws at once: a short
+    /// write, the end of a synchronized update and the draw a hold owed.
+    /// Outside it they go ahead as a draw the coalescing paces during a
+    /// flood does at its deadline: at once, unless the display's flip is
+    /// in flight and the display keeps two or three buffers, and then the
+    /// draw waits for the flip to end and composes nothing. A frame
+    /// composed during the flip could not reach the screen before the flip
+    /// ends, and the next change could draw over it before it got there. A
+    /// paced draw that waited for the display to take a frame, as for a
+    /// frame composing, waits for the flip in flight too. With two buffers
+    /// the display lends no buffer while it flips, so a paced draw waited
+    /// for the flip already; with one buffer, or on a framebuffer, no draw
+    /// waits for a flip. Inside a hold, no draw asked at once makes a
+    /// waiting draw go ahead at once, since the hold's end decides how its
+    /// owed draw goes. A synchronized update that waits stays whole: a hold
+    /// in force when the flip ends keeps the frame for its own end.
+    pub fn draws(
+        &mut self,
+        term: &Term,
+        video: &dyn Video,
+        now_all: bool,
+        frame_end: bool,
+        holding: bool,
+        now: Instant,
+    ) -> bool {
+        let due = self.wait.due().is_some_and(|d| d <= now);
+        if due {
+            self.wait.end();
+        }
+        self.unshown |= frame_end;
+        // A pending view waits for its display to take a frame, so a
+        // display that lends no token never turns the loop.
+        let taken = self.pending && video.ready_for_frame(self.id);
+        let after_key = self.after_key(term);
+        // A synchronized update ended, or a hold that owed a draw is over.
+        let ended = frame_end || (self.owed && !holding);
+        // A hold's draw is owed and decided at the hold's end, so a draw
+        // asked inside the hold leaves a waiting draw paced.
+        let held = holding && !self.lost;
+        if now_all || self.lost || (ended && after_key) || (taken && !self.wait.paced()) {
+            if !held {
+                self.wait.ask(false);
+            }
+            return true;
+        }
+        let mut paced = due || taken || ended || self.wait.for_flip();
+        if term.changed {
+            match term.coalesce.decide(
+                holding,
+                &mut self.wait,
+                term.unparsed,
+                after_key,
+                now,
+                self.refresh,
+            ) {
+                Draw::Now => {
+                    if !held {
+                        self.wait.ask(false);
+                    }
+                    return true;
+                }
+                Draw::Paced => paced = true,
+                Draw::Later(_) => {}
+            }
+        }
+        if !paced {
+            return false;
+        }
+        if video.is_flipping(self.id) && video.paced_draw_waits_for_flip(self.id) {
+            self.wait.wait_for_flip();
+            return false;
+        }
+        self.wait.ask(true);
+        true
+    }
+
+    /// The prepare step: takes a frame of `term` for the render thread,
+    /// with the token of the display's buffer it is drawn into, unless a
+    /// hold keeps the last frame, the display takes no frame now or a frame
+    /// is composing. The pointer goes on the display's cursor plane where
+    /// it has one. The head's frames share `snapshot`, taken at the first
+    /// that needs it.
+    #[expect(clippy::too_many_arguments, reason = "a frame's parts")]
+    pub fn prepare(
+        &mut self,
+        key: &(PathBuf, DisplayId),
+        term: &mut Term,
+        snapshot: &mut Option<(Arc<Snapshot>, Age)>,
+        video: &mut dyn Video,
+        state: &DrawState,
+        hook: Option<&DrawHook>,
+        clock: &dyn Fn() -> Instant,
+    ) -> Prepared {
+        if term.sync.holding(&term.terminal) && !self.lost {
+            self.owed = true;
+            return Prepared::Later;
+        }
+        if self.away() {
+            self.pending = true;
+            return Prepared::Later;
+        }
+        #[cfg(feature = "scroll-pan")]
+        self.ask_buffers(video);
+        // The display lends a token only while it is ready for a frame.
+        let Some(token) = video.lend(self.id) else {
+            self.pending = true;
+            return Prepared::Later;
+        };
+        #[cfg(feature = "scroll-pan")]
+        self.tell_way(&token, video);
+        // A buffer can be taller than the screen; the window shown is the
+        // screen's size.
+        if token.screen() != self.size {
+            // The view is made again at the display's new size.
+            video.give_back(token);
+            self.lost = true;
+            self.pending = true;
+            return Prepared::Nothing;
+        }
+        let tip = state.pointer;
+        #[cfg(feature = "filters")]
+        self.hand_colors(video);
+        if let Some(drawing) = self.drawing.as_mut() {
+            let shape = term.terminal.pointer_shape();
+            self.pointer.follow(
+                &mut drawing.renderer,
+                &mut self.arrow,
+                shape,
+                &self.pointer_file,
+            );
+        }
+        let state = DrawState {
+            pointer: self.pointer.before_draw(video, self.id, &self.arrow, tip),
+            ..*state
+        };
+        let Some(drawing) = self.drawing.take() else {
+            video.give_back(token);
+            return Prepared::Nothing;
+        };
+        // The frames hold the rows of history above the screen that this
+        // view's spare lines show, or the overscan's, and as many as any
+        // other view of the term asks for, since one snapshot serves them
+        // all. The screen learns the reach before the snapshot is taken,
+        // so a change of width rewraps the rows the capture holds.
+        #[cfg(feature = "scroll-pan")]
+        let asked = {
+            let screen = term.terminal.screen();
+            let asked = drawing
+                .renderer
+                .rows_above_asked((screen.cols(), screen.rows()));
+            self.rows_above.set(asked);
+            term.ask_rows_above(&self.rows_above);
+            asked
+        };
+        let (snapshot, upto) = snapshot.get_or_insert_with(|| {
+            #[cfg(feature = "scroll-pan")]
+            #[cfg_attr(not(feature = "images"), expect(unused_mut, reason = "no pictures"))]
+            let mut taken = {
+                let above = term.rows_above();
+                let reach = vtium_term::Reach {
+                    above,
+                    ..vtium_term::Reach::default()
+                };
+                term.terminal.screen_mut().set_reach(reach);
+                Snapshot::take_reaching(&term.terminal, above)
+            };
+            #[cfg(not(feature = "scroll-pan"))]
+            #[cfg_attr(not(feature = "images"), expect(unused_mut, reason = "no pictures"))]
+            let mut taken = Snapshot::take(&term.terminal);
+            // Each animated picture shows the frame the clock chose.
+            #[cfg(feature = "images")]
+            term.animation
+                .show(&mut taken.placements, term.terminal.screen().images());
+            #[cfg(all(feature = "images", feature = "scroll-pan"))]
+            term.animation
+                .show(&mut taken.above.placements, term.terminal.screen().images());
+            (Arc::new(taken), term.terminal.screen_mut().checkpoint())
+        });
+        // A view that asks for more rows above than another view of the
+        // pass took the snapshot with draws this frame with the rows the
+        // snapshot holds, and draws again in the next pass, whose snapshot
+        // holds the rows it asks for.
+        #[cfg(feature = "scroll-pan")]
+        let short = asked > snapshot.above.asked;
+        let since = std::mem::replace(&mut self.since, *upto);
+        let whole = self.lost;
+        if whole {
+            self.drop_kept();
+        }
+        self.pending = false;
+        #[cfg(feature = "scroll-pan")]
+        if short {
+            self.pending = true;
+        }
+        self.wait.taken();
+        self.owed = false;
+        self.unshown = false;
+        self.lost = false;
+        let echo = self.take_echo(term);
+        self.sent = Some(clock());
+        // An overlay that changed leaves its old areas to the renderer.
+        let gone = if self.overlay_sent.as_ref() == Some(&self.overlay) {
+            Vec::new()
+        } else {
+            std::mem::take(&mut self.overlaid)
+        };
+        self.overlay_sent = Some(self.overlay.clone());
+        Prepared::Job(Box::new(Job {
+            key: key.clone(),
+            generation: self.generation,
+            drawing,
+            token,
+            snapshot: Arc::clone(snapshot),
+            since,
+            state,
+            tip,
+            hook: hook.cloned(),
+            overlay: self.overlay.clone(),
+            orientation: self.orientation,
+            gone,
+            whole,
+            echo,
+            scroll: self.scroll,
+        }))
+    }
+
+    /// Logs, once for each change, how the display shows a scroll under
+    /// `auto`, `pan` or `copy`, as the buffer `token` lends says: by moving
+    /// its window over a buffer taller than the screen, or by copying. A
+    /// display that copies under `pan`, because its driver refused the pan,
+    /// logs a warning, since the key asked for the pan; under `auto` the
+    /// copy is one of the two ways the key allows, and the line is
+    /// information.
+    ///
+    /// References:
+    /// - ADR-1310 D6, "Where the driver allows it": vtium logs once when
+    ///   the driver refuses an asked-for pan, and copies.
+    #[cfg(feature = "scroll-pan")]
+    fn tell_way(&mut self, token: &Token, video: &dyn Video) {
+        let way = match self.scroll {
+            ScrollDraw::Redraw => return,
+            ScrollDraw::Copy => ScrollDraw::Copy,
+            ScrollDraw::Auto | ScrollDraw::Pan if token.size() != token.screen() => ScrollDraw::Pan,
+            ScrollDraw::Auto | ScrollDraw::Pan => ScrollDraw::Copy,
+        };
+        let told = (way, self.scroll);
+        if self.told.replace(told) == Some(told) {
+            return;
+        }
+        let name = video.name(self.id);
+        match told {
+            (ScrollDraw::Pan, _) => log::info!(
+                "Display {name} scrolls by panning: its buffers are taller than the screen, and a scroll moves the part that the screen shows."
+            ),
+            (_, ScrollDraw::Pan) => log::warn!(
+                "Display {name} cannot pan, because its driver does not allow it. The display scrolls by copying instead."
+            ),
+            _ => log::info!(
+                "Display {name} scrolls by copying: vtium keeps the drawn lines in memory and copies the part that the screen shows."
+            ),
+        }
+    }
+
+    /// Asks the display for the buffers the view's way of drawing a scroll
+    /// needs, once for each change of what it needs: a new renderer, as
+    /// for a new font, needs a ring of another size, and a head that moves
+    /// to the GPU path needs buffers the screen's size again. The display
+    /// that cannot pan keeps buffers the screen's size, and the view then
+    /// copies.
+    ///
+    /// References:
+    /// - ADR-1310 D6, "Where the driver allows it": the pan, and the copy
+    ///   where the driver refuses it.
+    #[cfg(feature = "scroll-pan")]
+    fn ask_buffers(&mut self, video: &mut dyn Video) {
+        let Some(drawing) = &self.drawing else {
+            return;
+        };
+        let wanted = tall_for(self.scroll, &drawing.renderer, self.size, self.orientation);
+        if self.asked == Some(wanted) {
+            return;
+        }
+        self.asked = Some(wanted);
+        if let Err(e) = video.set_tall(self.id, wanted) {
+            log::warn!(
+                "cannot set up the buffers of display {} for scrolling: {e}",
+                video.name(self.id)
+            );
+        }
+    }
+
+    /// When the oldest key was sent whose echo the frame taken now carries:
+    /// a key the term's output answered since this view's last frame was
+    /// taken, or one whose echo the display still owes. The view then
+    /// remembers the keys this frame answers.
+    fn take_echo(&mut self, term: &Term) -> Option<Instant> {
+        let seen = self.answered.replace(term.answered);
+        let new = seen.and_then(|a| term.first_key_after(a));
+        earliest(self.echo_owed.take(), new)
+    }
+
+    /// A job the render thread could not take: its token goes back to
+    /// `video` unused, its drawing comes back, and the frame waits for the
+    /// next draw.
+    pub fn refused(&mut self, job: Job, video: &mut dyn Video) {
+        video.give_back(job.token);
+        if job.generation == self.generation {
+            self.drawing = Some(job.drawing);
+            self.since = job.since;
+            self.pending = true;
+            self.lost |= job.whole;
+            self.overlaid.extend(job.gone);
+            self.overlay_sent = None;
+            self.echo_owed = earliest(self.echo_owed, job.echo);
+        }
+    }
+
+    /// The swap: takes back the drawing of `composed` and gives its token
+    /// back to `video` with the frame's damage, so the display presents
+    /// the buffer the frame was drawn into. A frame composed with a drawing
+    /// the view no longer uses goes back unshown, and so does one that
+    /// comes back after the VT was let go (`awake` false), which the
+    /// display drops. The cursor plane follows the pointer, and a frame
+    /// that changed nothing is still presented when the plane did.
+    pub fn present(
+        &mut self,
+        composed: Composed,
+        term: &mut Term,
+        video: &mut dyn Video,
+        awake: bool,
+        clock: &dyn Fn() -> Instant,
+    ) -> Presented {
+        let Composed {
+            generation,
+            mut drawing,
+            token,
+            #[cfg_attr(not(feature = "scroll-pan"), expect(unused_mut, reason = "no pan"))]
+            mut damage,
+            overlaid,
+            panned,
+            stats,
+            at,
+            tip,
+            echo,
+            ..
+        } = composed;
+        if generation != self.generation {
+            // A new renderer draws every buffer whole at first, so the
+            // buffer the old one drew into needs no damage. The new
+            // renderer's first frame carries the echo instead.
+            video.give_back(token);
+            self.echo_owed = earliest(self.echo_owed, echo);
+            return Presented::default();
+        }
+        if !self.forgotten.is_empty() {
+            drawing
+                .renderer
+                .forget_glyphs(&std::mem::take(&mut self.forgotten));
+        }
+        if !self.arrived.is_empty() {
+            drawing
+                .renderer
+                .glyphs_changed(&std::mem::take(&mut self.arrived));
+        }
+        self.drawing = Some(drawing);
+        self.overlaid = overlaid;
+        if !awake {
+            self.lost = true;
+            self.drop_kept();
+            let _ = video.swap(token, &damage);
+            return Presented::default();
+        }
+        // Over the pan, the overlay's pixels lie where the window shows its
+        // places, and the renderer counts a frame the display presents for
+        // the overlay alone.
+        #[cfg(feature = "scroll-pan")]
+        if panned && let Some(d) = self.drawing.as_mut() {
+            for r in &self.overlaid {
+                damage.extend(
+                    d.renderer
+                        .pan_damage(render_rect(r))
+                        .iter()
+                        .map(display_rect),
+                );
+            }
+        }
+        #[cfg(not(feature = "scroll-pan"))]
+        let _ = panned;
+        self.pointer.after_draw(video, self.id, tip, at);
+        // The frame is drawn over any frame the display kept, and goes out
+        // in its place.
+        let cost = Cost {
+            cpu: stats.cpu,
+            damage_px: stats.damage_px,
+            misses: stats.misses,
+            echo,
+        }
+        .with(self.kept.take());
+        let queued = match video.swap(token, &damage) {
+            Ok(Swapped::Frame | Swapped::Cursor) => true,
+            Ok(Swapped::Nothing) => false,
+            // The display keeps the frame and sends it when the flip ends:
+            // nothing composes it again.
+            Err(SwapError::Busy) => {
+                self.kept = Some(cost);
+                false
+            }
+            // The display draws the frame whole once it is ready again,
+            // and that frame carries the echo.
+            Err(SwapError::Dropped) => {
+                self.pending = true;
+                self.echo_owed = earliest(self.echo_owed, cost.echo);
+                false
+            }
+            Err(SwapError::Off) => false,
+            Err(SwapError::Failed(e)) => {
+                log::warn!("cannot swap display {}: {e}", video.name(self.id));
+                false
+            }
+        };
+        if queued {
+            echoed(term, cost.echo, clock);
+        }
+        // the display gave the plane up: the renderer draws the pointer
+        self.pending |= self.pointer.after_swap(video, self.id);
+        // A frame kept is counted when it goes out.
+        if self.kept.is_none()
+            && let Some(timer) = &mut self.timer
+        {
+            timer.frame(cost.cpu, queued, cost.damage_px, cost.misses);
+        }
+        let end = clock();
+        let start = self.sent.take().unwrap_or(end);
+        term.coalesce.drawn(&mut self.wait, start, end, queued);
+        Presented {
+            queued,
+            compose: if queued { cost.cpu } else { Default::default() },
+        }
+    }
+
+    /// Lets go of the frame the display kept from a busy swap, which no
+    /// longer shows what the view shows: the view lost its picture, as at
+    /// a resize, a mode change, a wake-up after the VT came back or a
+    /// switch to another screen, or the VT was let go. The frame is counted
+    /// as a pass that presented nothing, and the next frame is drawn whole
+    /// over it, so the display sends none of its damage on its own.
+    fn drop_kept(&mut self) {
+        if let Some(cost) = self.kept.take()
+            && let Some(timer) = &mut self.timer
+        {
+            timer.frame(cost.cpu, false, cost.damage_px, cost.misses);
+        }
+    }
+
+    /// Sends the frame the display kept from a busy swap, once the flip it
+    /// waited for has ended, so a draw that composes no newer frame shows
+    /// it without composing it again. A frame that is still waiting stays
+    /// kept, and so does one while a newer frame is composing, which is
+    /// drawn over it and carries it. A commit that sends nothing leaves a
+    /// draw pending, so the swap of that draw sends whatever the display
+    /// still holds and no frame is lost. The cursor plane follows the
+    /// commit as it follows a swap. A kept frame that carries a key's echo
+    /// presents the echo when the commit sends it, which `term` records.
+    pub fn send_kept(&mut self, term: &mut Term, video: &mut dyn Video) -> Presented {
+        if self.lost {
+            self.drop_kept();
+        }
+        let Some(cost) = self.kept else {
+            return Presented::default();
+        };
+        if self.away() || video.is_flipping(self.id) {
+            return Presented::default();
+        }
+        let queued = match video.commit(self.id) {
+            Ok(Swapped::Frame | Swapped::Cursor) => true,
+            // The display still waits, as for the vblank after a commit the
+            // card refused as busy.
+            Err(SwapError::Busy) => return Presented::default(),
+            Ok(Swapped::Nothing) | Err(SwapError::Off | SwapError::Dropped) => false,
+            Err(SwapError::Failed(e)) => {
+                log::warn!("cannot swap display {}: {e}", video.name(self.id));
+                false
+            }
+        };
+        self.kept = None;
+        self.pending |= !queued;
+        if queued {
+            let clock = Rc::clone(&term.clock);
+            echoed(term, cost.echo, &*clock);
+        }
+        self.pending |= self.pointer.after_swap(video, self.id);
+        if let Some(timer) = &mut self.timer {
+            timer.frame(cost.cpu, queued, cost.damage_px, cost.misses);
+        }
+        Presented {
+            queued,
+            compose: if queued { cost.cpu } else { Default::default() },
+        }
+    }
+
+    /// Draws `term` into the buffer `video` lends and presents it at once,
+    /// the frame composed on the calling thread: [`View::prepare`],
+    /// [`Job::compose`] and [`View::present`] in a row. Returns whether a
+    /// frame was queued.
+    pub fn draw(
+        &mut self,
+        term: &mut Term,
+        video: &mut dyn Video,
+        state: &DrawState,
+        clock: &dyn Fn() -> Instant,
+    ) -> bool {
+        let key = (PathBuf::new(), self.id);
+        let mut snapshot = None;
+        match self.prepare(&key, term, &mut snapshot, video, state, None, clock) {
+            Prepared::Job(job) => {
+                self.present(job.compose(None), term, video, true, clock)
+                    .queued
+            }
+            Prepared::Later | Prepared::Nothing => false,
+        }
+    }
+}
