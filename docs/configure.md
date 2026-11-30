@@ -143,7 +143,7 @@ These commands change the draft. `vtium config --help` lists every command, and 
 | `vtium config install` | checks the draft and installs it as `/etc/vtium/vtium.conf` |
 | `vtium config revert` | throws away the draft's changes, its font set and color scheme changes among them, and copies the installed file back over it |
 | `vtium config new` | empties the draft to the short comment, `version = 1` and one look, `[look default]`, so that it sets no setting |
-| `vtium config history`, `restore [N]` | lists the files earlier installs replaced, newest first, and copies one into the draft |
+| `vtium config history`, `restore [N] [--apply]` | lists the files earlier installs replaced, newest first, and copies one into the draft; `--apply` then installs the draft |
 | `vtium config draft list`, `draft new [NAME]`, `draft switch NAME`, `draft rm [NAME]` | lists the drafts, makes one, makes another the one you work on, or deletes one |
 | `vtium config library ...` | copies looks, heads and rules between the draft and the library |
 
@@ -200,7 +200,9 @@ An install stops with status 3 when someone changed `/etc/vtium/vtium.conf` afte
 
 ### After an install
 
-An install keeps the file it replaced in the installed history, in `~/.config/vtium/installed/`. The history keeps as many files as the `history` setting says. See [The draft](#the-draft) for that setting. `vtium config history` lists the files, newest first. `vtium config restore N` copies file N into the draft. You can then look at it and install it as usual. Only an install writes `/etc/vtium/vtium.conf`. A restore changes only the draft. The installed file takes effect when vtium next starts on each VT, as [The file](#the-file) says.
+An install keeps the file it replaced in the installed history, in `~/.config/vtium/installed/`. The history keeps as many files as the `history` setting says. See [The draft](#the-draft) for that setting. `vtium config history` lists the files, newest first. `vtium config restore N` copies file N into the draft, in place of the draft's vtium.conf. You can then look at it and install it as usual. Without `--apply`, a restore changes only the draft.
+
+`vtium config restore N --apply` copies the file and then installs the draft, exactly as `vtium config install` does: the same check, the same refusals, and the same sudo. Font set, color scheme and activation changes that wait in the draft are installed with it. Before it installs, the command says when each part takes effect, as the TUI's Save does. `vtium config restore N --apply --dry-run` shows what the install would change in `/etc/vtium/vtium.conf`, and installs nothing. The installed file takes effect when vtium next starts on each VT, as [The file](#the-file) says.
 
 ## When vtium-config asks for sudo
 
@@ -229,7 +231,7 @@ So after `vtium config install` or the TUI's Save writes `/etc/vtium/vtium.conf`
 
 ## The TUI
 
-`vtium config tui` opens the TUI, vtium-config's full-screen view of the configuration, in the terminal you run it in. It is laid out for 100×30 and works from 80×25. A machine whose console is smaller can be set up over ssh, from a larger terminal. In a terminal below 80×25, it shows only the size it needs and `[q] Quit`. The [commands](#the-commands) work at any size. When a look you use leaves the console smaller than 80×25, press `u` on that screen to put back the font and size the console started with.
+`vtium config tui` opens the TUI, vtium-config's full-screen view of the configuration, in the terminal you run it in. It is laid out for 100×30 and works from 80×25. A machine whose console is smaller can be set up over ssh, from a larger terminal. In a terminal below 80×25, `vtium config tui` does not start and changes nothing. It prints the terminal's size and the size it needs, and how to go back to an earlier vtium.conf: `vtium config restore 1 --apply` puts back the file that the last install replaced. That helps when a saved look's font leaves the console too small. The [commands](#the-commands) work at any size. When a terminal shrinks below 80×25 while the TUI runs, the TUI shows only the size it needs and `[q] Quit`. If a look you use caused the shrink, press `u` on that screen to put back the font and size the console started with.
 
 The TUI has six tabs: Fonts, Effects, Looks, Flow, Settings, and Help. It opens on Flow. Alt and a tab's underlined letter go straight to it: Alt+N, Alt+E, Alt+L, Alt+O, Alt+S and Alt+H. The keys `1` to `6` do the same while nothing is open, and Tab and Shift-Tab move to the next tab and the one before. Left of the tabs, the File menu, on Alt+F, holds what you do with the configuration as a document. It offers New, Open, Undo and Redo, Save, Show changes, Problems, Edit as text, Revert to saved, History, and Quit. The Actions menu, on Alt+A, holds what acts at once on this machine, such as Read devices again.
 

@@ -278,7 +278,7 @@ Each save keeps the file it replaces, in `~/.config/vtium/installed/`. These ste
 
 The save writes the earlier version as `/etc/vtium/vtium.conf`, and the file it replaces joins History in turn.
 
-On the command line, `vtium config history` lists the same versions, newest first, and `vtium config restore N` copies one into the draft. By hand, `sudo vtium-config apply` keeps the file each save replaced as `/etc/vtium/vtium.conf.bak`, so this puts back the previous file:
+On the command line, `vtium config history` lists the same versions, newest first. `vtium config restore N` copies one into the draft, and `vtium config restore N --apply` also installs it, with the same sudo as a save. By hand, `sudo vtium-config apply` keeps the file each save replaced as `/etc/vtium/vtium.conf.bak`, so this puts back the previous file:
 
 ```
 $ sudo cp /etc/vtium/vtium.conf.bak /etc/vtium/vtium.conf
