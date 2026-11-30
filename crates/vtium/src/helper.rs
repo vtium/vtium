@@ -65,7 +65,9 @@
 //! failure is given up for the boot, logged once, and the built-in font
 //! goes on drawing what it has not sent, its clusters unshaped, a glyph a
 //! codepoint (ADR-1301 D1). A helper that crashes, reaches its CPU
-//! limit, gives no answer for [`ANSWER_MS`], leaves an ask unanswered for
+//! limit, gives no answer for [`ANSWER_MS`], or for [`CELL_ANSWER_MS`]
+//! while a console holds its output for the helper's answer about a
+//! character cell ([`Helper::holds_output`]), leaves an ask unanswered for
 //! [`REQUEST_MS`], or exits with work outstanding fails one source of the
 //! font set and nothing else. vtium finds that source by starting the
 //! helper again with the font set's sources added one at a time, through
@@ -140,6 +142,18 @@ pub use wire::{FritText, NoCell, OwnCell};
 /// outstanding: a CJK frit's first batch on a Cortex-A53 takes about a
 /// second.
 pub const ANSWER_MS: u64 = 10_000;
+/// How long the helper may take for each answer while a console holds its
+/// program's output for the helper's answer to a character cell question:
+/// a font switch whose new cell is late, or a text area request that
+/// waits for the cell at a height. A healthy helper answers such a
+/// question in milliseconds, so a hung helper holds the output for this
+/// bound at each start, about 8 s across the start and its
+/// [`RESTARTS_MAX`] restarts, where [`ANSWER_MS`] would hold it about 40 s.
+///
+/// References:
+/// - Decision 185 of 2026-11-30 (vtium/vtium#477): a short answer bound,
+///   about 2 s, for a cell question that holds a console's output.
+pub const CELL_ANSWER_MS: u64 = 2_000;
 /// How long one ask may take whole, however often frames come.
 pub const REQUEST_MS: u64 = 60_000;
 /// How many chances a boot gives the helper after it fails. Each search
@@ -342,6 +356,12 @@ pub struct Helper {
     /// reach the pointer file's log line and not the font's.
     pointers_only: bool,
     answer: Duration,
+    /// The answer's bound while a console's output waits on this helper
+    /// ([`CELL_ANSWER_MS`]).
+    cell_answer: Duration,
+    /// A console holds its program's output for this helper's answer to a
+    /// character cell question ([`Helper::holds_output`]).
+    holds: bool,
     request: Duration,
     /// When vtium started, for the line each fill logs.
     epoch: Instant,
@@ -404,6 +424,8 @@ impl Helper {
             pointer_done: None,
             pointers_only: false,
             answer: Duration::from_millis(ANSWER_MS),
+            cell_answer: Duration::from_millis(CELL_ANSWER_MS),
+            holds: false,
             request: Duration::from_millis(REQUEST_MS),
             asks_bold_early: true,
         }
@@ -592,6 +614,43 @@ impl Helper {
             .front()
             .map(|a| a.sent)
             .or(self.pointer.as_ref().map(|(_, sent)| *sent))
+    }
+
+    /// Tells the helper at `now` whether a console holds its program's
+    /// output for the helper's answer to a character cell question. While
+    /// one does, each answer the helper owes is due within
+    /// [`CELL_ANSWER_MS`] in place of [`ANSWER_MS`], so a hung helper is
+    /// ended, started again or given up within that bound and the output
+    /// flows again soon. When the hold ends, the next answer is due within
+    /// [`ANSWER_MS`] again. The console tells it at each turn.
+    ///
+    /// References:
+    /// - Decision 185 of 2026-11-30 (vtium/vtium#477): the short bound
+    ///   while a cell question holds a console's output.
+    pub fn holds_output(&mut self, holds: bool, now: Instant) {
+        if holds == self.holds {
+            return;
+        }
+        self.holds = holds;
+        // an answer already due keeps its time, within the new bound
+        self.due = self.due.map(|due| {
+            let within = after(now, self.answer_within());
+            if holds {
+                due.min(within)
+            } else {
+                due.max(within)
+            }
+        });
+    }
+
+    /// How long the helper may take for its next answer: [`CELL_ANSWER_MS`]
+    /// while a console's output waits on it, else [`ANSWER_MS`].
+    fn answer_within(&self) -> Duration {
+        if self.holds {
+            self.cell_answer
+        } else {
+            self.answer
+        }
     }
 
     /// Whether the helper owes an answer: an ask, a pointer ask or a fill
@@ -820,7 +879,7 @@ impl Helper {
                         // answer taken here no longer arms it, so a helper
                         // that answered every query is never ended as hung.
                         self.due = (self.owes() || self.suspect.is_some())
-                            .then(|| after(clock(), self.answer));
+                            .then(|| after(clock(), self.answer_within()));
                     }
                     match answered {
                         Ok(answer) if late => {
@@ -876,7 +935,7 @@ impl Helper {
                     self.late.push_back(height);
                     // The late answer is work the helper owes, so a helper
                     // that never gives it is ended as a hung helper is.
-                    self.due.get_or_insert(after(clock(), self.answer));
+                    self.due.get_or_insert(after(clock(), self.answer_within()));
                     Err(NoCell {
                         why: format!("the helper gave no answer in {} ms", wait.as_millis()),
                         late: true,

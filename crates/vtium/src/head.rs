@@ -51,6 +51,14 @@ const CELL: (u32, u32) = (8, 16);
 /// How long a notice shows with no key reaching its head (ADR-1401 D7,
 /// probe 5).
 pub const NOTICE_SHOWN: Duration = Duration::from_secs(30);
+/// How long a console's program's output waits for the font helper's
+/// answer about a character cell before the head says why it paused
+/// ([`crate::words::OUTPUT_PAUSED`]).
+///
+/// References:
+/// - Decision 185 of 2026-11-30 (vtium/vtium#477): a notice when a hold
+///   lasts past 1 s.
+pub const PAUSE_NOTICE_AFTER: Duration = Duration::from_secs(1);
 
 /// The most notices a head shows at once, the newest: an invalid head
 /// file's, no keyboard found, the anti-lockout guard's and a rescue.
@@ -150,6 +158,12 @@ pub struct Head {
     /// [`NOTICES_MAX`], the oldest going first, until a key reaches the
     /// head or [`NOTICE_SHOWN`] after they are first drawn, when they end.
     notices: Vec<String>,
+    /// When the shown console's program's output began to wait for the
+    /// font helper's answer about a character cell, while it waits.
+    held_since: Option<Instant>,
+    /// The head shows [`crate::words::OUTPUT_PAUSED`]: the output has
+    /// waited past [`PAUSE_NOTICE_AFTER`].
+    paused: bool,
     /// The kernel's messages the head shows (ADR-1401 D15), oldest first,
     /// at most [`KERNEL_MAX`]. A key reaching the head ends them with its
     /// notices.
@@ -584,6 +598,8 @@ impl Head {
             ended_notice_console: crate::notice::session_ended_console(&bindings),
             silent: crate::osd::silent(config),
             notices: Vec::new(),
+            held_since: None,
+            paused: false,
             kernel: Vec::new(),
             kernel_due: None,
             kernel_left: KERNEL_SHOWN.as_secs(),
@@ -812,8 +828,10 @@ impl Head {
                 self.kernel_left,
             )
         });
+        let paused = (self.paused && !self.silent).then(|| crate::words::OUTPUT_PAUSED.to_owned());
         let text = ended
             .into_iter()
+            .chain(&paused)
             .chain(&self.notices)
             .map(String::as_str)
             .chain(self.kernel.iter().map(String::as_str))
@@ -917,6 +935,38 @@ impl Head {
         self.notices.push(text.to_owned());
         self.notice_due = None;
         self.compose_notices();
+    }
+
+    /// The shown console's program's output waits for the font helper's
+    /// answer about a character cell when `held`, at `now`. Once it has
+    /// waited [`PAUSE_NOTICE_AFTER`], the head shows a one-line notice that
+    /// says why the output paused, above its other notices, and the notice
+    /// goes when the output flows again. Under `osd = silent` the head
+    /// shows no notice. A key does not end it, since the wait goes on.
+    ///
+    /// References:
+    /// - Decision 185 of 2026-11-30 (vtium/vtium#477): a notice when a hold
+    ///   lasts past 1 s.
+    pub(crate) fn output_held(&mut self, held: bool, now: Instant) {
+        let paused = if held {
+            let since = *self.held_since.get_or_insert(now);
+            now.saturating_duration_since(since) >= PAUSE_NOTICE_AFTER
+        } else {
+            self.held_since = None;
+            false
+        };
+        if paused != self.paused {
+            self.paused = paused;
+            self.compose_notices();
+        }
+    }
+
+    /// When the notice of a paused output is due, while the output waits
+    /// and the notice does not show yet.
+    pub(crate) fn pause_notice_due(&self) -> Option<Instant> {
+        self.held_since
+            .filter(|_| !self.paused)
+            .and_then(|since| since.checked_add(PAUSE_NOTICE_AFTER))
     }
 
     /// Whether the head has notices that end.

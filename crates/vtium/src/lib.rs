@@ -66,3 +66,4 @@ pub mod trial_grant;
 pub mod video;
 pub mod wait;
 pub mod warn;
+pub mod words;

@@ -93,7 +93,7 @@ impl Helper {
             suspect.later = true;
         }
         if self.owes() {
-            self.due.get_or_insert(after(now, self.answer));
+            self.due.get_or_insert(after(now, self.answer_within()));
         }
     }
 
