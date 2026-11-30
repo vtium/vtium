@@ -11,8 +11,8 @@ the pty: vtium's side has bytes to read	crates/vtium-platform/src/channel.rs	Cha
 vtium-platform reads them and hands them on	crates/vtium-platform/src/channel.rs	Consumer
 vtium-parse turns bytes into actions	crates/vtium-parse/src/parser.rs	Parser
 vtium-term changes the screen's cells	crates/vtium/src/term.rs	Term::parse
-vtium takes the frame and a buffer	crates/vtium/src/term.rs	View::prepare
-vtium-render composes the frame in it, on the render thread	crates/vtium/src/term.rs	Job::compose
-vtium gives the buffer back to show	crates/vtium/src/term.rs	View::present
+vtium takes the frame and a buffer	crates/vtium/src/term/view.rs	View::prepare
+vtium-render composes the frame in it, on the render thread	crates/vtium/src/term/view.rs	Job::compose
+vtium gives the buffer back to show	crates/vtium/src/term/view.rs	View::present
 vtium-platform: a page flip on KMS/DRM	crates/vtium-platform/src/display.rs	Event::Flipped
 or fbdev	crates/vtium-platform/src/display/fbdev.rs	Fbdev
