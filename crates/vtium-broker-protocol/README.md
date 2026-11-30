@@ -10,7 +10,13 @@ The crate forbids unsafe code and depends on std and rustix alone. The broker ru
 
 | Path | What it is |
 |---|---|
-| `src/lib.rs` | The bounds; the field types `Head`, `DevicePath`, `ConsoleRef`, `Grid`, `Display`, `Helper`, `PowerKey`, `Status` and `Errno`; the drawer's `Request` and the broker's `Order`, with their encoders and readers; `Refusal` and `Got`, what a read gives; and `Link`, the socket that sends and receives them. The unit tests are at the end of the file. |
+| `src/lib.rs` | The bounds, `EINVAL`, and `Refusal`, why the reader refused a message. Each public item of the modules below keeps its path at the crate's root. |
+| `src/fields.rs` | The field types `Head`, `DevicePath`, `ConsoleRef`, `Grid`, `Display`, `Helper`, `PowerKey`, `Status` and `Errno`. |
+| `src/kernel_font.rs` | `KernelFont`, the kernel's font, and the sealed memory file that carries its glyphs and its Unicode map. |
+| `src/messages.rs` | The drawer's `Request` and the broker's `Order`, the number of each kind, their encoders and readers, and the answer to a refused request. |
+| `src/wire.rs` | The writer and the reader of a message's fields. The reader checks each field against the range it allows. |
+| `src/link.rs` | `Got` and `Refused`, what a read gives, and `Link`, the socket that sends and receives the messages. |
+| `src/tests.rs` | The unit tests. |
 | `src/courier.rs` | `Courier`, the drawer's one reader of its socket. A request that waits for its answer blocks in `Courier::call` for at most `CALL_BOUND_MS` of quiet. Every other order read meanwhile waits in a queue, with its descriptor, in the order it came, and `Courier::next` hands the queued orders on before it reads the socket again. It tells the socket's close once, after the queued orders, and calls the loop's waker when a call leaves orders queued. `Courier::wait` waits the same way for an order that no request asks for, such as the end of the kept consoles that the broker names at the drawer's start. |
 | `fuzz/` | The fuzz target `protocol`, which feeds any input to both readers. Its README says how to run it. |
 
