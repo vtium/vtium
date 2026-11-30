@@ -221,7 +221,7 @@ By hand, `vtium check-config` lists the same problems, each with its file and li
 On a vtium console, vtium-config can apply a look to the console at once, and save it only if you keep it:
 
 1. Press Alt+L for the Looks tab, and highlight a look, such as `my-look`.
-2. Press `u` for Use. The console draws the look's font set at the look's size, and the message row asks `Keep this look? [Enter] Keep  [Esc] Go back  (10 s)`.
+2. Press `u` for Use. The console draws the look's font set at the look's size, and the message row asks `Keep this look? [Enter] Keep  [Esc] Go back  (10 s)`. If the look draws a font that only your draft activates, vtium-config first runs `sudo vtium-config apply` to let the console try that font, and sudo may ask for your password.
 3. Press Esc, or wait for the end of the 10 seconds, and the console goes back. Nothing is written: your draft and vtium.conf stay as they were.
 4. Press `u` again, and this time press Enter. The look becomes the look of the console's terminal, as one change, and Save's review opens at once.
 5. Press Ctrl+S to save. The look is now saved and in use.

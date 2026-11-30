@@ -62,6 +62,7 @@ pub mod survive;
 pub mod sync;
 pub mod term;
 pub mod termcap;
+pub mod trial_grant;
 pub mod video;
 pub mod wait;
 pub mod warn;

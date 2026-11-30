@@ -549,6 +549,8 @@ impl Begun {
             .outcome
             .policy;
         vtium::getty::mark(dir, tty.as_deref(), policy);
+        // no live trial runs yet, so no grant of an earlier vtium's stands
+        vtium::trial_grant::clear_at_start(dir, tty.as_deref());
         if let Some(vt) = vt
             && let Err(e) = vtium::survive::hold::run_dir(&dir.join(format!("tty{vt}")))
         {

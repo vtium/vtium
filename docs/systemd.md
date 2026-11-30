@@ -246,7 +246,7 @@ Tier 3's `sysvinit-no-udev` proves that vtium draws and reads its keyboard with 
 
 ### The run state
 
-**Where:** the directory `/run/vtium/<tty>/`. So far it holds only the holder's socket, `hold` (`crates/vtium/src/survive/hold.rs`). The holder is the process that keeps sessions alive across a restart, as [Sessions that survive a vtium restart](#sessions-that-survive-a-vtium-restart) describes.
+**Where:** the directory `/run/vtium/<tty>/`. It holds the holder's socket, `hold` (`crates/vtium/src/survive/hold.rs`), and, while vtium-config's Use tries a font that is not active, root's grant for that trial, `trial-grant` (`crates/vtium/src/trial_grant.rs`). `sudo vtium-config apply` writes the grant, and makes the directory, owned by root with mode 0755, where it is missing. The console drops the grant when the trial ends without `keep:`; after `keep:` it keeps the grant until it switches to another font or the session ends. vtium removes one left from an earlier run when it starts. The holder is the process that keeps sessions alive across a restart, as [Sessions that survive a vtium restart](#sessions-that-survive-a-vtium-restart) describes.
 
 **With systemd:** With the unit's file-descriptor store, vtium needs no holder, so it makes no run directory yet. The rest of the state planned for the directory is not built yet. An example is a candidate staged for [the trial of an installed configuration](https://github.com/vtium/vtium/issues/331). When vtium needs the directory, it creates it itself, as it does without systemd. The unit sets no `RuntimeDirectory=`.
 
