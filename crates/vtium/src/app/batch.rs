@@ -43,6 +43,13 @@ impl App {
         self.launcher.as_ref().ok()?.active().map(<[u8]>::to_vec)
     }
 
+    /// Reads root's grants for live trials from the run directory `dir`,
+    /// owned by `owner`, in place of this VT's: a test's.
+    #[cfg(test)]
+    pub(crate) fn set_grants(&mut self, dir: std::path::PathBuf, owner: u32) {
+        self.grants = crate::trial_grant::Grants::new(Some(dir), owner);
+    }
+
     /// Reads the batch again before a new login, as vtium reads the font
     /// keys again there, so a resource that root activated or deactivated
     /// since the last login takes effect at this one, with no restart.
@@ -92,6 +99,7 @@ impl App {
             frit.own.clear();
         }
         self.drop_glyphs();
+        self.rehelp_granted();
         crate::config::Config::forget_palettes();
         let top = self.config.palette();
         for h in 0..self.heads.len() {
