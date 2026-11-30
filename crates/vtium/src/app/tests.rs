@@ -342,12 +342,12 @@ fn the_font_helper_starts_with_the_consoles_locale() {
         vec![("LANG".into(), "ja_JP.UTF-8".into())],
     );
     let started = |app: &App| app.launcher.as_ref().unwrap().args().to_vec();
-    assert_eq!(started(&app), ["serve", "--locale", "ja_JP.UTF-8"]);
+    assert_eq!(started(&app), ["--locale", "ja_JP.UTF-8"]);
     app.set_font_sources(font::Sources {
         helper: Some(crate::helper::Command::system(shell).unwrap()),
         ..font::Sources::default()
     });
-    assert_eq!(started(&app), ["serve", "--locale", "ja_JP.UTF-8"]);
+    assert_eq!(started(&app), ["--locale", "ja_JP.UTF-8"]);
 }
 
 /// What the start runs for a trusted head file holding `text`.

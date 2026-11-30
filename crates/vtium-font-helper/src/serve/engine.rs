@@ -28,7 +28,7 @@ pub(super) mod draw;
 mod metrics;
 
 /// Where the helper finds what a frit names.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Paths {
     pub kbd_dirs: Vec<PathBuf>,
     pub font_dirs: Vec<PathBuf>,

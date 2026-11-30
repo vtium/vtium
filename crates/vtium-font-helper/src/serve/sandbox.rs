@@ -23,7 +23,7 @@ use super::{HELPER_IDLE_MS, HELPER_SECONDS, answer_requests, read_requests};
 
 /// The variable the helper sets when it starts itself again without the
 /// descriptors it inherited, so it does so once.
-pub const SHED_VAR: &str = "VTIUM_CONFIG_SERVE_SHED";
+pub const SHED_VAR: &str = "VTIUM_FONT_HELPER_SHED";
 
 /// The descriptors above standard error this process holds: each number
 /// `/proc/self/fd` lists that still names a file once the listing's own
@@ -307,7 +307,8 @@ pub(super) fn sandbox(on: bool) -> Result<Sandboxed, String> {
     })
 }
 
-/// `vtium-config serve`: no-new-privileges, the sandbox, the requests'
+/// The helper itself, as `vtium-font-helper` runs it ([`super::run`]):
+/// no-new-privileges, the sandbox, the requests'
 /// reader, the limits, then the requests on stdin answered on stdout until
 /// [`HELPER_IDLE_MS`] passes with none, the first answer led by the
 /// sandbox's report. With `sandboxed` false, which `--sandbox off` asks

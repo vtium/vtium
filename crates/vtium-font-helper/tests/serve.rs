@@ -1,9 +1,6 @@
-//! `vtium-config serve` as the console starts it: the binary under its own
-//! sandbox, answering a request on stdin with frames on stdout; and a
+//! The font helper's program, `vtium-font-helper`, as the console starts
+//! it: the binary under its own sandbox, answering a request on stdin with frames on stdout; and a
 //! source that fails as it draws, left out while the others answer.
-
-#[path = "common/home.rs"]
-mod home;
 
 use vtium_testfont::ttf;
 
@@ -12,14 +9,14 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use vtium_config::serve::{
+use vtium_font::set::{Set, SetFace};
+use vtium_font::{Cell, Face};
+use vtium_font_helper::serve::{
     ASK, ASK_PARTS, FILL, FRAME_DONE, FRAME_FAILED, FRAME_FILL, FRAME_FILLED, FRAME_GLYPHS,
     FRAME_NO_OWN_CELL, FRAME_OUTLINE_CELL, FRAME_OWN_CELL, FRAME_SANDBOX, FRAME_STOPPED, FritText,
     Missing, NoDomain, OWN_CELL, Paths, SANDBOX_DOMAIN, SANDBOX_DOMAIN_SHIFT, SANDBOX_FALLBACK,
     SANDBOX_SECCOMP_SHIFT, SANDBOX_SOCKETS, STOP, ServeRequest, serve,
 };
-use vtium_font::set::{Set, SetFace};
-use vtium_font::{Cell, Face};
 
 /// A directory of a test's own, `vtium-serve-<name>-<pid>` in the
 /// temporary directory, removed when the test ends, whether it passes or
@@ -106,8 +103,7 @@ fn the_helper_answers_under_its_sandbox_and_exits_when_the_console_closes() {
         held: Vec::new(),
         console: None,
     };
-    let mut child = home::command(env!("CARGO_BIN_EXE_vtium-config"))
-        .arg("serve")
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_vtium-font-helper"))
         .env_clear()
         .current_dir("/")
         .stdin(Stdio::piped())
@@ -192,8 +188,7 @@ fn the_helper_started_with_the_sandbox_off_answers_without_its_filters() {
     };
     let ours = filters_of("thread-self");
     let run = |args: &[&str]| {
-        let mut child = home::command(env!("CARGO_BIN_EXE_vtium-config"))
-            .arg("serve")
+        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_vtium-font-helper"))
             .args(args)
             .env_clear()
             .current_dir("/")
@@ -236,7 +231,7 @@ fn the_helper_started_with_the_sandbox_off_answers_without_its_filters() {
     let (on, _) = run(&["--sandbox", "on"]);
     let (unset, filters) = run(&[]);
     assert_eq!(on, unset, "{on:#x} {unset:#x}");
-    if vtium_config::seccomp::BUILT {
+    if vtium_font_helper::seccomp::BUILT {
         assert_ne!(on & SANDBOX_SOCKETS, 0, "{on:#x}");
         assert_eq!(on >> SANDBOX_SECCOMP_SHIFT & 0xff, 0, "{on:#x}");
         assert_ne!(filters, ours, "the helper added no seccomp filter");
@@ -266,7 +261,7 @@ fn a_kernel_that_refuses_the_filter_fails_the_helper_unless_the_sandbox_is_off()
         eprintln!("skipped: {why}");
         return;
     }
-    if !vtium_config::seccomp::BUILT {
+    if !vtium_font_helper::seccomp::BUILT {
         eprintln!("skipped: vtium has no seccomp filter for this architecture");
         return;
     }
@@ -291,14 +286,14 @@ fn a_kernel_that_refuses_the_filter_fails_the_helper_unless_the_sandbox_is_off()
         console: None,
     };
     let (refused, off) = std::thread::spawn(move || {
-        let refuse = vtium_config::seccomp::compile(&[vtium_config::seccomp::Rule::Always(
-            libc::SYS_seccomp,
-        )])
-        .unwrap();
-        vtium_config::seccomp::install(&refuse).unwrap();
+        let refuse =
+            vtium_font_helper::seccomp::compile(&[vtium_font_helper::seccomp::Rule::Always(
+                libc::SYS_seccomp,
+            )])
+            .unwrap();
+        vtium_font_helper::seccomp::install(&refuse).unwrap();
         let run = |args: &[&str]| {
-            let mut child = home::command(env!("CARGO_BIN_EXE_vtium-config"))
-                .arg("serve")
+            let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_vtium-font-helper"))
                 .args(args)
                 .env_clear()
                 .current_dir("/")
@@ -354,7 +349,7 @@ fn the_helper_without_landlock_answers_under_its_fallback_filter() {
         eprintln!("skipped: {why}");
         return;
     }
-    if !vtium_config::seccomp::BUILT {
+    if !vtium_font_helper::seccomp::BUILT {
         eprintln!("skipped: vtium has no seccomp filter for this architecture");
         return;
     }
@@ -382,13 +377,13 @@ fn the_helper_without_landlock_answers_under_its_fallback_filter() {
         console: None,
     };
     let (answer, filters) = std::thread::spawn(move || {
-        let hide = vtium_config::seccomp::compile(&[vtium_config::seccomp::Rule::Absent(
-            libc::SYS_landlock_create_ruleset,
-        )])
-        .unwrap();
-        vtium_config::seccomp::install(&hide).unwrap();
-        let mut child = home::command(env!("CARGO_BIN_EXE_vtium-config"))
-            .arg("serve")
+        let hide =
+            vtium_font_helper::seccomp::compile(&[vtium_font_helper::seccomp::Rule::Absent(
+                libc::SYS_landlock_create_ruleset,
+            )])
+            .unwrap();
+        vtium_font_helper::seccomp::install(&hide).unwrap();
+        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_vtium-font-helper"))
             .env_clear()
             .current_dir("/")
             .stdin(Stdio::piped())
@@ -547,8 +542,7 @@ fn a_cell_stopped_and_filled_again_is_filled_again() {
         held: Vec::new(),
         console: None,
     };
-    let mut child = home::command(env!("CARGO_BIN_EXE_vtium-config"))
-        .arg("serve")
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_vtium-font-helper"))
         .env_clear()
         .current_dir("/")
         .stdin(Stdio::piped())
@@ -636,8 +630,7 @@ fn each_fill_sends_the_cells_coverage_in_full_once() {
         held: Vec::new(),
         console: None,
     };
-    let mut child = home::command(env!("CARGO_BIN_EXE_vtium-config"))
-        .arg("serve")
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_vtium-font-helper"))
         .env_clear()
         .current_dir("/")
         .stdin(Stdio::piped())
@@ -879,13 +872,12 @@ fn the_helper_sheds_a_descriptor_it_inherits() {
         eprintln!("skipped: {why}");
         return;
     }
-    use vtium_config::serve::{FRAME_SOURCES, SOURCES};
+    use vtium_font_helper::serve::{FRAME_SOURCES, SOURCES};
     let scratch = Scratch::new("shed");
     let file = std::fs::File::create(scratch.join("held")).unwrap();
     // a copy that is not close-on-exec, which the child inherits
     let leaked = rustix::io::dup(&file).unwrap();
-    let mut child = home::command(env!("CARGO_BIN_EXE_vtium-config"))
-        .arg("serve")
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_vtium-font-helper"))
         .env_clear()
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -960,9 +952,8 @@ fn every_thread_of_the_helper_runs_under_its_socket_filter() {
         eprintln!("skipped: {why}");
         return;
     }
-    use vtium_config::serve::{FRAME_SOURCES, SOURCES};
-    let mut child = home::command(env!("CARGO_BIN_EXE_vtium-config"))
-        .arg("serve")
+    use vtium_font_helper::serve::{FRAME_SOURCES, SOURCES};
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_vtium-font-helper"))
         .env_clear()
         .current_dir("/")
         .stdin(Stdio::piped())

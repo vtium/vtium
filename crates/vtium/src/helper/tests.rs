@@ -4228,22 +4228,26 @@ fn font_helper_names_the_program_vtium_opens() {
         crate::config::load(&args, &mut |_: &Path| Ok(None)).config
     };
     assert_eq!(program(&config(&[])), Path::new(PROGRAM));
+    // the font helper is a program of its own, which takes no `serve`
+    if option_env!("VTIUM_FONT_HELPER").is_none() {
+        assert_eq!(PROGRAM, "/usr/bin/vtium-font-helper");
+    }
     let shell = stand_in_shell();
     let sh = config(&[&format!("--font-helper={}", shell.display())]);
     assert_eq!(program(&sh), shell);
     let opened = Launcher::configured(&sh).unwrap();
     assert_eq!(opened.command.program, shell);
-    assert_eq!(opened.command.args, ["serve"]);
+    assert_eq!(opened.command.args, Vec::<std::ffi::OsString>::new());
     // the console's locale goes with it, for the built-in font the
     // helper leaves characters to
     let localized = opened.with_locale("ja_JP.UTF-8");
-    assert_eq!(localized.command.args, ["serve", "--locale", "ja_JP.UTF-8"]);
+    assert_eq!(localized.command.args, ["--locale", "ja_JP.UTF-8"]);
     // helper-sandbox=off goes with it too, and on adds nothing
     let helper = format!("--font-helper={}", shell.display());
     let off = Launcher::configured(&config(&[&helper, "--helper-sandbox=off"])).unwrap();
-    assert_eq!(off.command.args, ["serve", "--sandbox", "off"]);
+    assert_eq!(off.command.args, ["--sandbox", "off"]);
     let on = Launcher::configured(&config(&[&helper, "--helper-sandbox=on"])).unwrap();
-    assert_eq!(on.command.args, ["serve"]);
+    assert_eq!(on.command.args, Vec::<std::ffi::OsString>::new());
     let why = Launcher::configured(&config(&["--font-helper=sh"])).unwrap_err();
     assert!(why.contains("is not absolute"), "{why}");
 }

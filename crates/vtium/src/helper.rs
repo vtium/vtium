@@ -1,5 +1,5 @@
-//! The glyph helper's client (ADR-1301 D2): the console starts
-//! `vtium-config serve` on its first need for a frit's glyphs, and takes
+//! The glyph helper's client (ADR-1301 D2): the console starts the font
+//! helper's program, `vtium-font-helper`, on its first need for a frit's glyphs, and takes
 //! each answer as it arrives without ever waiting on it.
 //!
 //! It asks under the operator's fill model (2026-10-28). An ask names the
@@ -94,7 +94,7 @@
 //! [`Helper::late_cells`] hands it on (ADR-1200 D17, the maintainer,
 //! 2026-11-03).
 //!
-//! The wire format is `vtium-config`'s serve mode's (`serve/wire.rs`), whose
+//! The wire format is the font helper's (vtium-font-helper's `serve/wire.rs`), whose
 //! constants this module repeats.
 
 use std::cell::RefCell;
@@ -123,7 +123,9 @@ mod wire;
 pub(crate) use answers::escaped;
 pub use cells::Answer;
 use cells::{Ask, Bits, CellState, Fill};
-pub use launcher::{Command, Launcher, PROGRAM, font_dirs, nobody, open_program, program};
+pub use launcher::{
+    Command, Launcher, PROGRAM, font_dirs, nobody, open_program, open_trusted, program,
+};
 use process::Running;
 #[cfg(feature = "split")]
 pub use process::{Launched, Root};
