@@ -244,9 +244,19 @@ fn untested(tokens: Vec<Token>) -> Vec<Token> {
 
 /// The characters of literals that vtium never draws on the console, by
 /// the file that holds them, each with the reason.
-const NOT_SHOWN: [(&str, char, &str); 6] = [
+const NOT_SHOWN: [(&str, char, &str); 8] = [
     (
-        "vtium/src/deferred.rs",
+        "vtium/src/deferred/face.rs",
+        '\u{200d}',
+        "the zero width joiner that joins emoji",
+    ),
+    (
+        "vtium/src/deferred/layers.rs",
+        '\u{200d}',
+        "the zero width joiner that joins emoji",
+    ),
+    (
+        "vtium/src/deferred/unicode.rs",
         '\u{200d}',
         "the zero width joiner that joins emoji",
     ),

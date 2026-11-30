@@ -35,10 +35,10 @@ the frit: root owns it, and vtium reads it only after the ownership check	crates
 vtium, the console, as root, starts the font helper	crates/vtium/src/helper/launcher.rs	Launcher::process
 the built-in fonts, Unifont and Unscii-8, compiled into vtium	crates/vtium-font/src/set/builtin.rs	builtin
 Unscii-8 draws character cells under 16 pixels high	crates/vtium-font/src/set/builtin.rs	builtin_name
-the built-in fonts draw the first frame, and each character the store lacks	crates/vtium/src/deferred.rs	DeferredFace
-the glyph store, in vtium's memory; nothing goes to disk	crates/vtium/src/deferred.rs	Generated
-the glyph store's limit, set by the machine's memory	crates/vtium/src/deferred.rs	store_limit
-a full store makes room only for a request for characters on the screen	crates/vtium/src/deferred.rs	Generated::make_room
+the built-in fonts draw the first frame, and each character the store lacks	crates/vtium/src/deferred/face.rs	DeferredFace
+the glyph store, in vtium's memory; nothing goes to disk	crates/vtium/src/deferred/store.rs	Generated
+the glyph store's limit, set by the machine's memory	crates/vtium/src/deferred/store.rs	store_limit
+a full store makes room only for a request for characters on the screen	crates/vtium/src/deferred/store.rs	Generated::make_room
 transition the frit's text goes to the font helper in each request	crates/vtium/src/helper/wire.rs	encode
 transition the active fonts go to the font helper first	crates/vtium/src/helper/launcher.rs	active_request
 transition the characters to draw: the screen's, asked first	crates/vtium/src/helper.rs	Helper::ask
