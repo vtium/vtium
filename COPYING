@@ -254,26 +254,87 @@ arrayref 0.3.9, Copyright (c) 2015 David Roundy, under the BSD-2-Clause
 license, whose text is at the end of this file.
 
 The sentences that vtium-config's Fonts tab shows on its script sample cards
-(crates/vtium-script-samples/src/samples.rs), built into vtium-config: all but
-the Braille card's, which is written for vtium and comes under vtium's notice
-above, come from Tatoeba, https://tatoeba.org, and are reproduced unchanged.
-Each is the work of its contributor, under the Creative Commons Attribution
-2.0 France licence, https://creativecommons.org/licenses/by/2.0/fr/. Sentence
-N's page is https://tatoeba.org/en/sentences/show/N, and
+(crates/vtium-script-samples/src/samples.rs and its modules), built into
+vtium-config: all but the Braille card's, which is written for vtium and comes
+under vtium's notice above, come from Tatoeba, https://tatoeba.org, and are
+reproduced unchanged. Each is the work of its contributor, under the Creative
+Commons Attribution 2.0 France licence,
+https://creativecommons.org/licenses/by/2.0/fr/. Sentence N's page is
+https://tatoeba.org/en/sentences/show/N, and
 crates/vtium-script-samples/NOTICE gives each sentence's text. By script, the
-sentences and their contributors are: Armenian, sentence 13622979 by Proxima5;
-Hebrew, sentence 5453616 by fekundulo; Arabic, sentence 662292 by Samer;
-Devanagari, sentence 13690361 by sabretou; Bengali, sentence 5683461 by tanay;
-Gurmukhi, sentence 3788502 by RadiumCat; Gujarati, sentence 6171980 by Rav;
-Tamil, sentence 4157840 by Singaravelu; Telugu, sentence 7204209 by bharath;
-Kannada, sentence 4775511 by legalghost; Malayalam, sentence 820037 by jjrodz;
-Sinhala, sentence 2986370 by Matalekalum; Thai, sentence 10692565 by Somsak;
-Lao, sentence 8983142 by Analu_Kalaka; Tibetan, sentence 8858110 by iiujik;
-Myanmar, sentence 10630792 by zawtunlatt; Georgian, sentence 13673594 by
-ninefi; Ethiopic, sentence 12975503 by abiniz; Khmer, sentence 4568037 by
-angkorsovannnaga; Hiragana, sentence 13259050 by atitarev; Katakana, sentence
-7704527 by leafjensen; Hangul, sentence 13187104 by atitarev; Han, sentence
-3541780 by trieuho.
+sentences and their contributors are: Armenian, sentences 13622979 by
+Proxima5, 12424050 by Proxima5, 13340257 by Proxima5, 13211699 by Proxima5,
+13274898 by Proxima5, 13269706 by Proxima5, 13351146 by Proxima5, 13523857 by
+Proxima5, 13584920 by Proxima5, 13468798 by Proxima5; Hebrew, sentences
+5453616 by fekundulo, 1496106 by MrShoval, 1768012 by MrShoval, 5603149 by
+fekundulo, 12767493 by fekundulo, 3854057 by fekundulo, 13064979 by fekundulo,
+1542108 by snds24, 13753402 by IMer, 13110953 by fekundulo; Arabic, sentences
+662292 by Samer, 12008244 by dididodo, 11792426 by dididodo, 11975014 by
+dididodo, 11792436 by dididodo, 12249006 by odexed, 13171784 by atitarev,
+11792434 by dididodo, 12004914 by dididodo; Devanagari, sentences 13690361 by
+sabretou, 2078875 by sabretou, 3943648 by sabretou, 3639433 by sabretou,
+2040159 by sabretou, 4170145 by richke, 4061156 by sabretou, 10037848 by
+sabretou, 10049728 by sabretou, 8993934 by AnjaliNoronha, 4061138 by sabretou;
+Bengali, sentences 5683461 by tanay, 11480226 by robingaspi, 11460696 by
+robingaspi, 3741879 by tanay, 3741864 by tanay, 11704373 by robingaspi,
+11633810 by robingaspi, 5713176 by tanay, 11995786 by robingaspi, 5710885 by
+tanay; Gurmukhi, sentences 3788502 by RadiumCat, 13224744 by randeepxsingh,
+3788516 by RadiumCat, 3793960 by RadiumCat, 3788050 by RadiumCat, 2066074 by
+RadiumCat, 2057549 by RadiumCat, 3786046 by RadiumCat, 3788105 by RadiumCat;
+Gujarati, sentences 6171980 by Rav, 3570664 by deejeypatel, 3570657 by
+deejeypatel, 3774254 by Rav, 6171281 by Rav, 5680908 by Rav, 3244338 by Rav,
+3238178 by Rav, 6171983 by Rav; Tamil, sentences 4157840 by Singaravelu,
+4155605 by Singaravelu, 4271948 by Singaravelu, 10720864 by DriedGrapes31,
+4154915 by Singaravelu, 11511695 by kartheeque, 10720868 by DriedGrapes31,
+3425779 by tamiliam, 4268464 by Singaravelu; Telugu, sentences 7204209 by
+bharath, 1098764 by cntrational, 1098767 by cntrational, 7216969 by bharath,
+7207639 by bharath, 1098707 by cntrational, 13350022 by rarmdhyymm, 7204899 by
+bharath, 1166006 by cntrational; Kannada, sentences 4775511 by legalghost,
+8901603 by satez416, 4776866 by legalghost, 4776836 by legalghost, 12487641 by
+Lumi, 13236918 by Lumi, 4784789 by legalghost, 12480030 by Lumi, 13221646 by
+Lumi; Malayalam, sentences 779139 by jjrodz, 765260 by jjrodz, 1776840 by
+jjrodz, 650682 by jjrodz, 789019 by jjrodz, 2727632 by dochash, 820225 by
+jjrodz, 10659134 by signalzero, 781723 by jjrodz; Sinhala, sentences 2986370
+by Matalekalum, 13211387 by Adelpa, 2986362 by Matalekalum, 13213063 by
+Adelpa, 13213061 by Adelpa, 13213054 by Adelpa, 7320269 by Lankanatha, 3142013
+by Matalekalum, 3703629 by Balamax, 2968379 by Matalekalum, 2968386 by
+Matalekalum, 10119274 by valestanov; Thai, sentences 10692565 by Somsak,
+10597708 by Somsak, 10116355 by Somsak, 1794225 by acorn, 8669474 by
+pastelite, 10351161 by Somsak, 8718095 by pastelite, 8703170 by pastelite,
+3840296 by ojiisan, 10660497 by Somsak, 11114108 by Somsak; Lao, sentences
+8983142 by Analu_Kalaka, 8995298 by Analu_Kalaka, 8990246 by Analu_Kalaka,
+8975797 by Analu_Kalaka, 8984944 by Analu_Kalaka, 8983125 by Analu_Kalaka,
+8993584 by Analu_Kalaka, 8977012 by Analu_Kalaka, 8990240 by Analu_Kalaka;
+Tibetan, sentences 8858110 by iiujik, 1231606 by yujin, 1231553 by yujin,
+1231557 by yujin, 1231609 by yujin, 2374222 by urusu_tom, 2381771 by
+urusu_tom, 2371425 by urusu_tom, 2381561 by urusu_tom, 2381781 by urusu_tom,
+2374268 by urusu_tom; Myanmar, sentences 10630792 by zawtunlatt, 10638077 by
+zawtunlatt, 4455976 by Vortarulo, 8289628 by sithu015, 8274331 by sithu015,
+8274867 by sithu015, 3189936 by sithu015, 8275301 by sithu015; Georgian,
+sentences 13673594 by ninefi, 2789410 by teto, 487373 by Hertz, 8470551 by
+Natalie_71, 6365002 by Otto_Zadschaja, 13944841 by teto, 12978165 by abiniz,
+13051360 by ntsereteli, 10464958 by koala, 4001313 by turklehceleri; Ethiopic,
+sentences 12975503 by abiniz, 4451457 by ghajn97, 12977978 by abiniz, 4451451
+by ghajn97, 13630017 by ninefi, 12403473 by Iye_Tete, 12119889 by enebi,
+3645008 by firefoxuser, 2722291 by gasser, 3316428 by oyd11, 3864382 by
+turklehceleri; Khmer, sentences 4568037 by angkorsovannnaga, 4526970 by
+angkorsovannnaga, 3802099 by angkorsovannnaga, 4759997 by angkorsovannnaga,
+4527154 by angkorsovannnaga, 4427436 by angkorsovannnaga, 11491041 by Vethya,
+11486080 by Vethya, 2831841 by angkorsovannnaga, 11485846 by Vethya; Hiragana,
+sentences 13259050 by atitarev, 1576172 by elencw, 9997289 by small_snow,
+9466572 by small_snow, 11574172 by bunbuku, 2446678 by tommy_san, 1578930 by
+Bah_Dure, 11455424 by small_snow, 5278 by bunbuku, 347403 by grantortino;
+Katakana, sentences 7704527 by leafjensen, 11569769 by small_snow, 10513256 by
+small_snow, 227433 by small_snow, 8026853 by Ninja, 9980041 by small_snow,
+232414 by bunbuku, 10198512 by small_snow, 5070677 by 999yudai, 9777064 by
+small_snow; Hangul, sentences 13187104 by atitarev, 11106183 by intertime,
+13105958 by enchanted, 7965202 by EstasKorea, 3718338 by Queserasera, 12401373
+by gratified3539, 13187810 by atitarev, 2110851 by JanAson, 11105978 by
+intertime, 8410359 by Eunhee; Han, sentences 3541780 by trieuho, 333150 by
+fucongcong, 348579 by zhouj1955, 10038369 by GlossaMatik, 5624923 by
+verdastelo9604, 10021295 by GlossaMatik, 13908658 by jan_OkulaJu, 12624131 by
+LeeSooHa, 13203871 by 1753191944, 11088077 by MrJuice, 10765995 by Orion,
+472912 by fucongcong.
 
 The panic screen's drawing of Tux, the Linux penguin, panicked inside a
 computer monitor (crates/vtium/art/), built into vtium: the maintainer's

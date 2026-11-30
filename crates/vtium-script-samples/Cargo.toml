@@ -1,6 +1,6 @@
 [package]
 name = "vtium-script-samples"
-description = "One short sentence for each script that vtium-config's Fonts tab shows a sample card for, with its source and its licence"
+description = "A few short sentences for each script that vtium-config's Fonts tab shows a sample card for, with their sources and their licences"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
