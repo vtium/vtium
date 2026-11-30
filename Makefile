@@ -67,23 +67,25 @@ endef
 # stale export in the shell. The default is the minspec build, which the vt
 # targets build first; another binary is run as it is. make vt-install's
 # default is the development console, the minspec build made to start its
-# glyph helper at VTIUM_DEV_HELPER, in a target directory of its own so that
-# it never replaces the minspec build. The helper, VTIUM_CONFIG_BIN, is the
-# release build of vtium-config unless named: make vt-install installs it,
-# and the review runs copy it into /run/vtium-vt/ and run vtium with
-# --font-helper naming the copy, so each run starts the helper built with it.
+# font helper at VTIUM_DEV_HELPER, in a target directory of its own so that
+# it never replaces the minspec build. The font helper, VTIUM_HELPER_BIN, is
+# the release build of vtium-font-helper unless named: make vt-install
+# installs it, and the review runs copy it into /run/vtium-vt/ and run vtium
+# with --font-helper naming the copy, so each run starts the helper built
+# with it.
 # With images in FEATURES, make vt-install's console also starts its image
 # helper at VTIUM_DEV_IMAGE, and the helper make vt-install installs there,
 # VTIUM_IMAGE_BIN, is the release build of vtium-image unless named.
 VTIUM_MINSPEC := $(or $(CARGO_TARGET_DIR),target)/$(X86_TARGET)/minspec/vtium
 VTIUM_DEV_DIR := $(or $(CARGO_TARGET_DIR),target)/vt-dev
 VTIUM_DEV := $(VTIUM_DEV_DIR)/$(X86_TARGET)/minspec/vtium
-VTIUM_DEV_HELPER := /usr/local/bin/vtium-dev-config
+VTIUM_DEV_HELPER := /usr/local/bin/vtium-dev-font-helper
 VTIUM_DEV_IMAGE := /usr/local/bin/vtium-dev-image
 # The line only a build with images carries, by which make vt-install tells a
 # console with images: tools/vt/vt-install.sh names it.
 VT_IMAGES_MARKER := $(shell sed -n "s/^images_marker='\(.*\)'$$/\1/p" tools/vt/vt-install.sh)
 CONFIG_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(X86_TARGET)/release/vtium-config
+FONT_HELPER_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(X86_TARGET)/release/vtium-font-helper
 IMAGE_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(X86_TARGET)/release/vtium-image
 CLIPBOARD_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(X86_TARGET)/release/vtium-clipboard
 VT_GOALS := vt-accept vt-login vt-check vt-shell
@@ -92,8 +94,8 @@ ifneq ($(filter $(VT_GOALS) $(VT_INSTALL_GOALS),$(MAKECMDGOALS)),)
 ifneq ($(filter environment%,$(origin VTIUM_BIN)),)
 $(error VTIUM_BIN is set in the environment; the vt targets run it as root, so name it on make's command line: make $(firstword $(MAKECMDGOALS)) VTIUM_BIN=PATH)
 endif
-ifneq ($(filter environment%,$(origin VTIUM_CONFIG_BIN)),)
-$(error VTIUM_CONFIG_BIN is set in the environment; the vt targets give it to vtium, which starts it from root, so name it on make's command line: make $(firstword $(MAKECMDGOALS)) VTIUM_CONFIG_BIN=PATH)
+ifneq ($(filter environment%,$(origin VTIUM_HELPER_BIN)),)
+$(error VTIUM_HELPER_BIN is set in the environment; the vt targets give it to vtium, which starts it from root, so name it on make's command line: make $(firstword $(MAKECMDGOALS)) VTIUM_HELPER_BIN=PATH)
 endif
 ifneq ($(filter environment%,$(origin VTIUM_IMAGE_BIN)),)
 $(error VTIUM_IMAGE_BIN is set in the environment; make vt-install installs it for vtium, which starts it from root, so name it on make's command line: make $(firstword $(MAKECMDGOALS)) VTIUM_IMAGE_BIN=PATH)
@@ -112,14 +114,14 @@ endif
 ifeq ($(origin VTIUM_BIN),undefined)
 VTIUM_BIN := $(if $(filter vt-install,$(MAKECMDGOALS)),$(VTIUM_DEV),$(VTIUM_MINSPEC))
 endif
-ifeq ($(origin VTIUM_CONFIG_BIN),undefined)
-VTIUM_CONFIG_BIN := $(CONFIG_RELEASE)
+ifeq ($(origin VTIUM_HELPER_BIN),undefined)
+VTIUM_HELPER_BIN := $(FONT_HELPER_RELEASE)
 endif
 ifeq ($(origin VTIUM_IMAGE_BIN),undefined)
 VTIUM_IMAGE_BIN := $(IMAGE_RELEASE)
 endif
 vt_build := $(if $(filter $(VTIUM_MINSPEC),$(VTIUM_BIN)),minspec)
-vt_helper_build := $(if $(filter $(CONFIG_RELEASE),$(VTIUM_CONFIG_BIN)),config-release)
+vt_helper_build := $(if $(filter $(FONT_HELPER_RELEASE),$(VTIUM_HELPER_BIN)),config-release)
 # These two read IMAGES, from FEATURES, below, so they expand where they are
 # used.
 vt_image_build = $(if $(and $(IMAGES),$(filter $(IMAGE_RELEASE),$(VTIUM_IMAGE_BIN))),image-release)
@@ -405,9 +407,10 @@ endef
 GALLERY := tools/gallery/gallery
 
 .PHONY: config-release
-config-release: ## Build vtium-config, the font tool and glyph helper, for x86_64 against the glibc 2.36 sysroot, target/x86_64-unknown-linux-gnu/release/vtium-config
-	$(build_settings)cargo build --release -p vtium-config --target $(X86_TARGET)
+config-release: ## Build vtium-config, the configuration tool, and vtium-font-helper, the font helper, for x86_64 against the glibc 2.36 sysroot, target/x86_64-unknown-linux-gnu/release/vtium-config and vtium-font-helper
+	$(build_settings)cargo build --release -p vtium-config -p vtium-font-helper --target $(X86_TARGET)
 	$(call check-glibc,$(CONFIG_RELEASE))
+	$(call check-glibc,$(FONT_HELPER_RELEASE))
 
 .PHONY: image-release
 image-release: ## Build vtium-image, the image helper, for x86_64 against the glibc 2.36 sysroot, target/x86_64-unknown-linux-gnu/release/vtium-image
@@ -457,6 +460,8 @@ install-tree: font-files-check minspec config-release clipboard-release $(if $(I
 	$(call check-glibc,$(DESTDIR)/usr/bin/vtium)
 	install -Dm755 $(CONFIG_RELEASE) $(DESTDIR)/usr/bin/vtium-config
 	$(call check-glibc,$(DESTDIR)/usr/bin/vtium-config)
+	install -Dm755 $(FONT_HELPER_RELEASE) $(DESTDIR)/usr/bin/vtium-font-helper
+	$(call check-glibc,$(DESTDIR)/usr/bin/vtium-font-helper)
 	install -Dm755 $(CLIPBOARD_RELEASE) $(DESTDIR)/usr/bin/vtium-clipboard
 	$(call check-glibc,$(DESTDIR)/usr/bin/vtium-clipboard)
 	ln -sfn vtium-clipboard $(DESTDIR)/usr/bin/vticlip
@@ -491,8 +496,9 @@ endif
 # PREFIX=/usr PKGNAME="$pkgname" (ADR-1500 D1, D3). packaging/arch's AUR
 # recipes call this target and install-terminfo, and the vtium-fonts
 # recipe calls install-fonts. make install stages the console, built with the
-# minspec profile and FEATURES and made to start its glyph helper at
-# PREFIX/bin/vtium-config, the helper, the clipboard program
+# minspec profile and FEATURES and made to start its font helper at
+# PREFIX/bin/vtium-font-helper and to run PREFIX/bin/vtium-config for
+# vtium config, the font helper, the configuration tool, the clipboard program
 # PREFIX/bin/vtium-clipboard and its short name PREFIX/bin/vticlip, a link to
 # it (ADR-1007 D1), with images in FEATURES the image helper, which the
 # console starts at PREFIX/bin/vtium-image, its sysusers file in
@@ -613,9 +619,10 @@ endif
 
 .PHONY: install-build
 install-build: ## Build what make install stages, for PREFIX (default /usr/local), with FEATURES='...', HWACCEL=on|off, DISPLAY_BUFFERS=1|2|3 and CARGO_BUILD_FLAGS='...' when named
-	$(build_settings)$(package_folders) VTIUM_FONT_HELPER=$(PREFIX)/bin/vtium-config $(if $(IMAGES),VTIUM_IMAGE=$(PREFIX)/bin/vtium-image) VTIUM_REVISION=$(or $(shell git describe --always --dirty 2>/dev/null),unknown) $(call build-dir,$(INSTALL_TARGET_DIR)) cargo rustc $(CARGO_BUILD_FLAGS) --profile minspec -p vtium --bin vtium --target-dir $(INSTALL_TARGET_DIR) $(if $(strip $(FEATURES)),--features '$(strip $(FEATURES))') -- $(RELR_LINK)
+	$(build_settings)$(package_folders) VTIUM_FONT_HELPER=$(PREFIX)/bin/vtium-font-helper VTIUM_CONFIG_TOOL=$(PREFIX)/bin/vtium-config $(if $(IMAGES),VTIUM_IMAGE=$(PREFIX)/bin/vtium-image) VTIUM_REVISION=$(or $(shell git describe --always --dirty 2>/dev/null),unknown) $(call build-dir,$(INSTALL_TARGET_DIR)) cargo rustc $(CARGO_BUILD_FLAGS) --profile minspec -p vtium --bin vtium --target-dir $(INSTALL_TARGET_DIR) $(if $(strip $(FEATURES)),--features '$(strip $(FEATURES))') -- $(RELR_LINK)
 	$(call check-relr,$(INSTALL_TARGET_DIR)/minspec/vtium)
-	grep -qaF '$(PREFIX)/bin/vtium-config' $(INSTALL_TARGET_DIR)/minspec/vtium || { echo "$(INSTALL_TARGET_DIR)/minspec/vtium does not start its helper at $(PREFIX)/bin/vtium-config" >&2; exit 1; }
+	grep -qaF '$(PREFIX)/bin/vtium-font-helper' $(INSTALL_TARGET_DIR)/minspec/vtium || { echo "$(INSTALL_TARGET_DIR)/minspec/vtium does not start its helper at $(PREFIX)/bin/vtium-font-helper" >&2; exit 1; }
+	grep -qaF '$(PREFIX)/bin/vtium-config' $(INSTALL_TARGET_DIR)/minspec/vtium || { echo "$(INSTALL_TARGET_DIR)/minspec/vtium does not run vtium-config at $(PREFIX)/bin/vtium-config" >&2; exit 1; }
 # At PREFIX=/usr this path is also the one vtium is built with when
 # VTIUM_IMAGE is unset, so there the check passes whether or not VTIUM_IMAGE
 # reached the build, and the console is right either way. It still catches
@@ -623,12 +630,13 @@ install-build: ## Build what make install stages, for PREFIX (default /usr/local
 ifneq ($(IMAGES),)
 	grep -qaF '$(PREFIX)/bin/vtium-image' $(INSTALL_TARGET_DIR)/minspec/vtium || { echo "$(INSTALL_TARGET_DIR)/minspec/vtium does not start its image helper at $(PREFIX)/bin/vtium-image" >&2; exit 1; }
 endif
-	$(build_settings)$(package_folders) $(call build-dir,$(INSTALL_TARGET_DIR)) cargo build $(CARGO_BUILD_FLAGS) --release -p vtium-config -p vtium-clipboard $(if $(IMAGES),-p vtium-image-helper) --target-dir $(INSTALL_TARGET_DIR)
+	$(build_settings)$(package_folders) $(call build-dir,$(INSTALL_TARGET_DIR)) cargo build $(CARGO_BUILD_FLAGS) --release -p vtium-config -p vtium-font-helper -p vtium-clipboard $(if $(IMAGES),-p vtium-image-helper) --target-dir $(INSTALL_TARGET_DIR)
 
 .PHONY: install
 install: font-files-check install-build ## Stage what the vtium package ships under DESTDIR=DIR, for PREFIX (default /usr/local), PKGNAME (default vtium) and FRITS='...' (default terminus cullet-mono jetbrains-mono unifont-icons unscii-icons), with the font files make font-files and make cullet-mono stage: make install DESTDIR=DIR PREFIX=/usr
 	install -Dm755 $(INSTALL_TARGET_DIR)/minspec/vtium $(DESTDIR)$(PREFIX)/bin/vtium
 	install -Dm755 $(INSTALL_TARGET_DIR)/release/vtium-config $(DESTDIR)$(PREFIX)/bin/vtium-config
+	install -Dm755 $(INSTALL_TARGET_DIR)/release/vtium-font-helper $(DESTDIR)$(PREFIX)/bin/vtium-font-helper
 	install -Dm755 $(INSTALL_TARGET_DIR)/release/vtium-clipboard $(DESTDIR)$(PREFIX)/bin/vtium-clipboard
 	ln -sfn vtium-clipboard $(DESTDIR)$(PREFIX)/bin/vticlip
 ifneq ($(IMAGES),)
@@ -927,7 +935,7 @@ fuzz: ## Run each fuzz target for 60 s, or FUZZ_TIME=N, and append a row per tar
 # commands without running them, and VT_DEBUG=1 runs vtium with --debug and
 # copies the kernel's DRM state beside the log.
 $(VT_GOALS): export VTIUM_VT_BIN = $(value VTIUM_BIN)
-$(VT_GOALS): export VTIUM_VT_HELPER = $(value VTIUM_CONFIG_BIN)
+$(VT_GOALS): export VTIUM_VT_HELPER = $(value VTIUM_HELPER_BIN)
 $(VT_GOALS): export VTIUM_VT_NR = $(value VT)
 $(VT_GOALS): export VTIUM_VT_ARGS = $(value DEMO_ARGS)
 $(VT_GOALS): export VTIUM_VT_DRY_RUN = $(value DRY_RUN)
@@ -987,7 +995,7 @@ vt-check: $(vt_build) $(vt_helper_build) $(vt_image_build) ## Run a guide's chec
 # and the script asks sudo for each step that needs root, so root is refused
 # before anything is built. The tests, whose stand-ins write only under their
 # own root (VTIUM_VT_STANDINS), may run as root, but make vt-install then
-# needs the binary and the helpers named with VTIUM_BIN, VTIUM_CONFIG_BIN
+# needs the binary and the helpers named with VTIUM_BIN, VTIUM_HELPER_BIN
 # and, with images in FEATURES, VTIUM_IMAGE_BIN, so that no build runs as
 # root.
 ifneq ($(filter $(VT_INSTALL_GOALS),$(MAKECMDGOALS)),)
@@ -996,13 +1004,13 @@ ifeq ($(VTIUM_VT_STANDINS),)
 $(error $(firstword $(filter $(VT_INSTALL_GOALS),$(MAKECMDGOALS))): run it as yourself, not as root or under sudo; it asks sudo for each step that needs root)
 endif
 ifneq ($(and $(filter vt-install,$(MAKECMDGOALS)),$(strip $(vt_build) $(vt_dev_build))),)
-$(error vt-install: as root under the tests' stand-ins, name the binary and the helper with VTIUM_BIN=PATH VTIUM_CONFIG_BIN=PATH, and with images in FEATURES the image helper with VTIUM_IMAGE_BIN=PATH, so that no build runs as root and leaves root's files in target/)
+$(error vt-install: as root under the tests' stand-ins, name the binary and the helper with VTIUM_BIN=PATH VTIUM_HELPER_BIN=PATH, and with images in FEATURES the image helper with VTIUM_IMAGE_BIN=PATH, so that no build runs as root and leaves root's files in target/)
 endif
 endif
 endif
 $(VT_INSTALL_GOALS): export VTIUM_VT_BIN = $(value VTIUM_BIN)
 $(VT_INSTALL_GOALS): export VTIUM_VT_NR = $(value VT)
-$(VT_INSTALL_GOALS): export VTIUM_VT_CONFIG = $(value VTIUM_CONFIG_BIN)
+$(VT_INSTALL_GOALS): export VTIUM_VT_FONT_HELPER = $(value VTIUM_HELPER_BIN)
 $(VT_INSTALL_GOALS): export VTIUM_VT_IMAGE = $(value VTIUM_IMAGE_BIN)
 $(VT_INSTALL_GOALS): export VTIUM_VT_DRY_RUN = $(value DRY_RUN)
 

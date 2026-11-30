@@ -66,6 +66,7 @@ The packages install these files:
 |---|---|
 | `/usr/bin/vtium` | vtium itself, with its subcommands `vtium console`, `vtium check-config`, `vtium config`, `vtium blank` and `vtium wake` |
 | `/usr/bin/vtium-config` | the configuration tool, which `vtium config` runs. It keeps your changes in a draft, and installs the draft as `/etc/vtium/vtium.conf`. `vtium config tui` opens its full-screen view, where Ctrl+S saves the draft and `u` uses a look on the live console. `vtium config use-frit` switches the font. See [Configure vtium](configure.md) for details. The same program is also the font helper, which renders a font's glyphs for vtium. |
+| `/usr/bin/vtium-font-helper` | the font helper, which vtium starts to read the fonts of a font set and draw their characters, in a sandbox and never as root. vtium-config starts it too, for its previews. Nobody runs it by hand. |
 | `/usr/lib/systemd/system/vtium@.service` | the unit that runs vtium on one VT in place of its getty |
 | `/usr/lib/systemd/system/vtium-getty@.service` | the fallback that starts a getty on the VT when vtium fails |
 | `/usr/bin/vtium-clipboard` and `/usr/bin/vticlip` | the clipboard tool. `vtium-clipboard copy` copies text from a file or a pipe to vtium's clipboard through OSC 52, and `vticlip` is a short name for it. |
@@ -82,7 +83,7 @@ The packages install these files:
 | `/usr/share/licenses/<package>/COPYING` | vtium's authors, and the notices for the third-party code and data that vtium builds in. Every package carries it. |
 | `/usr/share/licenses/<package>/OFL-1.1.txt`, `rgb-license.txt`, `tiny-skia-LICENSE` | the license texts that `COPYING` points to: the SIL Open Font License of Unifont and Terminus, the license of X.Org's color names, and tiny-skia's license. Each of the six packages that hold vtium carries them. |
 
-The commands in these guides belong to two of those programs, `vtium` and `vtium-config`. `vtium-config` is vtium's setup tool, and `vtium config` runs it with the words that follow, so `vtium config tui` and `vtium-config tui` both open its full-screen view. `vtium-config serve` is the font helper, which vtium starts by itself, so you never run it. `vtium console` gives VTs to vtium and takes them back. `vtium check-config` checks a vtium.conf before you install it.
+The commands in these guides belong to two of those programs, `vtium` and `vtium-config`. `vtium-config` is vtium's setup tool, and `vtium config` runs it with the words that follow, so `vtium config tui` and `vtium-config tui` both open its full-screen view. `vtium-font-helper` is the font helper, which vtium starts by itself, so you never run it. `vtium console` gives VTs to vtium and takes them back. `vtium check-config` checks a vtium.conf before you install it.
 
 When you first install one of those packages, it gives vtium every free VT. It starts nothing. [What the install does to your VTs](#what-the-install-does-to-your-vts) explains what that means.
 

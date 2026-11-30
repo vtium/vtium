@@ -37,7 +37,7 @@
 <rect x="16" y="268" width="300" height="88" fill="#e5f1e1" stroke="#9aa5b1" stroke-width="1"/>
 <text x="32" y="290" font-size="15" fill="#1f2933">runs as nobody</text>
 <rect x="40" y="300" width="200" height="44" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
-<text x="140" y="319" font-size="14" text-anchor="middle" fill="#1f2933">vtium-config serve</text>
+<text x="140" y="319" font-size="14" text-anchor="middle" fill="#1f2933">vtium-font-helper</text>
 <text x="140" y="337" font-size="13" text-anchor="middle" fill="#1f2933">the font helper</text>
 <line x1="346" y1="158" x2="242" y2="298" stroke="#1f2933" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
 <text x="326" y="200" font-size="13" fill="#1f2933">starts it,</text>

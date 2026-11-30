@@ -6,7 +6,7 @@ prompt, the agent (guest/t3-agent, request `bare`) takes from vtium what a
 machine with nothing installed lacks. It stops vtium's unit and removes
 /etc/vtium, which holds vtium.conf, the font sets and their built glyphs,
 the folders where guest/setup installs font files for vtium, and the font
-helper /usr/bin/vtium-config. Then it starts the unit again.
+helper /usr/bin/vtium-font-helper. Then it starts the unit again.
 
 The case builtin-login is the login prompt that the new vtium draws with no
 configuration, no font set, no font file and no font helper. The case
@@ -30,7 +30,7 @@ CASES = [LOGIN, NOTICE]
 
 # The paths the agent's `bare` removes, in the order it answers them.
 BARE_PATHS = ["/etc/vtium", "/usr/local/share/tier3-fonts", "/usr/local/share/fonts/vtium-tier3",
-              "/usr/local/share/fonts/vtium-showcase", "/usr/bin/vtium-config"]
+              "/usr/local/share/fonts/vtium-showcase", "/usr/bin/vtium-font-helper"]
 # How long the agent may take to stop vtium, remove the paths and start
 # vtium again, which systemd counts as started once vtium has sent READY=1.
 BARE_TIMEOUT = 90
@@ -41,7 +41,7 @@ DISPLAY = "with backend ["
 CAPTIONS = {
     LOGIN: "The login prompt on tty2 after the agent stopped vtium, removed /etc/vtium "
            "(vtium.conf, the font sets and their built glyphs), the font files tier 3 "
-           "installs for vtium and the font helper /usr/bin/vtium-config, and started vtium "
+           "installs for vtium and the font helper /usr/bin/vtium-font-helper, and started vtium "
            "again (ADR-1204 D1). Correct: the login prompt drawn in the font vtium draws "
            "text in when nothing names one, which is still the compiled-in GNU Unifont at "
            "8×16 (card 5b of ADR-1204 replaces it with vtium built-in); the cursor's "
