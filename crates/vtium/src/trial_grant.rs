@@ -12,15 +12,17 @@
 //! opened inside it without following one, so the file the console reads
 //! is the file it checked. A grant that fails any check grants nothing.
 //!
-//! A grant lasts as long as the trial it let run. The console drops it at
-//! `keep:`, at `back:`, when the trial reaches its recovery limit, and when
-//! a session of the console ends: it removes the file where it runs as
-//! root, and remembers the file it dropped, so a drawing process that may
-//! not remove the file never takes it again. vtium removes a grant left in
-//! its run directory when it starts, since no trial runs then.
+//! A grant lasts as long as the trial it let run, and a kept trial keeps
+//! it for the session. The console drops it at `back:`, when it switches
+//! to another font, when a trial that no `keep:` answered reaches its
+//! recovery limit, and when a session of the console ends: it removes the
+//! file where it runs as root, and remembers the file it dropped, so a
+//! drawing process that may not remove the file never takes it again.
+//! vtium removes a grant left in its run directory when it starts, since
+//! no trial runs then.
 //!
 //! References:
-//! - ADR-1205 D4, its note of 2026-11-30: root grants a trial of a font that is not active, and the grant ends with the trial.
+//! - ADR-1205 D4, its note of 2026-11-30: root grants a trial of a font that is not active, the grant ends with the trial, and a kept trial keeps it for the session.
 
 use std::io::Read;
 use std::os::fd::OwnedFd;

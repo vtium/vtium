@@ -1,12 +1,14 @@
 //! vtium-config's live trial on the console: a trial draws the active
 //! fonts alone unless root granted it, a granted trial's font set helper
-//! reads the granted fonts until the trial ends, the grant ends with the
-//! trial, and the trial's size and the size it gives back.
+//! reads the granted fonts while the trial runs and after `keep:`, the
+//! grant ends at `back:`, at a switch to another font, at the recovery
+//! limit and at the session's end, and the trial's size and the size it
+//! gives back.
 //!
 //! References:
 //! - ADR-1201 D4, its note of 2026-11-28: Try live sends the font and the size, and its three forms.
 //! - ADR-1205 D4, its note of 2026-11-29: a trial draws active fonts only.
-//! - ADR-1205 D4, its note of 2026-11-30: root's grant of a trial of a font that is not active, and its end.
+//! - ADR-1205 D4, its note of 2026-11-30: root's grant of a trial of a font that is not active, its end, and a kept trial keeping it for the session.
 #![expect(
     clippy::disallowed_methods,
     clippy::unwrap_used,
@@ -365,7 +367,7 @@ fn with_an_unlisted_font(name: &str) -> (Scratch, Loop<App>, App, String) {
 // afterwards, as it is with no grant.
 //
 // References:
-// - ADR-1205 D4, its note of 2026-11-30: root grants a trial of a font that is not active, and the grant ends with the trial.
+// - ADR-1205 D4, its note of 2026-11-30: root grants a trial of a font that is not active, and back: ends the grant.
 #[test]
 fn a_granted_trial_of_a_font_the_batch_does_not_list_runs_until_back() {
     let (dir, _lp, mut app, unlisted) = with_an_unlisted_font("grant-file-back");
@@ -440,25 +442,17 @@ fn a_grant_draws_no_font_the_batch_turns_off() {
     }
 }
 
-// The grant lasts as long as its trial: it ends at keep:, when the trial
-// reaches the recovery limit with no keep: or back:, and when the
-// console's session ends, whether or not a trial took it.
+// A trial's grant ends when the trial reaches the recovery limit with no
+// keep: or back:, and when the console's session ends, whether or not a
+// trial took it.
 #[test]
-fn a_grant_ends_at_keep_the_recovery_limit_and_the_session_s_end() {
+fn a_grant_ends_at_the_recovery_limit_and_the_session_s_end() {
     let (dir, _lp, mut app, unlisted) = with_an_unlisted_font("grant-ends");
     let file = |run: &Path| run.join(vtium_settings::grant::FILE);
     let t = Instant::now();
-    // keep:
-    let run = grant(&dir, &unlisted, &[&unlisted]);
-    app.set_grants(run.clone(), me());
-    osc50(&mut app, &format!("trial::{unlisted}"), t);
-    assert!(app.heads.first().unwrap().trial.is_some());
-    osc50(&mut app, &format!("keep:{unlisted}"), t);
-    assert_eq!(app.heads.first().unwrap().trial, None);
-    assert!(!file(&run).exists(), "keep: ends the grant");
-    osc50(&mut app, "a", t);
     // the recovery limit
     let run = grant(&dir, &unlisted, &[&unlisted]);
+    app.set_grants(run.clone(), me());
     osc50(&mut app, &format!("trial::{unlisted}"), t);
     assert!(app.heads.first().unwrap().trial.is_some());
     app.turn(t + TRIAL_MAX - Duration::from_secs(1));
@@ -506,4 +500,146 @@ fn a_granted_trial_s_font_set_helper_reads_the_granted_fonts_until_it_ends() {
     assert!(helper_reads_first(&mut lp, &mut app, &read, &seen, &told));
     osc50(&mut app, "back:t", t);
     assert_eq!(helper_of_t(&app), (active, 2), "the batch alone again");
+}
+
+/// Serves the loop until a stand-in helper that read a request starting
+/// with `first` has read more than it had in `before`, as when the console
+/// asks it for another glyph, and returns whether one did.
+fn asks_grow(
+    lp: &mut Loop<App>,
+    app: &mut App,
+    read: &Path,
+    before: &[(PathBuf, Vec<u8>)],
+    first: &[u8],
+) -> bool {
+    let grew = |read: &Path| {
+        reads(read).into_iter().any(|(path, bytes)| {
+            let had = before
+                .iter()
+                .find(|(p, _)| *p == path)
+                .map_or(0, |(_, b)| b.len());
+            bytes.starts_with(first) && had > 0 && bytes.len() > had
+        })
+    };
+    for _ in 0..1000 {
+        if grew(read) {
+            return true;
+        }
+        lp.dispatch(Some(Duration::from_millis(10)), app).unwrap();
+    }
+    grew(read)
+}
+
+/// Whether the console takes a trial of `font` now, which it does only
+/// under root's grant; the console draws `a` again afterwards.
+fn takes_a_trial(app: &mut App, font: &str, t: Instant) -> bool {
+    osc50(app, &format!("trial::{font}"), t);
+    let taken = app.heads.first().unwrap().trial.is_some();
+    osc50(app, "back:a", t);
+    taken
+}
+
+// A kept trial keeps its grant for the session: after keep:, the console
+// goes on drawing the granted file, a plain switch to the same font or a
+// trial of it that back: ends keeps the grant, and a plain switch to
+// another font, a trial of another font, or the session's end ends it.
+// back: of a trial that keep: never answered still ends the grant, as
+// a_granted_trial_of_a_font_the_batch_does_not_list_runs_until_back shows.
+//
+// References:
+// - ADR-1205 D4, its note of 2026-11-30: a kept trial keeps root's grant for the session.
+#[test]
+fn a_kept_trial_keeps_its_grant_until_a_switch_to_another_font() {
+    let (dir, _lp, mut app, unlisted) = with_an_unlisted_font("grant-kept");
+    let file = |run: &Path| run.join(vtium_settings::grant::FILE);
+    let t = Instant::now();
+    let keep = |app: &mut App| {
+        osc50(app, &format!("trial::{unlisted}"), t);
+        assert!(app.heads.first().unwrap().trial.is_some());
+        osc50(app, &format!("keep:{unlisted}"), t);
+        let head = app.heads.first().unwrap();
+        assert_eq!(head.trial, None);
+        assert_eq!(head.frit(), Some(unlisted.as_str()), "the kept file");
+    };
+    let run = grant(&dir, &unlisted, &[&unlisted]);
+    app.set_grants(run.clone(), me());
+    keep(&mut app);
+    assert!(file(&run).exists(), "keep: keeps the grant");
+    osc50(&mut app, &unlisted, t);
+    osc50(&mut app, &format!("trial:20:{unlisted}"), t);
+    assert!(app.heads.first().unwrap().trial.is_some(), "the same grant");
+    osc50(&mut app, &format!("back:{unlisted}"), t);
+    assert_eq!(app.heads.first().unwrap().frit(), Some(unlisted.as_str()));
+    assert!(file(&run).exists(), "the same font keeps the grant");
+    // a plain switch to another font
+    osc50(&mut app, "a", t);
+    assert_eq!(app.heads.first().unwrap().frit(), Some("a"));
+    assert!(!file(&run).exists(), "a switch to another font ends it");
+    assert!(!takes_a_trial(&mut app, &unlisted, t), "and it is spent");
+    // a trial of another font
+    let run = grant(&dir, &unlisted, &[&unlisted]);
+    keep(&mut app);
+    osc50(&mut app, "trial::a", t);
+    assert_eq!(app.heads.first().unwrap().frit(), Some("a"));
+    assert!(!file(&run).exists(), "a trial of another font ends it");
+    osc50(&mut app, "back:a", t);
+    assert!(!takes_a_trial(&mut app, &unlisted, t), "and it is spent");
+    // the session's end
+    let run = grant(&dir, &unlisted, &[&unlisted]);
+    keep(&mut app);
+    let id = app.heads.first().unwrap().console.id;
+    app.return_font(0, id);
+    assert!(!file(&run).exists(), "the session's end ends it");
+    assert_eq!(app.heads.first().unwrap().kept_grant, None);
+}
+
+// A kept trial of a font set leaves the font set's helper reading the
+// granted font file, so glyphs the font set draws after keep: still come
+// from it, and the helper is not started afresh. A switch to another font
+// set ends the grant, and the font set's helper is then told the batch
+// alone; so is it after the session's end.
+//
+// References:
+// - ADR-1205 D4, its note of 2026-11-30: a kept trial keeps root's grant for the session.
+#[test]
+fn a_kept_trial_s_font_set_helper_goes_on_reading_the_granted_fonts() {
+    let (dir, mut lp, mut app, read, t) = trial_seat();
+    std::fs::write(dir.join("u.vtfrit"), "source=builtin:unifont\n").unwrap();
+    let active = app.active_fonts_request().unwrap();
+    assert!(helper_reads_first(&mut lp, &mut app, &read, &[], &active));
+    let granted = "/usr/share/fonts/granted-1.ttf";
+    let needle = granted.as_bytes();
+    let lists = |told: &[u8]| told.windows(needle.len()).any(|w| w == needle);
+    for (end, drawn) in [("a switch", "\u{2603}"), ("the session's end", "\u{2602}")] {
+        let run = grant(&dir, "t", &[granted]);
+        app.set_grants(run.clone(), me());
+        osc50(&mut app, "trial:11:t", t);
+        let (told, begun) = helper_of_t(&app);
+        assert!(lists(&told), "the helper is told the granted font");
+        osc50(&mut app, "keep:t", t);
+        assert_eq!(helper_of_t(&app), (told.clone(), begun), "{end}: kept");
+        assert!(run.join(vtium_settings::grant::FILE).exists(), "{end}");
+        let before = reads(&read);
+        app.term_mut().unwrap().parse(drawn.as_bytes(), &mut |_| {});
+        app.turn(t);
+        assert!(
+            asks_grow(&mut lp, &mut app, &read, &before, &told),
+            "{end}: a glyph drawn after keep: is asked of the helper told the granted font"
+        );
+        if end == "a switch" {
+            osc50(&mut app, "u", t);
+            assert_eq!(app.heads.first().unwrap().frit(), Some("u"));
+        } else {
+            let id = app.heads.first().unwrap().console.id;
+            app.return_font(0, id);
+        }
+        let launcher = app.launcher_for("t").unwrap();
+        assert_eq!(
+            launcher.active(),
+            Some(active.as_slice()),
+            "{end}: the batch alone"
+        );
+        assert!(!run.join(vtium_settings::grant::FILE).exists(), "{end}");
+        osc50(&mut app, "t", t);
+    }
 }

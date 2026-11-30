@@ -321,6 +321,10 @@ pub struct Head {
     /// leaves; `None` while no kept trial changed the size, and again once
     /// the session it was kept in ends.
     pub(crate) kept_size: Option<Fit>,
+    /// Root's grant that a kept trial left the head drawing under, while
+    /// the head draws its font; `None` again once the head switches to
+    /// another font or the session it was kept in ends.
+    pub(crate) kept_grant: Option<crate::app::trial::KeptGrant>,
     pub(crate) orientation: Orientation,
     pub(crate) grid: (usize, usize),
     /// Runs before each of the head's frames is composed: a test's
@@ -634,6 +638,7 @@ impl Head {
             switched: None,
             trial: None,
             kept_size: None,
+            kept_grant: None,
             orientation: Orientation::Normal,
             grid: GRID,
             draw_hook: None,

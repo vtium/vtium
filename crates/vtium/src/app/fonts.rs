@@ -546,7 +546,7 @@ impl App {
         // gives back nothing from this one
         let now = (self.clock)();
         self.end_trial_due(h, now, true);
-        self.drop_grant_at_session_end();
+        self.drop_grant_at_session_end(h);
         if let Some(head) = self.heads.get_mut(h) {
             head.kept_size = None;
         }

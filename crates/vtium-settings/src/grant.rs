@@ -15,11 +15,12 @@
 //! and a font file's absolute path, at most [`PATHS_MAX`] of them. The
 //! whole file is at most [`GRANT_MAX`] bytes. A grant in any other form
 //! grants nothing. The console reads it only where root owns the file and
-//! its folder and no one else can write either, and it drops the grant
-//! when the trial ends.
+//! its folder and no one else can write either. It drops the grant when
+//! the trial ends without `keep:`, and after `keep:` when it switches to
+//! another font or the session ends.
 //!
 //! References:
-//! - ADR-1205 D4, its note of 2026-11-30: root grants a trial of a font that is not active, under `/run/vtium/ttyN/`, for as long as the trial runs.
+//! - ADR-1205 D4, its note of 2026-11-30: root grants a trial of a font that is not active, under `/run/vtium/ttyN/`, for as long as the trial runs, and a kept trial keeps it for the session.
 
 use std::path::PathBuf;
 
