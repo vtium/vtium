@@ -6,16 +6,23 @@
 
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Each guard's own number within the process, so two tests that run as
+/// threads of one process never share a directory.
+static NEXT: AtomicU64 = AtomicU64::new(0);
 
 pub struct Scratch(PathBuf);
 
 impl Scratch {
-    /// The empty directory `vtium-<name>-<pid>` under the system's
-    /// temporary directory. A directory left at that path by an earlier
-    /// process with the same id is removed first.
+    /// The empty directory `vtium-<name>-<pid>-<n>` under the system's
+    /// temporary directory, `n` this guard's number within the process. A
+    /// directory left at that path by an earlier process with the same id
+    /// is removed first.
     #[expect(clippy::panic, reason = "a test's set-up fails loudly")]
     pub fn new(name: &str) -> Scratch {
-        let dir = std::env::temp_dir().join(format!("vtium-{name}-{}", std::process::id()));
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("vtium-{name}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         if let Err(e) = std::fs::create_dir_all(&dir) {
             panic!("{}: {e}", dir.display());
