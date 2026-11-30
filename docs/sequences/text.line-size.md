@@ -86,7 +86,7 @@ These tests check what vtium does with the sequences on this page.
 - `a_pair_cut_by_the_top_of_the_view_selects_and_copies_its_text` in [crates/vtium-term/tests/line_size_select.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/line_size_select.rs)
 - `the_alternate_screen_does_not_pair_its_first_row_with_the_scrollback` in [crates/vtium-term/tests/line_size_select.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/line_size_select.rs)
 - `the_link_under_the_pointer_on_a_double_width_line_is_the_one_drawn_there` in [crates/vtium-term/tests/line_size_select.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/line_size_select.rs)
-- `the_face_gives_a_cluster_drawn_at_a_double_size` in [crates/vtium/src/deferred.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/src/deferred.rs)
+- `the_face_gives_a_cluster_drawn_at_a_double_size` in [crates/vtium/src/deferred/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/src/deferred/tests.rs)
 - `a_drag_on_a_double_width_line_selects_the_doubled_characters_under_it` in [crates/vtium/tests/boot.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/tests/boot.rs)
 - [tools/conformance/vtium/cases/cursor-dhl-alone.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/cursor-dhl-alone.case)
 - [tools/conformance/vtium/cases/cursor-dwl-underline.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/cursor-dwl-underline.case)
