@@ -279,3 +279,44 @@ fn a_kept_trial_s_size_ends_with_its_session() {
     let head = app.heads.first().unwrap();
     assert_eq!(head.kept_size, None, "the session's kept size is gone");
 }
+
+// The loop wakes by itself when a trial reaches TRIAL_MAX, so a trial
+// ends on a console where nothing else is due, as when vtium-config was
+// killed during its countdown and no key is pressed: no blink, a steady
+// cursor and a built-in font, which needs no font helper.
+#[test]
+fn the_loop_wakes_when_a_trial_is_due_to_end() {
+    let (_lp, mut app) = seat_with(
+        &[
+            "--font-name=unscii-8",
+            "--no-blink",
+            "--display-wait=forever",
+        ],
+        None,
+        no_fonts(),
+    );
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    let t = Instant::now();
+    shown_at(&mut app, t);
+    app.term_mut().unwrap().parse(b"\x1b[2 q", &mut |_| {});
+    // past the start's own timers, such as the notice that no keyboard
+    // is connected
+    let t = t + Duration::from_secs(60);
+    app.turn(t);
+    let late = t + TRIAL_MAX - Duration::from_secs(1);
+    let quiet = app.next_wake(late);
+    assert!(
+        quiet.is_none_or(|w| w > Duration::from_secs(1)),
+        "nothing else is due by then: {quiet:?}"
+    );
+    osc50(&mut app, "trial:12:unifont", t);
+    assert!(app.heads.first().unwrap().trial.is_some());
+    assert_eq!(
+        app.next_wake(late),
+        Some(Duration::from_secs(1)),
+        "the loop wakes at the trial's end"
+    );
+}

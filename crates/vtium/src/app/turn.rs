@@ -355,6 +355,9 @@ impl App {
             due.extend(head.kernel_due());
             due.extend(head.osd_due);
             due.extend(head.brief_due());
+            // a trial ends at its bound on a console where nothing else
+            // is due, as when vtium-config was killed during its countdown
+            due.extend(head.trial.as_ref().map(super::trial::Trial::until));
             #[cfg(feature = "images")]
             due.extend(head.image_due());
             #[cfg(feature = "images")]

@@ -54,6 +54,14 @@ pub struct Trial {
     until: Instant,
 }
 
+impl Trial {
+    /// When the console ends the trial by itself, which the loop wakes
+    /// for.
+    pub fn until(&self) -> Instant {
+        self.until
+    }
+}
+
 /// Whether `head` draws the font OSC 50 names `name`.
 fn draws(head: &Head, name: &str) -> bool {
     match head.chosen() {
