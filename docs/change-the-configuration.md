@@ -285,4 +285,6 @@ $ sudo cp /etc/vtium/vtium.conf.bak /etc/vtium/vtium.conf
 $ vtium check-config
 ```
 
+`vtium config restore --default` installs vtium's default configuration instead, after it asks you. [Get a usable console back](get-a-usable-console-back.md) covers a console whose font leaves it too small or unreadable.
+
 ![Restore an earlier version: History, a version loaded as one change, Save installing it, and Undo](figures/scenario-restore-version.svg)

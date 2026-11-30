@@ -39,6 +39,7 @@ nav = [
       { "Install vtium and give it VTs" = "install.md" },
       { "Configure vtium" = "configure.md" },
       { "Change vtium's configuration" = "change-the-configuration.md" },
+      { "Get a usable console back" = "get-a-usable-console-back.md" },
       { "Choose a font" = "fonts.md" },
       { "Fonts for other scripts" = "fonts-for-scripts.md" },
       { "Set up heads" = "heads.md" },
