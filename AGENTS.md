@@ -141,6 +141,7 @@ Every commit to vtium is signed with the maintainer's SSH key, from 2026-11-10 o
 | The target set and its coverage | `docs/architecture/term/ADR-1000-*` |
 | A crate's bounds and the choices it makes | `crates/<crate>/README.md` |
 | Where the words vtium shows live, and how to edit them | [docs/contributing/strings.md](docs/contributing/strings.md) |
+| Building and running a local copy, finding a string, and checking a change | [docs/contributing/index.md](docs/contributing/index.md) |
 | Where vtium touches systemd, logind or PID 1, and what it does without them | [docs/systemd.md](docs/systemd.md) |
 | The plan and its order | the tracker, vtium/vtium#47 |
 | The replay interface | `tools/conformance/corpus/INTERFACE.md` |
