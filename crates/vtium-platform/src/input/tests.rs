@@ -274,6 +274,109 @@ fn a_second_held_key_takes_the_repeat_over() {
     assert!(input.repeating(id));
 }
 
+/// The kernel's `SYN_DROPPED`, sent when a reader fell behind and the
+/// device's buffer overflowed, and `SYN_REPORT`, which ends a frame.
+fn dropped() -> RawEvent {
+    ev(EV_SYN, 3, 0)
+}
+
+fn report() -> RawEvent {
+    ev(EV_SYN, 0, 0)
+}
+
+/// Each press, release and change of modifiers a turn drained.
+fn drained(input: &mut Input<Nodes>) -> Vec<(bool, u32, Option<Mods>)> {
+    input
+        .events()
+        .filter_map(|e| match e {
+            InputEvent::Key(k) => Some((true, k.keycode, None)),
+            InputEvent::Release(k) => Some((false, k.keycode, None)),
+            InputEvent::Mods(m) => Some((false, 0, Some(m))),
+            InputEvent::Pointer(_) => None,
+        })
+        .collect()
+}
+
+// A reader that falls behind loses the device's buffer: the kernel throws
+// the queued events away and sends SYN_DROPPED. The releases thrown away
+// must not leave keys held, or Super stays down and every later key
+// carries it, so that Shift+PageUp and Ctrl+= no longer match their
+// bindings. vtium drops the events up to the next SYN_REPORT and reads
+// which keys are down from the device.
+#[test]
+fn keys_released_while_events_were_dropped_are_released() {
+    let (mut input, node, id) = with_keyboard();
+    feed(&mut input, &node, id, &[press(KEY_LEFTMETA), press(KEY_A)]);
+    drained(&mut input);
+    assert!(input.repeating(id));
+    // Both keys are up by the time the reader catches up; the events after
+    // SYN_DROPPED up to the report are the overflow's leftovers.
+    feed(
+        &mut input,
+        &node,
+        id,
+        &[dropped(), release(KEY_A), press(KEY_E), report()],
+    );
+    let seen = drained(&mut input);
+    assert!(
+        !seen.iter().any(|&(press, _, _)| press),
+        "no press from the dropped frame: {seen:?}"
+    );
+    let released: Vec<u32> = seen
+        .iter()
+        .filter(|&&(press, code, mods)| !press && mods.is_none() && code != 0)
+        .map(|&(_, code, _)| code)
+        .collect();
+    assert!(released.contains(&(u32::from(KEY_A) + 8)), "{seen:?}");
+    assert!(
+        released.contains(&(u32::from(KEY_LEFTMETA) + 8)),
+        "{seen:?}"
+    );
+    assert_eq!(seen.last().and_then(|s| s.2), Some(Mods::empty()));
+    assert!(!input.repeating(id), "the released key stops repeating");
+    feed(&mut input, &node, id, &[press(KEY_LEFTSHIFT), press(KEY_A)]);
+    let k = keys(&mut input);
+    assert_eq!(k.last().map(|k| k.mods), Some(Mods::SHIFT), "no Super left");
+}
+
+// The kernel answers which keys are down with the queued key events
+// already in its answer, and throws them away. The events that vtium's own
+// read took past the report are older than that answer: Shift pressed and
+// then released, with the release still queued, must not leave Shift held.
+#[test]
+fn the_events_read_past_the_report_are_older_than_the_keys_down() {
+    let (mut input, node, id) = with_keyboard();
+    // EV_MSC, which a keyboard sends beside each key and vtium ignores,
+    // fills the first read up so that the release waits in the kernel.
+    let mut events = vec![dropped(), report(), press(KEY_LEFTSHIFT)];
+    events.resize(super::evdev::EVENTS_PER_READ, ev(4, 4, 0));
+    events.push(release(KEY_LEFTSHIFT));
+    feed(&mut input, &node, id, &events);
+    drained(&mut input);
+    feed(&mut input, &node, id, &[press(KEY_A)]);
+    let k = keys(&mut input);
+    assert_eq!(syms(&k), [keysyms::KEY_a]);
+    assert_eq!(
+        k.first().map(|k| k.mods),
+        Some(Mods::empty()),
+        "no Shift left"
+    );
+}
+
+// A modifier pressed while the events were dropped, and still down, holds
+// as it would had its press been read.
+#[test]
+fn a_modifier_pressed_while_events_were_dropped_holds() {
+    let (mut input, node, id) = with_keyboard();
+    node.borrow_mut().down = vec![KEY_LEFTSHIFT];
+    feed(&mut input, &node, id, &[dropped(), report()]);
+    drained(&mut input);
+    feed(&mut input, &node, id, &[press(KEY_A)]);
+    let k = keys(&mut input);
+    assert_eq!(syms(&k), [keysyms::KEY_A]);
+    assert_eq!(k.first().map(|k| k.mods), Some(Mods::SHIFT));
+}
+
 #[test]
 fn modifiers_do_not_repeat() {
     let (mut input, node, id) = with_keyboard();

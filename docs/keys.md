@@ -11,7 +11,7 @@ vtium keeps the keys in the table below for itself. Two words in the table need 
 | Shift+PageUp, Shift+PageDown | scrolls the view a page through the scrollback, on the main screen | `key-page-up`, `key-page-down` |
 | Ctrl+Shift+Up, Ctrl+Shift+Down | moves the view to the shell prompt above or below, on the main screen. This works when the shell marks its prompts with OSC 133. | `key-prompt-up`, `key-prompt-down` |
 | Ctrl+=, Ctrl+- | zooms the console in and out | `key-zoom-in`, `key-zoom-out` |
-| Super+=, Super+- | rotates the head clockwise and counterclockwise | `key-rotate-cw`, `key-rotate-ccw` |
+| Super+=, Super+- | turns the head a quarter turn clockwise or counterclockwise for each press | `key-rotate-cw`, `key-rotate-ccw` |
 | Ctrl+Shift+Delete | resets the console on screen, as the `reset` command does | `key-reset` |
 | Shift+Insert, the middle button | pastes the selection | `key-paste` for the key |
 | Ctrl+click on a link | copies the link's address into the selection. vtium does not open the link. | none |

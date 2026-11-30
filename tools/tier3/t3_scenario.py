@@ -1566,8 +1566,8 @@ def draw_screens(variant, vm, work, prompt, caps, errors, log, phase):
             caps[case] = path
             capture_outputs(vm, outputs, work, case, caps, lasts)
             phase(case)
-        for chord in KEYS_AFTER.get(name, []) if v.get("images", True) and not refused else []:
-            vm.keys(*chord)
+        if v.get("images", True) and not refused:
+            last = keys_after(vm, name, tmp, last)
     if v.get("vt_switch", True):
         switch_vts(variant, vm, work, last, caps, errors, phase)
     if v.get("mirror"):
@@ -1576,6 +1576,31 @@ def draw_screens(variant, vm, work, prompt, caps, errors, log, phase):
         check_pointer(variant, vm, work, caps, errors, log)
         phase(t3_pointer.CASE)
     run_checks(variant, vm, work, caps, errors, log, phase)
+
+
+def keys_after(vm, name, path, last):
+    """Press the chords KEYS_AFTER gives screen `name`, which put the
+    terminal back as the screen left it, and return the screen once the
+    console has laid its displays out again and the screen has settled,
+    captured into `path`; `last` when there are none. The next screen's
+    command is typed only then. The zoom out lays every display out again,
+    which takes vtium a modeset of up to a second at 7680x2160 on a loaded
+    host, and keys typed meanwhile fill the kernel's queue of the
+    keyboard's events: the kernel throws the queue away, and the command
+    arrives with letters missing. The console logs each display's line,
+    "Display ... text renderer [...]", at each new layout, and the screen
+    it then draws is the one the wait ends on. The screen alone cannot say
+    when the zoom out was taken: the zoomed case's capture may predate the
+    zoom in, and then the zoom out leaves the same screen."""
+    chords = KEYS_AFTER.get(name, [])
+    if not chords:
+        return last
+    with open(vm.serial, "rb") as f:
+        since = len(f.read())
+    for chord in chords:
+        vm.keys(*chord)
+    vm.wait_serial("text renderer [", timeout=SCREEN_TIMEOUT, since=since)
+    return wait_stable(vm, path)
 
 
 def capture_screen(vm, name, path, last):
