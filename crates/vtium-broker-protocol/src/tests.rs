@@ -1,0 +1,940 @@
+use std::io::IoSlice;
+use std::mem::MaybeUninit;
+use std::os::fd::AsFd;
+
+use rustix::net::{
+    AddressFamily, SendAncillaryBuffer, SendAncillaryMessage, SendFlags, SocketFlags, SocketType,
+};
+
+use super::*;
+
+fn console() -> ConsoleRef {
+    ConsoleRef {
+        head: Head::new("main").unwrap(),
+        console: 7,
+    }
+}
+
+/// The longest head name vtium.conf allows, so each message is tried
+/// at its largest.
+fn long_console() -> ConsoleRef {
+    ConsoleRef {
+        head: Head::new(&"h".repeat(NAME_MAX)).unwrap(),
+        console: u64::MAX,
+    }
+}
+
+fn grid() -> Grid {
+    Grid {
+        cols: 80,
+        rows: 25,
+        cell_width: 8,
+        cell_height: 16,
+    }
+}
+
+/// Every request, at its largest.
+fn requests() -> Vec<Request> {
+    vec![
+        Request::OpenDevice {
+            device: u32::MAX,
+            path: DevicePath::new(&format!("/dev/{}", "d".repeat(PATH_MAX - 5))).unwrap(),
+        },
+        Request::OpenDevice {
+            device: 1,
+            path: DevicePath::new("/dev/input/event12").unwrap(),
+        },
+        Request::CloseDevice { device: 3 },
+        Request::TakeMaster { device: 4 },
+        Request::DropMaster { device: 4 },
+        Request::Released,
+        Request::SwitchVt { vt: 1 },
+        Request::SwitchVt { vt: VT_MAX },
+        Request::RestoreVt,
+        Request::OpenSession {
+            console: long_console(),
+            grid: Grid {
+                cols: u16::MAX,
+                rows: u16::MAX,
+                cell_width: CELL_MAX,
+                cell_height: CELL_MAX,
+            },
+            display: Display::Fbdev,
+            truecolor: true,
+        },
+        Request::OpenSession {
+            console: console(),
+            grid: grid(),
+            display: Display::Kms,
+            truecolor: false,
+        },
+        Request::CloseSession {
+            console: long_console(),
+        },
+        Request::Winch { console: console() },
+        Request::StartHelper {
+            helper: 9,
+            kind: Helper::Image {
+                console: long_console(),
+                max_bytes: IMAGE_BYTES_MAX,
+                largest_file: IMAGE_BYTES_MAX,
+                file: true,
+            },
+        },
+        Request::StartHelper {
+            helper: 11,
+            kind: Helper::Image {
+                console: console(),
+                max_bytes: 1,
+                largest_file: 1,
+                file: false,
+            },
+        },
+        Request::StartHelper {
+            helper: 10,
+            kind: Helper::Font,
+        },
+        Request::StartHelper {
+            helper: 12,
+            kind: Helper::LoginPicture {
+                head: long_console().head,
+            },
+        },
+        Request::StopHelper { helper: 9 },
+        Request::Power {
+            key: PowerKey::Reboot,
+        },
+        Request::Power {
+            key: PowerKey::PowerOff,
+        },
+        Request::Power {
+            key: PowerKey::Suspend,
+        },
+        Request::Ready,
+    ]
+}
+
+/// Every order, at its largest.
+fn orders() -> Vec<Order> {
+    vec![
+        Order::Device {
+            device: 2,
+            opened: Ok(()),
+        },
+        Order::Device {
+            device: u32::MAX,
+            opened: Err(Errno(ERRNO_MAX)),
+        },
+        Order::Master {
+            device: 2,
+            taken: true,
+        },
+        Order::Master {
+            device: 2,
+            taken: false,
+        },
+        Order::Release,
+        Order::Back,
+        Order::Pty {
+            console: long_console(),
+            opened: Ok(()),
+        },
+        Order::Pty {
+            console: console(),
+            opened: Err(Errno(1)),
+        },
+        Order::Helper {
+            helper: 9,
+            started: Ok(()),
+        },
+        Order::Helper {
+            helper: 9,
+            started: Err(Errno(13)),
+        },
+        Order::SessionExit {
+            console: long_console(),
+            status: Status::Code(255),
+        },
+        Order::SessionExit {
+            console: console(),
+            status: Status::Signal(SIGNAL_MAX),
+        },
+        Order::HelperExit {
+            helper: 9,
+            status: Status::Code(0),
+        },
+        Order::HelperExit {
+            helper: 9,
+            status: Status::Signal(1),
+        },
+        Order::Blank,
+        Order::Wake,
+        Order::Stop,
+        Order::Kmsg,
+        Order::Font(KernelFont {
+            width: FONT_WIDTH_MAX,
+            height: FONT_HEIGHT_MAX,
+            glyphs: FONT_GLYPHS_MAX,
+            pairs: u16::MAX,
+        }),
+        Order::Font(KernelFont {
+            width: 1,
+            height: 1,
+            glyphs: 1,
+            pairs: 0,
+        }),
+        Order::Kept {
+            console: long_console(),
+        },
+        Order::Kept {
+            console: ConsoleRef {
+                head: Head::new("a").unwrap(),
+                console: 0,
+            },
+        },
+        Order::KeptEnd,
+    ]
+}
+
+/// Each request and each order encodes to [`SIZE`] bytes and decodes
+/// back to itself, the largest of each kind included, so no kind's
+/// fields run past the message's end.
+#[test]
+fn every_message_goes_round_and_comes_back_the_same() {
+    for request in requests() {
+        let bytes = request.encode();
+        assert_eq!(Request::decode(&bytes), Ok(request.clone()), "{request:?}");
+        assert!(
+            Order::decode(&bytes).is_err(),
+            "a request is never an order: {request:?}"
+        );
+    }
+    for order in orders() {
+        let bytes = order.encode();
+        assert_eq!(Order::decode(&bytes), Ok(order.clone()), "{order:?}");
+        assert!(
+            Request::decode(&bytes).is_err(),
+            "an order is never a request: {order:?}"
+        );
+    }
+}
+
+/// `bytes` with the little-endian `value` written at `at`.
+fn with(bytes: [u8; SIZE], at: usize, value: &[u8]) -> [u8; SIZE] {
+    let mut b = bytes;
+    b[at..at + value.len()].copy_from_slice(value);
+    b
+}
+
+/// Where a console's fields start, after the 4-byte header, and where
+/// the console's id starts after the head's length byte and its room.
+const BODY: usize = 4;
+const AFTER_HEAD: usize = BODY + 1 + NAME_MAX;
+
+/// Each field of each request is refused outside its range, by the
+/// field's own name.
+#[test]
+fn each_request_field_is_refused_out_of_range() {
+    let open = Request::OpenDevice {
+        device: 1,
+        path: DevicePath::new("/dev/dri/card0").unwrap(),
+    }
+    .encode();
+    let session = Request::OpenSession {
+        console: console(),
+        grid: grid(),
+        display: Display::Kms,
+        truecolor: false,
+    }
+    .encode();
+    // the grid follows the console: columns, rows, cell width, cell
+    // height, then the display and truecolor
+    let g = AFTER_HEAD + 8;
+    let helper = Request::StartHelper {
+        helper: 1,
+        kind: Helper::Image {
+            console: console(),
+            max_bytes: 4096,
+            largest_file: 4096,
+            file: false,
+        },
+    }
+    .encode();
+    let login_picture = Request::StartHelper {
+        helper: 1,
+        kind: Helper::LoginPicture {
+            head: Head::new("a").unwrap(),
+        },
+    }
+    .encode();
+    let path = |p: &[u8]| {
+        let mut b = with(open, BODY + 4, &[u8::try_from(p.len()).unwrap()]);
+        b[BODY + 5..BODY + 5 + PATH_MAX].fill(0);
+        b[BODY + 5..BODY + 5 + p.len()].copy_from_slice(p);
+        b
+    };
+    let head = |name: &[u8]| {
+        let mut b = with(session, BODY, &[u8::try_from(name.len()).unwrap()]);
+        b[BODY + 1..AFTER_HEAD].fill(0);
+        let n = name.len().min(NAME_MAX);
+        b[BODY + 1..BODY + 1 + n].copy_from_slice(&name[..n]);
+        b
+    };
+    let cases: Vec<([u8; SIZE], Refusal)> = vec![
+        (
+            with(open, BODY, &0u32.to_le_bytes()),
+            Refusal::Field("device"),
+        ),
+        (path(b"/etc/shadow"), Refusal::Field("path")),
+        (path(b"/dev/../etc/shadow"), Refusal::Field("path")),
+        (path(b"/dev/dri//card0"), Refusal::Field("path")),
+        (path(b"/dev/dri/"), Refusal::Field("path")),
+        (path(b"/dev/a b"), Refusal::Field("path")),
+        (path(b""), Refusal::Field("path")),
+        // a length past the field's room
+        (with(open, BODY + 4, &[64]), Refusal::Field("path")),
+        // a byte after the path's end
+        (
+            with(path(b"/dev/fb0"), BODY + 5 + 9, b"x"),
+            Refusal::Field("path"),
+        ),
+        (
+            with(Request::CloseDevice { device: 1 }.encode(), BODY, &[0; 4]),
+            Refusal::Field("device"),
+        ),
+        (
+            with(Request::TakeMaster { device: 1 }.encode(), BODY, &[0; 4]),
+            Refusal::Field("device"),
+        ),
+        (
+            with(Request::DropMaster { device: 1 }.encode(), BODY, &[0; 4]),
+            Refusal::Field("device"),
+        ),
+        (
+            with(Request::SwitchVt { vt: 1 }.encode(), BODY, &[0]),
+            Refusal::Field("vt"),
+        ),
+        (
+            with(Request::SwitchVt { vt: 1 }.encode(), BODY, &[VT_MAX + 1]),
+            Refusal::Field("vt"),
+        ),
+        (head(b""), Refusal::Field("head")),
+        (head(b"a/b"), Refusal::Field("head")),
+        (head(&[0xff]), Refusal::Field("head")),
+        (with(session, BODY, &[65]), Refusal::Field("head")),
+        (
+            with(session, g, &0u16.to_le_bytes()),
+            Refusal::Field("columns"),
+        ),
+        (
+            with(session, g + 2, &0u16.to_le_bytes()),
+            Refusal::Field("rows"),
+        ),
+        (
+            with(session, g + 4, &0u32.to_le_bytes()),
+            Refusal::Field("cell width"),
+        ),
+        (
+            with(session, g + 4, &(CELL_MAX + 1).to_le_bytes()),
+            Refusal::Field("cell width"),
+        ),
+        (
+            with(session, g + 8, &0u32.to_le_bytes()),
+            Refusal::Field("cell height"),
+        ),
+        (
+            with(session, g + 8, &(CELL_MAX + 1).to_le_bytes()),
+            Refusal::Field("cell height"),
+        ),
+        (with(session, g + 12, &[0]), Refusal::Field("display")),
+        (with(session, g + 12, &[3]), Refusal::Field("display")),
+        (with(session, g + 13, &[2]), Refusal::Field("truecolor")),
+        (
+            with(
+                Request::CloseSession { console: console() }.encode(),
+                BODY,
+                &[0],
+            ),
+            Refusal::Field("head"),
+        ),
+        (
+            with(Request::Winch { console: console() }.encode(), BODY, &[0]),
+            Refusal::Field("head"),
+        ),
+        (with(helper, BODY, &[0; 4]), Refusal::Field("helper")),
+        (with(helper, BODY + 4, &[0]), Refusal::Field("helper kind")),
+        (with(helper, BODY + 4, &[4]), Refusal::Field("helper kind")),
+        // a login picture's helper names a head vtium.conf allows
+        (with(login_picture, BODY + 6, b"/"), Refusal::Field("head")),
+        (with(login_picture, BODY + 5, &[0]), Refusal::Field("head")),
+        // and nothing past its head
+        (with(login_picture, AFTER_HEAD + 5, &[1]), Refusal::Padding),
+        // the image's budget, its largest file and whether it reads a
+        // file follow the console
+        (
+            with(helper, AFTER_HEAD + 13, &0u64.to_le_bytes()),
+            Refusal::Field("max bytes"),
+        ),
+        (
+            with(
+                helper,
+                AFTER_HEAD + 13,
+                &(IMAGE_BYTES_MAX + 1).to_le_bytes(),
+            ),
+            Refusal::Field("max bytes"),
+        ),
+        (
+            with(helper, AFTER_HEAD + 21, &0u64.to_le_bytes()),
+            Refusal::Field("largest file"),
+        ),
+        (
+            with(
+                helper,
+                AFTER_HEAD + 21,
+                &(IMAGE_BYTES_MAX + 1).to_le_bytes(),
+            ),
+            Refusal::Field("largest file"),
+        ),
+        (with(helper, AFTER_HEAD + 29, &[2]), Refusal::Field("file")),
+        (with(helper, BODY + 5, &[0]), Refusal::Field("head")),
+        (
+            with(Request::StopHelper { helper: 1 }.encode(), BODY, &[0; 4]),
+            Refusal::Field("helper"),
+        ),
+        (
+            with(
+                Request::Power {
+                    key: PowerKey::Reboot,
+                }
+                .encode(),
+                BODY,
+                &[0],
+            ),
+            Refusal::Field("power key"),
+        ),
+        (
+            with(
+                Request::Power {
+                    key: PowerKey::Reboot,
+                }
+                .encode(),
+                BODY,
+                &[4],
+            ),
+            Refusal::Field("power key"),
+        ),
+    ];
+    for (bytes, refusal) in cases {
+        assert_eq!(Request::decode(&bytes), Err(refusal), "{bytes:?}");
+    }
+}
+
+/// Each field of each order is refused outside its range, by the
+/// field's own name.
+#[test]
+fn each_order_field_is_refused_out_of_range() {
+    let device = Order::Device {
+        device: 1,
+        opened: Ok(()),
+    }
+    .encode();
+    let exit = Order::SessionExit {
+        console: console(),
+        status: Status::Code(0),
+    }
+    .encode();
+    let helper_exit = Order::HelperExit {
+        helper: 1,
+        status: Status::Code(0),
+    }
+    .encode();
+    let pty = Order::Pty {
+        console: console(),
+        opened: Ok(()),
+    }
+    .encode();
+    let helper = Order::Helper {
+        helper: 1,
+        started: Ok(()),
+    }
+    .encode();
+    let master = Order::Master {
+        device: 1,
+        taken: true,
+    }
+    .encode();
+    let font = Order::Font(KernelFont {
+        width: 8,
+        height: 16,
+        glyphs: 256,
+        pairs: 0,
+    })
+    .encode();
+    let kept = Order::Kept { console: console() }.encode();
+    let errno = (ERRNO_MAX + 1).to_le_bytes();
+    let cases: Vec<([u8; SIZE], Refusal)> = vec![
+        (with(font, BODY, &[0]), Refusal::Field("font width")),
+        (
+            with(font, BODY, &[FONT_WIDTH_MAX + 1]),
+            Refusal::Field("font width"),
+        ),
+        (with(font, BODY + 1, &[0]), Refusal::Field("font height")),
+        (
+            with(font, BODY + 1, &[FONT_HEIGHT_MAX + 1]),
+            Refusal::Field("font height"),
+        ),
+        (
+            with(font, BODY + 2, &0u16.to_le_bytes()),
+            Refusal::Field("glyphs"),
+        ),
+        (
+            with(font, BODY + 2, &(FONT_GLYPHS_MAX + 1).to_le_bytes()),
+            Refusal::Field("glyphs"),
+        ),
+        (with(device, BODY, &[0; 4]), Refusal::Field("device")),
+        (with(device, BODY + 4, &errno), Refusal::Field("errno")),
+        (with(master, BODY, &[0; 4]), Refusal::Field("device")),
+        (with(master, BODY + 4, &[2]), Refusal::Field("taken")),
+        (with(pty, BODY, &[0]), Refusal::Field("head")),
+        (with(pty, AFTER_HEAD + 8, &errno), Refusal::Field("errno")),
+        (with(helper, BODY, &[0; 4]), Refusal::Field("helper")),
+        (with(helper, BODY + 4, &errno), Refusal::Field("errno")),
+        (with(exit, BODY, &[0]), Refusal::Field("head")),
+        (with(exit, AFTER_HEAD + 8, &[0]), Refusal::Field("status")),
+        (with(exit, AFTER_HEAD + 8, &[3]), Refusal::Field("status")),
+        (
+            with(exit, AFTER_HEAD + 8, &[2, 0]),
+            Refusal::Field("signal"),
+        ),
+        (
+            with(exit, AFTER_HEAD + 8, &[2, SIGNAL_MAX + 1]),
+            Refusal::Field("signal"),
+        ),
+        (with(helper_exit, BODY, &[0; 4]), Refusal::Field("helper")),
+        (with(helper_exit, BODY + 4, &[0]), Refusal::Field("status")),
+        (
+            with(helper_exit, BODY + 4, &[2, 0]),
+            Refusal::Field("signal"),
+        ),
+        (with(kept, BODY, &[0]), Refusal::Field("head")),
+        (with(kept, BODY, &[2, b'a', b'/']), Refusal::Field("head")),
+        (
+            with(kept, BODY, &[u8::try_from(NAME_MAX + 1).unwrap()]),
+            Refusal::Field("head"),
+        ),
+        (with(kept, AFTER_HEAD + 8, &[1]), Refusal::Padding),
+        (with(Order::KeptEnd.encode(), BODY, &[1]), Refusal::Padding),
+    ];
+    for (bytes, refusal) in cases {
+        assert_eq!(Order::decode(&bytes), Err(refusal), "{bytes:?}");
+    }
+}
+
+/// A message of another size, an unknown kind, a reserved byte set, or
+/// a byte set past a message's fields refuses the whole message.
+#[test]
+fn the_frame_around_the_fields_is_checked() {
+    let ready = Request::Ready.encode();
+    assert_eq!(
+        Request::decode(&ready[..SIZE - 1]),
+        Err(Refusal::Size(SIZE - 1))
+    );
+    assert_eq!(Request::decode(&[]), Err(Refusal::Size(0)));
+    let mut longer = ready.to_vec();
+    longer.push(0);
+    assert_eq!(Request::decode(&longer), Err(Refusal::Size(SIZE + 1)));
+    assert_eq!(
+        Request::decode(&with(ready, 0, &[0, 0])),
+        Err(Refusal::Kind(0))
+    );
+    assert_eq!(
+        Request::decode(&with(ready, 0, &[15, 0])),
+        Err(Refusal::Kind(15))
+    );
+    assert_eq!(
+        Order::decode(&with(ready, 0, &[0x10, 1])),
+        Err(Refusal::Kind(0x110))
+    );
+    assert_eq!(
+        Request::decode(&with(ready, 2, &[1])),
+        Err(Refusal::Padding)
+    );
+    assert_eq!(
+        Request::decode(&with(ready, 3, &[1])),
+        Err(Refusal::Padding)
+    );
+    assert_eq!(
+        Request::decode(&with(ready, SIZE - 1, &[1])),
+        Err(Refusal::Padding)
+    );
+    let close = Request::CloseDevice { device: 1 }.encode();
+    assert_eq!(
+        Request::decode(&with(close, 8, &[1])),
+        Err(Refusal::Padding)
+    );
+    // a font helper's request carries no console
+    let font = Request::StartHelper {
+        helper: 1,
+        kind: Helper::Font,
+    }
+    .encode();
+    assert_eq!(Request::decode(&with(font, 9, &[1])), Err(Refusal::Padding));
+    assert_eq!(
+        Order::decode(&with(Order::Stop.encode(), 4, &[1])),
+        Err(Refusal::Padding)
+    );
+}
+
+/// Every descriptor that comes with a request reaches the broker, so
+/// that the broker closes each one itself, off its loop. A request
+/// with eight descriptors is refused with all eight handed back,
+/// where room for fewer would leave the kernel to close the rest
+/// inside the broker's read.
+#[test]
+fn a_request_hands_back_every_descriptor_that_came_with_it() {
+    let (broker, theirs) = Link::pair().unwrap();
+    let drawer = Link::passed(theirs).unwrap();
+    let (file, _keep) = Link::pair().unwrap();
+    let fds = [file.as_fd(); 8];
+    let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(8))];
+    let mut control = SendAncillaryBuffer::new(&mut space);
+    assert!(control.push(SendAncillaryMessage::ScmRights(&fds)));
+    rustix::net::sendmsg(
+        &drawer,
+        &[IoSlice::new(&Request::Ready.encode())],
+        &mut control,
+        SendFlags::empty(),
+    )
+    .unwrap();
+    match broker.next_request().unwrap() {
+        Got::Message(Err(Refused {
+            why: Refusal::Descriptors(8),
+            answer: None,
+            descriptors,
+        })) => assert_eq!(descriptors.len(), 8),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Over a real socket pair: a request arrives whole and checked; an
+/// order and its descriptor arrive together; a request that comes
+/// with a descriptor, an order without the descriptor it carries, a
+/// short message, a long one and an empty one are each refused; and
+/// the end of the other side reads as closed.
+#[test]
+fn the_socket_carries_messages_and_descriptors_and_refuses_the_rest() {
+    let (broker, theirs) = Link::pair().unwrap();
+    let drawer = Link::passed(theirs).unwrap();
+    assert!(matches!(broker.next_request().unwrap(), Got::Nothing));
+    drawer.request(&Request::Ready).unwrap();
+    assert!(matches!(
+        broker.next_request().unwrap(),
+        Got::Message(Ok(Request::Ready))
+    ));
+
+    let (file, _keep) = Link::pair().unwrap();
+    let device = Order::Device {
+        device: 5,
+        opened: Ok(()),
+    };
+    broker.order(&device, Some(file.as_fd())).unwrap();
+    match drawer.next_order().unwrap() {
+        Got::Message(Ok((order, Some(_fd)))) => assert_eq!(order, device),
+        other => panic!("{other:?}"),
+    }
+    assert!(broker.order(&device, None).is_err());
+    assert!(broker.order(&Order::Stop, Some(file.as_fd())).is_err());
+
+    // what a hostile drawer could send: a descriptor with a request
+    drawer
+        .send(&Request::Ready.encode(), Some(file.as_fd()))
+        .unwrap();
+    assert!(matches!(
+        broker.next_request().unwrap(),
+        Got::Message(Err(Refused {
+            why: Refusal::Descriptors(1),
+            answer: None,
+            ref descriptors,
+        })) if descriptors.len() == 1
+    ));
+    // and an order whose descriptor is missing
+    broker.send(&device.encode(), None).unwrap();
+    assert!(matches!(
+        drawer.next_order().unwrap(),
+        Got::Message(Err(Refusal::Descriptors(0)))
+    ));
+    rustix::net::send(&drawer, &[1u8; 5], SendFlags::empty()).unwrap();
+    assert!(matches!(
+        broker.next_request().unwrap(),
+        Got::Message(Err(Refused {
+            why: Refusal::Size(5),
+            answer: None,
+            ..
+        }))
+    ));
+    rustix::net::send(&drawer, &[0u8; SIZE + 1], SendFlags::empty()).unwrap();
+    assert!(matches!(
+        broker.next_request().unwrap(),
+        Got::Message(Err(Refused {
+            why: Refusal::Truncated,
+            answer: None,
+            ..
+        }))
+    ));
+    // A SOCK_SEQPACKET socket carries an empty message, which reads 0
+    // bytes as a closed socket does. While the drawer's end stays open,
+    // it is a message of the wrong size, and the socket still works.
+    rustix::net::send(&drawer, &[], SendFlags::empty()).unwrap();
+    assert!(matches!(
+        broker.next_request().unwrap(),
+        Got::Message(Err(Refused {
+            why: Refusal::Size(0),
+            answer: None,
+            ..
+        }))
+    ));
+    drawer.request(&Request::Ready).unwrap();
+    assert!(matches!(
+        broker.next_request().unwrap(),
+        Got::Message(Ok(Request::Ready))
+    ));
+    drop(drawer);
+    broker.wait_for_close();
+    assert!(matches!(broker.next_request().unwrap(), Got::Closed));
+}
+
+/// A refused request whose kind waits for an answer gets one, with
+/// the request's own id and `EINVAL`, whichever field the reader
+/// refused and even over a socket that cut the message short. A
+/// request whose id is out of range, or whose kind waits for no
+/// answer, gets none.
+#[test]
+fn a_refused_request_that_waits_for_an_answer_gets_an_error() {
+    assert_eq!(i32::from(EINVAL), libc::EINVAL);
+    let einval = Err(Errno(EINVAL));
+    let console = ConsoleRef {
+        head: Head::new("left").unwrap(),
+        console: 7,
+    };
+    let path = DevicePath::new("/dev/dri/card0").unwrap();
+    let cases = [
+        (
+            Request::OpenDevice {
+                device: 3,
+                path: path.clone(),
+            },
+            Order::Device {
+                device: 3,
+                opened: einval,
+            },
+        ),
+        (
+            Request::TakeMaster { device: 4 },
+            Order::Master {
+                device: 4,
+                taken: false,
+            },
+        ),
+        (
+            Request::OpenSession {
+                console: console.clone(),
+                grid: Grid {
+                    cols: 80,
+                    rows: 24,
+                    cell_width: 8,
+                    cell_height: 16,
+                },
+                display: Display::Kms,
+                truecolor: true,
+            },
+            Order::Pty {
+                console: console.clone(),
+                opened: einval,
+            },
+        ),
+        (
+            Request::StartHelper {
+                helper: 6,
+                kind: Helper::Font,
+            },
+            Order::Helper {
+                helper: 6,
+                started: einval,
+            },
+        ),
+    ];
+    for (request, answer) in cases {
+        let mut bytes = request.encode();
+        // a byte set past the fields
+        bytes[SIZE - 1] = 1;
+        assert_eq!(Request::decode(&bytes), Err(Refusal::Padding));
+        assert_eq!(Request::refused_answer(&bytes), Some(answer.clone()));
+        // the kind and the id only, as from a message cut short
+        let short = &request.encode()[..12];
+        if !matches!(request, Request::OpenSession { .. }) {
+            assert_eq!(Request::refused_answer(short), Some(answer));
+        }
+    }
+    // an id of 0, which the drawer never chooses
+    let mut zero = Request::TakeMaster { device: 1 }.encode();
+    zero[4] = 0;
+    assert_eq!(Request::refused_answer(&zero), None);
+    // a session whose head name vtium.conf does not allow
+    let session = Request::OpenSession {
+        console: console.clone(),
+        grid: Grid {
+            cols: 80,
+            rows: 24,
+            cell_width: 8,
+            cell_height: 16,
+        },
+        display: Display::Kms,
+        truecolor: true,
+    };
+    let mut bad_head = session.encode();
+    bad_head[5] = b'/';
+    assert_eq!(Request::decode(&bad_head), Err(Refusal::Field("head")));
+    assert_eq!(Request::refused_answer(&bad_head), None);
+    // kinds that wait for no answer, and an unknown kind
+    let mut vt = Request::SwitchVt { vt: 1 }.encode();
+    vt[4] = 0;
+    assert_eq!(Request::refused_answer(&vt), None);
+    assert_eq!(Request::refused_answer(&[0xff; SIZE]), None);
+    assert_eq!(Request::refused_answer(&[]), None);
+    // the broker's reader hands the answer on with the refusal
+    let (broker, theirs) = Link::pair().unwrap();
+    let drawer = Link::passed(theirs).unwrap();
+    let mut bytes = Request::OpenDevice { device: 3, path }.encode();
+    bytes[9] = b'e';
+    rustix::net::send(&drawer, &bytes, SendFlags::empty()).unwrap();
+    match broker.next_request().unwrap() {
+        Got::Message(Err(refused)) => {
+            assert_eq!(refused.why, Refusal::Field("path"));
+            assert_eq!(
+                refused.answer,
+                Some(Order::Device {
+                    device: 3,
+                    opened: einval
+                })
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The kernel's log and its font each come with their descriptor, and
+/// the reader refuses either without one.
+#[test]
+fn the_kernels_log_and_font_come_with_a_descriptor() {
+    let (broker, theirs) = Link::pair().unwrap();
+    let drawer = Link::passed(theirs).unwrap();
+    let (file, _other) = rustix::pipe::pipe().unwrap();
+    let font = Order::Font(KernelFont {
+        width: 8,
+        height: 16,
+        glyphs: 256,
+        pairs: 3,
+    });
+    if let Order::Font(f) = &font {
+        assert_eq!(f.bytes(), 16 * 256 + 3 * 4);
+    }
+    for order in [Order::Kmsg, font] {
+        assert!(order.carries_descriptor(), "{order:?}");
+        assert!(
+            broker.order(&order, None).is_err(),
+            "{order:?} went without its descriptor"
+        );
+        broker.order(&order, Some(file.as_fd())).unwrap();
+        match drawer.next_order().unwrap() {
+            Got::Message(Ok((got, Some(_)))) => assert_eq!(got, order),
+            other => panic!("{other:?}"),
+        }
+        // sent bare past the writer's check, the reader refuses it
+        broker.send(&order.encode(), None).unwrap();
+        assert!(matches!(
+            drawer.next_order().unwrap(),
+            Got::Message(Err(Refusal::Descriptors(0)))
+        ));
+    }
+}
+
+/// The kernel's font goes through its sealed file whole, and a file
+/// that is not sealed, or does not hold the font the order names, is
+/// refused.
+#[test]
+fn the_kernels_font_goes_through_a_sealed_file() {
+    let glyphs: Vec<u8> = (0..16 * 256)
+        .map(|i| u8::try_from(i % 251).unwrap())
+        .collect();
+    let pairs = [(0x41, 65), (0x2500, 196), (0xfffd, 0)];
+    let (font, file) = KernelFont::file(8, 16, &glyphs, &pairs).unwrap().unwrap();
+    assert_eq!(
+        font,
+        KernelFont {
+            width: 8,
+            height: 16,
+            glyphs: 256,
+            pairs: 3
+        }
+    );
+    assert_eq!(font.read(&file).unwrap(), (glyphs.clone(), pairs.to_vec()));
+    assert!(
+        rustix::io::write(&file, b"x").is_err(),
+        "the file takes writes"
+    );
+    let other = KernelFont { pairs: 2, ..font };
+    assert!(
+        other.read(&file).is_err(),
+        "a file of another size is taken"
+    );
+    let open = rustix::fs::memfd_create("open", rustix::fs::MemfdFlags::CLOEXEC).unwrap();
+    rustix::io::write(&open, &vec![0u8; font.bytes()]).unwrap();
+    assert!(
+        font.read(&open).is_err(),
+        "a file that is not sealed is taken"
+    );
+    // shapes outside the bounds, and glyphs that fill no whole glyph
+    assert!(KernelFont::file(33, 16, &glyphs, &[]).unwrap().is_none());
+    assert!(KernelFont::file(8, 65, &glyphs, &[]).unwrap().is_none());
+    assert!(
+        KernelFont::file(8, 16, &glyphs[1..], &[])
+            .unwrap()
+            .is_none()
+    );
+    assert!(KernelFont::file(8, 16, &[], &[]).unwrap().is_none());
+    let many = vec![0u8; 16 * 513];
+    assert!(KernelFont::file(8, 16, &many, &[]).unwrap().is_none());
+}
+
+/// Each seed of the fuzz target is a message one reader accepts, so a
+/// run starts from whole messages of every layout the seeds cover.
+#[test]
+fn the_fuzz_seeds_are_accepted_messages() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fuzz/seeds/protocol");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let bytes = std::fs::read(entry.unwrap().path()).unwrap();
+        assert!(
+            Request::decode(&bytes).is_ok() || Order::decode(&bytes).is_ok(),
+            "{bytes:?}"
+        );
+        seen += 1;
+    }
+    assert_eq!(seen, 13);
+}
+
+/// The drawer takes descriptor 3 only when it is a Unix
+/// `SOCK_SEQPACKET` socket.
+#[test]
+fn the_drawer_takes_only_a_seqpacket_socket() {
+    let (a, _b) = rustix::net::socketpair(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::CLOEXEC,
+        None,
+    )
+    .unwrap();
+    assert!(Link::passed(a).is_err());
+    let file = std::fs::File::open("/dev/null").unwrap();
+    assert!(Link::passed(file.into()).is_err());
+}

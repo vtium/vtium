@@ -1,0 +1,492 @@
+//! The drawer's requests and the broker's orders: what each one asks or
+//! tells, the number of each kind, how each is written into a message,
+//! and how each is read back, every field checked, together with the
+//! answer that tells the drawer a refused request failed.
+//!
+//! References:
+//! - ADR-1400 D4, "The device protocol": the requests and orders, and the checks before the broker acts.
+
+use crate::wire::{In, Out};
+use crate::{
+    ConsoleRef, DevicePath, Display, EINVAL, Errno, FONT_GLYPHS_MAX, FONT_HEIGHT_MAX,
+    FONT_WIDTH_MAX, Grid, Head, Helper, KernelFont, NAME_MAX, PATH_MAX, PowerKey, Refusal, SIZE,
+    Status, VT_MAX,
+};
+
+/// What the drawer asks of the broker. The drawer names each device and
+/// each helper by an id it chooses, never 0, and the broker's answer
+/// carries the same id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// Open the device at `path`; the broker answers [`Order::Device`].
+    OpenDevice { device: u32, path: DevicePath },
+    /// Close the device.
+    CloseDevice { device: u32 },
+    /// Set DRM master on the broker's copy of a card; the broker answers
+    /// [`Order::Master`].
+    TakeMaster { device: u32 },
+    /// Drop DRM master on the broker's copy of a card.
+    DropMaster { device: u32 },
+    /// The drawer has let its devices go after [`Order::Release`].
+    Released,
+    /// Switch to VT `vt`, 1 to [`VT_MAX`].
+    SwitchVt { vt: u8 },
+    /// Put the VT's modes back at the end of a display hand-over.
+    RestoreVt,
+    /// Open a console's session; the broker answers [`Order::Pty`].
+    OpenSession {
+        console: ConsoleRef,
+        grid: Grid,
+        display: Display,
+        truecolor: bool,
+    },
+    /// Hang a console's session up.
+    CloseSession { console: ConsoleRef },
+    /// Send `SIGWINCH` to the foreground process group of a console's
+    /// session.
+    Winch { console: ConsoleRef },
+    /// Start a helper; the broker answers [`Order::Helper`].
+    StartHelper { helper: u32, kind: Helper },
+    /// Stop a helper.
+    StopHelper { helper: u32 },
+    /// Run a power key.
+    Power { key: PowerKey },
+    /// The drawer runs.
+    Ready,
+}
+
+/// What the broker tells the drawer. The four kinds that answer with a
+/// descriptor carry one exactly when they succeed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Order {
+    /// A device's descriptor, or why the broker did not open it. After
+    /// [`Order::Release`], the broker sends one for each input device it
+    /// opened anew, and then [`Order::Back`].
+    Device {
+        device: u32,
+        opened: Result<(), Errno>,
+    },
+    /// Whether master on a card was taken.
+    Master { device: u32, taken: bool },
+    /// Let the devices go: the VT is switching away.
+    Release,
+    /// The devices are back, and the new input descriptors have come.
+    Back,
+    /// A console's pty master, or why the broker did not make it.
+    Pty {
+        console: ConsoleRef,
+        opened: Result<(), Errno>,
+    },
+    /// A helper's socket, or why the broker did not start it.
+    Helper {
+        helper: u32,
+        started: Result<(), Errno>,
+    },
+    /// A console's session ended.
+    SessionExit { console: ConsoleRef, status: Status },
+    /// A helper ended.
+    HelperExit { helper: u32, status: Status },
+    /// Blank the displays, for `vtium blank`.
+    Blank,
+    /// Wake the displays, for `vtium wake`.
+    Wake,
+    /// Stop: the unit is stopping.
+    Stop,
+    /// The drawer's end of the socket over which the broker relays each
+    /// new record of `/dev/kmsg`, one record a message, from which the
+    /// drawer reads the kernel's messages.
+    Kmsg,
+    /// The kernel's font, with the sealed memory file that holds it.
+    Font(KernelFont),
+    /// An earlier vtium kept this console's session through a restart, and
+    /// the broker holds its pty master. The drawer opens the console when
+    /// its head starts, and asks for its session as for any other, or
+    /// closes the session when the drawer has no place for it. The broker
+    /// names every such console once, at the drawer's start, before
+    /// [`Order::KeptEnd`].
+    Kept { console: ConsoleRef },
+    /// The broker has named every console whose session it keeps.
+    KeptEnd,
+}
+
+impl Order {
+    /// Whether the order carries a descriptor.
+    pub fn carries_descriptor(&self) -> bool {
+        match self {
+            Order::Device { opened, .. } | Order::Pty { opened, .. } => opened.is_ok(),
+            Order::Helper { started, .. } => started.is_ok(),
+            Order::Kmsg | Order::Font(_) => true,
+            _ => false,
+        }
+    }
+}
+
+// The kinds. The broker's orders start at 0x100, so a request read as an
+// order, or an order as a request, is refused as an unknown kind.
+const OPEN_DEVICE: u16 = 1;
+const CLOSE_DEVICE: u16 = 2;
+const TAKE_MASTER: u16 = 3;
+const DROP_MASTER: u16 = 4;
+const RELEASED: u16 = 5;
+const SWITCH_VT: u16 = 6;
+const RESTORE_VT: u16 = 7;
+const OPEN_SESSION: u16 = 8;
+const CLOSE_SESSION: u16 = 9;
+const WINCH: u16 = 10;
+const START_HELPER: u16 = 11;
+const STOP_HELPER: u16 = 12;
+const POWER: u16 = 13;
+const READY: u16 = 14;
+
+const DEVICE: u16 = 0x101;
+const MASTER: u16 = 0x102;
+const RELEASE: u16 = 0x103;
+const BACK: u16 = 0x104;
+const PTY: u16 = 0x105;
+const HELPER: u16 = 0x106;
+const SESSION_EXIT: u16 = 0x107;
+const HELPER_EXIT: u16 = 0x108;
+const BLANK: u16 = 0x109;
+const WAKE: u16 = 0x10a;
+const STOP: u16 = 0x10b;
+const KMSG: u16 = 0x10c;
+const FONT: u16 = 0x10d;
+const KEPT: u16 = 0x10e;
+const KEPT_END: u16 = 0x10f;
+
+impl Request {
+    /// The request's bytes.
+    pub fn encode(&self) -> [u8; SIZE] {
+        let out = match self {
+            Request::OpenDevice { device, path } => {
+                let mut o = Out::new(OPEN_DEVICE);
+                o.u32(*device);
+                o.text(path.as_str(), PATH_MAX);
+                o
+            }
+            Request::CloseDevice { device } => id_only(CLOSE_DEVICE, *device),
+            Request::TakeMaster { device } => id_only(TAKE_MASTER, *device),
+            Request::DropMaster { device } => id_only(DROP_MASTER, *device),
+            Request::Released => Out::new(RELEASED),
+            Request::SwitchVt { vt } => {
+                let mut o = Out::new(SWITCH_VT);
+                o.u8(*vt);
+                o
+            }
+            Request::RestoreVt => Out::new(RESTORE_VT),
+            Request::OpenSession {
+                console,
+                grid,
+                display,
+                truecolor,
+            } => {
+                let mut o = Out::new(OPEN_SESSION);
+                o.console(console);
+                o.u16(grid.cols);
+                o.u16(grid.rows);
+                o.u32(grid.cell_width);
+                o.u32(grid.cell_height);
+                o.u8(match display {
+                    Display::Kms => 1,
+                    Display::Fbdev => 2,
+                });
+                o.u8(u8::from(*truecolor));
+                o
+            }
+            Request::CloseSession { console } => console_only(CLOSE_SESSION, console),
+            Request::Winch { console } => console_only(WINCH, console),
+            Request::StartHelper { helper, kind } => {
+                let mut o = Out::new(START_HELPER);
+                o.u32(*helper);
+                match kind {
+                    Helper::Image {
+                        console,
+                        max_bytes,
+                        largest_file,
+                        file,
+                    } => {
+                        o.u8(1);
+                        o.console(console);
+                        o.u64(*max_bytes);
+                        o.u64(*largest_file);
+                        o.u8(u8::from(*file));
+                    }
+                    Helper::Font => o.u8(2),
+                    Helper::LoginPicture { head } => {
+                        o.u8(3);
+                        o.text(head.as_str(), NAME_MAX);
+                    }
+                }
+                o
+            }
+            Request::StopHelper { helper } => id_only(STOP_HELPER, *helper),
+            Request::Power { key } => {
+                let mut o = Out::new(POWER);
+                o.u8(match key {
+                    PowerKey::Reboot => 1,
+                    PowerKey::PowerOff => 2,
+                    PowerKey::Suspend => 3,
+                });
+                o
+            }
+            Request::Ready => Out::new(READY),
+        };
+        out.bytes
+    }
+
+    /// The request in `bytes`, once every field is checked.
+    pub fn decode(bytes: &[u8]) -> Result<Request, Refusal> {
+        let (mut r, kind) = In::new(bytes)?;
+        let request = match kind {
+            OPEN_DEVICE => {
+                let device = r.id("device")?;
+                let path =
+                    DevicePath::new(r.text(PATH_MAX, "path")?).ok_or(Refusal::Field("path"))?;
+                Request::OpenDevice { device, path }
+            }
+            CLOSE_DEVICE => Request::CloseDevice {
+                device: r.id("device")?,
+            },
+            TAKE_MASTER => Request::TakeMaster {
+                device: r.id("device")?,
+            },
+            DROP_MASTER => Request::DropMaster {
+                device: r.id("device")?,
+            },
+            RELEASED => Request::Released,
+            SWITCH_VT => match r.u8("vt")? {
+                vt @ 1..=VT_MAX => Request::SwitchVt { vt },
+                _ => return Err(Refusal::Field("vt")),
+            },
+            RESTORE_VT => Request::RestoreVt,
+            OPEN_SESSION => {
+                let console = r.console()?;
+                let grid = Grid {
+                    cols: r.cells("columns")?,
+                    rows: r.cells("rows")?,
+                    cell_width: r.cell("cell width")?,
+                    cell_height: r.cell("cell height")?,
+                };
+                let display = match r.u8("display")? {
+                    1 => Display::Kms,
+                    2 => Display::Fbdev,
+                    _ => return Err(Refusal::Field("display")),
+                };
+                let truecolor = r.bool("truecolor")?;
+                Request::OpenSession {
+                    console,
+                    grid,
+                    display,
+                    truecolor,
+                }
+            }
+            CLOSE_SESSION => Request::CloseSession {
+                console: r.console()?,
+            },
+            WINCH => Request::Winch {
+                console: r.console()?,
+            },
+            START_HELPER => {
+                let helper = r.id("helper")?;
+                let kind = match r.u8("helper kind")? {
+                    1 => Helper::Image {
+                        console: r.console()?,
+                        max_bytes: r.image_bytes("max bytes")?,
+                        largest_file: r.image_bytes("largest file")?,
+                        file: r.bool("file")?,
+                    },
+                    2 => Helper::Font,
+                    3 => Helper::LoginPicture {
+                        head: Head::new(r.text(NAME_MAX, "head")?).ok_or(Refusal::Field("head"))?,
+                    },
+                    _ => return Err(Refusal::Field("helper kind")),
+                };
+                Request::StartHelper { helper, kind }
+            }
+            STOP_HELPER => Request::StopHelper {
+                helper: r.id("helper")?,
+            },
+            POWER => Request::Power {
+                key: match r.u8("power key")? {
+                    1 => PowerKey::Reboot,
+                    2 => PowerKey::PowerOff,
+                    3 => PowerKey::Suspend,
+                    _ => return Err(Refusal::Field("power key")),
+                },
+            },
+            READY => Request::Ready,
+            other => return Err(Refusal::Kind(other)),
+        };
+        r.end(request)
+    }
+
+    /// The answer to a refused request whose kind waits for one: the
+    /// request's own id with the error `EINVAL`, so the drawer stops
+    /// waiting for the answer. `bytes` are what the drawer sent, and only
+    /// the kind and the id are read from them, each checked as for an
+    /// accepted request. A request whose id is itself out of range, or
+    /// whose kind waits for no answer, gets none.
+    pub fn refused_answer(bytes: &[u8]) -> Option<Order> {
+        let mut r = In { bytes, at: 0 };
+        let kind = r.u16("kind").ok()?;
+        r.u16("kind").ok()?;
+        let refused = Err(Errno(EINVAL));
+        Some(match kind {
+            OPEN_DEVICE => Order::Device {
+                device: r.id("device").ok()?,
+                opened: refused,
+            },
+            TAKE_MASTER => Order::Master {
+                device: r.id("device").ok()?,
+                taken: false,
+            },
+            OPEN_SESSION => Order::Pty {
+                console: r.console().ok()?,
+                opened: refused,
+            },
+            START_HELPER => Order::Helper {
+                helper: r.id("helper").ok()?,
+                started: refused,
+            },
+            _ => return None,
+        })
+    }
+}
+
+impl Order {
+    /// The order's bytes.
+    pub fn encode(&self) -> [u8; SIZE] {
+        let out = match self {
+            Order::Device { device, opened } => {
+                let mut o = Out::new(DEVICE);
+                o.u32(*device);
+                o.outcome(*opened);
+                o
+            }
+            Order::Master { device, taken } => {
+                let mut o = Out::new(MASTER);
+                o.u32(*device);
+                o.u8(u8::from(*taken));
+                o
+            }
+            Order::Release => Out::new(RELEASE),
+            Order::Back => Out::new(BACK),
+            Order::Pty { console, opened } => {
+                let mut o = Out::new(PTY);
+                o.console(console);
+                o.outcome(*opened);
+                o
+            }
+            Order::Helper { helper, started } => {
+                let mut o = Out::new(HELPER);
+                o.u32(*helper);
+                o.outcome(*started);
+                o
+            }
+            Order::SessionExit { console, status } => {
+                let mut o = Out::new(SESSION_EXIT);
+                o.console(console);
+                o.status(*status);
+                o
+            }
+            Order::HelperExit { helper, status } => {
+                let mut o = Out::new(HELPER_EXIT);
+                o.u32(*helper);
+                o.status(*status);
+                o
+            }
+            Order::Blank => Out::new(BLANK),
+            Order::Wake => Out::new(WAKE),
+            Order::Stop => Out::new(STOP),
+            Order::Kmsg => Out::new(KMSG),
+            Order::Font(font) => {
+                let mut o = Out::new(FONT);
+                o.u8(font.width);
+                o.u8(font.height);
+                o.u16(font.glyphs);
+                o.u16(font.pairs);
+                o
+            }
+            Order::Kept { console } => console_only(KEPT, console),
+            Order::KeptEnd => Out::new(KEPT_END),
+        };
+        out.bytes
+    }
+
+    /// The order in `bytes`, once every field is checked. The caller
+    /// checks the descriptors against [`Order::carries_descriptor`].
+    pub fn decode(bytes: &[u8]) -> Result<Order, Refusal> {
+        let (mut r, kind) = In::new(bytes)?;
+        let order = match kind {
+            DEVICE => Order::Device {
+                device: r.id("device")?,
+                opened: r.outcome()?,
+            },
+            MASTER => Order::Master {
+                device: r.id("device")?,
+                taken: r.bool("taken")?,
+            },
+            RELEASE => Order::Release,
+            BACK => Order::Back,
+            PTY => Order::Pty {
+                console: r.console()?,
+                opened: r.outcome()?,
+            },
+            HELPER => Order::Helper {
+                helper: r.id("helper")?,
+                started: r.outcome()?,
+            },
+            SESSION_EXIT => Order::SessionExit {
+                console: r.console()?,
+                status: r.status()?,
+            },
+            HELPER_EXIT => Order::HelperExit {
+                helper: r.id("helper")?,
+                status: r.status()?,
+            },
+            BLANK => Order::Blank,
+            WAKE => Order::Wake,
+            STOP => Order::Stop,
+            KMSG => Order::Kmsg,
+            FONT => {
+                let width = r.u8("font width")?;
+                let height = r.u8("font height")?;
+                let glyphs = r.u16("glyphs")?;
+                let pairs = r.u16("pairs")?;
+                if !(1..=FONT_WIDTH_MAX).contains(&width) {
+                    return Err(Refusal::Field("font width"));
+                }
+                if !(1..=FONT_HEIGHT_MAX).contains(&height) {
+                    return Err(Refusal::Field("font height"));
+                }
+                if !(1..=FONT_GLYPHS_MAX).contains(&glyphs) {
+                    return Err(Refusal::Field("glyphs"));
+                }
+                Order::Font(KernelFont {
+                    width,
+                    height,
+                    glyphs,
+                    pairs,
+                })
+            }
+            KEPT => Order::Kept {
+                console: r.console()?,
+            },
+            KEPT_END => Order::KeptEnd,
+            other => return Err(Refusal::Kind(other)),
+        };
+        r.end(order)
+    }
+}
+
+fn id_only(kind: u16, id: u32) -> Out {
+    let mut o = Out::new(kind);
+    o.u32(id);
+    o
+}
+
+fn console_only(kind: u16, console: &ConsoleRef) -> Out {
+    let mut o = Out::new(kind);
+    o.console(console);
+    o
+}
