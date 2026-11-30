@@ -80,15 +80,12 @@ fn helper_reads_first(
     found(read)
 }
 
-// A trial of the font set the console already draws, at another size,
-// goes ahead, and the console answers `trial:?` with it while it runs: the font set's helper starts again and reads the active
-// fonts as a trial's before any ask, and the console draws at the trial's
-// size. `back:` ends the trial: the helper starts again with the batch
-// alone, and the console draws at its size from before. A trial that
-// vtium-config never ends ends by itself after TRIAL_MAX, keeping the font
-// and the size, and its helper reads the batch alone again.
-#[test]
-fn a_trial_widens_its_font_set_s_helper_until_it_ends() {
+/// A seat whose head draws the font set `t` from the scratch folder it
+/// returns, whose stand-in font helper writes each request it reads to a
+/// file of its own in the folder `read`. The batch lists one font file,
+/// under the rule of the account the test runs as, below the folder. The
+/// VT is shown at the time it returns.
+fn trial_seat() -> (Scratch, Loop<App>, App, PathBuf, Instant) {
     let dir = Scratch::new("trial-helper");
     std::fs::set_permissions(&*dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(dir.join("t.vtfrit"), "source=builtin:unifont\n").unwrap();
@@ -112,8 +109,7 @@ fn a_trial_widens_its_font_set_s_helper_until_it_ends() {
         }),
         ..no_fonts()
     };
-    let t = Instant::now();
-    let (mut lp, mut app) = seat_with(&["--font-name=t"], None, fonts);
+    let (lp, mut app) = seat_with(&["--font-name=t"], None, fonts);
     app.add_video(
         PathBuf::from("/dev/mem0"),
         Box::new(Still::new(&[(1, "A")])),
@@ -127,10 +123,32 @@ fn a_trial_widens_its_font_set_s_helper_until_it_ends() {
         },
         Rule::new(Trust::owner(me)).below(&dir),
     );
+    let t = Instant::now();
     shown_at(&mut app, t);
+    (dir, lp, app, read, t)
+}
+
+/// What the helper of the font set `t` was last told the active fonts
+/// are, and how many times it was started afresh.
+fn helper_of_t(app: &App) -> (Vec<u8>, u32) {
+    let helper = app.frits.get("t").unwrap().helper.as_ref().unwrap();
+    (helper.active_request().unwrap().to_vec(), helper.begun())
+}
+
+// A trial of the font set the console already draws, at another size,
+// goes ahead, and the console answers `trial:?` with it while it runs,
+// drawing at the trial's size. The font set's helper reads the active
+// fonts alone the whole time, and is never started afresh: a trial draws
+// only what the batch makes active. `back:` ends the trial, and the
+// console draws at its size from before. A trial that vtium-config never
+// ends ends by itself after TRIAL_MAX, keeping the font and the size.
+//
+// References:
+// - ADR-1205 D4, its note of 2026-11-29: a trial draws active fonts only.
+#[test]
+fn a_trial_draws_the_active_fonts_alone_until_it_ends() {
+    let (_dir, mut lp, mut app, read, t) = trial_seat();
     let active = app.active_fonts_request().unwrap();
-    let trial = app.trial_fonts_request().unwrap();
-    assert_ne!(active, trial);
     assert!(helper_reads_first(&mut lp, &mut app, &read, &[], &active));
     let before = app.heads.first().unwrap().fit();
     assert_eq!(trial_answer(&mut app), "\x1b]50;trial:\x07", "no trial yet");
@@ -140,18 +158,17 @@ fn a_trial_widens_its_font_set_s_helper_until_it_ends() {
     assert_eq!(app.heads.first().unwrap().trial, None);
     assert_eq!(trial_answer(&mut app), "\x1b]50;trial:\x07");
     // the trial of the font set drawn, at 11 pt, which the console reports
-    let seen: Vec<PathBuf> = reads(&read).into_iter().map(|r| r.0).collect();
     osc50(&mut app, "trial:11:t", t);
     let head = app.heads.first().unwrap();
     assert_eq!(head.trial.as_ref().map(|t| t.font.as_str()), Some("t"));
     assert_eq!(head.points, Some(11), "the trial's size");
     assert_eq!(trial_answer(&mut app), "\x1b]50;trial:11:t\x07");
-    assert!(
-        helper_reads_first(&mut lp, &mut app, &read, &seen, &trial),
-        "the font set's helper reads the trial's fonts"
+    assert_eq!(
+        helper_of_t(&app),
+        (active.clone(), 0),
+        "the font set's helper reads the batch alone"
     );
-    // back: the batch alone, and the size before
-    let seen: Vec<PathBuf> = reads(&read).into_iter().map(|r| r.0).collect();
+    // back: the size before
     osc50(&mut app, "back:t", t);
     let head = app.heads.first().unwrap();
     assert_eq!(head.trial, None);
@@ -161,22 +178,8 @@ fn a_trial_widens_its_font_set_s_helper_until_it_ends() {
         "\x1b]50;trial:\x07",
         "the trial ended"
     );
-    assert!(
-        helper_reads_first(&mut lp, &mut app, &read, &seen, &active),
-        "after the trial the helper reads the batch alone"
-    );
     // a trial nobody ends ends by itself, and keeps the font and the size
-    let helper_sends = |app: &App| {
-        let frit = app.frits.get("t").unwrap();
-        frit.helper
-            .as_ref()
-            .unwrap()
-            .active_request()
-            .unwrap()
-            .to_vec()
-    };
     osc50(&mut app, "trial:12:t", t);
-    assert_eq!(helper_sends(&app), trial);
     assert_eq!(trial_answer(&mut app), "\x1b]50;trial:12:t\x07");
     app.turn(t + TRIAL_MAX - Duration::from_secs(1));
     assert!(app.heads.first().unwrap().trial.is_some());
@@ -185,11 +188,135 @@ fn a_trial_widens_its_font_set_s_helper_until_it_ends() {
     assert_eq!(head.trial, None);
     assert_eq!(head.points, Some(12));
     assert_eq!(head.kept_size, Some(before));
-    assert_eq!(helper_sends(&app), active, "the batch alone again");
+    assert_eq!(helper_of_t(&app), (active, 0), "never started afresh");
     assert_eq!(trial_answer(&mut app), "\x1b]50;trial:\x07");
     // the next plain switch, as vtium-config's leaving, gives the size back
     osc50(&mut app, "t", t + TRIAL_MAX);
     let head = app.heads.first().unwrap();
     assert_eq!(head.kept_size, None);
     assert_eq!(head.fit(), before);
+}
+
+// A trial of a font file that root installed and trusts, but that the
+// batch does not list, is refused as a plain switch to it is: the console
+// keeps the font it draws and says no trial runs. A trial of the font
+// file the batch lists goes ahead.
+//
+// References:
+// - ADR-1205 D4, its note of 2026-11-29: a trial draws active fonts only.
+// - ADR-1200 D5, "A qualifying font": the batch lists the file.
+#[test]
+fn a_trial_of_a_trusted_font_the_batch_does_not_list_is_refused() {
+    let dir = Scratch::new("trial-inactive-path");
+    let (_lp, mut app, listed) = super::tests::with_a_font_path(&dir);
+    let unlisted = dir.join("fonts/sub/b.bdf");
+    std::fs::write(&unlisted, "a font").unwrap();
+    let unlisted = unlisted.display().to_string();
+    let t = Instant::now();
+    osc50(&mut app, &format!("trial::{unlisted}"), t);
+    let head = app.heads.first().unwrap();
+    assert_eq!(head.frit(), Some("a"), "the console keeps its font");
+    assert_eq!(head.trial, None);
+    assert_eq!(trial_answer(&mut app), "\x1b]50;trial:\x07");
+    osc50(&mut app, &format!("trial::{listed}"), t);
+    let head = app.heads.first().unwrap();
+    assert_eq!(head.frit(), Some(listed.as_str()), "the active file");
+    assert!(head.trial.is_some());
+}
+
+// A program that sends the same trial over and over does not make the
+// console start the font set's helper afresh at each one: the helper and
+// the glyphs it drew stay.
+#[test]
+fn a_flood_of_the_same_trial_starts_no_font_helper_afresh() {
+    let (_dir, mut lp, mut app, read, t) = trial_seat();
+    let active = app.active_fonts_request().unwrap();
+    assert!(helper_reads_first(&mut lp, &mut app, &read, &[], &active));
+    for _ in 0..5 {
+        osc50(&mut app, "trial::t", t);
+    }
+    assert!(app.heads.first().unwrap().trial.is_some());
+    assert_eq!(
+        helper_of_t(&app).1,
+        0,
+        "the helper was never started afresh"
+    );
+}
+
+// A trial of a font the console refuses, sent while another trial runs,
+// leaves the console drawing the first trial's font at its size, and
+// keeps the size from before the first trial as a kept trial's: the next
+// plain switch, as vtium-config's leaving, gives it back.
+#[test]
+fn a_refused_trial_after_another_keeps_the_size_to_give_back() {
+    let (_dir, _lp, mut app, _read, t) = trial_seat();
+    let before = app.heads.first().unwrap().fit();
+    osc50(&mut app, "trial:11:t", t);
+    osc50(&mut app, "trial:12:missing", t);
+    let head = app.heads.first().unwrap();
+    assert_eq!(head.trial, None, "the refused trial ended");
+    assert_eq!(head.points, Some(11), "the first trial's size stays");
+    assert_eq!(head.kept_size, Some(before), "the size to give back");
+    osc50(&mut app, "t", t);
+    assert_eq!(app.heads.first().unwrap().fit(), before);
+}
+
+// A kept trial's size belongs to the session it ran in. When that session
+// ends, the console forgets it, so a plain switch in the next session
+// gives back nothing from the session before.
+//
+// References:
+// - ADR-1201 D11: what the end of a session returns, the font and the size.
+#[test]
+fn a_kept_trial_s_size_ends_with_its_session() {
+    let (_dir, _lp, mut app, _read, t) = trial_seat();
+    let before = app.heads.first().unwrap().fit();
+    osc50(&mut app, "trial:11:t", t);
+    osc50(&mut app, "keep:t", t);
+    assert_eq!(app.heads.first().unwrap().kept_size, Some(before));
+    let id = app.heads.first().unwrap().console.id;
+    app.return_font(0, id);
+    let head = app.heads.first().unwrap();
+    assert_eq!(head.kept_size, None, "the session's kept size is gone");
+}
+
+// The loop wakes by itself when a trial reaches TRIAL_MAX, so a trial
+// ends on a console where nothing else is due, as when vtium-config was
+// killed during its countdown and no key is pressed: no blink, a steady
+// cursor and a built-in font, which needs no font helper.
+#[test]
+fn the_loop_wakes_when_a_trial_is_due_to_end() {
+    let (_lp, mut app) = seat_with(
+        &[
+            "--font-name=unscii-8",
+            "--no-blink",
+            "--display-wait=forever",
+        ],
+        None,
+        no_fonts(),
+    );
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    let t = Instant::now();
+    shown_at(&mut app, t);
+    app.term_mut().unwrap().parse(b"\x1b[2 q", &mut |_| {});
+    // past the start's own timers, such as the notice that no keyboard
+    // is connected
+    let t = t + Duration::from_secs(60);
+    app.turn(t);
+    let late = t + TRIAL_MAX - Duration::from_secs(1);
+    let quiet = app.next_wake(late);
+    assert!(
+        quiet.is_none_or(|w| w > Duration::from_secs(1)),
+        "nothing else is due by then: {quiet:?}"
+    );
+    osc50(&mut app, "trial:12:unifont", t);
+    assert!(app.heads.first().unwrap().trial.is_some());
+    assert_eq!(
+        app.next_wake(late),
+        Some(Duration::from_secs(1)),
+        "the loop wakes at the trial's end"
+    );
 }

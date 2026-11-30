@@ -42,10 +42,6 @@ pub(super) const COVERAGE: u32 = 8;
 /// The active fonts, which the console sends first to each helper it
 /// starts ([`Launcher::with_active`]).
 pub(super) const ACTIVE: u32 = 10;
-/// The kind of the active fonts of a live trial, in the layout of
-/// [`ACTIVE`]: the helper may also open any font file that passes the
-/// trust rule.
-pub(super) const TRIAL: u32 = 13;
 /// The sources the helper leaves out, a bit for each `source=` line.
 pub(super) const LEAVE_OUT: u32 = 12;
 /// The most bytes the paths of the active fonts hold together, the
