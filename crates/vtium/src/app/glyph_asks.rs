@@ -123,13 +123,7 @@ impl App {
         let frit = self.frits.get(name)?;
         if frit.helper.is_none() && !frit.refused {
             let record = Rc::clone(self.failures.entry(name.to_owned()).or_default());
-            // the helper of a font set a live trial tries reads the
-            // trial's fonts
-            let trial = self.tried(name);
-            let launcher = self
-                .launcher
-                .clone()
-                .map(|l| if trial { l.for_trial() } else { l });
+            let launcher = self.launcher.clone();
             let started = match launcher.and_then(|l| self.helper_wake().map(|w| (l, w))) {
                 Ok((launcher, wake)) => {
                     let helper = Helper::new(

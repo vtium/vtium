@@ -489,18 +489,6 @@ impl Gate {
         self.with_mounts(|mounts| open(path, &self.rule, mounts))
     }
 
-    /// Opens the resource file at `path` under the trust rule alone,
-    /// whether or not the batch lists it. The font helper of a live trial
-    /// opens the fonts of the font set it tries this way while the trial
-    /// runs, so a font the person's draft activates draws before the draft
-    /// is saved. Every other reader opens through [`Gate::open`].
-    ///
-    /// References:
-    /// - ADR-1205 D4, its note of 2026-11-28: during a live trial the font helper may open trusted fonts the batch does not list yet.
-    pub fn open_trusted(&self, path: &Path) -> Result<Opened, Refused> {
-        self.with_mounts(|mounts| open(path, &self.rule, mounts))
-    }
-
     /// Opens the file at `path` inside the pointer theme folder `theme`,
     /// which the batch must list, under the trust rule with the theme's
     /// links followed while they stay inside `theme`.
