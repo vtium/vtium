@@ -49,9 +49,9 @@ pub use batch::{
 };
 pub use chosen::{Chosen, Rung, ZOOM_IN_MAX, zoom};
 pub use frits::{
-    CATEGORIES, FRITS, GENERATED, frit, frit_cell, frit_line_spacing, frit_size, frit_text,
-    frit_warnings, frits, layer_note, layers_dir, log_layer_note, points_to_pixels, quoted,
-    refusal, trust, whole_height, with_layers,
+    CATEGORIES, FRITS, GENERATED, frit, frit_cell, frit_in_other_case, frit_line_spacing,
+    frit_size, frit_text, frit_warnings, frits, layer_note, layers_dir, log_layer_note,
+    other_case_warning, points_to_pixels, quoted, refusal, trust, whole_height, with_layers,
 };
 pub use named::{
     builtin_named, by_name, font_folders, frit_named, qualifying, trusted_folder, wanted,
