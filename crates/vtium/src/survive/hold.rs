@@ -6,7 +6,7 @@
 //! own binary run as `vtium hold`, before it blocks any signal. The holder
 //! leads a session of its own, so no signal meant for vtium's session or
 //! process group reaches it, and it listens on a socket at
-//! `/run/vtium/<tty>/hold` that only root may open; it also checks that
+//! ``/run/vtium/ttyN/`hold` that only root may open; it also checks that
 //! whoever connects runs as its own user. vtium binds the socket and hands
 //! it to the holder as its standard input, so the socket is ready before
 //! the holder runs.

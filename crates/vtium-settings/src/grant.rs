@@ -19,9 +19,9 @@
 //! when the trial ends.
 //!
 //! References:
-//! - ADR-1205 D4, its note of 2026-11-30: root grants a trial of a font that is not active, under /run/vtium/<tty>/, for as long as the trial runs.
+//! - ADR-1205 D4, its note of 2026-11-30: root grants a trial of a font that is not active, under `/run/vtium/ttyN/`, for as long as the trial runs.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::fontpath;
 
@@ -50,12 +50,6 @@ pub struct Grant {
     /// The font files the trial may draw beyond the batch, each an
     /// absolute path in its plain form.
     pub paths: Vec<PathBuf>,
-}
-
-/// The run directory of the VT `tty`, as `tty3`, under `run`: `None` where
-/// `tty` is not the name of a VT, `tty` and a number from 1 to 63.
-pub fn tty_dir(run: &Path, tty: &str) -> Option<PathBuf> {
-    valid_tty(tty).then(|| run.join(tty))
 }
 
 /// Whether `tty` names a VT: `tty` and a number from 1 to 63, written with
@@ -158,13 +152,13 @@ mod tests {
     }
 
     #[test]
-    fn only_a_vt_s_name_has_a_run_directory() {
-        let run = Path::new("/run/vtium");
-        assert_eq!(tty_dir(run, "tty3"), Some(PathBuf::from("/run/vtium/tty3")));
+    fn only_a_vt_s_name_names_a_vt() {
+        assert!(valid_tty("tty3"));
+        assert!(valid_tty("tty63"));
         for tty in [
             "tty0", "tty64", "tty03", "pts/1", "tty", "tty3/..", "../tty3",
         ] {
-            assert_eq!(tty_dir(run, tty), None, "{tty}");
+            assert!(!valid_tty(tty), "{tty}");
         }
     }
 }
