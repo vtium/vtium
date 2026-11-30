@@ -303,7 +303,7 @@ impl App {
             look,
             head.made.as_ref(),
             &font::font_folders(&self.config),
-            &self.switch_gate(name),
+            &font::gate(),
         );
         let new = new.and_then(|new| {
             let Some(head) = self.heads.get_mut(h) else {

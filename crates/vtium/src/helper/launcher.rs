@@ -16,7 +16,7 @@ use crate::config::Config;
 use crate::config::keys::FONT_HELPER;
 
 use super::sandbox::sandbox_args;
-use super::wire::{ACTIVE, ACTIVE_BYTES_MAX, ACTIVE_PATH_MAX, REQUEST_MAGIC, TRIAL, len32, put32};
+use super::wire::{ACTIVE, ACTIVE_BYTES_MAX, ACTIVE_PATH_MAX, REQUEST_MAGIC, len32, put32};
 
 /// The helper's program vtium is built with, `font-helper`'s default, set
 /// at build time with `VTIUM_FONT_HELPER`: the key table's.
@@ -79,9 +79,6 @@ pub struct Launcher {
     /// The active fonts' request, which each helper is sent first; `None`
     /// sends none, for a test's stand-in helper.
     pub(super) active: Option<Arc<[u8]>>,
-    /// The same request as a live trial's, which the helper of the font set
-    /// a trial tries is sent first in its place ([`Launcher::for_trial`]).
-    trial: Option<Arc<[u8]>>,
 }
 
 /// The request that names the active fonts to the helper: `owner`, whose
@@ -93,12 +90,6 @@ pub struct Launcher {
 /// before they would pass the helper's bound, which a merged batch within
 /// its own bound never reaches.
 pub(super) fn active_request(owner: u32, batch: &Batch) -> Vec<u8> {
-    active_request_as(ACTIVE, owner, batch)
-}
-
-/// [`active_request`] with the kind `kind`: [`ACTIVE`], or [`TRIAL`] for a
-/// live trial's.
-fn active_request_as(kind: u32, owner: u32, batch: &Batch) -> Vec<u8> {
     let mut paths = Vec::new();
     let mut total = 0usize;
     for Entry::Path(path) in batch.entries() {
@@ -115,7 +106,7 @@ fn active_request_as(kind: u32, owner: u32, batch: &Batch) -> Vec<u8> {
         paths.push(text);
     }
     let mut out = REQUEST_MAGIC.to_vec();
-    put32(&mut out, kind);
+    put32(&mut out, ACTIVE);
     put32(&mut out, owner);
     put32(&mut out, len32(paths.len()));
     for path in paths {
@@ -135,7 +126,6 @@ impl Launcher {
             command,
             program: Arc::new(program),
             active: None,
-            trial: None,
         })
     }
 
@@ -165,22 +155,7 @@ impl Launcher {
     /// - ADR-1205 D4: vtium draws only from the active resources, and an unprivileged vtium accepts its own account's files.
     pub fn with_active(mut self, owner: u32, batch: &Batch) -> Launcher {
         self.active = Some(active_request(owner, batch).into());
-        self.trial = Some(active_request_as(TRIAL, owner, batch).into());
         self
-    }
-
-    /// This launcher for the helper of the font set a live trial tries,
-    /// while the trial runs: each helper it starts is told the same active
-    /// fonts as a trial's, so the helper may also open any font file that
-    /// passes the trust rule, as a font the person's draft activates.
-    /// A launcher that sends no active fonts, a test's, stays as it is.
-    ///
-    /// References:
-    /// - ADR-1205 D4, its note of 2026-11-28: during a live trial the font helper may open trusted fonts the batch does not list yet.
-    pub fn for_trial(&self) -> Launcher {
-        let mut trial = self.clone();
-        trial.active.clone_from(&self.trial);
-        trial
     }
 
     /// The request naming the active fonts that each helper this launcher

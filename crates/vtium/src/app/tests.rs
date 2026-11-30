@@ -2071,7 +2071,7 @@ fn two_cells_and_a_late_one(dir: &Scratch) -> font::Sources {
 /// `font-paths` names. The batch lists the file, under the rule of the
 /// account the test runs as, below `dir`. The result is the seat and
 /// the font file's path.
-fn with_a_font_path(dir: &Scratch) -> (Loop<App>, App, String) {
+pub(super) fn with_a_font_path(dir: &Scratch) -> (Loop<App>, App, String) {
     use std::os::unix::fs::PermissionsExt;
     let sub = dir.join("fonts/sub");
     std::fs::create_dir_all(&sub).unwrap();

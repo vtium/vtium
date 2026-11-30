@@ -43,18 +43,6 @@ impl App {
         self.launcher.as_ref().ok()?.active().map(<[u8]>::to_vec)
     }
 
-    /// The request naming the active fonts as a live trial's, which the
-    /// helper of the font set a trial tries is sent first instead.
-    #[cfg(test)]
-    pub(crate) fn trial_fonts_request(&self) -> Option<Vec<u8>> {
-        self.launcher
-            .as_ref()
-            .ok()?
-            .for_trial()
-            .active()
-            .map(<[u8]>::to_vec)
-    }
-
     /// Reads the batch again before a new login, as vtium reads the font
     /// keys again there, so a resource that root activated or deactivated
     /// since the last login takes effect at this one, with no restart.

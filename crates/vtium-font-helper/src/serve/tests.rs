@@ -3835,16 +3835,30 @@ fn the_console_s_active_fonts_gate_every_font_file_the_helper_reads() {
     );
 }
 
-/// What the helper answers a sources query for the frit `text` when the
-/// console first sends the active fonts as a live trial's, which name no
-/// path.
-fn sources_in_trial(text: &str) -> Vec<(u32, Vec<u8>)> {
+// The helper reads the active fonts in one request alone, kind 10. The
+// request of kind 13, which once let a live trial's helper open any
+// trusted font the batch does not list, is not a request the helper
+// reads: it refuses it as malformed, exits, and opens no font, so a
+// trial draws only what the batch makes active.
+//
+// References:
+// - ADR-1205 D4, its note of 2026-11-29: a trial draws active fonts only.
+#[test]
+fn the_helper_refuses_a_request_to_open_fonts_the_batch_does_not_list() {
+    let font = fixture_font();
+    let text = format!(
+        "source=outline:{}\nsource=builtin:unscii-8\n",
+        font.display()
+    );
     let none = ActiveAsk {
         owner: me(),
         paths: Vec::new(),
     };
-    let mut bytes = none.encode_trial();
-    bytes.extend(sources_query(frit(text)).encode());
+    let mut bytes = none.encode();
+    let kind = REQUEST_MAGIC.len();
+    bytes[kind..kind + 4].copy_from_slice(&13u32.to_le_bytes());
+    assert!(read_request(&mut std::io::Cursor::new(&bytes)).is_err());
+    bytes.extend(sources_query(frit(&text)).encode());
     let mut out = Vec::new();
     let status = answer_requests(
         &read_requests(std::io::Cursor::new(bytes)),
@@ -3854,55 +3868,12 @@ fn sources_in_trial(text: &str) -> Vec<(u32, Vec<u8>)> {
         None,
         Gate::Open,
     );
-    assert_eq!(status, 0);
-    frames(&out)
-}
-
-// A live trial's active fonts let the helper read a font file the batch
-// does not list, as long as it passes the trust rule: the fixture font,
-// which the test's own account owns in folders nobody else can write. The
-// same font fails once others can write it, and a helper sent the batch
-// alone, as after the trial, refuses it again.
-//
-// References:
-// - ADR-1205 D4, its note of 2026-11-28: during a live trial the font helper may open trusted fonts the batch does not list yet.
-#[test]
-fn a_live_trial_s_helper_reads_a_trusted_font_the_batch_does_not_list() {
-    let font = fixture_font();
-    let text = format!(
-        "source=outline:{}\nsource=builtin:unscii-8\n",
-        font.display()
-    );
-    // the trial reads the font: nothing is left out
-    let tried = sources_in_trial(&text);
-    assert_eq!(tried.len(), 1, "{tried:?}");
-    assert_eq!(
-        (tried[0].0, tried[0].1.as_slice()),
-        (FRAME_SOURCES, &b""[..])
-    );
-    // after the trial the console sends the batch alone, which refuses it
-    let none = ActiveAsk {
-        owner: me(),
-        paths: Vec::new(),
-    };
-    let (_, after) = sources_through(Gate::Open, Some(none), &text);
+    assert_eq!(status, 1, "the helper exits");
+    let answered = frames(&out);
     assert!(
-        String::from_utf8_lossy(&after.last().unwrap().1).contains("is not among the active fonts"),
-        "{after:?}"
+        answered.iter().all(|(kind, _)| *kind != FRAME_SOURCES),
+        "{answered:?}"
     );
-    // a font others can write fails the trust rule, trial or not
-    let dir = scratch("trial-trust");
-    let open = dir.join("open.ttf");
-    std::fs::copy(&font, &open).unwrap();
-    std::fs::set_permissions(&open, std::os::unix::fs::PermissionsExt::from_mode(0o666)).unwrap();
-    let text = format!(
-        "source=outline:{}\nsource=builtin:unscii-8\n",
-        open.display()
-    );
-    let untrusted = sources_in_trial(&text);
-    let answer = String::from_utf8_lossy(&untrusted.last().unwrap().1).into_owned();
-    assert!(answer.starts_with("missing\t1\t"), "{answer}");
-    assert!(!answer.contains("not among the active fonts"), "{answer}");
 }
 
 /// The font helper's answer to a cell query at 16 pixels for the frit

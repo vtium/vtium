@@ -14,24 +14,21 @@
 //! from before the first kept trial, as when vtium-config leaves after a
 //! kept trial and gives the console its start font back.
 //!
-//! While the trial runs, the font helper of the font set it tries is told
-//! the active fonts as a trial's. That helper may then also open a font
-//! file the batch does not list yet, as long as the file passes the trust
-//! rule, so a font the person's draft activates draws before the draft is
-//! saved. The helper starts again with the batch alone as the trial ends,
-//! kept or not, and the font set's glyphs are drawn again from the batch.
-//! A trial ends at the latest [`TRIAL_MAX`] after it started, or when the
-//! session of the console ends, so a vtium-config that quits without
-//! ending its trial leaves no helper with wider fonts behind.
+//! A trial draws only the fonts the batch makes active, as any other OSC
+//! 50 switch does: a font file the batch does not list is refused, and a
+//! font set's fonts that the batch does not list count as missing. So any
+//! program may send the trial's forms, and none of them reaches a font
+//! that a plain switch could not. A trial ends at the latest [`TRIAL_MAX`]
+//! after it started, or when the session of the console ends, so a
+//! vtium-config that quits without ending its trial leaves no trial
+//! behind.
 //!
 //! References:
 //! - ADR-1201 D4, its note of 2026-11-28: Try live sends the font and the size, and its three forms.
-//! - ADR-1205 D4, its note of 2026-11-28: during a live trial the font helper may open trusted fonts the batch does not list yet.
+//! - ADR-1205 D4, its note of 2026-11-29: a trial draws active fonts only, and never adds a path to the batch.
 
 use std::time::{Duration, Instant};
 
-use vtium_settings::batch::{Batch, Entry};
-use vtium_settings::cullet;
 use vtium_term::{FontRequest, FontTrial};
 
 use super::App;
@@ -121,12 +118,6 @@ impl App {
             until: now.checked_add(TRIAL_MAX).unwrap_or(now),
         });
         log::info!("Try live tries the font {}", super::logged_name(name));
-        if let Some(old) = running.filter(|t| t.font != name) {
-            self.rehelp(&old.font);
-        }
-        // a helper that already draws the font set reads the trial's fonts
-        // from now on; a new one starts with them
-        self.rehelp(name);
         self.switch_font(h, name);
         if !self.heads.get(h).is_some_and(|head| draws(head, name)) {
             self.end_trial(h);
@@ -141,8 +132,7 @@ impl App {
         }
     }
 
-    /// Ends head `h`'s trial, kept or not, and returns it: the font set's
-    /// helper starts again with the batch alone.
+    /// Ends head `h`'s trial, kept or not, and returns it.
     fn end_trial(&mut self, h: usize) -> Option<Trial> {
         let head = self.heads.get_mut(h)?;
         let trial = head.trial.take()?;
@@ -151,7 +141,6 @@ impl App {
         for console in head.consoles_mut() {
             console.term.terminal.clear_font_trial();
         }
-        self.rehelp(&trial.font);
         Some(trial)
     }
 
@@ -174,76 +163,9 @@ impl App {
                 head.kept_size.get_or_insert(t.before);
             }
             log::info!(
-                "Try live's trial of the font {} ended without vtium-config, so the font helper reads the active fonts alone again",
+                "Try live's trial of the font {} ended without vtium-config",
                 super::logged_name(&t.font)
             );
-        }
-    }
-
-    /// The gate an OSC 50 switch to `name` checks a font file's path
-    /// against: the console's, whose batch also lists `name` while a live
-    /// trial tries that path, so a trusted font the person's draft
-    /// activates can be tried. The trust rule still judges its folder.
-    pub(super) fn switch_gate(&self, name: &str) -> std::sync::Arc<cullet::Gate> {
-        let gate = crate::font::gate();
-        if !name.contains('/') || !self.tried(name) {
-            return gate;
-        }
-        let mut entries = gate.batch.entries().to_vec();
-        entries.push(Entry::Path(name.into()));
-        std::sync::Arc::new(cullet::Gate::new(
-            gate.rule.clone(),
-            gate.mounts.clone(),
-            Batch::new(entries),
-        ))
-    }
-
-    /// Whether a trial that runs on any head tries the font set `name`,
-    /// whose helper then reads the trial's fonts.
-    pub(super) fn tried(&self, name: &str) -> bool {
-        self.heads
-            .iter()
-            .any(|head| head.trial.as_ref().is_some_and(|t| t.font == name))
-    }
-
-    /// Starts the helper of the font set `name` again, told the active
-    /// fonts as a trial's while a trial tries it and the batch alone
-    /// otherwise, and draws the font set's glyphs again through it. A font
-    /// set with no helper yet gets the right one at its first need.
-    fn rehelp(&mut self, name: &str) {
-        let trial = self.tried(name);
-        let Ok(launcher) = &self.launcher else {
-            return;
-        };
-        let launcher = if trial {
-            launcher.for_trial()
-        } else {
-            launcher.clone()
-        };
-        let Some(frit) = self.frits.get_mut(name) else {
-            return;
-        };
-        let Some(helper) = frit.helper.as_mut() else {
-            return;
-        };
-        helper.begin_again(&launcher);
-        frit.own.clear();
-        frit.asked.clear();
-        for h in 0..self.heads.len() {
-            let Some(head) = self.heads.get_mut(h) else {
-                continue;
-            };
-            if head.frit() != Some(name) {
-                continue;
-            }
-            let mut visible: Vec<char> = head.visible().into_iter().flat_map(|s| s.chars).collect();
-            visible.sort_unstable();
-            visible.dedup();
-            for v in head.views.values_mut() {
-                v.glyphs_changed(&visible);
-            }
-            head.draw_now = true;
-            self.ask_glyphs(h);
         }
     }
 

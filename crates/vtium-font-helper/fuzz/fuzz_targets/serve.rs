@@ -28,7 +28,6 @@ fuzz_target!(|bytes: &[u8]| {
             Request::Serve(r) => r.encode(),
             Request::Pointer(a) => a.encode(),
             Request::Active(a) => a.encode(),
-            Request::Trial(a) => a.encode_trial(),
             Request::Describe(a) => a.encode(),
             Request::LeaveOut(mask) => leave_out_request(*mask),
         };
