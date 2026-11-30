@@ -2031,8 +2031,60 @@ const fn join<const N: usize>(base: &[Case], ink: &[[Case; 4]], rest: &[Case]) -
     all
 }
 
+/// The screens before the ink screens, part by part.
+const BASE_PARTS: &[&[Case]] = &[
+    GRID_CASES,
+    TEXT_CASES,
+    POINTER_CASES,
+    MORE_TEXT_CASES,
+    SMALL_CASES,
+    OVERLAY_CASES,
+    PICTURE_CASES,
+    OUTLINE_CASES,
+    OUTLINE_PICTURE_CASES,
+    FONT_SET_CASES,
+    LINE_CASES,
+    MERGED_CASES,
+    LOGIN_CASES,
+    LOOK_CASES,
+];
+
 /// The screens before the ink screens.
-const BASE: &[Case] = &[
+const BASE: &[Case] = &concat::<{ total(BASE_PARTS) }>(BASE_PARTS);
+
+/// How many cases `parts` hold in all.
+const fn total(parts: &[&[Case]]) -> usize {
+    let mut n = 0;
+    let mut p = 0;
+    while p < parts.len() {
+        n += parts[p].len();
+        p += 1;
+    }
+    n
+}
+
+/// Each of `parts`' cases in order, `N` in all.
+const fn concat<const N: usize>(parts: &[&[Case]]) -> [Case; N] {
+    let mut all = [parts[0][0]; N];
+    let mut i = 0;
+    let mut p = 0;
+    while p < parts.len() {
+        let mut j = 0;
+        while j < parts[p].len() {
+            all[i] = parts[p][j];
+            i += 1;
+            j += 1;
+        }
+        p += 1;
+    }
+    assert!(i == N, "every case once");
+    all
+}
+
+/// The block screens, and the screens of the grid on its display: its
+/// edges, turned four ways, scrolling between frames, and the rows above
+/// the screen in the spare lines.
+const GRID_CASES: &[Case] = &[
     Case {
         screen: Screen {
             font: FontKind::Sprites {
@@ -2149,6 +2201,10 @@ const BASE: &[Case] = &[
             ..Screen::new("centred-bars", CENTRED_BARS_DESC, ROWS_ABOVE_NOTICE, 48, 10)
         },
     },
+];
+
+/// The text screens in unifont that come before the pointer screens.
+const TEXT_CASES: &[Case] = &[
     Case {
         screen: Screen::new(
             "erase-pen",
@@ -2295,6 +2351,12 @@ const BASE: &[Case] = &[
             )
         },
     },
+];
+
+/// The pointer screens: links under the pointer, the pointer's shapes
+/// from vtium's own pictures and from a cursor file, and a link's
+/// address and the link hints.
+const POINTER_CASES: &[Case] = &[
     Case {
         screen: Screen {
             pointer: Some((5, 0)),
@@ -2482,6 +2544,10 @@ const BASE: &[Case] = &[
             )
         },
     },
+];
+
+/// The text screens in unifont that come after the pointer screens.
+const MORE_TEXT_CASES: &[Case] = &[
     Case {
         screen: Screen {
             ..Screen::new(
@@ -2705,6 +2771,11 @@ const BASE: &[Case] = &[
             )
         },
     },
+];
+
+/// The small displays, in the PSF fonts `tools/testfont` writes
+/// (vtium/vtium#75).
+const SMALL_CASES: &[Case] = &[
     Case {
         screen: Screen {
             display: Some((320, 240)),
@@ -2838,6 +2909,12 @@ const BASE: &[Case] = &[
             )
         },
     },
+];
+
+/// vtium's own drawing over a frame: its on-screen display, its notices
+/// and its panic screen at two display sizes (ADR-1401 D5, D7), and the
+/// example configuration's other color schemes.
+const OVERLAY_CASES: &[Case] = &[
     Case {
         screen: Screen {
             overlay: Some(Overlay {
@@ -3104,6 +3181,10 @@ const BASE: &[Case] = &[
         OSD_FULL,
         &keys::COLOR_BLIND_SAFE,
     ),
+];
+
+/// The picture screens in unifont.
+const PICTURE_CASES: &[Case] = &[
     picture(Screen {
         pictures: Some(pictures::kitty),
         ..Screen::new(
@@ -3169,6 +3250,10 @@ const BASE: &[Case] = &[
             16,
         )
     }),
+];
+
+/// The outline screens (ADR-1503 D9).
+const OUTLINE_CASES: &[Case] = &[
     // The outline screens (ADR-1503 D9), in the test font set's outline
     // fonts, which `make tier2-fonts` fetches
     Case {
@@ -3454,6 +3539,10 @@ const BASE: &[Case] = &[
             SPACED_30,
         ),
     },
+];
+
+/// The outline picture screens.
+const OUTLINE_PICTURE_CASES: &[Case] = &[
     // The outline picture screens: pictures over text in the test font
     // set, sent as kitty commands and sixel strings through the
     // terminal's own handlers (ADR-1100)
@@ -3544,6 +3633,11 @@ const BASE: &[Case] = &[
             10,
         )
     }),
+];
+
+/// The screens of the font sets: scripts that shape, ligatures, block
+/// fill, and a frit for each script.
+const FONT_SET_CASES: &[Case] = &[
     Case {
         screen: scripts("scripts-indic", SCRIPTS_INDIC_DESC, SCRIPTS_INDIC, (72, 2)),
     },
@@ -3614,6 +3708,10 @@ const BASE: &[Case] = &[
     Case {
         screen: shipped(7, "frit-cjk-kr", FRIT_CJK_KR_DESC, FRIT_CJK_KR, 6),
     },
+];
+
+/// The line size screens and the sized run screens.
+const LINE_CASES: &[Case] = &[
     // the line size screens (DECDWL, DECDHL, DECSWL), each in unifont, a
     // bitmap font whose glyphs double each pixel, and in the outline test
     // font set
@@ -3769,6 +3867,11 @@ const BASE: &[Case] = &[
             )
         },
     },
+];
+
+/// The screens of fonts merged behind another: glyph fit, and a bitmap
+/// font with outline fonts behind it.
+const MERGED_CASES: &[Case] = &[
     Case {
         screen: merged("glyph-fit", GLYPH_FIT_DESC, GLYPH_FIT, None, ""),
     },
@@ -3787,6 +3890,10 @@ const BASE: &[Case] = &[
     Case {
         screen: bitmap_outline("bitmap-outline-smooth", BITMAP_OUTLINE_SMOOTH_DESC, true),
     },
+];
+
+/// The login picture screens.
+const LOGIN_CASES: &[Case] = &[
     picture(Screen {
         pictures: Some(login_cover),
         ..outline("login-cover", LOGIN_COVER_DESC, LOGIN_TEXT, 40, 8)
@@ -3886,6 +3993,10 @@ const BASE: &[Case] = &[
             8,
         )
     }),
+];
+
+/// The looks' color filters and the shipped palettes.
+const LOOK_CASES: &[Case] = &[
     Case {
         screen: Screen {
             arrow: Some(COLORS_TIP),
