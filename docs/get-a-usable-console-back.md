@@ -45,7 +45,7 @@ The routes in the next section each bring such a console back.
 
 ### Before you keep a look
 
-On a vtium console, `u` on the Looks tab uses a look at once, and asks `Keep this look? [Enter] Keep  [Esc] Go back  (10 s)`. Press Esc, or wait for the 10 seconds to end, and the console goes back to its font. Nothing is written: your draft and vtium.conf stay as they were. [Use a look on the console](change-the-configuration.md#use-a-look-on-the-console) shows the steps.
+On a vtium console, `u` on the Looks tab uses a look at once, and asks `Keep this look? [Enter] Keep  [Esc] Go back  (10 s)`. Press Esc, or wait for the 10 seconds to end, and the console goes back to its font. Nothing is written: your draft and vtium.conf stay as they were. A font that root let the console try for Use is tried no more once the console goes back. [Use a look on the console](change-the-configuration.md#use-a-look-on-the-console) shows the steps.
 
 ### While vtium-config runs
 
