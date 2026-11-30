@@ -1,7 +1,7 @@
 vtium-script-samples
 ====================
 
-This crate holds one short sentence for each script that vtium-config's
+This crate holds a few short sentences for each script that vtium-config's
 Fonts tab shows a sample card for. The code, and the sentences marked
 "written for vtium" below, are vtium's, under the MIT licence in the
 repository's LICENSE file. The other sentences are not vtium's.
@@ -24,28 +24,233 @@ sentence's page on Tatoeba.
 | Script | Language | Sentence | In English | Tatoeba id | Author |
 |---|---|---|---|---|---|
 | Armenian | Armenian | Մենք պետք է միմյանց օգնենք։ | We must help each other. | [13622979](https://tatoeba.org/en/sentences/show/13622979) | Proxima5 |
+| Armenian | Armenian | Գարունը լավ սեզոն է։ | Spring is a good season. | [12424050](https://tatoeba.org/en/sentences/show/12424050) | Proxima5 |
+| Armenian | Armenian | Այս երգը շատերին է դուր գալիս։ | Many people like this song. | [13340257](https://tatoeba.org/en/sentences/show/13340257) | Proxima5 |
+| Armenian | Armenian | Ես ամեն օր թեյ եմ խմում։ | I drink tea every day. | [13211699](https://tatoeba.org/en/sentences/show/13211699) | Proxima5 |
+| Armenian | Armenian | Ի՞նչ գույնի է արևը։ | What color is the sun? | [13274898](https://tatoeba.org/en/sentences/show/13274898) | Proxima5 |
+| Armenian | Armenian | Օգնեք ձեր ընկերներին: | Help your friends. | [13269706](https://tatoeba.org/en/sentences/show/13269706) | Proxima5 |
+| Armenian | Armenian | Բոլորը երջանիկ էին։ | Everybody was happy. | [13351146](https://tatoeba.org/en/sentences/show/13351146) | Proxima5 |
+| Armenian | Armenian | Կյանքը երաժշտություն է։ | Life is music. | [13523857](https://tatoeba.org/en/sentences/show/13523857) | Proxima5 |
+| Armenian | Armenian | Բոլորը սիրում են ձյունը։ | Everyone likes snow. | [13584920](https://tatoeba.org/en/sentences/show/13584920) | Proxima5 |
+| Armenian | Armenian | Կարդացե՛ք լավ գրքեր: | Read good books! | [13468798](https://tatoeba.org/en/sentences/show/13468798) | Proxima5 |
 | Hebrew | Hebrew | כל בני האדם אחים הם. | All men are brothers. | [5453616](https://tatoeba.org/en/sentences/show/5453616) | fekundulo |
+| Hebrew | Hebrew | יש לנו היום מזג אוויר יפה. | We have nice weather today. | [1496106](https://tatoeba.org/en/sentences/show/1496106) | MrShoval |
+| Hebrew | Hebrew | העננים המשייטים בשמים הם יפים. | The clouds floating in the sky are beautiful. | [1768012](https://tatoeba.org/en/sentences/show/1768012) | MrShoval |
+| Hebrew | Hebrew | אני רוצה לעזור למשפחה שלי. | I want to help my family. | [5603149](https://tatoeba.org/en/sentences/show/5603149) | fekundulo |
+| Hebrew | Hebrew | הצחוק יפה לבריאות. | Laughter is good for you. | [12767493](https://tatoeba.org/en/sentences/show/12767493) | fekundulo |
+| Hebrew | Hebrew | יום שקט היום. | Today is a quiet day. | [3854057](https://tatoeba.org/en/sentences/show/3854057) | fekundulo |
+| Hebrew | Hebrew | תודה שאתה כל כך טוב לב. | Thanks for being so kind. | [13064979](https://tatoeba.org/en/sentences/show/13064979) | fekundulo |
+| Hebrew | Hebrew | הילדים הולכים לחוף היום. | The children are going to the beach today. | [1542108](https://tatoeba.org/en/sentences/show/1542108) | snds24 |
+| Hebrew | Hebrew | הנוף ההררי יפה. | The mountain scenery is beautiful. | [13753402](https://tatoeba.org/en/sentences/show/13753402) | IMer |
+| Hebrew | Hebrew | חיוכים הם מדבקים. | Smiles are contagious. | [13110953](https://tatoeba.org/en/sentences/show/13110953) | fekundulo |
 | Arabic | Arabic | نريد السلام في العالم. | We want peace in the world. | [662292](https://tatoeba.org/en/sentences/show/662292) | Samer |
+| Arabic | Arabic | كنت سعيدا لعودتي إلى المنزل. | I was happy to be home again. | [12008244](https://tatoeba.org/en/sentences/show/12008244) | dididodo |
+| Arabic | Arabic | كانت السماء جميلة. | The sky was beautiful. | [11792426](https://tatoeba.org/en/sentences/show/11792426) | dididodo |
+| Arabic | Arabic | شكرا على تفهمك لي. | Thank you for understanding me. | [11975014](https://tatoeba.org/en/sentences/show/11975014) | dididodo |
+| Arabic | Arabic | كانت السماء المضاءة بالنجوم منظرا قاطعا للأنفاس. | The starlit sky was breathtaking. | [11792436](https://tatoeba.org/en/sentences/show/11792436) | dididodo |
+| Arabic | Arabic | كنا نعيش صديقين. | We were living as friends. | [12249006](https://tatoeba.org/en/sentences/show/12249006) | odexed |
+| Arabic | Arabic | ما توقعات الطقس؟ | What is the weather forecast? | [13171784](https://tatoeba.org/en/sentences/show/13171784) | atitarev |
+| Arabic | Arabic | كانت السماء صافية جدا. | The sky was extremely clean. | [11792434](https://tatoeba.org/en/sentences/show/11792434) | dididodo |
+| Arabic | Arabic | هل بإمكاننا أن نكون أصدقاء مرة أخرى؟ | Can we be friends again? | [12004914](https://tatoeba.org/en/sentences/show/12004914) | dididodo |
 | Devanagari | Hindi | तुम आज़ाद हो। | You are free. | [13690361](https://tatoeba.org/en/sentences/show/13690361) | sabretou |
+| Devanagari | Hindi | मेरे घर के पास एक सुंदर बगीचा है। | There is a beautiful park near my home. | [2078875](https://tatoeba.org/en/sentences/show/2078875) | sabretou |
+| Devanagari | Hindi | तुम मेरे अच्छे दोस्त हो। | You are my good friend. | [3943648](https://tatoeba.org/en/sentences/show/3943648) | sabretou |
+| Devanagari | Hindi | हम एक-दूसरे की मदद कर सकते हैं। | We can help each other. | [3639433](https://tatoeba.org/en/sentences/show/3639433) | sabretou |
+| Devanagari | Hindi | यह सुंदर पुस्तक है। | This is a beautiful book. | [2040159](https://tatoeba.org/en/sentences/show/2040159) | sabretou |
+| Devanagari | Hindi | कल अच्छा दिन था। | Yesterday was a good day. | [4170145](https://tatoeba.org/en/sentences/show/4170145) | richke |
+| Devanagari | Hindi | बैठो, थोड़ी चाय लो! | Sit and have some tea! | [4061156](https://tatoeba.org/en/sentences/show/4061156) | sabretou |
+| Devanagari | Hindi | हम हर एक निर्णय एक साथ लेते हैं। | We make every decision together. | [10037848](https://tatoeba.org/en/sentences/show/10037848) | sabretou |
+| Devanagari | Hindi | हम आपकी क्या मदद कर सकते हैं? | How may we help you? | [10049728](https://tatoeba.org/en/sentences/show/10049728) | sabretou |
+| Devanagari | Hindi | बहुत खुशी की बात है। | This is really good news. | [8993934](https://tatoeba.org/en/sentences/show/8993934) | AnjaliNoronha |
+| Devanagari | Hindi | थोड़ी सी चाय बनाऊं? | Should I make some tea? | [4061138](https://tatoeba.org/en/sentences/show/4061138) | sabretou |
 | Bengali | Bengali | সবাই সুখ কামনা করে। | Everybody desires happiness. | [5683461](https://tatoeba.org/en/sentences/show/5683461) | tanay |
+| Bengali | Bengali | আমার মা একজন ভালো রাঁধুনি। | My mother is a good cook. | [11480226](https://tatoeba.org/en/sentences/show/11480226) | robingaspi |
+| Bengali | Bengali | আজকের দিনটি চমৎকার ছিল। | Today was a wonderful day. | [11460696](https://tatoeba.org/en/sentences/show/11460696) | robingaspi |
+| Bengali | Bengali | আবহাওয়া আজ মোটামুটি উষ্ণ আছে। | It's fairly warm today. | [3741879](https://tatoeba.org/en/sentences/show/3741879) | tanay |
+| Bengali | Bengali | বৃষ্টিটা সারাদিন ধরে চলেছিল। | The rain continued all day. | [3741864](https://tatoeba.org/en/sentences/show/3741864) | tanay |
+| Bengali | Bengali | উদ্ভিদের রোদ এবং জল প্রয়োজন। | Plants need sunshine and water. | [11704373](https://tatoeba.org/en/sentences/show/11704373) | robingaspi |
+| Bengali | Bengali | তোমার কাছের বন্ধুদের সাথে কথা বলো। | Talk to your close friends. | [11633810](https://tatoeba.org/en/sentences/show/11633810) | robingaspi |
+| Bengali | Bengali | বাচ্চারা এগুলো করতে ভালোবাসে। | Children love doing this. | [5713176](https://tatoeba.org/en/sentences/show/5713176) | tanay |
+| Bengali | Bengali | আপনি কি লোক সঙ্গীত পছন্দ করেন? | Do you like folk music? | [11995786](https://tatoeba.org/en/sentences/show/11995786) | robingaspi |
+| Bengali | Bengali | কিছু লোক হাসতে শুরু করলো। | Some people started laughing. | [5710885](https://tatoeba.org/en/sentences/show/5710885) | tanay |
 | Gurmukhi | Punjabi | ਜੇ ਕਿਤੇ ਸੰਸਾਰ ਵਿਚ ਜੰਗ ਨਾਂ ਹੁੰਦੀ । | If only there were no wars in the world. | [3788502](https://tatoeba.org/en/sentences/show/3788502) | RadiumCat |
+| Gurmukhi | Punjabi | ਅੱਜ ਮੌਸਮ ਨਿੱਘਾ ਅਤੇ ਸੂਰਜਮਈ ਹੈ। | The weather is warm and sunny today. | [13224744](https://tatoeba.org/en/sentences/show/13224744) | randeepxsingh |
+| Gurmukhi | Punjabi | ਮੇਰੀ ਰਾਤ ਚੰਗੀ ਬੀਤੀ। | I had a lovely night. | [3788516](https://tatoeba.org/en/sentences/show/3788516) | RadiumCat |
+| Gurmukhi | Punjabi | ਮੈਂ ਛੇਤੀ ਪਰਤਾਂਗੀ। | I will be back soon. | [3793960](https://tatoeba.org/en/sentences/show/3793960) | RadiumCat |
+| Gurmukhi | Punjabi | ਕਿਰਪਾ ਕਰਕੇ ਦੋ ਸੇਬ ਰਸ ਦੇ ਗਲਾਸ ਦੇਣਾ। | Two glasses of apple juice, please. | [3788050](https://tatoeba.org/en/sentences/show/3788050) | RadiumCat |
+| Gurmukhi | Punjabi | ਅਤੇ ਮੁੰਡਾ ਵੱਡਾ ਹੁੰਦਾ ਗਿਆ। | And the boy grew older. | [2066074](https://tatoeba.org/en/sentences/show/2066074) | RadiumCat |
+| Gurmukhi | Punjabi | ਜੇ ਤੁਸੀਂ ਮੇਰੀ ਥਾਂ ਤੇ ਹੁੰਦੇ ਤਾ ਕੀ ਕਰਦੇ? | What would you do if you were in my place? | [2057549](https://tatoeba.org/en/sentences/show/2057549) | RadiumCat |
+| Gurmukhi | Punjabi | ਹੁਣ ਸਾਉਣ ਦਾ ਸਮਾਂ ਹੋ ਗਿਆ ਹੈ। | It's time to go to bed. | [3786046](https://tatoeba.org/en/sentences/show/3786046) | RadiumCat |
+| Gurmukhi | Punjabi | ਖੈਰ, ਮੈਂ ਤਾ ਸਿਰਫ਼ ਟੋਸਟ ਅਤੇ ਕਾਫ਼ੀ ਲਵਾਂਗਾ। | Well, I'll only take toast and coffee. | [3788105](https://tatoeba.org/en/sentences/show/3788105) | RadiumCat |
 | Gujarati | Gujarati | તેણે પોતાના ભાઈને બચાવવા લોહી આપ્યું | He gave blood in order to save his brother. | [6171980](https://tatoeba.org/en/sentences/show/6171980) | Rav |
+| Gujarati | Gujarati | ધરતી ઉપર આકાશ છે. | The sky is above the earth. | [3570664](https://tatoeba.org/en/sentences/show/3570664) | deejeypatel |
+| Gujarati | Gujarati | પૃથ્વી સૂર્યની આજુબાજુ ફરે છે. | The Earth revolves around the Sun. | [3570657](https://tatoeba.org/en/sentences/show/3570657) | deejeypatel |
+| Gujarati | Gujarati | સમુદ્ર માં ટાપુઓ છે. | There are islands in the sea. | [3774254](https://tatoeba.org/en/sentences/show/3774254) | Rav |
+| Gujarati | Gujarati | તમે સારા ભાઈ-બહેન છો. | You're a good sibling. | [6171281](https://tatoeba.org/en/sentences/show/6171281) | Rav |
+| Gujarati | Gujarati | ભાષા શિખવા માટે વાતચિત જરુરી છે. | Conversation is necessary for learning a language. | [5680908](https://tatoeba.org/en/sentences/show/5680908) | Rav |
+| Gujarati | Gujarati | અમદાવાદ ગુજરાતનું સૌથી મોટુ શહેર છે. | Ahmedabad is the largest city in Gujarat. | [3244338](https://tatoeba.org/en/sentences/show/3244338) | Rav |
+| Gujarati | Gujarati | એક, બે, ત્રણ, ચાર, પાંચ, છ, સાત, આઠ, નવ, દસ. | One, two, three, four, five, six, seven, eight, nine, ten. | [3238178](https://tatoeba.org/en/sentences/show/3238178) | Rav |
+| Gujarati | Gujarati | શું બધા સરખા છે ? | Is everyone the same? | [6171983](https://tatoeba.org/en/sentences/show/6171983) | Rav |
 | Tamil | Tamil | வயோதிகர்களிடம் அன்பாக இரு | Be kind to old people. | [4157840](https://tatoeba.org/en/sentences/show/4157840) | Singaravelu |
+| Tamil | Tamil | வானம் முழுவதும் நட்சத்திரங்கள் இருக்கின்றன | The sky is full of stars. | [4155605](https://tatoeba.org/en/sentences/show/4155605) | Singaravelu |
+| Tamil | Tamil | நம்பிக்கையில்லாமல் நட்பு இருக்க முடியாது | There can be no friendship without trust. | [4271948](https://tatoeba.org/en/sentences/show/4271948) | Singaravelu |
+| Tamil | Tamil | எப்படி உங்களுக்கு நன்றி சொல்வது என்று தெரியவில்லை. | I don't know how to thank you. | [10720864](https://tatoeba.org/en/sentences/show/10720864) | DriedGrapes31 |
+| Tamil | Tamil | நான் ஒரு விதமான மகிழ்ச்சியிலிருக்கிறேன் | I'm kind of happy. | [4154915](https://tatoeba.org/en/sentences/show/4154915) | Singaravelu |
+| Tamil | Tamil | இன்னிக்கு நம்மகிட்ட நிறைய சாப்பாடு இருக்கு. | Today we have a lot of food. | [11511695](https://tatoeba.org/en/sentences/show/11511695) | kartheeque |
+| Tamil | Tamil | உங்களுக்கு எத்தனை குழந்தைகள்? | How many children do you have? | [10720868](https://tatoeba.org/en/sentences/show/10720868) | DriedGrapes31 |
+| Tamil | Tamil | நீ எவ்வகையான விளையாட்டை ஆடுகிறாய்? | What kind of game are you playing? | [3425779](https://tatoeba.org/en/sentences/show/3425779) | tamiliam |
+| Tamil | Tamil | நான் எதிர் காலத்தில் ஒரு விமானியாக விரும்புகிறேன் | I want to be a pilot in the future. | [4268464](https://tatoeba.org/en/sentences/show/4268464) | Singaravelu |
 | Telugu | Telugu | నన్ను సహాయం అడగడానికి ఏం సందేహ పడొద్దు | Don't hesitate to ask me for help. | [7204209](https://tatoeba.org/en/sentences/show/7204209) | bharath |
+| Telugu | Telugu | ఆహా! తాజ్ మహల్ ఎంత బాగుంది! | Ah! How beautiful the Taj Mahal is! | [1098764](https://tatoeba.org/en/sentences/show/1098764) | cntrational |
+| Telugu | Telugu | శభాష్! బొమ్మ బాగుంది! | The picture is nice, well done! | [1098767](https://tatoeba.org/en/sentences/show/1098767) | cntrational |
+| Telugu | Telugu | ఈ రోజు ఇంకా అయిపోలేదు | The day is not over yet. | [7216969](https://tatoeba.org/en/sentences/show/7216969) | bharath |
+| Telugu | Telugu | నువ్వు భోజనం ఇక్కడ ఈ గదిలో తినొచ్చు | You can eat lunch here in this room. | [7207639](https://tatoeba.org/en/sentences/show/7207639) | bharath |
+| Telugu | Telugu | ఆ పుస్తకం వెల ఎంత ? | What is the price of that book? | [1098707](https://tatoeba.org/en/sentences/show/1098707) | cntrational |
+| Telugu | Telugu | మనకు అద్దం లేకుండా మన ముఖాలు కనపడవు. | We cannot see our own faces without a mirror. | [13350022](https://tatoeba.org/en/sentences/show/13350022) | rarmdhyymm |
+| Telugu | Telugu | మా నాన్న దురదర్శిని చూస్తూనే నిద్ర పోతాడు | My father often falls asleep while watching television. | [7204899](https://tatoeba.org/en/sentences/show/7204899) | bharath |
+| Telugu | Telugu | ఒకటి, రెండు, ముడు, నాలుగు, ఐదు, ఆరు, ఏడు, ఎనిమిది, తొమ్మిదు, పది. | One, two, three, four, five, six, seven, eight, nine, ten. | [1166006](https://tatoeba.org/en/sentences/show/1166006) | cntrational |
 | Kannada | Kannada | ನಿಮ್ಮನ್ನು ಸಹಾಯ ಮಾಡುವುದಕ್ಕೆ ಆಶಿಸುತ್ತೇನೆ. | I only wish to help you. | [4775511](https://tatoeba.org/en/sentences/show/4775511) | legalghost |
-| Malayalam | Malayalam | ദൈവത്തിന് മുമ്പിൽ എല്ലാ മനുഷ്യരും തുല്യരാണ്. | All men are equal before God. | [820037](https://tatoeba.org/en/sentences/show/820037) | jjrodz |
+| Kannada | Kannada | ಇವತ್ತು ವೆದರ್ ಚೆನ್ನಾಗಿದೆ | The weather is nice today. | [8901603](https://tatoeba.org/en/sentences/show/8901603) | satez416 |
+| Kannada | Kannada | ನಿಮ್ಮ ಕುಟುಂಬಕ್ಕೆ ನನ್ನ ಪರವಾಗಿ ಶುಭಾಕಾಂಕ್ಷೆಗಳನ್ನು ನೀಡಿ. | Give my regards to your family. | [4776866](https://tatoeba.org/en/sentences/show/4776866) | legalghost |
+| Kannada | Kannada | ನಿಮಗೆ ಹೇಗೆ ಧನ್ಯವಾದ ಹೇಳಕ್ಕೆ ಗೊತ್ತಾಗುತ್ತಾ ಇಲ್ಲ. | I don't know how I can ever thank you. | [4776836](https://tatoeba.org/en/sentences/show/4776836) | legalghost |
+| Kannada | Kannada | ನನಗೆ ಸ್ವಲ್ಪ ಚಹಾ ಮಾಡಿಕೊಡುತ್ತೀಯ? | Could you make me some tea? | [12487641](https://tatoeba.org/en/sentences/show/12487641) | Lumi |
+| Kannada | Kannada | ಇವತ್ತು ನನ್ನ ಹಳೇ ಪುಸ್ತಕ ಒಂದು ಸಿಕ್ತು. | I found one of my old books today. | [13236918](https://tatoeba.org/en/sentences/show/13236918) | Lumi |
+| Kannada | Kannada | ನೆನ್ನೆ ರಾತ್ರಿ ನಾನು ಒಂದು ಪುಸ್ತಕವನ್ನು ಓದಿದೆ. | Last night, I read a book. | [4784789](https://tatoeba.org/en/sentences/show/4784789) | legalghost |
+| Kannada | Kannada | ಪಾತ್ರೆಯಲ್ಲಿ ನೀರು ತುಂಬಿತ್ತು. | The pot was filled with water. | [12480030](https://tatoeba.org/en/sentences/show/12480030) | Lumi |
+| Kannada | Kannada | ಏನು ಬೇಕಾದರೂ ಕಾಲ್ ಮಾಡು, ನಾನು ಹೆಲ್ಪ್ ಮಾಡ್ತೀನಿ. | Call me for anything. I'll help. | [13221646](https://tatoeba.org/en/sentences/show/13221646) | Lumi |
+| Malayalam | Malayalam | ഞാൻ എന്നും രാവിലെ ആറ് മണിക്ക് എഴുന്നേൽക്കും. | I get up at six every morning. | [779139](https://tatoeba.org/en/sentences/show/779139) | jjrodz |
+| Malayalam | Malayalam | ഞാൻ പക്ഷികളുടെ സംഗീതം കേട്ടുകൊണ്ടിരുന്നു. | I listened to the music of birds. | [765260](https://tatoeba.org/en/sentences/show/765260) | jjrodz |
+| Malayalam | Malayalam | എന്റെ മാതാപിതാക്കൾ രണ്ടുപേരും ഇപ്പോൾ വീട്ടിലുണ്ട്. | Both my parents are at home now. | [1776840](https://tatoeba.org/en/sentences/show/1776840) | jjrodz |
+| Malayalam | Malayalam | ദയവായി നിങ്ങളുടെ കുടുംബത്തെ പറ്റി ഞങ്ങളോട് പറയൂ. | Please tell us about your family. | [650682](https://tatoeba.org/en/sentences/show/650682) | jjrodz |
+| Malayalam | Malayalam | വെള്ളമില്ലാതെ ജീവിക്കുന്നത് അസാധ്യമാണ്. | It is impossible to live without water. | [789019](https://tatoeba.org/en/sentences/show/789019) | jjrodz |
+| Malayalam | Malayalam | ഈ പർവത പാത മനോഹരമായ തടാകത്തിനടുത്തേക്ക് കയറിച്ചെല്ലുന്നു. | This mountain path ascends to the beautiful lake. | [2727632](https://tatoeba.org/en/sentences/show/2727632) | dochash |
+| Malayalam | Malayalam | അമ്മയാണ് എന്നെ ഞാനാക്കിയത്. | Mother has made me what I am. | [820225](https://tatoeba.org/en/sentences/show/820225) | jjrodz |
+| Malayalam | Malayalam | എന്റെ അമ്മ പാവമാ. | My mother is a kind soul. | [10659134](https://tatoeba.org/en/sentences/show/10659134) | signalzero |
+| Malayalam | Malayalam | എന്റെ വീട്ടിൽ നിന്നും നിന്റെ വീട് വരെ രണ്ട് കിലോമീറ്റർ ദൂരമുണ്ട്. | The distance from my home to yours is two kilometers. | [781723](https://tatoeba.org/en/sentences/show/781723) | jjrodz |
 | Sinhala | Sinhala | මම ඔහුට උදවු කරමි. | I help him. | [2986370](https://tatoeba.org/en/sentences/show/2986370) | Matalekalum |
+| Sinhala | Sinhala | කොහොමද? | How are you? | [13211387](https://tatoeba.org/en/sentences/show/13211387) | Adelpa |
+| Sinhala | Sinhala | ඔබ කුමන හෝ විදෙස් බසක් හදාරන්නෙහි ද? | Do you study any foreign language? | [2986362](https://tatoeba.org/en/sentences/show/2986362) | Matalekalum |
+| Sinhala | Sinhala | මම වතුර බොනවා. | I drink water. | [13213063](https://tatoeba.org/en/sentences/show/13213063) | Adelpa |
+| Sinhala | Sinhala | මම කිරි බොනවා. | I am drinking milk. | [13213061](https://tatoeba.org/en/sentences/show/13213061) | Adelpa |
+| Sinhala | Sinhala | මම පාන් කනවා. | I am eating bread. | [13213054](https://tatoeba.org/en/sentences/show/13213054) | Adelpa |
+| Sinhala | Sinhala | මම ගෙදර යනවා | I'm going home. | [7320269](https://tatoeba.org/en/sentences/show/7320269) | Lankanatha |
+| Sinhala | Sinhala | මං විනාඩි පහළවෙන් ඔතන. | I'll be there in fifteen minutes. | [3142013](https://tatoeba.org/en/sentences/show/3142013) | Matalekalum |
+| Sinhala | Sinhala | මුහුද මැද දූපතක් තියනව. | There are islands in the sea. | [3703629](https://tatoeba.org/en/sentences/show/3703629) | Balamax |
+| Sinhala | Sinhala | සුබ උදෑසනක් වේවා. | Good morning! | [2968379](https://tatoeba.org/en/sentences/show/2968379) | Matalekalum |
+| Sinhala | Sinhala | සුබ සැන්දෑවක් වේවා. | Good evening! | [2968386](https://tatoeba.org/en/sentences/show/2968386) | Matalekalum |
+| Sinhala | Sinhala | ස්තූතියි. | Thank you. | [10119274](https://tatoeba.org/en/sentences/show/10119274) | valestanov |
 | Thai | Thai | เพื่อนบ้านของฉันทุกคนเป็นมิตรมาก | All my neighbors are very friendly. | [10692565](https://tatoeba.org/en/sentences/show/10692565) | Somsak |
+| Thai | Thai | เด็กๆชอบร้องเพลง | Children love to sing. | [10597708](https://tatoeba.org/en/sentences/show/10597708) | Somsak |
+| Thai | Thai | ขอบคุณที่ทำให้ผมยิ้มได้เสมอ | Thanks for always making me smile. | [10116355](https://tatoeba.org/en/sentences/show/10116355) | Somsak |
+| Thai | Thai | เมื่อวานอากาศดีมาก | Yesterday, the weather was very nice. | [1794225](https://tatoeba.org/en/sentences/show/1794225) | acorn |
+| Thai | Thai | ฉันชอบดนตรีทุกประเภท | I like all kinds of music. | [8669474](https://tatoeba.org/en/sentences/show/8669474) | pastelite |
+| Thai | Thai | ผมชอบช่วยคน | I like helping people. | [10351161](https://tatoeba.org/en/sentences/show/10351161) | Somsak |
+| Thai | Thai | พวกเราเป็นเพื่อนที่ดี | We are good friends. | [8718095](https://tatoeba.org/en/sentences/show/8718095) | pastelite |
+| Thai | Thai | ช่างเป็นดอกไม้ที่สวยงามจริง ๆ! | What a beautiful flower! | [8703170](https://tatoeba.org/en/sentences/show/8703170) | pastelite |
+| Thai | Thai | นกอยู่บนฟ้า | The bird is in the sky. | [3840296](https://tatoeba.org/en/sentences/show/3840296) | ojiisan |
+| Thai | Thai | คุณอยากเรียนด้วยกันไหม | Do you want to study together? | [10660497](https://tatoeba.org/en/sentences/show/10660497) | Somsak |
+| Thai | Thai | วันนี้อากาศจะดีไหม | Will the weather be good today? | [11114108](https://tatoeba.org/en/sentences/show/11114108) | Somsak |
 | Lao | Lao | ພວກເຮົາຊິລົມກັນມື້ແລງ. | We talk to each other in the evening. | [8983142](https://tatoeba.org/en/sentences/show/8983142) | Analu_Kalaka |
+| Lao | Lao | ເຈົ້າຢາກກິນກາເຟຫຼືນ້ຳຊາບໍ? | Do you want to drink coffee or tea? | [8995298](https://tatoeba.org/en/sentences/show/8995298) | Analu_Kalaka |
+| Lao | Lao | ຄອບຄົວພວກຂ້ອຍກຳລັງກິນເຂົ້າແລງ. | Our family is eating dinner now. | [8990246](https://tatoeba.org/en/sentences/show/8990246) | Analu_Kalaka |
+| Lao | Lao | ພວກເຮົາໄປຕະຫຼາດນຳກັນ. | We go to the market together. | [8975797](https://tatoeba.org/en/sentences/show/8975797) | Analu_Kalaka |
+| Lao | Lao | ຂ້ອຍຊື້ໝາກໄມ້ກັບຜັກຢູ່ຕະຫຼາດມື້ວານນີ້. | I bought fruit and vegetables at the market yesterday. | [8984944](https://tatoeba.org/en/sentences/show/8984944) | Analu_Kalaka |
+| Lao | Lao | ຂ້ອຍຊື້ປຶ້ມຫົວນີ້ຢູ່ຮ້ານຂາຍປຶ້ມນັ້ນ. | I bought this book at that bookstore. | [8983125](https://tatoeba.org/en/sentences/show/8983125) | Analu_Kalaka |
+| Lao | Lao | ເຈົ້າແຕ່ງອາຫານລາວຄືກັບແມ່ເຈົ້າໄດ້ບໍ? | Can you cook Lao food like your mother? | [8993584](https://tatoeba.org/en/sentences/show/8993584) | Analu_Kalaka |
+| Lao | Lao | ຂ້ອຍກິນເຂົ້າຢູ່ເຮືອນແລ້ວຂ້ອຍຮຽນພາສາລາວ. | I eat at home then I study Lao. | [8977012](https://tatoeba.org/en/sentences/show/8977012) | Analu_Kalaka |
+| Lao | Lao | ເຈົ້ານັບຈາກໜຶ່ງເຖິງໜຶ່ງຮ້ອຍເປັນພາສາລາວໄດ້ບໍ? | Can you count from one to one hundred in Lao? | [8990240](https://tatoeba.org/en/sentences/show/8990240) | Analu_Kalaka |
 | Tibetan | Tibetan | ༄༅།།ལོ་གསར་ལ་བཀྲ་ཤིས་བདེ་ལེགས་ཞུ། | Happy New Year! | [8858110](https://tatoeba.org/en/sentences/show/8858110) | iiujik |
+| Tibetan | Tibetan | བཀྲ་ཤིས་བདེ་ལེགས་ | Hello! | [1231606](https://tatoeba.org/en/sentences/show/1231606) | yujin |
+| Tibetan | Tibetan | སྔ་དྲོ་བདེ་ལེགས | Good morning! | [1231553](https://tatoeba.org/en/sentences/show/1231553) | yujin |
+| Tibetan | Tibetan | ཉིན་གུང་བདེ་ལེགས་ | Good afternoon. | [1231557](https://tatoeba.org/en/sentences/show/1231557) | yujin |
+| Tibetan | Tibetan | དགོང་དྲོ་བདེ་ལེགས | Good evening. | [1231609](https://tatoeba.org/en/sentences/show/1231609) | yujin |
+| Tibetan | Tibetan | འཁྲུངས་སྐར་དུས་ཆེན་ལ་བཀྲ་ཤིས་བདེ་ལེགས་ཞུ། | Happy birthday to you! | [2374222](https://tatoeba.org/en/sentences/show/2374222) | urusu_tom |
+| Tibetan | Tibetan | ཁྱེད་རང་གུང་སེང་ལ་ག་རེ་བྱེད་པ་ཡིན། | What did you do over the weekend? | [2381771](https://tatoeba.org/en/sentences/show/2381771) | urusu_tom |
+| Tibetan | Tibetan | ང་ཚོ་ལོག་འགྲོ་དགོས། | Let's go back. | [2371425](https://tatoeba.org/en/sentences/show/2371425) | urusu_tom |
+| Tibetan | Tibetan | ཁྱོད་ངའི་ཕ་ལགས་རེད། | You are my father. | [2381561](https://tatoeba.org/en/sentences/show/2381561) | urusu_tom |
+| Tibetan | Tibetan | འདི་ནས་ཕ་གིར་སྣུམ་འཁོར་ལ་འགྲོ་ན་ཆུ་ཚོད་གཅིག་སྒོར་གྱི་རེད། | It is an hour's drive from here to there. | [2381781](https://tatoeba.org/en/sentences/show/2381781) | urusu_tom |
+| Tibetan | Tibetan | མི་ཚང་མས་འདིའི་སྐོར་ལ་ང་ལ་རྟག་པར་སྐད་ཆ་འདྲི་ཀྱི་འདུག། | Everyone always asks me that. | [2374268](https://tatoeba.org/en/sentences/show/2374268) | urusu_tom |
 | Myanmar | Burmese | ငါကသူ့ရဲ့ကြင်နာမှုကို လေးလေးနက်နက် ခံစားခဲ့တယ်။ | His kindness touched my heart. | [10630792](https://tatoeba.org/en/sentences/show/10630792) | zawtunlatt |
+| Myanmar | Burmese | ကြောင်တွေက နေရောင်အောက်မှာ ကစားရတာကို ကြိုက်ကြတယ်။ | Cats like playing in the sun. | [10638077](https://tatoeba.org/en/sentences/show/10638077) | zawtunlatt |
+| Myanmar | Burmese | မိုးကတစ်နေကုန်ရွာတာပဲ။ | It rained all day. | [4455976](https://tatoeba.org/en/sentences/show/4455976) | Vortarulo |
+| Myanmar | Burmese | ကောင်းမှုတစ်ခု နေစဉ်ပြု | Perform a good deed, every day. | [8289628](https://tatoeba.org/en/sentences/show/8289628) | sithu015 |
+| Myanmar | Burmese | နင် ငါ့ အတွက် ရေ တစ်ခွက် လောက် ယူခဲ့ ပေးပါ လား။ | Could you bring me a glass of water? | [8274331](https://tatoeba.org/en/sentences/show/8274331) | sithu015 |
+| Myanmar | Burmese | ပန်းခြံ ထဲ မှာ တော့ ကလေး အနည်းငယ် သာ ရှိနေခဲ့ တယ်။ | There were only a few children in the park. | [8274867](https://tatoeba.org/en/sentences/show/8274867) | sithu015 |
+| Myanmar | Burmese | "ကျေးဇူးတန်ပါတယ်။" "ရပါတယ်။" | "Thank you." "You're welcome." | [3189936](https://tatoeba.org/en/sentences/show/3189936) | sithu015 |
+| Myanmar | Burmese | ကျေးဇူးပြုလို့ ကျွန်တော့် ကို ကူညီပြီး ဒီ တံခါး ကို ဖွင့်ပေး ပါလား ခင်ဗျား။ | Please help me open this door. | [8275301](https://tatoeba.org/en/sentences/show/8275301) | sithu015 |
 | Georgian | Georgian | ყველა ადამიანი ძმაა. | All men are brothers. | [13673594](https://tatoeba.org/en/sentences/show/13673594) | ninefi |
+| Georgian | Georgian | დღეს კარგი ამინდია. | The weather is good today. | [2789410](https://tatoeba.org/en/sentences/show/2789410) | teto |
+| Georgian | Georgian | ჩაი და ყავა გეხმარება დღის დაწყებაში. | Tea and coffee helps to start the day. | [487373](https://tatoeba.org/en/sentences/show/487373) | Hertz |
+| Georgian | Georgian | იყო ზაფხულის ცხელი საღამო. | It was a warm summer evening. | [8470551](https://tatoeba.org/en/sentences/show/8470551) | Natalie_71 |
+| Georgian | Georgian | ღიმილი, რომელსაც გაგზავნი, ისევ შენ დაგიბრუნდება. | The smile you send out returns to you. | [6365002](https://tatoeba.org/en/sentences/show/6365002) | Otto_Zadschaja |
+| Georgian | Georgian | ცაზე ღრუბელი არ იყო. | There was no cloud up in the sky. | [13944841](https://tatoeba.org/en/sentences/show/13944841) | teto |
+| Georgian | Georgian | დღეს დაუვიწყარი დღე იყო. | Today was an unforgettable day. | [12978165](https://tatoeba.org/en/sentences/show/12978165) | abiniz |
+| Georgian | Georgian | დედაჩემი ჩემთვის იყიდა წიგნი. | My mother bought me a book. | [13051360](https://tatoeba.org/en/sentences/show/13051360) | ntsereteli |
+| Georgian | Georgian | წყალი კარგი სასმელია. | Water is a good drink. | [10464958](https://tatoeba.org/en/sentences/show/10464958) | koala |
+| Georgian | Georgian | დედაჩემი სახლშია. | My mother is at home. | [4001313](https://tatoeba.org/en/sentences/show/4001313) | turklehceleri |
 | Ethiopic | Amharic | እህቶቼ ስለ ሳይንስ ማውራት ይወዳሉ። | My sisters love to talk about science. | [12975503](https://tatoeba.org/en/sentences/show/12975503) | abiniz |
+| Ethiopic | Amharic | የእናት ቋንቋዬ ከእናቴ የተቀበልኩት በጣም ደጉ በረከት ነው። | My native language is the most beautiful gift from my mother. | [4451457](https://tatoeba.org/en/sentences/show/4451457) | ghajn97 |
+| Ethiopic | Amharic | ዛሬ የማይረሳ ቀን ነበር። | Today was an unforgettable day. | [12977978](https://tatoeba.org/en/sentences/show/12977978) | abiniz |
+| Ethiopic | Amharic | ሙዚቃውን መስማት ደስ አለን። | We enjoyed listening to the music. | [4451451](https://tatoeba.org/en/sentences/show/4451451) | ghajn97 |
+| Ethiopic | Amharic | ኢትዮጵያ ትልቅ አገር ናት። | Ethiopia is a big country. | [13630017](https://tatoeba.org/en/sentences/show/13630017) | ninefi |
+| Ethiopic | Amharic | መጽሐፌ አዲስ ነው። | My book is new. | [12403473](https://tatoeba.org/en/sentences/show/12403473) | Iye_Tete |
+| Ethiopic | Amharic | በረዶው በጣም ወፍራም ነው። | The ice is very thick. | [12119889](https://tatoeba.org/en/sentences/show/12119889) | enebi |
+| Ethiopic | Amharic | ሴቷ ዳቦ እየበላች ነው። | The woman is eating bread. | [3645008](https://tatoeba.org/en/sentences/show/3645008) | firefoxuser |
+| Ethiopic | Amharic | ጤናማ ልጅ ነበርኩ። | I was a healthy child. | [2722291](https://tatoeba.org/en/sentences/show/2722291) | gasser |
+| Ethiopic | Amharic | ምን ማዘዝ ትፈልጋለህ? | What would you like to order? | [3316428](https://tatoeba.org/en/sentences/show/3316428) | oyd11 |
+| Ethiopic | Amharic | ቤት አለህ? | Do you have a house? | [3864382](https://tatoeba.org/en/sentences/show/3864382) | turklehceleri |
 | Khmer | Khmer | ចូលធ្វើអំពើល្អទៅអ្នកទាំងនោះដែលស្អប់អ្នក ។ | Do good to those who hate you. | [4568037](https://tatoeba.org/en/sentences/show/4568037) | angkorsovannnaga |
+| Khmer | Khmer | អាហារល្អ នាំមកនូវសុខភាពល្អ ។ | Good food brings good health. | [4526970](https://tatoeba.org/en/sentences/show/4526970) | angkorsovannnaga |
+| Khmer | Khmer | សុខសប្បាយ ។ អរគុណដែលបានសួរ ។ | I'm fine, thanks for asking. | [3802099](https://tatoeba.org/en/sentences/show/3802099) | angkorsovannnaga |
+| Khmer | Khmer | ថ្ងៃនេះយើង មានម្ហូបច្រើន។ | Today we have a lot of food. | [4759997](https://tatoeba.org/en/sentences/show/4759997) | angkorsovannnaga |
+| Khmer | Khmer | អរគុណខ្លាំងណាស់ សំរាប់ម្ហូប ។ | Thanks a whole lot for the food. | [4527154](https://tatoeba.org/en/sentences/show/4527154) | angkorsovannnaga |
+| Khmer | Khmer | មេឃជិតភ្លៀងហៃ យកខោអាវទុក ។ | It's about to rain; bring in the clothes. | [4427436](https://tatoeba.org/en/sentences/show/4427436) | angkorsovannnaga |
+| Khmer | Khmer | យប់នឹងខ្ញុំនៅផ្ទះមិត្តភក្តិ។ | I'm spending tonight at a friend's. | [11491041](https://tatoeba.org/en/sentences/show/11491041) | Vethya |
+| Khmer | Khmer | តើសត្វត្រីរស់នៅក្នុងទឹកដោយរបៀបណា? | How do fish survive in water? | [11486080](https://tatoeba.org/en/sentences/show/11486080) | Vethya |
+| Khmer | Khmer | «អរគុណ» «អត់អីអេ៎» | "Thank you." "You're welcome." | [2831841](https://tatoeba.org/en/sentences/show/2831841) | angkorsovannnaga |
+| Khmer | Khmer | ម្នាក់ស្រីកំពុងកាន់ម៉ង់ដូលីននោះពិតជាស្រស់ស្អាតណាស់។ | The girl carrying a mandolin was very beautiful. | [11485846](https://tatoeba.org/en/sentences/show/11485846) | Vethya |
 | Hiragana | Japanese | みなさん、こんにちは！ | Hello, everyone! | [13259050](https://tatoeba.org/en/sentences/show/13259050) | atitarev |
+| Hiragana | Japanese | おはようございます！ | Good morning! | [1576172](https://tatoeba.org/en/sentences/show/1576172) | elencw |
+| Hiragana | Japanese | みんな、ありがとう。 | Thanks, everyone. | [9997289](https://tatoeba.org/en/sentences/show/9997289) | small_snow |
+| Hiragana | Japanese | いつもありがとう。 | Thanks, as always. | [9466572](https://tatoeba.org/en/sentences/show/9466572) | small_snow |
+| Hiragana | Japanese | どれもおいしいよ。 | Everything tastes good. | [11574172](https://tatoeba.org/en/sentences/show/11574172) | bunbuku |
+| Hiragana | Japanese | みんなよくやった。 | All of you did good work. | [2446678](https://tatoeba.org/en/sentences/show/2446678) | tommy_san |
+| Hiragana | Japanese | ありがとう。では、またね。 | Thanks. See you next time. | [1578930](https://tatoeba.org/en/sentences/show/1578930) | Bah_Dure |
+| Hiragana | Japanese | 「ただいま」「おかえり」 | "I'm back." "Welcome back." | [11455424](https://tatoeba.org/en/sentences/show/11455424) | small_snow |
+| Hiragana | Japanese | 「ありがとう」「どういたしまして」 | "Thanks." "My pleasure." | [5278](https://tatoeba.org/en/sentences/show/5278) | bunbuku |
+| Hiragana | Japanese | あけましておめでとうございます。 | Happy New Year! | [347403](https://tatoeba.org/en/sentences/show/347403) | grantortino |
 | Katakana | Japanese | ボストンの人達はとても親切です。 | The people in Boston are very friendly. | [7704527](https://tatoeba.org/en/sentences/show/7704527) | leafjensen |
+| Katakana | Japanese | ドイツって、きれいね。 | Germany is beautiful. | [11569769](https://tatoeba.org/en/sentences/show/11569769) | small_snow |
+| Katakana | Japanese | ようこそ、フランスへ！ | Welcome to France! | [10513256](https://tatoeba.org/en/sentences/show/10513256) | small_snow |
+| Katakana | Japanese | オレンジジュースをください。 | I'd like orange juice. | [227433](https://tatoeba.org/en/sentences/show/227433) | small_snow |
+| Katakana | Japanese | チョコレートほしい？ | Do you want some chocolate? | [8026853](https://tatoeba.org/en/sentences/show/8026853) | Ninja |
+| Katakana | Japanese | カップケーキはいかが？ | Would you like a cupcake? | [9980041](https://tatoeba.org/en/sentences/show/9980041) | small_snow |
+| Katakana | Japanese | あなたはピアノをやるそうですね。 | I hear that you play the piano. | [232414](https://tatoeba.org/en/sentences/show/232414) | bunbuku |
+| Katakana | Japanese | ミネラルウォーターありますか？ | Do you have mineral water? | [10198512](https://tatoeba.org/en/sentences/show/10198512) | small_snow |
+| Katakana | Japanese | レストランはどこですか？ | Where is the restaurant? | [5070677](https://tatoeba.org/en/sentences/show/5070677) | 999yudai |
+| Katakana | Japanese | ホットチョコレートはいかが？ | How about some hot chocolate? | [9777064](https://tatoeba.org/en/sentences/show/9777064) | small_snow |
 | Hangul | Korean | 사람들은 평화를 원합니다. | People want peace. | [13187104](https://tatoeba.org/en/sentences/show/13187104) | atitarev |
+| Hangul | Korean | 오늘은 날씨가 좋다. | The weather is good today. | [11106183](https://tatoeba.org/en/sentences/show/11106183) | intertime |
+| Hangul | Korean | 봄은 좋은 계절이에요. | Spring is a good season. | [13105958](https://tatoeba.org/en/sentences/show/13105958) | enchanted |
+| Hangul | Korean | 나는 새로운 사람들을 만나는 것을 좋아한다. | I love meeting new people. | [7965202](https://tatoeba.org/en/sentences/show/7965202) | EstasKorea |
+| Hangul | Korean | 어제는 좋은 날이었다. | Yesterday was a good day. | [3718338](https://tatoeba.org/en/sentences/show/3718338) | Queserasera |
+| Hangul | Korean | 다들 그 꽃을 좋아합니다. | Everybody likes that flower. | [12401373](https://tatoeba.org/en/sentences/show/12401373) | gratified3539 |
+| Hangul | Korean | 우리는 가족같이 친해요. | We are close like family. | [13187810](https://tatoeba.org/en/sentences/show/13187810) | atitarev |
+| Hangul | Korean | 난 내 집이 좋아. | I love my home. | [2110851](https://tatoeba.org/en/sentences/show/2110851) | JanAson |
+| Hangul | Korean | 물이 따뜻하다. | The water is warm. | [11105978](https://tatoeba.org/en/sentences/show/11105978) | intertime |
+| Hangul | Korean | 난 널 내일 도와줄 수 있어. | I can help you tomorrow. | [8410359](https://tatoeba.org/en/sentences/show/8410359) | Eunhee |
 | Han | Chinese | 我们应该互相帮助。 | We should help each other. | [3541780](https://tatoeba.org/en/sentences/show/3541780) | trieuho |
+| Han | Chinese | 我家附近有个漂亮的公园。 | There is a beautiful park near my home. | [333150](https://tatoeba.org/en/sentences/show/333150) | fucongcong |
+| Han | Chinese | 天空飘的云很美。 | The clouds floating in the sky are beautiful. | [348579](https://tatoeba.org/en/sentences/show/348579) | zhouj1955 |
+| Han | Chinese | 今天天气好像不错。 | The weather looks good today. | [10038369](https://tatoeba.org/en/sentences/show/10038369) | GlossaMatik |
+| Han | Chinese | 谢谢你的花！ | Thank you for the flowers! | [5624923](https://tatoeba.org/en/sentences/show/5624923) | verdastelo9604 |
+| Han | Chinese | 我今天好开心啊。 | I'm really happy today. | [10021295](https://tatoeba.org/en/sentences/show/10021295) | GlossaMatik |
+| Han | Chinese | 今晚的月色真美呢。 | The moon looks beautiful tonight. | [13908658](https://tatoeba.org/en/sentences/show/13908658) | jan_OkulaJu |
+| Han | Chinese | 要多喝水喔！ | Drink a lot of water! | [12624131](https://tatoeba.org/en/sentences/show/12624131) | LeeSooHa |
+| Han | Chinese | 今天是第一天。 | Today is the first day. | [13203871](https://tatoeba.org/en/sentences/show/13203871) | 1753191944 |
+| Han | Chinese | 今天你喝水了吗？ | Did you drink water today? | [11088077](https://tatoeba.org/en/sentences/show/11088077) | MrJuice |
+| Han | Chinese | 今天天气热吗？ | Is the weather hot today? | [10765995](https://tatoeba.org/en/sentences/show/10765995) | Orion |
+| Han | Chinese | 天非常暗。 | The sky is very dark. | [472912](https://tatoeba.org/en/sentences/show/472912) | fucongcong |
 
 Sentences written for vtium
 ---------------------------
