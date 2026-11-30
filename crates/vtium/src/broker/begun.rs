@@ -1,0 +1,179 @@
+//! What the root process reads and sets up before it starts the drawer:
+//! vtium.conf through its ownership check, the VT and its run directory,
+//! the closed policy's marker, the keeper of the pty masters, and the
+//! kernel's messages and font, which the drawer receives first.
+//!
+//! References:
+//! - ADR-1400 D4, "vtium.conf under the split": what the broker reads from vtium.conf itself.
+//! - ADR-1200 D8: the kernel's font, read once at the start.
+
+use std::ffi::OsString;
+
+use vtium_platform::event_loop::Loop;
+
+use super::protocol::Order;
+use super::serve::Processes;
+use super::watch::Seen;
+use super::{helpers, kmsg, power, protocol, sessions, store};
+
+/// What the root process reads and sets up for its process jobs before
+/// it starts the drawer.
+///
+/// References:
+/// - ADR-1400 D4, "vtium.conf under the split": the broker reads the login
+///   command, the power keys and the closed policy from vtium.conf itself.
+/// - ADR-1401 D9: the closed policy's marker, written before the loop and
+///   the VT.
+/// - ADR-1401 D10: the VT's run directory.
+/// - ADR-1401 D13: the keeper of the pty masters.
+pub struct Begun {
+    loaded: vtium::config::Loaded,
+    vt: Option<u16>,
+    pub(super) env: Vec<(OsString, OsString)>,
+    store: store::Store,
+    /// The orders that pass the drawer its end of the kernel's messages
+    /// and the kernel's font, each with its descriptor.
+    kernel: Vec<(Order, std::os::fd::OwnedFd)>,
+    /// What relays the kernel's messages to the drawer.
+    relay: Option<kmsg::Relay>,
+}
+
+impl Begun {
+    /// Reads vtium.conf through its ownership check, finds the VT, writes
+    /// or removes the closed policy's marker, makes the VT's run directory
+    /// and starts the keeper of the pty masters.
+    pub fn read(args: &[OsString]) -> Begun {
+        use std::path::Path;
+        let loaded = vtium::config::load(args, &mut vtium::config::read_file);
+        // Only the VT's path is read from the start's settings.
+        let tty = vtium::start::Start::new(&loaded.config, String::new())
+            .vt
+            .or_else(|| vtium_platform::vt::Tty::find().ok().flatten());
+        let vt = tty.as_deref().and_then(vtium::getty::vt_number);
+        let dir = Path::new(vtium::getty::DIR);
+        let policy = vtium::head::rules(&loaded.path, &loaded.file)
+            .on_vt(vt)
+            .outcome
+            .policy;
+        vtium::getty::mark(dir, tty.as_deref(), policy);
+        // no live trial runs yet, so no grant of an earlier vtium's stands
+        vtium::trial_grant::clear_at_start(dir, tty.as_deref());
+        if let Some(vt) = vt
+            && let Err(e) = vtium::survive::hold::run_dir(&dir.join(format!("tty{vt}")))
+        {
+            log::warn!(target: "broker", "vtium cannot make its run directory for tty{vt}: {e}");
+        }
+        let mut kernel = Vec::new();
+        let mut relay = None;
+        match vtium::kernel::open_kmsg().and_then(kmsg::relay) {
+            Ok((ours, theirs)) => {
+                kernel.push((Order::Kmsg, theirs));
+                relay = Some(ours);
+            }
+            Err(e) => log::info!(
+                target: "broker",
+                "vtium cannot read the kernel's messages from {}: {e}. It does not show them on screen.",
+                vtium::kernel::KMSG
+            ),
+        }
+        if let Some(font) = tty.as_deref().and_then(kernel_font) {
+            kernel.push(font);
+        }
+        let env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
+        let (keeper, kept) = vtium::survive::start(
+            &env,
+            tty.as_deref(),
+            dir,
+            Path::new("/proc/self/exe"),
+            vtium_platform::take_passed,
+        );
+        Begun {
+            loaded,
+            vt,
+            env,
+            store: store::Store::new(keeper, kept),
+            kernel,
+            relay,
+        }
+    }
+
+    /// The orders that pass the drawer its end of the kernel's messages
+    /// and the kernel's font, which the broker sends first, before any
+    /// answer. The kernel's messages are relayed through `lp` from now on.
+    pub fn kernel(&mut self, lp: &Loop<Seen>) -> Vec<(Order, std::os::fd::OwnedFd)> {
+        if let Some(relay) = self.relay.take()
+            && let Err(e) = relay.listen(lp)
+        {
+            log::info!(target: "broker", "vtium cannot relay the kernel's messages to its drawing process: {e}. It does not show them on screen.");
+        }
+        std::mem::take(&mut self.kernel)
+    }
+
+    /// The process jobs, whose processes `lp` watches.
+    pub fn processes(self, lp: &Loop<Seen>) -> Processes {
+        let wake = |lp: &Loop<Seen>| -> sessions::Wake {
+            let handle = lp.handle();
+            Box::new(move |pidfd| sessions::wake_at_exit(&handle, pidfd))
+        };
+        let config = &self.loaded.config;
+        let font = match vtium::helper::Launcher::configured(config) {
+            Ok(launcher) => Some(launcher.with_locale(&vtium::app::locale(&self.env))),
+            Err(why) => {
+                log::warn!(target: "broker", "{why}");
+                None
+            }
+        };
+        #[cfg(feature = "images")]
+        let images = match helpers::Images::configured(config, &self.env) {
+            Ok(images) => Some(images),
+            Err(why) => {
+                log::warn!(target: "broker", "{why}; vtium's root process starts no image helper");
+                None
+            }
+        };
+        #[cfg(not(feature = "images"))]
+        let images = None;
+        let power =
+            power::PowerKeys::new(config, Box::new(vtium::power::System), Some(lp.handle()));
+        let conf = sessions::Conf::read(&self.loaded, self.vt, self.env);
+        Processes::new(
+            sessions::Sessions::new(conf, Box::new(self.store), wake(lp)),
+            helpers::Helpers::new(font, images, wake(lp)),
+            power,
+        )
+    }
+}
+
+/// The kernel's font on the VT at `tty`, read while the VT is still in
+/// text mode, as the order that passes it and its sealed file. A VT in
+/// graphics mode, or a font past the protocol's bounds, gives none, logged
+/// at debug.
+///
+/// References:
+/// - ADR-1200 D8: the kernel's font, read once at start, which a frit's
+///   `console:` source draws from.
+fn kernel_font(tty: &std::path::Path) -> Option<(Order, std::os::fd::OwnedFd)> {
+    use vtium_platform::vt::font::{ConsoleTty, read};
+    let font = ConsoleTty::open(tty)
+        .map_err(|e| e.to_string())
+        .and_then(|t| read(&t).map_err(|e| e.to_string()));
+    let font = match font {
+        Ok(font) => font,
+        Err(e) => {
+            log::debug!(target: "broker", "the kernel's font is not read from {}: {e}", tty.display());
+            return None;
+        }
+    };
+    let pairs: Vec<(u16, u16)> = font.unimap.iter().map(|p| (p.unicode, p.fontpos)).collect();
+    match protocol::KernelFont::file(font.width, font.height, &font.data, &pairs) {
+        Ok(Some((shape, file))) => Some((Order::Font(shape), file)),
+        Ok(None) => {
+            log::debug!(target: "broker", "the kernel's font is past what vtium's drawing process takes");
+            None
+        }
+        Err(e) => {
+            log::debug!(target: "broker", "the kernel's font cannot be passed on: {e}");
+            None
+        }
+    }
+}

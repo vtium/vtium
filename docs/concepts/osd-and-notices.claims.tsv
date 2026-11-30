@@ -9,11 +9,11 @@ under full the line shows at a console switch, an open or close, and a display's
 the active head's move shows the OSD on each head with a lit display	crates/vtium/src/app/input.rs	App::move_focus
 osd-timeout is 3 seconds by default, or never	crates/vtium-settings/src/keys.rs	key osd-timeout
 the brief line at a console cap, word for word	crates/vtium/src/notice.rs	no_more_consoles
-under off and silent the open chord at a cap shows no brief line	crates/vtium/src/head.rs	Head::show_brief
+under off and silent the open chord at a cap shows no brief line	crates/vtium/src/head/overlays.rs	Head::show_brief
 a notice goes after 30 seconds	crates/vtium/src/head.rs	NOTICE_SHOWN
 a head shows at most 4 notices	crates/vtium/src/head.rs	NOTICES_MAX
 the no-keyboard notice, word for word	crates/vtium/src/notice.rs	NO_KEYBOARD
-under silent a head adds no notice	crates/vtium/src/head.rs	Head::add_notice
+under silent a head adds no notice	crates/vtium/src/head/overlays.rs	Head::add_notice
 under silent a display no rule places shows no notice and stays off, and the log names it	crates/vtium/src/app/notices.rs	App::silence_notices
 under silent the display guard lights the boot display only for the panic screen or the stopped notice	crates/vtium/src/app/guard.rs	App::screen_shows
 under silent the render timer shows no figures on screen	crates/vtium/src/app/drawing.rs	App::render_timer
