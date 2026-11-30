@@ -572,6 +572,7 @@ mod tests {
             self.gone
         }
         fn set_interrupt(&mut self, _: Interrupt) {}
+        fn let_go_now(&mut self) {}
         #[cfg(feature = "scroll-pan")]
         fn set_tall(&mut self, id: DisplayId, tall: Option<Tall>) -> io::Result<()> {
             self.tall.push((id, tall));
