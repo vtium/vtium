@@ -1,10 +1,12 @@
-//! vtium-config's live trial on the console: the trial's font set's helper
-//! reads the active fonts as a trial's while the trial runs, and the batch
-//! alone again once it ends; the trial's size, and the size it gives back.
+//! vtium-config's live trial on the console: a trial draws the active
+//! fonts alone unless root granted it, a granted trial's font set helper
+//! reads the granted fonts until the trial ends, the grant ends with the
+//! trial, and the trial's size and the size it gives back.
 //!
 //! References:
 //! - ADR-1201 D4, its note of 2026-11-28: Try live sends the font and the size, and its three forms.
-//! - ADR-1205 D4, its note of 2026-11-28: during a live trial the font helper may open trusted fonts the batch does not list yet.
+//! - ADR-1205 D4, its note of 2026-11-29: a trial draws active fonts only.
+//! - ADR-1205 D4, its note of 2026-11-30: root's grant of a trial of a font that is not active, and its end.
 #![expect(
     clippy::disallowed_methods,
     clippy::unwrap_used,
@@ -319,4 +321,189 @@ fn the_loop_wakes_when_a_trial_is_due_to_end() {
         Some(Duration::from_secs(1)),
         "the loop wakes at the trial's end"
     );
+}
+
+/// A run directory under `dir` that holds root's grant of a trial of
+/// `font`, which may draw `paths` beyond the batch: owned by the account
+/// the test runs as, which the console then takes as root, mode 0755 and
+/// the grant 0644, as root writes them.
+fn grant(dir: &Path, font: &str, paths: &[&str]) -> PathBuf {
+    let run = dir.join("run/tty3");
+    std::fs::create_dir_all(&run).unwrap();
+    std::fs::set_permissions(dir.join("run"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let text = vtium_settings::grant::Grant {
+        font: font.to_owned(),
+        paths: paths.iter().map(PathBuf::from).collect(),
+    }
+    .encode();
+    let file = run.join(vtium_settings::grant::FILE);
+    std::fs::write(&file, text).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    run
+}
+
+/// The account the test runs as, which stands for root in its grants.
+fn me() -> u32 {
+    rustix::process::geteuid().as_raw()
+}
+
+/// A console that draws the font file the batch lists, beside a trusted
+/// font file the batch does not list, which it returns.
+fn with_an_unlisted_font(name: &str) -> (Scratch, Loop<App>, App, String) {
+    let dir = Scratch::new(name);
+    let (lp, app, _listed) = super::tests::with_a_font_path(&dir);
+    let unlisted = dir.join("fonts/sub/b.bdf");
+    std::fs::write(&unlisted, "a font").unwrap();
+    let unlisted = unlisted.display().to_string();
+    (dir, lp, app, unlisted)
+}
+
+// Root's grant of a trial of a font file the batch does not list lets
+// that trial run: the console draws the file while the trial runs. `back:`
+// ends the trial and drops the grant, so the same trial is refused
+// afterwards, as it is with no grant.
+//
+// References:
+// - ADR-1205 D4, its note of 2026-11-30: root grants a trial of a font that is not active, and the grant ends with the trial.
+#[test]
+fn a_granted_trial_of_a_font_the_batch_does_not_list_runs_until_back() {
+    let (dir, _lp, mut app, unlisted) = with_an_unlisted_font("grant-file-back");
+    let run = grant(&dir, &unlisted, &[&unlisted]);
+    app.set_grants(run.clone(), me());
+    let t = Instant::now();
+    osc50(&mut app, &format!("trial::{unlisted}"), t);
+    let head = app.heads.first().unwrap();
+    assert_eq!(head.frit(), Some(unlisted.as_str()), "the granted file");
+    assert!(head.trial.is_some());
+    assert_eq!(
+        trial_answer(&mut app),
+        format!("\x1b]50;trial:16:{unlisted}\x07")
+    );
+    osc50(&mut app, "back:a", t);
+    assert_eq!(app.heads.first().unwrap().frit(), Some("a"));
+    assert!(
+        !run.join(vtium_settings::grant::FILE).exists(),
+        "the grant is gone"
+    );
+    osc50(&mut app, &format!("trial::{unlisted}"), t);
+    let head = app.heads.first().unwrap();
+    assert_eq!(head.frit(), Some("a"), "no grant, no trial");
+    assert_eq!(head.trial, None);
+}
+
+// A grant that names another font, that another account than root owns,
+// or that the group or others can write, grants nothing: the trial is
+// refused, as with no grant at all.
+#[test]
+fn a_trial_without_root_s_grant_for_that_font_is_refused() {
+    let (dir, _lp, mut app, unlisted) = with_an_unlisted_font("grant-refused");
+    let t = Instant::now();
+    let refused = |app: &mut App, why: &str| {
+        osc50(app, &format!("trial::{unlisted}"), t);
+        let head = app.heads.first().unwrap();
+        assert_eq!(head.frit(), Some("a"), "{why}");
+        assert_eq!(head.trial, None, "{why}");
+    };
+    refused(&mut app, "no grant");
+    let other = dir.join("fonts/sub/c.bdf").display().to_string();
+    let run = grant(&dir, &other, &[&unlisted]);
+    app.set_grants(run.clone(), me());
+    refused(&mut app, "a grant of another font");
+    let run = grant(&dir, &unlisted, &[&unlisted]);
+    app.set_grants(run.clone(), me().wrapping_add(1));
+    refused(&mut app, "a grant another account owns");
+    app.set_grants(run.clone(), me());
+    let file = run.join(vtium_settings::grant::FILE);
+    for mode in [0o664, 0o646] {
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+        refused(&mut app, &format!("a grant of mode {mode:o}"));
+    }
+}
+
+// A grant draws no font file that the batch turns off with a `-` line, in
+// itself or by a folder above it, even where root's grant names it.
+#[test]
+fn a_grant_draws_no_font_the_batch_turns_off() {
+    let (dir, _lp, mut app, unlisted) = with_an_unlisted_font("grant-turned-off");
+    let listed = dir.join("fonts/sub/a.bdf").display().to_string();
+    let folder = dir.join("fonts/sub").display().to_string();
+    for off in [unlisted.clone(), folder] {
+        std::fs::write(dir.join("batch.conf"), format!("{listed}\n-{off}\n")).unwrap();
+        app.return_font(0, app.heads.first().unwrap().console.id);
+        let run = grant(&dir, &unlisted, &[&unlisted]);
+        app.set_grants(run, me());
+        osc50(&mut app, &format!("trial::{unlisted}"), Instant::now());
+        let head = app.heads.first().unwrap();
+        assert_eq!(head.trial, None, "-{off}");
+        assert_ne!(head.frit(), Some(unlisted.as_str()), "-{off}");
+    }
+}
+
+// The grant lasts as long as its trial: it ends at keep:, when the trial
+// reaches the recovery limit with no keep: or back:, and when the
+// console's session ends, whether or not a trial took it.
+#[test]
+fn a_grant_ends_at_keep_the_recovery_limit_and_the_session_s_end() {
+    let (dir, _lp, mut app, unlisted) = with_an_unlisted_font("grant-ends");
+    let file = |run: &Path| run.join(vtium_settings::grant::FILE);
+    let t = Instant::now();
+    // keep:
+    let run = grant(&dir, &unlisted, &[&unlisted]);
+    app.set_grants(run.clone(), me());
+    osc50(&mut app, &format!("trial::{unlisted}"), t);
+    assert!(app.heads.first().unwrap().trial.is_some());
+    osc50(&mut app, &format!("keep:{unlisted}"), t);
+    assert_eq!(app.heads.first().unwrap().trial, None);
+    assert!(!file(&run).exists(), "keep: ends the grant");
+    osc50(&mut app, "a", t);
+    // the recovery limit
+    let run = grant(&dir, &unlisted, &[&unlisted]);
+    osc50(&mut app, &format!("trial::{unlisted}"), t);
+    assert!(app.heads.first().unwrap().trial.is_some());
+    app.turn(t + TRIAL_MAX - Duration::from_secs(1));
+    assert!(file(&run).exists(), "the trial still runs");
+    app.turn(t + TRIAL_MAX);
+    assert_eq!(app.heads.first().unwrap().trial, None);
+    assert!(!file(&run).exists(), "the recovery limit ends the grant");
+    // the session's end, during a trial and with no trial
+    for during in [true, false] {
+        let run = grant(&dir, &unlisted, &[&unlisted]);
+        if during {
+            osc50(&mut app, &format!("trial::{unlisted}"), t);
+            assert!(app.heads.first().unwrap().trial.is_some());
+        }
+        let id = app.heads.first().unwrap().console.id;
+        app.return_font(0, id);
+        assert!(!file(&run).exists(), "the session's end ends the grant");
+    }
+}
+
+// A granted trial of a font set tells the font set's helper the granted
+// font files beside the batch's while the trial runs, and the batch alone
+// again once it ends. A grant that names the font set the console draws
+// tells its running helper once, however often the trial comes.
+#[test]
+fn a_granted_trial_s_font_set_helper_reads_the_granted_fonts_until_it_ends() {
+    let (dir, mut lp, mut app, read, t) = trial_seat();
+    let active = app.active_fonts_request().unwrap();
+    assert!(helper_reads_first(&mut lp, &mut app, &read, &[], &active));
+    let granted = "/usr/share/fonts/granted-1.ttf";
+    let run = grant(&dir, "t", &[granted]);
+    app.set_grants(run, me());
+    let seen: Vec<PathBuf> = reads(&read).into_iter().map(|(p, _)| p).collect();
+    for _ in 0..3 {
+        osc50(&mut app, "trial:11:t", t);
+    }
+    assert!(app.heads.first().unwrap().trial.is_some());
+    let (told, begun) = helper_of_t(&app);
+    let needle = granted.as_bytes();
+    assert!(
+        told.windows(needle.len()).any(|w| w == needle),
+        "the helper is told the granted font"
+    );
+    assert_eq!(begun, 1, "started afresh once");
+    assert!(helper_reads_first(&mut lp, &mut app, &read, &seen, &told));
+    osc50(&mut app, "back:t", t);
+    assert_eq!(helper_of_t(&app), (active, 2), "the batch alone again");
 }

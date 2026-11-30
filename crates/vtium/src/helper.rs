@@ -476,9 +476,7 @@ impl Helper {
         }
     }
 
-    /// The active fonts' request this helper sends first at each start,
-    /// for a test.
-    #[cfg(test)]
+    /// The active fonts' request this helper sends first at each start.
     pub(crate) fn active_request(&self) -> Option<&[u8]> {
         self.launcher.active()
     }

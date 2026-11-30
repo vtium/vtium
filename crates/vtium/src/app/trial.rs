@@ -19,27 +19,45 @@
 //! 50 switch does: a font file the batch does not list is refused, and a
 //! font set's fonts that the batch does not list count as missing. So any
 //! program may send the trial's forms, and none of them reaches a font
-//! that a plain switch could not. A trial ends at the latest [`TRIAL_MAX`]
-//! after it started, or when the session of the console ends, so a
-//! vtium-config that quits without ending its trial leaves no trial
-//! behind.
+//! that a plain switch could not, unless root granted the trial. Root
+//! grants a trial of one font file or font set that the batch does not
+//! make active by writing a grant in this VT's run directory
+//! ([`crate::trial_grant`]), which vtium-config asks for through `sudo
+//! vtium-config apply`. While a trial of exactly that font runs, the
+//! switch also takes the font files the grant names, and the font set's
+//! helper is told them beside the batch's. A font file that a `-` line of
+//! the batch turns off, in itself or by a folder above it, stays off.
+//!
+//! The grant lasts as long as the trial: the console drops it at `keep:`,
+//! at `back:`, when the session of the console ends, and at [`TRIAL_MAX`]
+//! after the trial started, the recovery limit that ends a trial
+//! vtium-config never ended, as when it crashed or lost its terminal.
+//! The font set's helper then reads the batch alone again.
 //!
 //! References:
 //! - ADR-1201 D4, its note of 2026-11-28: Try live sends the font and the size, and its three forms.
 //! - ADR-1205 D4, its note of 2026-11-29: a trial draws active fonts only, and never adds a path to the batch.
+//! - ADR-1205 D4, its note of 2026-11-30: a trial of a font that is not active runs only under root's grant, which ends with the trial, and TRIAL_MAX is recovery, not permission.
 
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use vtium_settings::batch::{Batch, Entry};
+use vtium_settings::cullet;
 use vtium_term::{FontRequest, FontTrial};
 
 use super::App;
 use crate::font::Chosen;
 use crate::head::Head;
 use crate::head::console::Fit;
+use crate::helper::Launcher;
+use crate::trial_grant;
 
-/// The longest a trial runs on the console. vtium-config's countdown takes
-/// ten seconds, and the console ends a trial that outlives this by
-/// itself, keeping the font and the size it draws.
+/// The longest a trial runs on the console, the recovery limit.
+/// vtium-config's countdown takes ten seconds, and the console ends a
+/// trial that outlives this by itself, keeping the font and the size it
+/// draws, and drops the trial's grant.
 pub const TRIAL_MAX: Duration = Duration::from_secs(30);
 
 /// A live trial that runs on a head's shown console.
@@ -52,6 +70,9 @@ pub struct Trial {
     before: Fit,
     /// When the console ends the trial by itself.
     until: Instant,
+    /// Root's grant the trial runs under, where it tries a font the batch
+    /// does not make active.
+    grant: Option<trial_grant::Taken>,
 }
 
 impl Trial {
@@ -118,8 +139,14 @@ impl App {
     /// A trial that goes ahead is reported to OSC 50's `trial:?` with the
     /// size the console then draws at, so vtium-config says the trial
     /// runs only once the console's answer shows it.
+    ///
+    /// Where root's grant names exactly `name`, the trial runs under it: the
+    /// switch takes the font files it names, and the font set's helper is
+    /// told them. A trial it replaces drops its own grant, unless that is
+    /// the same grant.
     fn start_trial(&mut self, h: usize, name: &str, points: Option<u32>, now: Instant) {
         self.choose_font(h);
+        let grant = self.grants.read().filter(|r| r.grant.font == name);
         let Some(head) = self.heads.get_mut(h) else {
             return;
         };
@@ -130,8 +157,23 @@ impl App {
             font: name.to_owned(),
             before,
             until: now.checked_add(TRIAL_MAX).unwrap_or(now),
+            grant: grant.clone(),
         });
         log::info!("Try live tries the font {}", super::logged_name(name));
+        if let Some(old) = running
+            && let Some(was) = old.grant
+            && grant.as_ref().map(|g| g.id) != Some(was.id)
+        {
+            self.grants.drop_grant(was.id);
+            self.rehelp(&old.font);
+        }
+        if grant.is_some() {
+            log::info!(
+                "root granted the trial of the font {}",
+                super::logged_name(name)
+            );
+            self.rehelp(name);
+        }
         self.switch_font(h, name);
         if !self.heads.get(h).is_some_and(|head| draws(head, name)) {
             // the console still draws the replaced trial's font at its
@@ -154,7 +196,9 @@ impl App {
         }
     }
 
-    /// Ends head `h`'s trial, kept or not, and returns it.
+    /// Ends head `h`'s trial, kept or not, and returns it. The grant it ran
+    /// under is dropped, and the font set's helper reads the batch alone
+    /// again.
     fn end_trial(&mut self, h: usize) -> Option<Trial> {
         let head = self.heads.get_mut(h)?;
         let trial = head.trial.take()?;
@@ -163,12 +207,142 @@ impl App {
         for console in head.consoles_mut() {
             console.term.terminal.clear_font_trial();
         }
+        if let Some(grant) = &trial.grant {
+            self.grants.drop_grant(grant.id);
+            self.rehelp(&trial.font);
+        }
         Some(trial)
+    }
+
+    /// Drops root's grant at the end of a session of the console, whatever
+    /// font it names, so a grant no trial took ends there too.
+    pub(super) fn drop_grant_at_session_end(&mut self) {
+        self.grants.drop_any();
+    }
+
+    /// The font files root granted the trial of `name` that runs on a head,
+    /// `None` where no trial of `name` runs under a grant.
+    fn granted(&self, name: &str) -> Option<&[PathBuf]> {
+        self.heads
+            .iter()
+            .filter_map(|head| head.trial.as_ref())
+            .find(|t| t.font == name)
+            .and_then(|t| t.grant.as_ref())
+            .map(|g| g.grant.paths.as_slice())
+    }
+
+    /// The batch a granted trial draws from: the console's, with each font
+    /// file of `paths` that it does not hold, except one that a `-` line
+    /// turns off, in itself or by a folder above it.
+    fn granted_batch(paths: &[PathBuf]) -> Batch {
+        let batch = &crate::font::gate().batch;
+        let mut entries = batch.entries().to_vec();
+        for path in paths {
+            let off = path.ancestors().any(|p| batch.turns_off(p));
+            if !off && !batch.holds(path) {
+                entries.push(Entry::Path(path.clone()));
+            }
+        }
+        Batch::new(entries)
+    }
+
+    /// The gate an OSC 50 switch of head `h` to `name` checks a font file's
+    /// path against: the console's, whose batch also holds the font files
+    /// root granted while head `h`'s trial of `name` runs under a grant.
+    /// The trust rule still judges each file's folder.
+    pub(super) fn switch_gate(&self, h: usize, name: &str) -> Arc<cullet::Gate> {
+        let gate = crate::font::gate();
+        let paths = self
+            .heads
+            .get(h)
+            .and_then(|head| head.trial.as_ref())
+            .filter(|t| t.font == name)
+            .and_then(|t| t.grant.as_ref())
+            .map(|g| g.grant.paths.as_slice());
+        let Some(paths) = paths else {
+            return gate;
+        };
+        Arc::new(cullet::Gate::new(
+            gate.rule.clone(),
+            gate.mounts.clone(),
+            Self::granted_batch(paths),
+        ))
+    }
+
+    /// The launcher the helper of the font set `name` starts from: the
+    /// console's, whose active fonts also hold the font files root granted
+    /// while a trial of `name` runs under a grant.
+    pub(super) fn launcher_for(&self, name: &str) -> Result<Launcher, String> {
+        let launcher = self.launcher.clone()?;
+        match self.granted(name) {
+            Some(paths) => Ok(launcher.with_active(
+                rustix::process::geteuid().as_raw(),
+                &Self::granted_batch(paths),
+            )),
+            None => Ok(launcher),
+        }
+    }
+
+    /// Starts the helper of the font set `name` again where the active
+    /// fonts it was told are not those [`App::launcher_for`] gives now, and
+    /// draws the font set's glyphs again through it. A helper told them
+    /// already keeps running, so a flood of the same trial starts none
+    /// afresh. A font set with no helper yet gets the right one at its
+    /// first need.
+    fn rehelp(&mut self, name: &str) {
+        let Ok(launcher) = self.launcher_for(name) else {
+            return;
+        };
+        let Some(frit) = self.frits.get_mut(name) else {
+            return;
+        };
+        let Some(helper) = frit.helper.as_mut() else {
+            return;
+        };
+        if helper.active_request() == launcher.active() {
+            return;
+        }
+        helper.begin_again(&launcher);
+        frit.own.clear();
+        frit.asked.clear();
+        for h in 0..self.heads.len() {
+            let Some(head) = self.heads.get_mut(h) else {
+                continue;
+            };
+            if head.frit() != Some(name) {
+                continue;
+            }
+            let mut visible: Vec<char> = head.visible().into_iter().flat_map(|s| s.chars).collect();
+            visible.sort_unstable();
+            visible.dedup();
+            for v in head.views.values_mut() {
+                v.glyphs_changed(&visible);
+            }
+            head.draw_now = true;
+            self.ask_glyphs(h);
+        }
+    }
+
+    /// Tells the helper of each font set a granted trial tries its granted
+    /// fonts again, after a new batch started every helper afresh with the
+    /// batch alone.
+    pub(super) fn rehelp_granted(&mut self) {
+        let tried: Vec<String> = self
+            .heads
+            .iter()
+            .filter_map(|head| head.trial.as_ref())
+            .filter(|t| t.grant.is_some())
+            .map(|t| t.font.clone())
+            .collect();
+        for name in tried {
+            self.rehelp(&name);
+        }
     }
 
     /// Ends head `h`'s trial where it has run past [`TRIAL_MAX`] at `now`,
     /// as when vtium-config quit without ending it, or where the console's
-    /// session ended. The font and the size stay as a kept trial's.
+    /// session ended. The font and the size stay as a kept trial's, and
+    /// the trial's grant is dropped.
     pub(super) fn end_trial_due(&mut self, h: usize, now: Instant, ended: bool) {
         let due = self
             .heads

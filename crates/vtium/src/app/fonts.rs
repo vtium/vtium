@@ -303,7 +303,7 @@ impl App {
             look,
             head.made.as_ref(),
             &font::font_folders(&self.config),
-            &font::gate(),
+            &self.switch_gate(h, name),
         );
         let new = new.and_then(|new| {
             let Some(head) = self.heads.get_mut(h) else {
@@ -546,6 +546,7 @@ impl App {
         // gives back nothing from this one
         let now = (self.clock)();
         self.end_trial_due(h, now, true);
+        self.drop_grant_at_session_end();
         if let Some(head) = self.heads.get_mut(h) {
             head.kept_size = None;
         }
