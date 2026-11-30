@@ -96,6 +96,8 @@ pub struct WordsPath {
     pub name: String,
     /// The inline modules the path sits in, outermost first.
     pub module: Vec<String>,
+    /// The innermost function whose body holds the path, by its name.
+    pub within: Option<String>,
     pub test: bool,
 }
 
@@ -597,6 +599,7 @@ impl<'a> Scanner<'a> {
     /// Finds each path that ends in `words::NAME`.
     fn find_paths(&self, scan: &mut Scan) {
         let n = self.code.len();
+        let functions = self.functions();
         for k in 0..n {
             if !(self.is_ident(k, "words")
                 && self.kind(k + 1) == Some(Kind::PathSep)
@@ -629,9 +632,23 @@ impl<'a> Scanner<'a> {
                 prefix,
                 name: self.text(k + 2).to_owned(),
                 module: self.modules[self.module_of[k]].clone(),
+                within: functions
+                    .iter()
+                    .filter(|&&(from, to, _)| from < k && k <= to)
+                    .max_by_key(|&&(from, _, _)| from)
+                    .map(|&(_, _, name)| name.trim_start_matches("r#").to_owned()),
                 test: self.test[k],
             });
         }
+    }
+
+    /// Each function of the file, nested ones and methods included: the
+    /// token of its `fn`, the last token of its body, and its name.
+    fn functions(&self) -> Vec<(usize, usize, &'a str)> {
+        (0..self.code.len())
+            .filter(|&i| self.is_ident(i, "fn") && self.kind(i + 1) == Some(Kind::Ident))
+            .map(|i| (i, self.item_end(i), self.text(i + 1)))
+            .collect()
     }
 
     /// Finds the constants, statics and functions at the top of the file,
@@ -945,6 +962,14 @@ mod inner {
 }
 "#;
         let scan = scan(src, false);
+        let within: Vec<Option<&str>> = scan.paths.iter().map(|p| p.within.as_deref()).collect();
+        assert_eq!(
+            within,
+            [Some("f"); 4]
+                .into_iter()
+                .chain([Some("g")])
+                .collect::<Vec<_>>()
+        );
         let paths: Vec<(Vec<String>, String, Vec<String>)> = scan
             .paths
             .iter()
