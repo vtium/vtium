@@ -12,5 +12,5 @@ Ctrl-Super-Right shows another console	crates/vtium-settings/src/keys.rs	key key
 Ctrl-Super-Left shows another console	crates/vtium-settings/src/keys.rs	key key-console-previous
 keyboard and mouse on USB port 3.1: a rule sends port 3.1 to desk	crates/vtium/src/head/route.rs	Routes::add
 roaming keyboard: it types into desk while desk is the active head	crates/vtium/src/head/route.rs	head_of
-a rule sends each display to desk	crates/vtium/src/head.rs	place_display
+a rule sends each display to desk	crates/vtium/src/head/start.rs	place_display
 both displays show the console shown, on one grid	crates/vtium/src/layout.rs	layout
