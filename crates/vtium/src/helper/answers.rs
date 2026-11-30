@@ -42,7 +42,7 @@ impl Helper {
             self.post(bytes, now);
             if self.running.is_some() {
                 self.late.push_back(height);
-                self.due.get_or_insert(after(now, self.answer));
+                self.due.get_or_insert(after(now, self.answer_within()));
             }
         }
     }
@@ -230,7 +230,8 @@ impl Helper {
                 break;
             }
             self.settle(now);
-            self.due = (self.owes() || self.suspect.is_some()).then(|| after(now, self.answer));
+            self.due =
+                (self.owes() || self.suspect.is_some()).then(|| after(now, self.answer_within()));
         }
         if self.failed.is_none() {
             let asks_end = match &self.search {
@@ -244,7 +245,7 @@ impl Helper {
                 );
             } else if self.due.is_some_and(|d| d <= now) {
                 self.restart(
-                    &format!("gave no answer for {} s", self.answer.as_secs()),
+                    &format!("gave no answer for {} s", self.answer_within().as_secs()),
                     now,
                 );
             }

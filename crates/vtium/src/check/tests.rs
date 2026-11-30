@@ -1877,7 +1877,7 @@ fn a_font_a_looks_font_set_lacks_is_noted_with_its_page() {
 }
 
 /// The glyph helper's answer to a sources query for `frit`:
-/// vtium-config's serve mode, run in this process on the request the
+/// The font helper's serve mode, run in this process on the request the
 /// console's helper sends, so the lines are the ones the real helper
 /// sends. A frit the helper draws nothing from, and that does not
 /// read, is its reason.

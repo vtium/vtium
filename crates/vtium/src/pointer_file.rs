@@ -200,7 +200,7 @@ fn shape_code(shape: PointerShape) -> u32 {
 }
 
 impl Ask {
-    /// The ask's bytes, the layout vtium-config's serve mode reads.
+    /// The ask's bytes, the layout the font helper's serve mode reads.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.bytes.len().saturating_add(100));
         out.extend_from_slice(REQUEST_MAGIC);

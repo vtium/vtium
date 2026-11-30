@@ -1,6 +1,6 @@
 [package]
 name = "vtium-font-helper"
-description = "Reads vtium's font sets and their fonts, and draws the console's glyphs in the font helper that vtium-config serve runs"
+description = "Reads vtium's font sets and their fonts, and draws the console's glyphs in the font helper, the program vtium-font-helper"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,14 @@ authors.workspace = true
 
 [lints]
 workspace = true
+
+# The font helper's own program, which the console and vtium-config start.
+# It links this crate and vtium-platform alone, so the process that reads
+# untrusted font files holds none of vtium-config's TUI (decision 181 of
+# 2026-11-30, alpha.14).
+[[bin]]
+name = "vtium-font-helper"
+path = "src/main.rs"
 
 [dependencies]
 # The glyph chunk format's writer; the PSF reader; the built-in fonts a
@@ -109,3 +117,6 @@ vtium-testfont = { path = "../../tools/testfont", features = ["test-hooks"] }
 # The stand-in programs the tests write and copy, put in place so that
 # the kernel never refuses to run one as busy.
 vtium-testscript = { path = "../../tools/testscript" }
+# libc's system call numbers, for the seccomp filters' tests in
+# tests/serve.rs, on every architecture; the version this crate builds.
+libc = "=0.2.191"

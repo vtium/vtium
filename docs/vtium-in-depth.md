@@ -37,7 +37,7 @@ Programs running in vtium get these features:
 
 A single vtium process manages every display it finds. By default, it shows the same terminal on all of them. You can use `/etc/vtium/vtium.conf` to assign displays and keyboards to separate terminals, called *heads*. For example, one monitor could run a kiosk while another provides an operator’s shell. See [Set up heads](heads.md) for details.
 
-vtium's main process never opens font or image files directly. Instead, two helper programs handle them: `vtium-config serve` reads and rasterizes fonts, and `vtium-image` decodes images. Both run in sandboxes without root privileges. vtium validates their output before rendering it.
+vtium's main process never opens font or image files directly. Instead, two helper programs handle them: `vtium-font-helper` reads and rasterizes fonts, and `vtium-image` decodes images. Both run in sandboxes without root privileges. vtium validates their output before rendering it.
 
 The default build, called *minspec*, is intended for small machines. It renders on the CPU and carries three bitmap fonts of its own. Like every build, it draws outline fonts and color emoji through the font helper when a frit names them. It is tested in a virtual machine with one CPU, 512 MB of memory, and a display as small as 320×240.
 

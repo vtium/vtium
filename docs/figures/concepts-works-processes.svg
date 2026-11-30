@@ -130,7 +130,7 @@
 <text x="612" y="584" font-size="12" text-anchor="end" fill="#1f2933">pipes: requests,</text>
 <text x="612" y="600" font-size="12" text-anchor="end" fill="#1f2933">glyph sets back</text>
 <rect x="530" y="612" width="184" height="184" fill="#e5f1e8" stroke="#9aa5b1" stroke-width="1"/>
-<text x="622" y="634" font-size="14" text-anchor="middle" fill="#1f2933">vtium-config serve</text>
+<text x="622" y="634" font-size="14" text-anchor="middle" fill="#1f2933">vtium-font-helper</text>
 <text x="622" y="654" font-size="13" text-anchor="middle" fill="#1f2933">the font helper</text>
 <text x="622" y="672" font-size="13" text-anchor="middle" fill="#1f2933">as nobody,</text>
 <text x="622" y="690" font-size="13" text-anchor="middle" fill="#1f2933">in a sandbox;</text>

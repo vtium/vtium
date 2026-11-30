@@ -1196,7 +1196,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-private\-color\-
 \fBimage-helper\fR
 The image helper: the program that vtium starts, as the logged-in user, to read and decode images. It reads image files and shared memory for kitty graphics, and decodes PNG and zlib-compressed images. vtium runs as root and does neither itself.
 .IP
-vtium opens the program once, when it starts, and runs every helper from that open file. So a newly installed helper takes effect when vtium restarts.
+vtium opens the program once, at its start, and runs every helper from that open file. So an upgraded helper takes effect when vtium restarts.
 .IP
 vtium refuses a helper whose path is not absolute, or that is not a regular file. It refuses a helper that is setuid or setgid. It also refuses a helper that anyone but root or vtium's own account owns, or that its group or other users can write. It then logs why, and refuses images. It answers \fBEBADF\fR for files and shared memory, and \fBEINVAL\fR for PNG and zlib. vtium starts the helper through \fB/proc/self/fd\fR, so \fB/proc\fR must be mounted.
 .IP
@@ -1279,13 +1279,13 @@ Set it in the top level, or on vtium's command line with \fB\-\-debug\fR and \fB
 \fBfont-helper\fR
 The font helper: the program vtium starts to draw a font set's characters. It runs as \fBnobody\fR when vtium runs as root.
 .IP
-vtium opens the program once, when it starts, and runs every helper from that open file. So a newly installed helper takes effect when vtium restarts.
+vtium opens the program once, at its start, and runs every helper from that open file. So an upgraded helper takes effect when vtium restarts.
 .IP
 vtium refuses a helper whose path is not absolute, or that is not a regular file. It refuses a helper that is setuid or setgid. It also refuses a helper that anyone but root or vtium's own account owns, or that its group or other users can write. It then logs why and uses its built-in font. vtium starts the helper through \fB/proc/self/fd\fR, so \fB/proc\fR must be mounted.
 .IP
 The default is the path vtium was built with.
 .IP
-It takes text: at most 4095 bytes, with no control character. Default: \fB/usr/bin/vtium\-config\fR.
+It takes text: at most 4095 bytes, with no control character. Default: \fB/usr/bin/vtium\-font\-helper\fR.
 .IP
 Set it in the top level, or on vtium's command line with \fB\-\-font\-helper=VALUE\fR.
 .TP

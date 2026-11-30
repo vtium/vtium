@@ -110,7 +110,7 @@
 <!-- the font helper -->
 <line x1="804" y1="476" x2="804" y2="494" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
 <rect x="664" y="496" width="280" height="108" fill="#e5f1e8" stroke="#9aa5b1" stroke-width="1"/>
-<text x="804" y="518" font-size="14" text-anchor="middle" fill="#1f2933">vtium-config serve</text>
+<text x="804" y="518" font-size="14" text-anchor="middle" fill="#1f2933">vtium-font-helper</text>
 <text x="804" y="538" font-size="13" text-anchor="middle" fill="#1f2933">the font helper, as nobody</text>
 <text x="804" y="558" font-size="12" text-anchor="middle" fill="#1f2933">vtium hands it a frit and the</text>
 <text x="804" y="574" font-size="12" text-anchor="middle" fill="#1f2933">active fonts; it opens only</text>

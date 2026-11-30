@@ -25,10 +25,19 @@ pub const FRITS: &str = match option_env!("VTIUM_FONT_FRITS") {
     None => "/etc/vtium/fonts",
 };
 
-/// The glyph helper's program vtium is built with, `font-helper`'s
+/// The font helper's program vtium is built with, `font-helper`'s
 /// default: set at build time with `VTIUM_FONT_HELPER`. The vtium crate's
 /// `helper::PROGRAM` is this.
 pub const HELPER_PROGRAM: &str = match option_env!("VTIUM_FONT_HELPER") {
+    Some(path) => path,
+    None => "/usr/bin/vtium-font-helper",
+};
+
+/// The configuration tool that `vtium config` runs, vtium-config, as vtium
+/// is built with it: set at build time with `VTIUM_CONFIG_TOOL`. No key
+/// names it, since the font helper is a program of its own. The vtium
+/// crate's `config_tool::PROGRAM` is this.
+pub const CONFIG_PROGRAM: &str = match option_env!("VTIUM_CONFIG_TOOL") {
     Some(path) => path,
     None => "/usr/bin/vtium-config",
 };
@@ -1422,7 +1431,7 @@ pub const FONT_HELPER: Key = Key {
     scope: Scope::Anywhere,
     levels: TOP,
     what: "The font helper: the program vtium starts to draw a font set's characters. It runs as `nobody` when vtium runs as root.\n\n\
-           vtium opens the program once, when it starts, and runs every helper from that open file. So a newly installed helper takes effect when vtium restarts.\n\n\
+           vtium opens the program once, at its start, and runs every helper from that open file. So an upgraded helper takes effect when vtium restarts.\n\n\
            vtium refuses a helper whose path is not absolute, or that is not a regular file. It refuses a helper that is setuid or setgid. It also refuses a helper that anyone but root or vtium's own account owns, or that its group or other users can write. It then logs why and uses its built-in font. vtium starts the helper through `/proc/self/fd`, so `/proc` must be mounted.\n\n\
            [docs] The default is the path vtium was built with.",
 };
@@ -2032,7 +2041,7 @@ pub const IMAGE_HELPER: Key = Key {
     scope: Scope::Anywhere,
     levels: TOP,
     what: "The image helper: the program that vtium starts, as the logged-in user, to read and decode images. It reads image files and shared memory for kitty graphics, and decodes PNG and zlib-compressed images. vtium runs as root and does neither itself.\n\n\
-           vtium opens the program once, when it starts, and runs every helper from that open file. So a newly installed helper takes effect when vtium restarts.\n\n\
+           vtium opens the program once, at its start, and runs every helper from that open file. So an upgraded helper takes effect when vtium restarts.\n\n\
            vtium refuses a helper whose path is not absolute, or that is not a regular file. It refuses a helper that is setuid or setgid. It also refuses a helper that anyone but root or vtium's own account owns, or that its group or other users can write. It then logs why, and refuses images. It answers `EBADF` for files and shared memory, and `EINVAL` for PNG and zlib. vtium starts the helper through `/proc/self/fd`, so `/proc` must be mounted.\n\n\
            A build without image support accepts this key and starts no helper.\n\n\
            [docs] The default is the path vtium was built with.",

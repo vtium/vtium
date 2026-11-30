@@ -6,7 +6,7 @@ In the commands below, `#` marks a command you run as root, for example with sud
 
 vtium takes its fonts from font set files, called frits. A frit is a short text file, `/etc/vtium/fonts/NAME.vtfrit`, that lists a font's sources in order. The `font-name` key in vtium.conf chooses a frit by its NAME. The `font-frits` key names a directory to use in place of `/etc/vtium/fonts`.
 
-The console does not read any font file itself. Instead, it starts the font helper, `vtium-config serve`. The font helper reads the frit's sources and turns them into ready-made glyphs, the images of the characters. It sends the console glyphs at the size of the console's character cell, the box on the screen that holds one character.
+The console does not read any font file itself. Instead, it starts the font helper, `vtium-font-helper`. The font helper reads the frit's sources and turns them into ready-made glyphs, the images of the characters. It sends the console glyphs at the size of the console's character cell, the box on the screen that holds one character.
 
 When `font-name` is not set, vtium uses the console font that the system names. That name comes from `vconsole.font=` on the kernel command line, or from `FONT=` in `/etc/vconsole.conf`. When neither names a font, vtium uses the font set `terminus`, bitmap Terminus in nine sizes from 12 to 32 pixels. You can choose the outline set `cullet-mono` instead, which scales to any size and adds Nerd Fonts icons and color emoji. Every build installs both sets, with GNU Unifont for the characters that Terminus lacks.
 

@@ -45,9 +45,9 @@ pub struct Command {
 }
 
 impl Command {
-    /// `program serve`, as `nobody` when the console is root; an error as
-    /// root with no `nobody` in `/etc/passwd`, since the helper never runs
-    /// as root.
+    /// `program`, the font helper's own program, with no argument yet, as
+    /// `nobody` when the console is root; an error as root with no
+    /// `nobody` in `/etc/passwd`, since the helper never runs as root.
     pub fn system(program: &Path) -> Result<Command, String> {
         let account = if rustix::process::geteuid().is_root() {
             let passwd = std::fs::read_to_string("/etc/passwd").map_err(|e| {
@@ -62,7 +62,7 @@ impl Command {
         };
         Ok(Command {
             program: program.to_owned(),
-            args: vec!["serve".into()],
+            args: Vec::new(),
             account,
         })
     }
@@ -83,7 +83,7 @@ pub struct Launcher {
 
 /// The request that names the active fonts to the helper: `owner`, whose
 /// files pass the trust rule beside root's, and each path `batch` lists,
-/// in the helper's layout (vtium-config's `serve/wire.rs`). The helper refuses
+/// in the helper's layout (vtium-font-helper's `serve/wire.rs`). The helper refuses
 /// the whole request over one path that is not absolute UTF-8, holds a NUL
 /// byte or is too long, and then exits, so such a path is left out here
 /// and the other active fonts still reach the helper. The paths stop
@@ -301,24 +301,30 @@ pub fn program(config: &Config) -> PathBuf {
 /// owns, or that its group or others may write; and a setuid or setgid
 /// file, which would run with its owner's or group's rights.
 pub fn open_program(path: &Path, me: u32) -> Result<OwnedFd, String> {
+    open_trusted(path, me, "the font helper")
+}
+
+/// Opens and checks the program at `path` as [`open_program`] opens the
+/// font helper's, for `vtium config` too, which runs vtium-config. `what`
+/// names the program in the reasons, such as "the font helper".
+pub fn open_trusted(path: &Path, me: u32, what: &str) -> Result<OwnedFd, String> {
     let name = path.display();
     if !path.is_absolute() {
         return Err(format!(
-            "vtium does not start the font helper {name}: the path is not absolute"
+            "vtium does not start {what} {name}: the path is not absolute"
         ));
     }
     let opened = rustix::fs::open(path, OFlags::PATH | OFlags::CLOEXEC, Mode::empty())
-        .map_err(|e| format!("cannot open the font helper {name}: {e}"))?;
+        .map_err(|e| format!("cannot open {what} {name}: {e}"))?;
     // A descriptor from 0 to 2 would be replaced by a child's stdio before
     // its exec. Rust's runtime opens /dev/null on each of them that vtium
     // starts with closed, so this keeps that from mattering to the helper
     // if it ever stops.
     let file = rustix::io::fcntl_dupfd_cloexec(&opened, 3)
-        .map_err(|e| format!("cannot prepare the font helper {name}: {e}"))?;
+        .map_err(|e| format!("cannot prepare {what} {name}: {e}"))?;
     drop(opened);
-    let stat = rustix::fs::fstat(&file).map_err(|e| {
-        format!("cannot read the owner and permissions of the font helper {name}: {e}")
-    })?;
+    let stat = rustix::fs::fstat(&file)
+        .map_err(|e| format!("cannot read the owner and permissions of {what} {name}: {e}"))?;
     match refusal(
         FileType::from_raw_mode(stat.st_mode),
         stat.st_uid,
@@ -326,9 +332,7 @@ pub fn open_program(path: &Path, me: u32) -> Result<OwnedFd, String> {
         me,
     ) {
         None => Ok(file),
-        Some(why) => Err(format!(
-            "vtium does not start the font helper {name}: it {why}"
-        )),
+        Some(why) => Err(format!("vtium does not start {what} {name}: it {why}")),
     }
 }
 

@@ -1,6 +1,6 @@
-//! The helper's serve mode (ADR-1301 D2): `vtium-config serve`, which
-//! the console starts on its first need for glyphs and which generates
-//! them from a frit at run time. It sets the parser's sandbox on itself
+//! The helper's serve mode (ADR-1301 D2): the program
+//! `vtium-font-helper` ([`run`]), which the console starts on its first
+//! need for glyphs and which generates them from a frit at run time. It sets the parser's sandbox on itself
 //! (no-new-privileges, the memory and file limits, no children, refused as
 //! root), takes the frit's name and text from the console, so a frit made
 //! on the fly needs no file, reads the frit's fonts as the account the
@@ -254,12 +254,15 @@ pub use crate::made::Made;
 pub use crate::seccomp::Missing;
 use crate::sources::Gate;
 
+mod args;
 mod bitmap;
 mod engine;
 mod pointer;
 mod sandbox;
 mod wire;
+mod words;
 
+pub use args::{Asked, parse, run};
 use engine::REGULAR;
 pub use engine::{
     DrawsNothing, Engine, Found, LeftOut, MadeSet, OwnCell, Paths, Step, default_fit,
@@ -284,8 +287,6 @@ pub use wire::{
 };
 use wire::{FRAME_SET, cell_payload, failed, glyph_payload, len32, put32, reason, spaced_payload};
 
-/// The command that makes the binary the helper.
-pub const SERVE_ARG: &str = "serve";
 /// How long the helper waits for a request before it exits (the operator,
 /// 2026-10-28; ADR-1301 D2).
 pub const HELPER_IDLE_MS: u64 = 60_000;

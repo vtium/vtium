@@ -268,7 +268,7 @@ impl Helper {
             self.search = None;
             let open = self.resend(now, false);
             if self.failed.is_none() {
-                self.due = (!open.is_empty()).then(|| after(now, self.answer));
+                self.due = (!open.is_empty()).then(|| after(now, self.answer_within()));
                 self.suspect = Some(Suspect { open, ..suspect });
                 self.settle(now);
             }
@@ -277,7 +277,7 @@ impl Helper {
         let open = self.resend(now, true);
         let empty = open.is_empty();
         // a start sent only cell queries is still due to answer them
-        self.due = (!empty).then(|| after(now, self.answer));
+        self.due = (!empty).then(|| after(now, self.answer_within()));
         if let Some(search) = &mut self.search {
             search.open = open;
             search.sent = now;
@@ -395,7 +395,7 @@ impl Helper {
         if !progress {
             return false;
         }
-        self.due = Some(after(now, self.answer));
+        self.due = Some(after(now, self.answer_within()));
         if self.search.as_ref().is_some_and(|s| s.open.is_empty()) {
             self.tried(now);
         }
