@@ -1,10 +1,10 @@
 [package]
 name = "vtium-script-samples"
-description = "A few short sentences for each script that vtium-config's Fonts tab shows a sample card for, with their sources and their licences"
+description = "A few short sentences for each script that vtium-config's Fonts tab shows a sample card for, with their sources and their licences, and the Braille card's patterns"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-# The code and the sentences written for vtium are vtium's MIT licence; the
+# The code and the sentence written for vtium are vtium's MIT licence; the
 # sentences from Tatoeba are its contributors', under CC BY 2.0 FR, which
 # SPDX has no identifier for. NOTICE names each sentence's author and id.
 license = "MIT AND LicenseRef-CC-BY-2.0-FR"
@@ -14,5 +14,6 @@ authors.workspace = true
 [lints]
 workspace = true
 
-# The crate is data alone and depends on Rust's standard library only.
+# The crate is data and the Braille card's patterns, and depends on Rust's
+# standard library only.
 [dependencies]

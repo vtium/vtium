@@ -256,11 +256,11 @@ license, whose text is at the end of this file.
 The sentences that vtium-config's Fonts tab shows on its script sample cards
 (crates/vtium-script-samples/src/samples.rs and its modules), built into
 vtium-config: all but the Braille card's, which is written for vtium and comes
-under vtium's notice above, come from Tatoeba, https://tatoeba.org, and are
-reproduced unchanged. Each is the work of its contributor, under the Creative
-Commons Attribution 2.0 France licence,
-https://creativecommons.org/licenses/by/2.0/fr/. Sentence N's page is
-https://tatoeba.org/en/sentences/show/N, and
+under vtium's notice above with the patterns that vtium's code draws on that
+card, come from Tatoeba, https://tatoeba.org, and are reproduced unchanged.
+Each is the work of its contributor, under the Creative Commons Attribution
+2.0 France licence, https://creativecommons.org/licenses/by/2.0/fr/. Sentence
+N's page is https://tatoeba.org/en/sentences/show/N, and
 crates/vtium-script-samples/NOTICE gives each sentence's text. By script, the
 sentences and their contributors are: Armenian, sentences 13622979 by
 Proxima5, 12424050 by Proxima5, 13340257 by Proxima5, 13211699 by Proxima5,
