@@ -9,10 +9,11 @@
 //! which trial runs, and the console answers with the font tried and the
 //! size it draws at while one does, so vtium-config says a look is tried
 //! only once the console shows it. The console remembers the size before
-//! the trial itself, because vtium-config cannot ask for it. A kept trial's size
-//! stays until the next plain OSC 50 switch, which gives back the size
-//! from before the first kept trial, as when vtium-config leaves after a
-//! kept trial and gives the console its start font back.
+//! the trial itself, because vtium-config cannot ask for it. A kept
+//! trial's size stays until the next plain OSC 50 switch, which gives back
+//! the size from before the first kept trial, as when vtium-config leaves
+//! after a kept trial and gives the console its start font back, or until
+//! the console's session ends.
 //!
 //! A trial draws only the fonts the batch makes active, as any other OSC
 //! 50 switch does: a font file the batch does not list is refused, and a

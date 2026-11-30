@@ -318,7 +318,8 @@ pub struct Head {
     pub(crate) trial: Option<crate::app::trial::Trial>,
     /// The size the head drew before the first trial that `k` kept, which
     /// the next plain OSC 50 switch gives back, as when vtium-config
-    /// leaves; `None` while no kept trial changed the size.
+    /// leaves; `None` while no kept trial changed the size, and again once
+    /// the session it was kept in ends.
     pub(crate) kept_size: Option<Fit>,
     pub(crate) orientation: Orientation,
     pub(crate) grid: (usize, usize),

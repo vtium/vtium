@@ -260,3 +260,22 @@ fn a_refused_trial_after_another_keeps_the_size_to_give_back() {
     osc50(&mut app, "t", t);
     assert_eq!(app.heads.first().unwrap().fit(), before);
 }
+
+// A kept trial's size belongs to the session it ran in. When that session
+// ends, the console forgets it, so a plain switch in the next session
+// gives back nothing from the session before.
+//
+// References:
+// - ADR-1201 D11: what the end of a session returns, the font and the size.
+#[test]
+fn a_kept_trial_s_size_ends_with_its_session() {
+    let (_dir, _lp, mut app, _read, t) = trial_seat();
+    let before = app.heads.first().unwrap().fit();
+    osc50(&mut app, "trial:11:t", t);
+    osc50(&mut app, "keep:t", t);
+    assert_eq!(app.heads.first().unwrap().kept_size, Some(before));
+    let id = app.heads.first().unwrap().console.id;
+    app.return_font(0, id);
+    let head = app.heads.first().unwrap();
+    assert_eq!(head.kept_size, None, "the session's kept size is gone");
+}
