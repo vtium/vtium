@@ -256,8 +256,9 @@ Sentences written for vtium
 ---------------------------
 
 No source with a licence vtium can use supplied a sentence for these
-scripts, so vtium wrote them, under its MIT licence. Each is provisional
-until the maintainer has reviewed it.
+scripts, so vtium wrote them, under its MIT licence, and the maintainer
+accepted them. The patterns that fill the Braille card's other rows are
+drawn by vtium's code, src/patterns.rs, under the same licence.
 
 | Script | Language | Sentence | In English |
 |---|---|---|---|

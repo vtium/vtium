@@ -16,12 +16,18 @@
 //! translations whose contributors release them under CC BY 2.0 FR. Each
 //! one keeps its Tatoeba id and its author, which `NOTICE` lists as the
 //! licence asks. A sentence that no source supplied is written for vtium
-//! under vtium's licence, and stays provisional until the maintainer has
-//! reviewed it.
+//! under vtium's licence, once the maintainer has accepted it.
+//!
+//! The Braille card shows one sentence, and patterns that [`patterns`]
+//! draws in braille cells fill its other rows, because the Braille
+//! Patterns block on screen is for sighted readers of braille and for the
+//! dot graphics that terminal programs draw with it: a blind reader reads
+//! through a braille display, not a font.
 //!
 //! References:
 //! - ADR-1201 D4, its note of 2026-11-29: the script cards, and where their sentences come from.
 
+pub mod patterns;
 mod samples;
 
 pub use samples::SAMPLES;
@@ -36,6 +42,30 @@ pub struct Sample {
     pub language: &'static str,
     /// The sentences, in the order a card shows them; at least one.
     pub sentences: &'static [Sentence],
+    /// What fills the card's rows after the sentences.
+    pub after: After,
+}
+
+/// What fills a card's rows after its sentences.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum After {
+    /// Nothing: the sentences fill the card.
+    Nothing,
+    /// Patterns drawn in braille cells, as [`patterns::patterns`] draws
+    /// them.
+    BraillePatterns,
+}
+
+impl After {
+    /// The lines that fill `rows` rows of `cols` columns after a card's
+    /// sentences: none for [`After::Nothing`], and a line for each row for
+    /// [`After::BraillePatterns`].
+    pub fn lines(self, cols: usize, rows: usize) -> Vec<String> {
+        match self {
+            Self::Nothing => Vec::new(),
+            Self::BraillePatterns => patterns::patterns(cols, rows),
+        }
+    }
 }
 
 /// One sentence of a script's.
@@ -55,9 +85,9 @@ pub enum Source {
     /// Tatoeba's sentence `id`, by its contributor `author`, under CC BY
     /// 2.0 FR. Its page is `https://tatoeba.org/en/sentences/show/{id}`.
     Tatoeba { id: u32, author: &'static str },
-    /// Written for vtium under vtium's licence, and provisional: the
-    /// maintainer reviews its spelling and grammar before it ships.
-    Provisional,
+    /// Written for vtium under vtium's licence, and accepted by the
+    /// maintainer.
+    Vtium,
 }
 
 /// The sentences for `script`, by its name in Unicode's Scripts.txt,
@@ -97,13 +127,28 @@ mod tests {
         let mut ids: Vec<u32> = sentences()
             .filter_map(|(_, t)| match t.source {
                 Source::Tatoeba { id, .. } => Some(id),
-                Source::Provisional => None,
+                Source::Vtium => None,
             })
             .collect();
         let all = ids.len();
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), all);
+    }
+
+    // the Braille card alone fills its rows with patterns after its
+    // sentence; every other card shows its sentences alone
+    #[test]
+    fn only_the_braille_card_draws_patterns() {
+        for s in &SAMPLES {
+            let patterns = s.after == After::BraillePatterns;
+            assert_eq!(patterns, s.script == "Braille", "{}", s.script);
+        }
+        assert!(After::Nothing.lines(20, 5).is_empty());
+        assert_eq!(
+            After::BraillePatterns.lines(20, 5),
+            patterns::patterns(20, 5)
+        );
     }
 
     // a sentence holds no control character, which the terminal the card
@@ -145,7 +190,7 @@ mod tests {
                     "| {} | {} | {} | {} | [{id}](https://tatoeba.org/en/sentences/show/{id}) | {author} |",
                     s.script, s.language, t.text, t.english
                 ),
-                Source::Provisional => {
+                Source::Vtium => {
                     format!(
                         "| {} | {} | {} | {} |",
                         s.script, s.language, t.text, t.english
@@ -170,7 +215,7 @@ mod tests {
                 .iter()
                 .filter_map(|t| match t.source {
                     Source::Tatoeba { id, author } => Some(format!("{id} by {author}")),
-                    Source::Provisional => None,
+                    Source::Vtium => None,
                 })
                 .collect();
             if by.is_empty() {
