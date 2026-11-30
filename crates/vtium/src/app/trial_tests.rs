@@ -242,3 +242,21 @@ fn a_flood_of_the_same_trial_starts_no_font_helper_afresh() {
         "the helper was never started afresh"
     );
 }
+
+// A trial of a font the console refuses, sent while another trial runs,
+// leaves the console drawing the first trial's font at its size, and
+// keeps the size from before the first trial as a kept trial's: the next
+// plain switch, as vtium-config's leaving, gives it back.
+#[test]
+fn a_refused_trial_after_another_keeps_the_size_to_give_back() {
+    let (_dir, _lp, mut app, _read, t) = trial_seat();
+    let before = app.heads.first().unwrap().fit();
+    osc50(&mut app, "trial:11:t", t);
+    osc50(&mut app, "trial:12:missing", t);
+    let head = app.heads.first().unwrap();
+    assert_eq!(head.trial, None, "the refused trial ended");
+    assert_eq!(head.points, Some(11), "the first trial's size stays");
+    assert_eq!(head.kept_size, Some(before), "the size to give back");
+    osc50(&mut app, "t", t);
+    assert_eq!(app.heads.first().unwrap().fit(), before);
+}

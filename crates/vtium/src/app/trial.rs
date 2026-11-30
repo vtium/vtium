@@ -102,6 +102,10 @@ impl App {
     /// trial that replaces one still running keeps the size from before the
     /// first. A font the switch refuses ends the trial at once, and the
     /// console's answer to vtium-config's query names the font it kept.
+    /// Where the refused trial replaced one still running, the console
+    /// keeps that trial's font and size on screen, and keeps the size from
+    /// before the first trial as a kept trial's, for the next plain switch
+    /// to give back.
     /// A trial that goes ahead is reported to OSC 50's `trial:?` with the
     /// size the console then draws at, so vtium-config says the trial
     /// runs only once the console's answer shows it.
@@ -111,6 +115,7 @@ impl App {
             return;
         };
         let running = head.trial.take();
+        let replaced = running.is_some();
         let before = running.as_ref().map_or_else(|| head.fit(), |t| t.before);
         head.trial = Some(Trial {
             font: name.to_owned(),
@@ -120,7 +125,15 @@ impl App {
         log::info!("Try live tries the font {}", super::logged_name(name));
         self.switch_font(h, name);
         if !self.heads.get(h).is_some_and(|head| draws(head, name)) {
-            self.end_trial(h);
+            // the console still draws the replaced trial's font at its
+            // size, which the next plain switch gives back as a kept
+            // trial's
+            if let Some(t) = self.end_trial(h)
+                && replaced
+                && let Some(head) = self.heads.get_mut(h)
+            {
+                head.kept_size.get_or_insert(t.before);
+            }
             return;
         }
         if let Some(points) = points {
