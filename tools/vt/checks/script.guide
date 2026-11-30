@@ -2,7 +2,7 @@
 # underline, the strike-through and the overline that ADR-1202 D8 places on
 # them. Each step prints the text of one of tier 2's pictures,
 # script-unifont, script-unifont-2x, script-unifont-3x and script-source,
-# with the same escape sequences (tools/tier2/src/screens.rs, SCRIPT and
+# with the same escape sequences (tools/tier2/src/screens/text.rs, SCRIPT and
 # SCRIPT_ASCII). The glyph steps print the picture's first lines and the
 # line steps its last three.
 #
