@@ -1814,6 +1814,7 @@ dependencies = [
  "ratatui-widgets",
  "vtium-config-core",
  "vtium-config-tab-fonts",
+ "vtium-config-tab-looks",
  "vtium-config-widgets",
  "vtium-font",
  "vtium-font-helper",
