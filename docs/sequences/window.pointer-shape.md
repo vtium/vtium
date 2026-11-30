@@ -52,7 +52,7 @@ These tests check what vtium does with the sequences on this page.
 - `push_and_pop_keep_a_stack_of_shapes` in [crates/vtium-term/tests/pointer.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/pointer.rs)
 - `a_new_shape_goes_to_the_renderer_and_the_plane` in [crates/vtium/src/pointer.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/src/pointer.rs)
 - `a_new_shape_on_a_turned_display_is_turned` in [crates/vtium/src/pointer.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/src/pointer.rs)
-- `a_pointer_shape_changes_the_screen_and_goes_to_the_plane` in [crates/vtium/src/term.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/src/term.rs)
+- `a_pointer_shape_changes_the_screen_and_goes_to_the_plane` in [crates/vtium/src/term/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/src/term/tests.rs)
 - `each_symbol_of_the_shipped_file_draws_as_the_compiled_in_picture` in [tools/tier2/tests/pointer_file.rs](https://github.com/vtium/vtium/blob/main/tools/tier2/tests/pointer_file.rs)
 
 ## Where to read more
