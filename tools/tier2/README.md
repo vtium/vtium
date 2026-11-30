@@ -16,7 +16,7 @@ target/release/tier2 fetch-fonts # what make tier2-fonts runs
 
 | Path | What it is |
 |---|---|
-| `src/screens.rs` | The screens, with where each one's golden lives. |
+| `src/screens/` | The screens, with where each one's golden lives. `mod.rs` holds `Case` and the list of every screen in the report's order, and each module beside it holds one kind of screen with its bytes and descriptions: `grid.rs` the block screens and the grid on its display, `text.rs` the text screens in unifont, `pointer.rs` the pointer and link screens, `small.rs` the small displays, `overlays.rs` the on-screen display, notices and panic screens, `images.rs` the picture screens, `outline.rs` the outline screens, `font_sets.rs` the screens of whole font sets, `lines.rs` the line size and sized run screens, `login.rs` the login picture screens, `looks.rs` the color filter and palette screens, `ink.rs` the ink screens, and `bidi.rs` the right-to-left screens. |
 | `src/draw.rs` | Drawing a screen: the terminal, the frames, the two buffers, and the configurations that must draw the same bytes. |
 | `src/fonts.rs` | The outline fonts the outline screens draw with, each pinned by its URL and SHA-256 and fetched into a cache, and the console's face over the glyphs vtium-config's engine generates from them. |
 | `src/notices.rs` | The words of the overlay screens, each from the console function that gives it. |
