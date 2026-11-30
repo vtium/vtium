@@ -10,6 +10,10 @@
 //! forbids. docs/contributing/strings.md gives the loop of a person who
 //! edits the words.
 //!
+//! The same crate draws the strings review, `make strings-review`: a page
+//! that lists every words item with its text, its file and line, and the
+//! code that shows it, so that a person can find a text to edit.
+//!
 //! References:
 //! - ADR-1514 D4: the tool, a crate with no dependency that lexes the
 //!   source itself, and no report.
@@ -19,6 +23,7 @@
 
 pub mod check;
 pub mod lex;
+pub mod review;
 pub mod rules;
 pub mod scan;
 pub mod tree;

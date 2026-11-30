@@ -1266,6 +1266,21 @@ features-check: ## Run clippy and rustdoc on each crate with no feature and with
 strings-check: ## Check the words of the crates tools/strings/crates.tsv lists: each string of more than one word in a words.rs, each words item used and documented, its placeholders named, its text on one line and free of the words forbidden.tsv lists, and no test repeating a text
 	cargo run -q --release -p vtium-strings -- check
 
+# make strings-review writes the strings review, a page that lists every
+# words item of the crates tools/strings/crates.tsv lists, to
+# target/strings-review/index.html, or under OUT=DIR. The page groups the
+# items by crate and by words.rs, with a search and a crate filter, and
+# shows each item's text, its doc comment, its file and line, the code that
+# shows it, and a line of a snapshot where the text appears. It is a way to
+# find a text: a person edits the words.rs in an editor, as the guides in
+# docs/contributing/ describe. tools/strings reads the source as the words
+# check does, so the page always matches the code it was made from. It is
+# not a gate.
+STRINGS_REVIEW := $(or $(OUT),target/strings-review)
+.PHONY: strings-review
+strings-review: ## Write a page of every words item, with its text, its file and line, and where it shows, to target/strings-review/index.html, to find a text to edit (OUT=DIR)
+	cargo run -q --release -p vtium-strings -- review --out $(STRINGS_REVIEW)/index.html
+
 # make unused runs the unused-code check of ADR-1515, tools/unused. It
 # lists, as path:line: kind: name, every pub item of a workspace library
 # crate that no code outside tests names, every allow(dead_code) and

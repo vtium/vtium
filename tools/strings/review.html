@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>vtium strings</title>
+<style>
+:root{--bg:#fbfbf9;--fg:#1d1d1b;--mute:#66665f;--line:#dddcd6;--card:#ffffff;--acc:#2a62a6;--ph:#8a4b00;--phbg:#fdf1dc;--code:#f2f1ec}
+@media (prefers-color-scheme:dark){:root{--bg:#151514;--fg:#e8e7e2;--mute:#a2a199;--line:#33322e;--card:#1d1c1a;--acc:#86b5ec;--ph:#f0bd72;--phbg:#33281a;--code:#262522}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
+header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+header h1{font-size:16px;margin:0 8px 0 0}
+input[type=search],select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)}
+input[type=search]{flex:1;min-width:200px}
+#count{color:var(--mute);font-size:13px}
+main{max-width:1100px;margin:0 auto;padding:8px 16px 80px}
+.intro{color:var(--mute);font-size:14px;max-width:80ch}
+.intro code{font-size:13px}
+h2{font-size:16px;margin:28px 0 6px;color:var(--acc)}
+h3{font-size:13px;margin:16px 0 6px;color:var(--mute);font-weight:600;font-family:ui-monospace,monospace}
+.item{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:6px 0}
+.text{white-space:pre-wrap;font-size:15px;margin:0 0 2px}
+.text+.text{border-top:1px dashed var(--line);padding-top:2px}
+.none{color:var(--mute);font-style:italic}
+.ph{color:var(--ph);background:var(--phbg);border-radius:3px;padding:0 2px;font-family:ui-monospace,monospace;font-size:13px}
+.doc{font-size:13px;color:var(--mute);margin:4px 0 6px;white-space:pre-wrap}
+.row{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:13px;margin:3px 0}
+.row>b{color:var(--mute);font-weight:600;min-width:6.5em}
+code{font:12.5px ui-monospace,monospace;background:var(--code);border-radius:4px;padding:1px 5px;overflow-wrap:anywhere}
+code.sel{user-select:all;cursor:text}
+button{font:12px system-ui,sans-serif;padding:1px 8px;border:1px solid var(--line);border-radius:5px;background:var(--card);color:var(--acc);cursor:pointer}
+a{color:var(--acc)}
+.uses{display:flex;flex-direction:column;gap:1px}
+.snap{font:12.5px ui-monospace,monospace;white-space:pre;overflow-x:auto;background:var(--code);border-radius:4px;padding:2px 6px;max-width:100%}
+.more{color:var(--mute);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+<h1>vtium strings</h1>
+<input type="search" id="q" placeholder="Search a text, an item, a file or a screen" autofocus>
+<select id="crate"><option value="">All crates</option></select>
+<span id="count"></span>
+</header>
+<main>
+<p class="intro">Every words item of the crates that <code>tools/strings/crates.tsv</code> lists, read from the source by <code>make strings-review</code>. Each item names its file and line: open that line in your editor and change the text in the words.rs. A text with a <span class="ph">{name}</span> part comes from a function, and the program fills in each part, so keep the parts. Then run <code>make strings-check</code> and build. The guides in <code>docs/contributing/</code> describe the whole loop.</p>
+<div id="list"></div>
+</main>
+<script>
+const D=/*DATA*/null;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const parts=s=>esc(s).replace(/\{\{|\}\}|\{[^{}]*\}/g,m=>m==='{{'||m==='}}'?m:`<span class="ph">${m}</span>`);
+const fileUrl=f=>'file://'+encodeURI(D.root+'/'+f).replace(/#/g,'%23').replace(/\?/g,'%3F');
+const kind=r=>r.kind==='fn'?`function (${r.params.join(', ')})`:(r.kind==='static'?'static text':'constant text');
+const sel=document.getElementById('crate');
+for(const c of D.crates){const o=document.createElement('option');o.textContent=c;sel.appendChild(o)}
+for(const r of D.items){r.hay=[r.texts.join(' '),r.id,r.file,r.group,r.doc,r.shown_by.map(p=>p.label+' '+p.file).join(' ')].join('\n').toLowerCase()}
+function card(r){
+  const at=`${r.file}:${r.line}`,rg=`rg -nw 'words::${r.name}' crates`;
+  const texts=r.texts.length?r.texts.map(t=>`<div class="text">${parts(t)}</div>`).join(''):'<div class="text none">This item holds no string of its own. Its source shows how it makes its text.</div>';
+  const uses=r.shown_by.length?`<div class="uses">${r.shown_by.map(p=>`<span>${esc(p.label)} <code class="sel">${esc(p.file)}:${p.line}</code></span>`).join('')}</div>`:'<span class="more">No code outside tests names it.</span>';
+  const snap=r.snapshot?`<div class="row"><b>Snapshot</b><span class="snap">${esc(r.snapshot.label)}</span><code class="sel">${esc(r.snapshot.file)}:${r.snapshot.line}</code></div>`:'';
+  return `<div class="item">${texts}${r.doc?`<div class="doc">${esc(r.doc)}</div>`:''}
+<div class="row"><b>File</b><code class="sel">${esc(at)}</code><button data-copy="${esc(at)}">Copy</button><a href="${esc(fileUrl(r.file))}">open the file</a></div>
+<div class="row"><b>Item</b><code class="sel">${esc(r.id)}</code><span class="more">${kind(r)}</span></div>
+<div class="row"><b>Search</b><code class="sel">${esc(rg)}</code><button data-copy="${esc(rg)}">Copy</button></div>
+<div class="row"><b>Shown by</b>${uses}</div>${snap}</div>`}
+function render(){
+  const q=document.getElementById('q').value.trim().toLowerCase(),c=sel.value;
+  const rs=D.items.filter(r=>(!c||r.crate===c)&&(!q||r.hay.includes(q)));
+  document.getElementById('count').textContent=`${rs.length} of ${D.items.length} items`;
+  let out='',lc=null,lg=null;
+  for(const r of rs){
+    if(r.crate!==lc){out+=`<h2>${esc(r.crate)}</h2>`;lc=r.crate;lg=null}
+    if(r.group!==lg){out+=`<h3>${esc(r.group)} · ${esc(r.file)}</h3>`;lg=r.group}
+    out+=card(r)}
+  if(!rs.length)out='<p class="more">No item matches.</p>';
+  document.getElementById('list').innerHTML=out}
+function copy(text,button){
+  const done=()=>{const was=button.textContent;button.textContent='Copied';setTimeout(()=>{button.textContent=was},1200)};
+  const fallback=()=>{const t=document.createElement('textarea');t.value=text;document.body.appendChild(t);t.select();try{document.execCommand('copy');done()}catch(e){}t.remove()};
+  if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(text).then(done,fallback)}else{fallback()}}
+document.getElementById('list').addEventListener('click',ev=>{const b=ev.target.closest('button[data-copy]');if(b)copy(b.dataset.copy,b)});
+document.getElementById('q').addEventListener('input',render);
+sel.addEventListener('input',render);
+render();
+</script>
+</body>
+</html>
