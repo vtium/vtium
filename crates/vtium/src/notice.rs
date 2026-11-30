@@ -377,10 +377,22 @@ changes nothing.\n";
         None,
     }
 
+    /// The sentence that names the font set `set`, whose name differs
+    /// from the name a `font-name` gives only in case, and tells the
+    /// person to correct the name to it, since font set names match
+    /// case-sensitively (ADR-1200 D1).
+    pub fn other_case(set: &str) -> String {
+        format!(
+            "The font set {set:?} differs from that name only in case, and font set names match case-sensitively. Correct the name to {set:?}."
+        )
+    }
+
     /// A `font-name`, set where `set` says, whose value `name` gives no
     /// font vtium loads: no font set in the frits' directory `frits`, no
     /// kbd console font in the folders `kbd`, and no built-in font. It
-    /// names the places vtium looked, and what to do: install `package`
+    /// names the places vtium looked, and what to do: correct the name to
+    /// `other_case`, the font set whose name differs from `name` only in
+    /// case, where there is one ([`other_case`]); else install `package`
     /// for a font set of the catalog, or else correct the name or install
     /// the font set.
     pub fn font_not_found(
@@ -389,6 +401,7 @@ changes nothing.\n";
         frits: &std::path::Path,
         kbd: &[std::path::PathBuf],
         package: SetPackage,
+        other_case: Option<&str>,
     ) -> String {
         let what = match set {
             FontNameSet::TopLevel => format!(
@@ -413,14 +426,15 @@ changes nothing.\n";
                 super::listed(folders)
             ),
         };
-        let fix = match package {
-            SetPackage::Fonts => format!(
+        let fix = match (other_case, package) {
+            (Some(stem), _) => self::other_case(stem),
+            (None, SetPackage::Fonts) => format!(
                 "The font set {name:?} is part of vtium's catalog: install the vtium-fonts package to add it."
             ),
-            SetPackage::Console => format!(
+            (None, SetPackage::Console) => format!(
                 "Every vtium console package, such as vtium or vtium-minspec, installs the font set {name:?}: reinstall the one this machine uses to put it back."
             ),
-            SetPackage::None => {
+            (None, SetPackage::None) => {
                 format!("Correct the name, or put the font set file {file} in {frits}.")
             }
         };

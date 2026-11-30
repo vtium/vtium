@@ -1387,6 +1387,39 @@ fn a_set_is_found_in_the_frits_directory_and_then_in_its_category_folder() {
     assert_eq!(frit(&dir, "../console/terminus"), None);
 }
 
+// ADR-1200 D1: frit names match case-sensitively, so a name that differs
+// from a set's only in case finds no set. The start's journal line then
+// names the set, found in the directory itself or a category folder, and
+// tells the person to correct the name; a name that matches a set
+// exactly, or matches none even ignoring case, gets no such line.
+#[test]
+fn a_name_that_differs_from_a_sets_only_in_case_names_the_set() {
+    let dir = Scratch::new("font-case");
+    for (folder, name) in [("code", "cullet-mono"), ("", "Mine"), ("layers", "layered")] {
+        std::fs::create_dir_all(dir.join(folder)).expect("the folder");
+        std::fs::write(
+            dir.join(folder).join(format!("{name}.vtfrit")),
+            "source=kbd:x\n",
+        )
+        .expect("the set");
+    }
+    let line = other_case_warning(&dir, "Cullet-mono").expect("the line");
+    assert!(line.contains("\"Cullet-mono\""), "{line}");
+    assert!(
+        line.contains("Correct the name to \"cullet-mono\"."),
+        "{line}"
+    );
+    assert!(
+        other_case_warning(&dir, "mine")
+            .expect("the line")
+            .contains("Correct the name to \"Mine\".")
+    );
+    assert_eq!(other_case_warning(&dir, "cullet-mono"), None);
+    assert_eq!(other_case_warning(&dir, "Layered"), None);
+    assert_eq!(other_case_warning(&dir, "absent"), None);
+    assert_eq!(other_case_warning(&dir, "../code/Cullet-mono"), None);
+}
+
 // ADR-1401 D10, ADR-1403 D3: vtium reads a frit, at the start and for
 // OSC 50, only once the ownership check vtium.conf passes trusts it. A
 // frit its group can write, and a frit in a directory its group can

@@ -2120,6 +2120,42 @@ fn a_look_naming_a_missing_frit_counts_against_the_file() {
     assert_eq!(installed.counted, [] as [String; 0]);
 }
 
+// ADR-1200 D1: frit names match case-sensitively, so a look whose
+// font-name differs from an installed set's name only in case names no
+// font. The warning names that set and tells the person to correct the
+// name to it, in place of putting a new file in; a name no set matches
+// even ignoring case keeps the advice to put the file in.
+// covers: platform.heads.rules
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn a_look_naming_a_frit_in_another_case_names_the_set() {
+    let text = "version = 1\n[look big]\nfont-name = Desk\n[look small]\nfont-name = Dusk\n[head a]\nlook = big\n[head b]\nlook = small\n[rules]\ndisplay * -> a\n";
+    let (_dir, file, trust) = heads_fixture("frit-case", text, 0o644);
+    let f = file.display().to_string();
+    let frits = file.parent().unwrap().join("frits");
+    std::fs::create_dir_all(frits.join("code")).unwrap();
+    std::fs::write(frits.join("code/desk.vtfrit"), "source=builtin:unifont\n").unwrap();
+    let settings = Settings {
+        frits: &frits,
+        trust: font::trust().below(file.parent().unwrap()),
+        ..caps(4)
+    };
+    let out = conf_file(&file, false, &trust, &machine(true), &settings);
+    let dir = frits.display();
+    assert_eq!(
+        out.counted,
+        [
+            format!(
+                "{f}:3: Look \"big\" uses the font \"Desk\", and this machine has no font of that name, so vtium draws that look in its built-in font. vtium looked for the font set file \"Desk.vtfrit\" in \"{dir}\" and the category folders inside it, and for a kbd console font named \"Desk\" in \"/nonexistent/vtium/consolefonts\". The font set \"desk\" differs from that name only in case, and font set names match case-sensitively. Correct the name to \"desk\"."
+            ),
+            format!(
+                "{f}:5: Look \"small\" uses the font \"Dusk\", and this machine has no font of that name, so vtium draws that look in its built-in font. vtium looked for the font set file \"Dusk.vtfrit\" in \"{dir}\" and the category folders inside it, and for a kbd console font named \"Dusk\" in \"/nonexistent/vtium/consolefonts\". Correct the name, or put the font set file \"Dusk.vtfrit\" in \"{dir}\"."
+            ),
+        ],
+        "{out:#?}"
+    );
+}
+
 // ADR-1401 D10, ADR-1403 D5: a look's frit the ownership check refuses
 // counts against the file on its `font-name` line, as the font-name
 // frit's refusal counts, with the path that fails and the command that

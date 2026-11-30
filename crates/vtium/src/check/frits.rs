@@ -136,6 +136,19 @@ impl DraftFrits {
         }
         font::frit(frits, name).map(|file| Found { file, draft: false })
     }
+
+    /// The name of a frit, with the draft's changes, that differs from
+    /// `name` only in ASCII case: a frit the draft adds, else one in
+    /// `frits` the draft keeps ([`font::frit_in_other_case`]).
+    pub(super) fn in_other_case(&self, frits: &Path, name: &str) -> Option<String> {
+        self.with
+            .iter()
+            .map(|(n, _)| n)
+            .find(|n| *n != name && n.eq_ignore_ascii_case(name))
+            .cloned()
+            .or_else(|| font::frit_in_other_case(frits, name))
+            .filter(|n| !self.without.contains(n))
+    }
 }
 
 /// The frit name of the font set file `path` that [`WITH_FRIT`] names:
@@ -189,7 +202,9 @@ fn kbd_font(name: &str, folder: &Path) -> bool {
 
 /// The warning on a `font-name` whose value, `name`, gives no font that
 /// vtium loads ([`font_found`]), as `set` says where it is set, with the
-/// places the check looked in and what to do: install the package that
+/// places the check looked in and what to do: correct the name to the
+/// font set whose name differs from `name` only in case, with the
+/// draft's changes, where there is one; else install the package that
 /// ships the font set when `name` is one of vtium's catalog, and
 /// otherwise correct the name or install the font set.
 pub(super) fn font_not_found(
@@ -204,7 +219,15 @@ pub(super) fn font_not_found(
     } else {
         check_config::SetPackage::None
     };
-    check_config::font_not_found(set, name, settings.frits, &settings.console_fonts, package)
+    let other_case = settings.draft.in_other_case(settings.frits, name);
+    check_config::font_not_found(
+        set,
+        name,
+        settings.frits,
+        &settings.console_fonts,
+        package,
+        other_case.as_deref(),
+    )
 }
 
 /// The warning on the top level's `font-name` in `config` when it names

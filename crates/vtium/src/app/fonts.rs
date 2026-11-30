@@ -102,6 +102,14 @@ impl App {
         // The frit's cell is read as text before the first frame; its fonts
         // are the helper's to parse (#145).
         let on_the_fly = font::frit(&s.frits, &wanted.name).is_none();
+        // a configured name that differs from a frit's only in case: the
+        // journal names that frit, since names match case-sensitively
+        if on_the_fly
+            && wanted.came == font::Came::Config
+            && let Some(line) = font::other_case_warning(&s.frits, &wanted.name)
+        {
+            log::warn!("{line}");
+        }
         let frit = match font::frit_named(s, &wanted) {
             Ok(frit) => frit,
             // the one line a frit vtium does not read gets at the start: the
