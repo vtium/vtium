@@ -245,7 +245,7 @@ To render text in a font you have not used yet, take these steps:
 5. Log out and back in, because the console reads the list of active fonts again at the next login. Then run `vtium config tui` again.
 6. In the Looks tab, highlight a look and press Enter to open its card. Choose the new font set on its Font set line, and a size on its Size line. For a bitmap font, the Size line offers only the point sizes that draw the font's bitmap sizes. When your displays have different densities, these sizes are for the display with the lowest density.
 7. Press Esc to close the card, and `u` to use the look on the console. The console draws the look at once and asks whether to keep it.
-8. Press Enter to keep it. Save's review opens, and Ctrl+S saves. The look's color scheme and vtlook take effect when vtium next starts on the VT, and Save offers to restart vtium for you.
+8. Press Enter to keep it. Save's review opens, and Ctrl+S saves. The look's color scheme and vtlook take effect once Save has saved them, when vtium reloads the new file.
 
 Moving the highlight never changes the console's font. `u` (Use) on a look in the Looks tab switches the console to the look's font set at its size, and asks whether to keep it for 10 seconds. Esc, any other key, or the end of the 10 seconds puts back the font the console used before. So a font that makes the screen unreadable undoes itself. Enter keeps the look: the console's terminal gets it in your draft, and Save's review opens, so one Save makes it the configuration's. Use needs a vtium console with the `allow-font-ops` key on.
 
@@ -262,7 +262,7 @@ Every change you make in the tool waits in its draft of the configuration until 
 
 That command checks each frit, each color scheme, the list of active fonts and the new vtium.conf with vtium's own checks. It writes the color schemes first, then the frits, then the list, and vtium.conf last. It keeps each old file beside the new one as `NAME.bak`, such as `vtium.conf.bak`. vtium-config changes only the lines that need to change, so your comments stay. [When vtium-config asks for sudo](configure.md#when-vtium-config-asks-for-sudo) describes each step.
 
-A font set that a look names takes effect when vtium next starts on the VT, like most changes to vtium.conf. Until then, each head keeps the font it had before the install. A restart of vtium keeps your sessions running. A font you activate takes effect sooner, at the next login. [The file](configure.md#the-file) says what vtium reads when.
+A font set that a look names takes effect when vtium reloads the new vtium.conf, which Save and `vtium config install` ask each running vtium to do. The sessions keep running. A font you activate takes effect sooner, at the next login. [The file](configure.md#the-file) says what vtium reads when.
 
 You can also run the tool in a terminal that is not vtium, such as a desktop terminal. There it shows the same lists and saves the same way. It does not send that terminal a font, and it tells you so. When the `allow-font-ops` key is off, the tool tells you that too, and says how to turn the key on in the Settings tab.
 
