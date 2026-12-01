@@ -560,8 +560,11 @@ pub enum Unanswered {
     NoSocket,
     /// The socket cannot be reached, for this reason.
     Unreachable(io::Error),
-    /// The vtium there closed the connection or did not answer in time.
-    Silent,
+    /// The vtium there closed the connection without an answer, as it
+    /// does when it ends before the reload has applied.
+    Closed,
+    /// The vtium there did not answer in time.
+    Late,
 }
 
 /// Asks the vtium whose control socket is at `path` to reload, and waits
@@ -584,12 +587,13 @@ pub fn ask(path: &Path, wait: Duration) -> Result<String, Unanswered> {
             Ok((got, _)) => break got,
             // A stop and continue, or a signal, ends the wait early.
             Err(Errno::INTR) => {}
-            Err(_) => return Err(Unanswered::Silent),
+            Err(Errno::AGAIN) => return Err(Unanswered::Late),
+            Err(_) => return Err(Unanswered::Closed),
         }
     };
     match bytes.get(..got) {
         Some(b) if !b.is_empty() => Ok(String::from_utf8_lossy(b).into_owned()),
-        _ => Err(Unanswered::Silent),
+        _ => Err(Unanswered::Closed),
     }
 }
 
@@ -683,7 +687,11 @@ pub fn run(path: &Path, vt: u16, wait: Duration) -> i32 {
             eprintln!("{}", words::unreachable(vt, &shown, &e));
             1
         }
-        Err(Unanswered::Silent) => {
+        Err(Unanswered::Closed) => {
+            eprintln!("{}", words::closed(vt));
+            1
+        }
+        Err(Unanswered::Late) => {
             eprintln!("{}", words::no_answer(vt, wait.as_secs()));
             1
         }

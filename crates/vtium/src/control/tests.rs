@@ -443,6 +443,16 @@ fn vtium_reloads_exit_status_follows_the_answer() {
         assert_eq!(run(&path, 5, BOUND), status, "{answer:?}");
         server.join().unwrap();
     }
+    let server = answering(&path, None);
+    assert!(matches!(ask(&path, BOUND), Err(Unanswered::Closed)));
+    server.join().unwrap();
     assert!(matches!(ask(&path, BOUND), Err(Unanswered::NoSocket)));
+    // a console that keeps the connection and never answers
+    let server = bind_at(&path).unwrap();
+    rustix::io::ioctl_fionbio(&server, false).unwrap();
+    let conn = thread::spawn(move || accept_with(&server, SocketFlags::CLOEXEC).unwrap());
+    let late = ask(&path, Duration::from_millis(1));
+    let _held = conn.join().unwrap();
+    assert!(matches!(late, Err(Unanswered::Late)), "{late:?}");
     assert_eq!(run(&dir.join("gone"), 5, BOUND), 1);
 }
