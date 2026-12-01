@@ -20,7 +20,8 @@ use vtium::head::Start;
 use vtium::painter::{GpuSource, TestGpu};
 use vtium::video::Video;
 use vtium_platform::display::{
-    DisplayId, Dpms, Event, Identity, Memory as Shared, Rect, SwapError, Swapped, Token,
+    DisplayId, DmaBuf, Dpms, Event, Identity, MODIFIER_INVALID, Memory as Shared, Plane, Rect,
+    SwapError, Swapped, Token,
 };
 use vtium_platform::event_loop::Loop;
 use vtium_platform::input::{InputEvent, KeyEvent, Mods};
@@ -46,7 +47,10 @@ fn now() -> Instant {
 /// A device with one display, its buffer in memory, named for the rules by
 /// its connector and its card. As a framebuffer's one buffer, the buffer is
 /// lent to one token at a time, a token from before a sleep or a wake-up
-/// comes back too late, and a sleep clears it.
+/// comes back too late, and a sleep clears it. A device made with
+/// [`Memory::gpu`] makes a buffer the GPU draws into when asked, as a
+/// DRM card does, and lends it as a dma-buf: the test's GPU stands a
+/// buffer in GL in for it, and the display shows what the GPU drew there.
 struct Memory {
     w: u32,
     h: u32,
@@ -65,6 +69,15 @@ struct Memory {
     awake: bool,
     dpms: Option<Dpms>,
     frames: u32,
+    /// The test's GPU, whose stand-in for the display's own buffer the
+    /// display shows, for a device that makes buffers the GPU draws into.
+    makes_gpu: Option<Arc<TestGpu>>,
+    /// The display holds a buffer the GPU draws into.
+    gpu: bool,
+    /// Each ask for buffers the GPU draws into, `true`, or in memory.
+    asked: Vec<bool>,
+    /// The dma-buf of the token lent last.
+    lent_buf: Option<Arc<DmaBuf>>,
 }
 
 impl Memory {
@@ -83,6 +96,25 @@ impl Memory {
             awake: false,
             dpms: None,
             frames: 0,
+            makes_gpu: None,
+            gpu: false,
+            asked: Vec::new(),
+            lent_buf: None,
+        }
+    }
+
+    /// A device as [`Memory::new`] makes it, which makes a buffer the GPU
+    /// draws into when asked, and shows what `gpu` drew there.
+    fn gpu(
+        w: u32,
+        h: u32,
+        connector: &'static str,
+        card: &'static str,
+        gpu: &Arc<TestGpu>,
+    ) -> Memory {
+        Memory {
+            makes_gpu: Some(Arc::clone(gpu)),
+            ..Memory::new(w, h, connector, card)
         }
     }
 
@@ -140,6 +172,11 @@ impl Video for Memory {
             self.age = 0;
         }
         self.lent = true;
+        if self.gpu {
+            let buffer = Arc::new(dma_buf((self.w, self.h)));
+            self.lent_buf = Some(Arc::clone(&buffer));
+            return Some(Token::new_dma_buf(id, self.age, buffer).leased(self.lease));
+        }
         let memory: Arc<Shared> = self.drawn.clone();
         Some(Token::new(id, (self.w, self.h), self.w * 4, self.age, memory).leased(self.lease))
     }
@@ -164,7 +201,12 @@ impl Video for Memory {
         self.age = 1;
         self.frames += 1;
         // The display shows the buffer the frame was drawn into.
-        self.pixels.clone_from(&self.drawn.lock().unwrap());
+        match (&self.makes_gpu, token.dma_buf()) {
+            (Some(gpu), Some(_)) => {
+                self.pixels = as_display(&gpu.straight.lock().unwrap());
+            }
+            _ => self.pixels.clone_from(&self.drawn.lock().unwrap()),
+        }
         self.events.push(Event::Flipped(id));
         Ok(Swapped::Frame)
     }
@@ -172,7 +214,13 @@ impl Video for Memory {
         false
     }
     fn ready_for_frame(&self, _: DisplayId) -> bool {
-        self.awake && self.dpms == Some(Dpms::On) && Arc::strong_count(&self.drawn) == 1
+        self.awake
+            && self.dpms == Some(Dpms::On)
+            && Arc::strong_count(&self.drawn) == 1
+            && self
+                .lent_buf
+                .as_ref()
+                .is_none_or(|b| Arc::strong_count(b) == 1)
     }
     fn set_dpms(&mut self, _: DisplayId, dpms: Dpms) -> io::Result<()> {
         if dpms != Dpms::On && self.dpms == Some(Dpms::On) {
@@ -222,6 +270,46 @@ impl Video for Memory {
     fn as_any(&mut self) -> &mut dyn Any {
         self
     }
+    fn set_gpu_buffers(&mut self, _: DisplayId, on: bool) -> io::Result<()> {
+        self.asked.push(on);
+        if self.makes_gpu.is_some() && self.gpu != on {
+            self.gpu = on;
+            self.lease += 1;
+            self.age = 0;
+            self.events.push(Event::Redraw(ID));
+        }
+        Ok(())
+    }
+    fn gpu_buffers(&self, _: DisplayId) -> bool {
+        self.gpu
+    }
+}
+
+/// A dma-buf of `size` in XRGB8888, its one plane a descriptor of
+/// /dev/null: the test's GPU stands a buffer in GL in for it.
+fn dma_buf((width, height): (u32, u32)) -> DmaBuf {
+    let plane = Plane {
+        fd: std::fs::File::open("/dev/null").unwrap().into(),
+        offset: 0,
+        stride: width * 4,
+    };
+    DmaBuf::new(
+        (width, height),
+        u32::from_le_bytes(*b"XR24"),
+        MODIFIER_INVALID,
+        vec![plane],
+    )
+    .unwrap()
+}
+
+/// `rgba`, RGBA rows read from GL, as the bytes of a display's buffer of
+/// `0x00RRGGBB` pixels.
+fn as_display(rgba: &[u8]) -> Vec<u8> {
+    rgba.as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|&[r, g, b, _]| [b, g, r, 0])
+        .collect()
 }
 
 /// No frits and no vconsole font, so the seat draws its built-in font
@@ -867,4 +955,127 @@ fn heads_whose_driver_hangs_letting_go_hold_the_exit_one_bound_in_all() {
         holder.join().unwrap(),
         "the heads were waited for one after the other"
     );
+}
+
+/// Each display of a head of its own, by its card, as [`two_heads`] gives
+/// them, each making a buffer the GPU draws into when asked.
+fn two_heads_on_gpu_buffers(gpu: &Arc<TestGpu>) -> [(&'static str, Memory); 2] {
+    [
+        (
+            "/dev/mem0",
+            Memory::gpu(320, 160, "MEM-1", "mem-small", gpu),
+        ),
+        (
+            "/dev/mem1",
+            Memory::gpu(320, 160, "MEM-2", "mem-large", gpu),
+        ),
+    ]
+}
+
+// ADR-1401 D2, ADR-1303 D11 part 6: once a head's render thread says it
+// draws on the GPU path, the loop asks each of its displays for buffers
+// the GPU draws into, and the head draws each frame straight into the
+// buffer shown, with nothing read back; the log says so for each display.
+// When the GPU path ends, the loop asks for buffers in memory again, and
+// the CPU path draws into them
+#[test]
+fn a_head_on_the_gpu_path_draws_straight_into_its_displays_own_buffers() {
+    logged();
+    let gpu = Arc::new(TestGpu::default());
+    let mut s = Seat::boot(&gpu, Some(TWO_HEADS), two_heads_on_gpu_buffers(&gpu), ECHO);
+    let lines = s.lines_until(|l| l.iter().filter(|l| l.contains("straight into")).count() == 2);
+    for name in ["MEM-1", "MEM-2"] {
+        let said = format!(
+            "Display {name} draws on the GPU straight into the buffers it shows, with no copy"
+        );
+        assert!(lines.contains(&said), "{lines:#?}");
+    }
+    assert!(s.until(BOUND, |a| head_shows(a, "small", "ready")));
+    s.settled();
+    for node in ["/dev/mem0", "/dev/mem1"] {
+        let m = s.memory(node);
+        assert_eq!(m.asked, [true], "asked once, for {node}");
+        assert!(m.gpu, "{node} holds a buffer the GPU draws into");
+    }
+    let (reads, imports) = (gpu.reads.load(SeqCst), gpu.imports.load(SeqCst));
+    let frames = s.memory("/dev/mem0").frames;
+    s.type_on("small", "abc\r");
+    assert!(s.until(BOUND, |a| head_shows(a, "small", "got:abc")));
+    assert!(s.until_memory("/dev/mem0", |m| m.frames > frames));
+    s.settled();
+    assert_eq!(gpu.reads.load(SeqCst), reads, "nothing read back");
+    assert_eq!(
+        gpu.imports.load(SeqCst),
+        imports,
+        "no buffer imported again"
+    );
+    assert!(
+        s.memory("/dev/mem0").pixels.iter().any(|&b| b != 0),
+        "the display shows what the GPU drew"
+    );
+    // the GPU path ends at the small head's next frame, which goes back
+    // undrawn; its display takes a buffer in memory again
+    logged();
+    *gpu.faulty_display.lock().unwrap() = Some(ID);
+    gpu.faults
+        .lock()
+        .unwrap()
+        .push_back(vtium::painter::Fault::ContextLost);
+    let frames = s.memory("/dev/mem0").frames;
+    s.type_on("small", "x\r");
+    assert!(s.until(BOUND, |a| head_shows(a, "small", "got:x")));
+    assert!(s.until_memory("/dev/mem0", |m| !m.gpu && m.frames > frames));
+    s.settled();
+    assert_eq!(s.memory("/dev/mem0").asked, [true, false]);
+    assert!(s.memory("/dev/mem1").gpu, "the large head keeps its buffer");
+    let lines = logged();
+    assert!(
+        lines.iter().any(|l| l.contains("the GPU path failed")),
+        "{lines:#?}"
+    );
+    assert!(
+        s.memory("/dev/mem0").pixels.iter().any(|&b| b != 0),
+        "the CPU path draws into memory"
+    );
+}
+
+// ADR-1303 D9: a display whose own buffer the GPU cannot import takes a
+// buffer in memory again, which the head, still on the GPU path, draws
+// through its staging copy; the log says why
+#[test]
+fn a_display_whose_buffer_the_gpu_cannot_import_draws_through_a_copy() {
+    logged();
+    let gpu = Arc::new(TestGpu::default());
+    gpu.refuse_import.store(true, SeqCst);
+    let mut s = Seat::boot(
+        &gpu,
+        None,
+        [(
+            "/dev/mem0",
+            Memory::gpu(320, 160, "MEM-1", "mem-small", &gpu),
+        )],
+        ECHO,
+    );
+    let lines = s.lines_until(|l| l.iter().any(|l| l.contains("cannot draw straight")));
+    let said: Vec<&String> = lines
+        .iter()
+        .filter(|l| l.contains("cannot draw straight"))
+        .collect();
+    assert_eq!(said.len(), 1, "{lines:#?}");
+    assert!(
+        said[0]
+            .starts_with("Display MEM-1: the GPU cannot draw straight into the buffers it shows (")
+            && said[0].contains("the test's GPU cannot import the display's buffer")
+            && said[0].ends_with("), so it draws them through a copy."),
+        "{lines:#?}"
+    );
+    assert!(s.until(BOUND, |a| head_shows(a, "console", "ready")));
+    s.settled();
+    assert!(s.until_memory("/dev/mem0", |m| m.frames > 0));
+    let m = s.memory("/dev/mem0");
+    assert_eq!(m.asked, [true, false]);
+    assert!(!m.gpu, "a buffer in memory");
+    assert!(m.pixels.iter().any(|&b| b != 0), "a frame shown");
+    assert!(gpu.reads.load(SeqCst) > 0, "drawn through the copy");
+    assert_eq!(display_lines(&lines), [line("MEM-1", "gpu")], "{lines:#?}");
 }

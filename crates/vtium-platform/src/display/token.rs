@@ -215,8 +215,12 @@ impl Token {
     }
 
     /// A token for `buffer`, a dma-buf, as a stand-in display lends one.
-    /// Its buffer is index 0 and its size the dma-buf's.
-    #[cfg(all(test, feature = "gpu"))]
+    /// Its buffer is index 0 and its size the dma-buf's. Only tests name
+    /// it, so the shipped build leaves it out.
+    ///
+    /// References:
+    /// - ADR-1515: code that only tests name stays out of the shipped build.
+    #[cfg(all(any(test, feature = "test-hooks"), feature = "gpu"))]
     pub fn new_dma_buf(id: DisplayId, age: u32, buffer: Arc<DmaBuf>) -> Token {
         let (width, height) = buffer.size();
         Token {

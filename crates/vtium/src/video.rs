@@ -233,6 +233,30 @@ pub trait Video: Any {
     fn set_tall(&mut self, _: DisplayId, _: Option<Tall>) -> io::Result<()> {
         Ok(())
     }
+    /// Asks display `id` for buffers the GPU draws into, which it lends as
+    /// dma-bufs, or with `false` for buffers in memory again, which the CPU
+    /// writes. The owner asks for them while the display's head draws on
+    /// the GPU path, so the head draws each frame straight into the buffer
+    /// the display shows. Where the buffers change, the device makes new
+    /// ones and asks for a redraw, and the next token is 0 frames old. A
+    /// device that cannot make them, as a framebuffer, keeps its buffers in
+    /// memory, and so does a card that refuses them.
+    ///
+    /// References:
+    /// - ADR-1401 D2, "The GPU path keeps no shadow either": the display's
+    ///   GBM buffer, which the render thread draws into.
+    /// - ADR-1303 D9: a head on the CPU path has its displays take dumb
+    ///   buffers through a modeset.
+    #[cfg(feature = "gpu")]
+    fn set_gpu_buffers(&mut self, _: DisplayId, _: bool) -> io::Result<()> {
+        Ok(())
+    }
+    /// Whether display `id` holds buffers the GPU draws into, so that each
+    /// token it lends carries a dma-buf and no memory.
+    #[cfg(feature = "gpu")]
+    fn gpu_buffers(&self, _: DisplayId) -> bool {
+        false
+    }
 }
 
 /// A video device's cursor plane, as the pointer drives it.
@@ -384,6 +408,14 @@ macro_rules! drm2d_video {
             fn set_tall(&mut self, id: DisplayId, tall: Option<Tall>) -> io::Result<()> {
                 <$device>::set_tall(self, id, tall)
             }
+            #[cfg(feature = "gpu")]
+            fn set_gpu_buffers(&mut self, id: DisplayId, on: bool) -> io::Result<()> {
+                <$device>::set_gpu_buffers(self, id, on)
+            }
+            #[cfg(feature = "gpu")]
+            fn gpu_buffers(&self, id: DisplayId) -> bool {
+                <$device>::gpu_buffers(self, id)
+            }
         }
     };
 }
@@ -472,6 +504,8 @@ mod tests {
         buffers: Buffers,
         #[cfg(feature = "scroll-pan")]
         tall: Vec<(DisplayId, Option<Tall>)>,
+        #[cfg(feature = "gpu")]
+        gpu: Vec<(DisplayId, bool)>,
     }
 
     #[expect(clippy::unused_self, reason = "drm2d's signatures")]
@@ -578,6 +612,19 @@ mod tests {
             self.tall.push((id, tall));
             Ok(())
         }
+        #[cfg(feature = "gpu")]
+        fn set_gpu_buffers(&mut self, id: DisplayId, on: bool) -> io::Result<()> {
+            self.gpu.push((id, on));
+            Ok(())
+        }
+        #[cfg(feature = "gpu")]
+        fn gpu_buffers(&self, id: DisplayId) -> bool {
+            self.gpu
+                .iter()
+                .rev()
+                .find(|(d, _)| *d == id)
+                .is_some_and(|(_, on)| *on)
+        }
     }
 
     drm2d_video!(Probe);
@@ -617,6 +664,25 @@ mod tests {
             probe.tall,
             [(DisplayId(3), Some(tall)), (DisplayId(3), None)]
         );
+    }
+
+    // A drm2d display's ask for buffers the GPU draws into, and its answer
+    // of which buffers it holds, reach the display rather than the
+    // trait's defaults, which keep buffers in memory.
+    //
+    // References:
+    // - ADR-1401 D2, "The GPU path keeps no shadow either": the display's
+    //   half of drawing straight into the buffer shown.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_drm2d_device_forwards_the_ask_for_gpu_buffers() {
+        let mut probe = Probe::default();
+        let video: &mut dyn Video = &mut probe;
+        assert!(video.set_gpu_buffers(DisplayId(3), true).is_ok());
+        assert!(video.gpu_buffers(DisplayId(3)));
+        assert!(video.set_gpu_buffers(DisplayId(3), false).is_ok());
+        assert!(!video.gpu_buffers(DisplayId(3)));
+        assert_eq!(probe.gpu, [(DisplayId(3), true), (DisplayId(3), false)]);
     }
 
     // ADR-1401 D2: a drm2d display with two or three buffers holds a paced

@@ -349,7 +349,21 @@ impl App {
                     continue;
                 };
                 if let Some(why) = composed.failed_gpu.take() {
-                    failed_gpu_frame(view, video.as_ref(), composed.key.1, &why);
+                    failed_gpu_frame(
+                        view,
+                        video.as_ref(),
+                        composed.key.1,
+                        &why,
+                        composed.dropped(),
+                    );
+                }
+                #[cfg(feature = "gpu")]
+                if let Some(why) = composed.unimported.take() {
+                    unimported(view, video.as_ref(), composed.key.1, &why);
+                }
+                #[cfg(feature = "gpu")]
+                if let Some(straight) = composed.straight {
+                    tell_straight(view, video.as_ref(), composed.key.1, straight);
                 }
                 let shown = view.present(
                     composed,
@@ -459,6 +473,8 @@ fn draw_head(
         if let Some(way) = scroll {
             view.scroll = way;
         }
+        #[cfg(feature = "gpu")]
+        ask_gpu_buffers(head.painter.as_ref(), view, video.as_mut(), key.1);
         let Prepared::Job(job) = view.prepare(
             key,
             term,
@@ -512,18 +528,94 @@ fn left_gpu(head: &mut Head, videos: &BTreeMap<PathBuf, Box<dyn Video>>, why: &s
 }
 
 /// The GPU path failed a frame of `view`, the display `id` of `video`,
-/// for `why`, and the CPU path drew it instead (ADR-1303 D9). The log says
-/// so for the display's first such frame, naming its connector, and is
-/// silent for the rest.
-fn failed_gpu_frame(view: &mut View, video: &dyn Video, id: DisplayId, why: &str) {
+/// for `why`, and the CPU path drew it instead, or, where the display lent
+/// its own buffer, which only the GPU draws into, the frame was `dropped`
+/// and the next is drawn whole (ADR-1303 D9). The log says so for the
+/// display's first such frame, naming its connector, and is silent for the
+/// rest.
+fn failed_gpu_frame(view: &mut View, video: &dyn Video, id: DisplayId, why: &str, dropped: bool) {
     if view.gpu_failure_logged {
         return;
     }
     view.gpu_failure_logged = true;
+    if dropped {
+        log::warn!("{}", crate::words::gpu_frame_dropped(&video.name(id), why));
+        return;
+    }
     log::warn!(
         "display {}: a frame failed on the GPU path ({why}): the CPU path draws it, and later failures of this display's frames are not logged",
         video.name(id)
     );
+}
+
+/// Asks the display `id` of `video`, which `view` draws, for the buffers
+/// its head's path draws into, once for each change: buffers the GPU
+/// draws into while `painter`'s head draws on the GPU path, so each frame
+/// is drawn straight into the buffer shown, and buffers in memory while it
+/// draws on the CPU path, whether held there for now or for the rest of
+/// the run. Until the head's render thread says which path draws it, the
+/// display keeps the buffers it has, and a frame on the path the thread
+/// chooses draws into them or goes back undrawn. A 1-bit display, which only the CPU path draws, and a display whose
+/// buffers the GPU path could not import keep buffers in memory. A device
+/// that cannot make the buffers asked for keeps those it has, and each
+/// token it lends says which it holds.
+///
+/// References:
+/// - ADR-1401 D2, "The GPU path keeps no shadow either": the display's GBM buffers, which the render thread draws into.
+/// - ADR-1303 D9: a head on the CPU path has its displays take dumb buffers through a modeset, and a buffer the render thread cannot import reaches its display through a staging copy.
+#[cfg(feature = "gpu")]
+fn ask_gpu_buffers(
+    painter: Option<&Painter>,
+    view: &mut View,
+    video: &mut dyn Video,
+    id: DisplayId,
+) {
+    if painter.is_some_and(|p| !p.known()) {
+        return;
+    }
+    let on_gpu = painter.is_some_and(|p| p.path() == crate::painter::Path::Gpu);
+    let want = on_gpu && view.depth() != vtium_render::Depth::One && !view.gpu_buffers_refused;
+    if view.gpu_buffers_asked == Some(want) {
+        return;
+    }
+    view.gpu_buffers_asked = Some(want);
+    if let Err(e) = video.set_gpu_buffers(id, want) {
+        log::warn!(
+            "{}",
+            crate::words::gpu_buffers_unchanged(&video.name(id), &e.to_string())
+        );
+    }
+}
+
+/// The GPU path cannot import the own buffers of `view`'s display, the
+/// display `id` of `video`, for `why`: the display keeps buffers in
+/// memory while the view lasts, which the next draw asks it for, and the
+/// GPU path draws its frames through its staging copy (ADR-1303 D9). The
+/// log says so.
+#[cfg(feature = "gpu")]
+fn unimported(view: &mut View, video: &dyn Video, id: DisplayId, why: &str) {
+    view.gpu_buffers_refused = true;
+    log::warn!("{}", crate::words::gpu_cannot_import(&video.name(id), why));
+}
+
+/// Logs that the GPU path draws `view`'s display, the display `id` of
+/// `video`, straight into the buffers it shows, when it first does, and
+/// that it draws through a copy again, when `straight` says it went back
+/// to one.
+#[cfg(feature = "gpu")]
+fn tell_straight(view: &mut View, video: &dyn Video, id: DisplayId, straight: bool) {
+    if view.told_straight == straight {
+        return;
+    }
+    view.told_straight = straight;
+    let name = video.name(id);
+    if straight {
+        log::info!(
+            "Display {name} draws on the GPU straight into the buffers it shows, with no copy"
+        );
+    } else {
+        log::info!("Display {name} draws on the GPU through a copy into the buffers it shows");
+    }
 }
 
 /// Logs the GPU path's `notes` about the displays of `head`, each under
