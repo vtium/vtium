@@ -13,8 +13,9 @@ use vtium_term::Terminal;
 use super::*;
 use crate::blink::Blink;
 use crate::head::DrawHook;
+use crate::head::view::{Prepared, View};
 use crate::sync::Sync;
-use crate::term::{Prepared, Term, View};
+use crate::term::Term;
 use crate::video::Video;
 
 /// A display in memory, of the size it holds, which lends its one

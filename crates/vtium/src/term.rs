@@ -1,15 +1,19 @@
-//! The terminal of a head's session: the terminal state the child's
+//! The terminal of a console's session: the terminal state the child's
 //! output drives, when it presents (mode 2026 and coalescing), the blink
-//! phases, and a [`View`] per display of the head that draws it.
+//! phases, and the times from a key to the frame that shows its echo.
 //!
-//! A view's frame is drawn in three steps (ADR-1401 D2): the loop takes
-//! it, with the buffer token the display lends ([`View::prepare`]); the
-//! head's render thread composes it straight into that buffer, writing
-//! only ([`Job::compose`]); and the loop gives the token back to the
-//! display, which presents the buffer with the frame's damage
-//! ([`View::present`]). The display's device, its buffers, its cursor
-//! plane and its flips stay with the loop, and no view keeps a copy of
-//! its display's frame.
+//! This module is the session side of the seam between the terminal and
+//! the drawing. The displays read the screen from it as a [`Snapshot`],
+//! and give back plain values: whether a display still owes the finished
+//! frame of a synchronized update ([`Term::drawn`]), how many rows of
+//! history above the screen their frames hold, and when a frame that
+//! carries a key's echo was presented. The module names nothing of the
+//! drawing side, so that the session can later run in a process of its
+//! own.
+//!
+//! References:
+//! - ADR-1400 D4, "One process for each session": what crosses between a session and the compositor.
+//! - ADR-1513 D4: the card that keeps the session side apart from the drawing side.
 
 use std::process::ExitStatus;
 use std::rc::Rc;
@@ -23,10 +27,6 @@ use crate::sync::{Action, Coalesce, Sync};
 
 mod snapshot;
 
-pub use crate::head::view::{
-    Composed, Drawing, Job, OnGpu, OnGpuFrame, Overlay, OverlayColors, Prepared, Presented, Reason,
-    ScrollDraw, View,
-};
 pub use snapshot::Snapshot;
 
 /// The clock the terminal reads while it parses: the loop's, or a test's.
@@ -194,12 +194,15 @@ impl Term {
 
     /// A key went to the program. It opens a key's window on each display:
     /// every change the program's output makes to the screen draws at once
-    /// until the display's next flip completes ([`View::flipped`],
-    /// ADR-1401 D2).
+    /// until the display's next flip completes, which each display tells
+    /// from [`Term::keys`].
     ///
     /// The term also notes when the key was sent, so the display that
     /// presents the key's echo can measure the time in between
     /// ([`Term::echoes`]).
+    ///
+    /// References:
+    /// - ADR-1401 D2: a key's window, and when it closes.
     pub fn key_sent(&mut self) {
         self.keys = self.keys.wrapping_add(1);
         let at = (self.clock)();
@@ -274,12 +277,12 @@ impl Term {
             || (self.terminal.replies_held() && self.terminal.replies_full()))
     }
 
-    /// The turn drew what it could of `views`, the head's displays: once
-    /// none of them still owes the finished frame of a synchronized update,
-    /// the terminal takes the child's output again.
-    pub fn drawn<'a>(&mut self, views: impl IntoIterator<Item = &'a View>) {
+    /// The turn drew what it could of the head's displays, and `owed` says
+    /// whether any of them still owes the finished frame of a synchronized
+    /// update. Once none does, the terminal takes the child's output again.
+    pub fn drawn(&mut self, owed: bool) {
         if self.unshown {
-            self.unshown = views.into_iter().any(|v| v.unshown);
+            self.unshown = owed;
         }
     }
 

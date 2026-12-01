@@ -9,8 +9,8 @@ use vtium_font::spacing::SpacedCell;
 
 use crate::font::Chosen;
 use crate::head::Head;
+use crate::head::view::View;
 use crate::helper::{self, Answer, Helper};
-use crate::term::View;
 
 use super::fonts::draw_height;
 use super::{App, physical_memory};

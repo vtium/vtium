@@ -8,7 +8,7 @@
 //! In a build with `images`, each console's terminal gets the sixel and
 //! kitty graphics handlers when it is made (`install`). At each turn of
 //! the loop the head gives each of its consoles what the head's state
-//! decides (`Head::image_turn`):
+//! decides:
 //!
 //! - **The budget.** `image-storage-limit`, or under `auto` four frames
 //!   of the head's displays, which the head works out again whenever a

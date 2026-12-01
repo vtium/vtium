@@ -45,11 +45,12 @@ use crate::head::console::{Console, Fit};
 use crate::layout::Zoom;
 use crate::painter::{Figures, Painter};
 use crate::sync::Sync;
-use crate::term::{Clock, Term, View};
+use crate::term::{Clock, Term};
 
 use pointer::Pointer;
 pub(crate) use start::{Frit, place_display};
 pub use start::{Start, outcome_notice, rules};
+use view::View;
 
 /// The grid before any display is known.
 pub const GRID: (usize, usize) = (80, 24);
@@ -176,11 +177,11 @@ pub struct Head {
     brief_due: Option<Instant>,
     /// The colors of the notices and the on-screen display, which
     /// vtium.conf sets for every head (ADR-1401 D5).
-    overlay_colors: crate::term::OverlayColors,
+    overlay_colors: view::OverlayColors,
     /// What the head does when it loses its last display (ADR-1401 D8).
     pub(crate) when_display_lost: WhenDisplayLost,
     /// How the head's displays draw a scroll, as `scroll-draw` asks.
-    pub(crate) scroll_draw: crate::term::ScrollDraw,
+    pub(crate) scroll_draw: view::ScrollDraw,
     /// When its sessions hang up, while it has no display.
     pub(crate) hangup_due: Option<Instant>,
     pub(crate) views: BTreeMap<(PathBuf, DisplayId), View>,
@@ -586,9 +587,9 @@ impl Head {
             status: None,
             brief: None,
             brief_due: None,
-            overlay_colors: crate::term::OverlayColors::configured(config),
+            overlay_colors: view::OverlayColors::configured(config),
             when_display_lost: WhenDisplayLost::Keep,
-            scroll_draw: crate::term::ScrollDraw::configured(config),
+            scroll_draw: view::ScrollDraw::configured(config),
             hangup_due: None,
             views: BTreeMap::new(),
             colorterm: session::Colorterm::default(),

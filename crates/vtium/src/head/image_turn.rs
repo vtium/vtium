@@ -24,7 +24,7 @@ impl crate::head::Head {
         helpers: Option<&Helpers>,
         handle: &LoopHandle<'static, App>,
     ) {
-        let draw = self.views.values().all(crate::term::View::draws_placements);
+        let draw = self.views.values().all(super::view::View::draws_placements);
         let sizes = self.views.values().map(|v| v.size);
         let (limit, switches) = offer(&self.image_settings, sizes, draw);
         let name = self.name.as_str();
@@ -101,7 +101,7 @@ impl crate::head::Head {
     /// console its budget and cell. Only a console that stores new
     /// pictures, on displays that all draw them, takes it.
     pub(crate) fn place_login_image(&mut self, id: u64) {
-        let draw = self.views.values().all(crate::term::View::draws_placements);
+        let draw = self.views.values().all(super::view::View::draws_placements);
         let sizes = self.views.values().map(|v| v.size);
         let (limit, switches) = offer(&self.image_settings, sizes, draw);
         let (console, cell) = if self.console.id == id {

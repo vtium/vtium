@@ -1395,7 +1395,7 @@ fn pass(term: &mut Term, view: &mut View, video: &mut dyn Video, parts: &[&[u8]]
     if draws {
         view.draw(term, video, &DrawState::default(), &*clock);
     }
-    term.drawn([&*view]);
+    term.drawn(view.unshown);
     term.coalesce.turn_end();
     term.changed = false;
 }

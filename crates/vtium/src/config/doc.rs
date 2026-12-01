@@ -705,8 +705,8 @@ mod tests {
             });
             assert_eq!(loaded.reports, [], "{}", scheme.name);
             assert_eq!(
-                crate::term::OverlayColors::configured(&loaded.config),
-                crate::term::OverlayColors::scheme(scheme),
+                crate::head::view::OverlayColors::configured(&loaded.config),
+                crate::head::view::OverlayColors::scheme(scheme),
                 "{}",
                 scheme.name
             );

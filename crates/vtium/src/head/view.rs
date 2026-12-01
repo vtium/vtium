@@ -2,8 +2,22 @@
 //! frame with the buffer token its display lends, the job a head's render
 //! thread composes into that buffer, and the swap that presents it.
 //!
+//! A view's frame is drawn in three steps: the loop takes it, with the
+//! buffer token the display lends ([`View::prepare`]); the head's render
+//! thread composes it straight into that buffer, writing only
+//! ([`Job::compose`]); and the loop gives the token back to the display,
+//! which presents the buffer with the frame's damage ([`View::present`]).
+//! The display's device, its buffers, its cursor plane and its flips stay
+//! with the loop, and no view keeps a copy of its display's frame.
+//!
+//! The view is on the drawing side of the seam between the terminal and
+//! the drawing. It reads the console's screen as a [`Snapshot`], and it
+//! still reads the console's [`Term`] for the rest: the terminal's
+//! pictures and pointer shape, the presenting rules and the keys sent.
+//!
 //! References:
 //! - ADR-1401 D2: the three steps of a frame, and when a display draws.
+//! - ADR-1400 D4, "One process for each session": what crosses the seam.
 
 use std::path::PathBuf;
 use std::rc::Rc;
