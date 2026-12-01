@@ -19,8 +19,8 @@ use std::sync::{Mutex, PoisonError};
 
 use super::compose::{CELL_FRAG, INK, OVER};
 use super::gl::{
-    Batch, Blend, Draw, DrawTarget, Error, ErrorKind, Fence, Format, Gl, Limits, Program, Quad,
-    Size, Source, Texture,
+    Batch, Blend, Draw, DrawTarget, Error, ErrorKind, Fence, Filter, Format, Gl, Limits, Program,
+    Quad, Size, Source, Texture,
 };
 use super::ledger::{Ledger, Resolved};
 use super::model::{self, Inputs, Texels};
@@ -92,7 +92,8 @@ pub struct StandIn {
 }
 
 /// What the stand-in saw of one draw past what [`Call::Draw`] records: the
-/// name of its target, and the values of its `ivec4` inputs.
+/// name of its target, the values of its `ivec4` inputs, and its textures
+/// with their filters.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Seen {
     /// The name of the framebuffer the draw went to.
@@ -103,6 +104,8 @@ pub struct Seen {
     /// Each texture input the draw set, 3D textures included, by its name
     /// in the shader, with the texture's name.
     pub textures: Vec<(&'static str, u32)>,
+    /// Each texture input's filter, in the order of `textures`.
+    pub filters: Vec<(&'static str, Filter)>,
 }
 
 impl StandIn {
@@ -519,6 +522,14 @@ impl Gl for StandIn {
                 .iter()
                 .filter_map(|(n, v)| match v {
                     Resolved::Texture(t, _) | Resolved::Volume(t, _) => Some((interned(n), *t)),
+                    _ => None,
+                })
+                .collect(),
+            filters: checked
+                .inputs
+                .iter()
+                .filter_map(|(n, v)| match v {
+                    Resolved::Texture(_, f) | Resolved::Volume(_, f) => Some((interned(n), *f)),
                     _ => None,
                 })
                 .collect(),

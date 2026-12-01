@@ -1,0 +1,245 @@
+//! The passes a chain of spatial filters draws before present, and the
+//! intermediate frames they draw into.
+//!
+//! A chain of one pass runs inside present and needs nothing here. A chain
+//! of more passes draws each pass but the last into an intermediate frame,
+//! which the next pass reads: one frame for two passes, and two for
+//! longer chains, which their passes write in turn. An intermediate frame
+//! is RGBA8, the upright frame's own format, so a pass reads its input as
+//! the first pass reads the upright frame, and the GPU's linear filter can
+//! blend it. It is tiled as the upright frame is, with the same tiles and
+//! overlaps, and each pass draws a tile from the same tile of its input.
+//! A pass's output is right only farther than its reach from a tile's
+//! inner edge, and the next pass reads up to its own reach into that
+//! border, so the overlap of twice the chain's reach, its passes' reaches
+//! together, covers every pass.
+//!
+//! Each pass draws the whole of a tile at every present that draws in that
+//! tile, and keeps nothing from one present to the next. The frames exist
+//! only while a chain of several passes is in force, and a release gives
+//! them back with the upright frame.
+//!
+//! References:
+//! - ADR-1304 D3: a pass for each filter that reads others, RGBA8 intermediate frames tiled as the upright frame, one or two of them, and the overlap at twice the chain's reach.
+//! - ADR-1304 D18: a pass whose first piece reads smoothly samples its input with GL_LINEAR.
+
+use super::compose::{CELL_VERT, TARGET_SIZE};
+use super::gl::{
+    Blend, Draw, DrawTarget, Error, ErrorKind, Filter, Gl, Input, InputKind, Program, Quad, Size,
+    Source, Texture, Value,
+};
+use super::spatial::{Chain, Pass};
+use super::tile::Tile;
+use super::turn::Turn;
+use crate::bounds::SPATIAL_FRAMES;
+use crate::target::Rect;
+
+/// The prelude every pass joins after its head, before its pieces.
+pub(super) const SPATIAL_PRELUDE: &str = include_str!("glsl/spatial_prelude.frag");
+const PASS_HEAD: &str = include_str!("glsl/spatial_pass_head.frag");
+const PASS_MAIN: &str = include_str!("glsl/spatial_pass_main.frag");
+
+/// A pass's own input: the place of the tile a draw reads, and the
+/// upright frame's size.
+pub(super) const SPATIAL_TILE: Input = Input {
+    name: "spatial_tile",
+    kind: InputKind::IVec4,
+};
+
+/// The input a pass reads, present's and every earlier pass's alike.
+const FRAME: Input = Input {
+    name: "frame",
+    kind: InputKind::Texture,
+};
+
+/// The filter a pass samples its input with: the GPU's linear blend when
+/// its first piece reads through `SPATIAL_SMOOTH`, and none otherwise.
+/// `SPATIAL_IN` reads through `texelFetch`, which no filter touches.
+pub(super) fn filter(pass: &Pass) -> Filter {
+    if pass.smooth() {
+        Filter::Linear
+    } else {
+        Filter::Nearest
+    }
+}
+
+/// The value of `spatial_tile` for a draw from `tile` of an upright frame
+/// of `size`.
+pub(super) fn tile_place(tile: &Tile, size: Size) -> Value<'static> {
+    let i = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
+    Value::IVec4([
+        i(tile.held.x),
+        i(tile.held.y),
+        i(size.width),
+        i(size.height),
+    ])
+}
+
+/// The passes of a chain before present's: a program for each, and the
+/// intermediate frames of each tile.
+#[derive(Debug, Default)]
+pub(crate) struct Passes {
+    programs: Vec<Program>,
+    /// For each tile of the upright frame, in its order, the part of the
+    /// frame the tile holds and the intermediate frames drawn for it.
+    frames: Vec<(Rect, Vec<DrawTarget>)>,
+}
+
+impl Passes {
+    /// Compiles a program for each pass of `chain` before present's. A
+    /// compile that fails frees the programs compiled before it.
+    pub(crate) fn compile<G: Gl>(gl: &mut G, chain: &Chain) -> Result<Passes, Error> {
+        let mut programs = Vec::with_capacity(chain.before().len());
+        for pass in chain.before() {
+            let fragment = [PASS_HEAD, SPATIAL_PRELUDE, pass.glsl(), PASS_MAIN];
+            let inputs: Vec<Input<'_>> = [TARGET_SIZE, FRAME, SPATIAL_TILE]
+                .into_iter()
+                .chain(pass.inputs())
+                .collect();
+            match gl.compile(&Source {
+                vertex: &[CELL_VERT],
+                fragment: &fragment,
+                inputs: &inputs,
+            }) {
+                Ok(p) => programs.push(p),
+                Err(e) => {
+                    // the error that matters is the compile's
+                    for p in programs {
+                        let _ = gl.free_program(p);
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        Ok(Passes {
+            programs,
+            frames: Vec::new(),
+        })
+    }
+
+    /// How many intermediate frames each tile holds: one for each pass
+    /// before present's, and at most the bounds table's `SPATIAL_FRAMES`,
+    /// which longer chains write in turn.
+    fn count(&self) -> usize {
+        self.programs.len().min(SPATIAL_FRAMES)
+    }
+
+    /// Makes the intermediate frames for the upright frame's tiles, which
+    /// hold the parts `held` of it, unless the frames already stand for
+    /// those tiles. Frames for other tiles, after a turn that reshaped the
+    /// upright frame, are freed first. Gives how many frames it made, each
+    /// a call of the frame's batch of uploads; a call that fails frees
+    /// what it made.
+    pub(crate) fn ready<G: Gl>(&mut self, gl: &mut G, held: &[Rect]) -> Result<usize, Error> {
+        let count = self.count();
+        if count == 0 || self.frames.iter().map(|(r, _)| *r).eq(held.iter().copied()) {
+            return Ok(0);
+        }
+        self.release(gl)?;
+        let mut made: Vec<(Rect, Vec<DrawTarget>)> = Vec::with_capacity(held.len());
+        for &r in held {
+            let mut frames = Vec::with_capacity(count);
+            for _ in 0..count {
+                match gl.create_frame(Size::new(r.width, r.height)) {
+                    Ok(t) => frames.push(t),
+                    Err(e) => {
+                        // the error that matters is the allocation's
+                        for t in made.into_iter().flat_map(|(_, f)| f).chain(frames) {
+                            let _ = gl.free_target(t);
+                        }
+                        return Err(e);
+                    }
+                }
+            }
+            made.push((r, frames));
+        }
+        self.frames = made;
+        Ok(held.len().saturating_mul(count))
+    }
+
+    /// Gives back the intermediate frames, keeping the programs: a head
+    /// whose VT is released gives back the upright frame too, and the next
+    /// frame makes them again.
+    pub(crate) fn release<G: Gl>(&mut self, gl: &mut G) -> Result<(), Error> {
+        let mut out = Ok(());
+        for t in self.frames.drain(..).flat_map(|(_, f)| f) {
+            out = out.and(gl.free_target(t));
+        }
+        out
+    }
+
+    /// Frees what it holds in GL.
+    pub(crate) fn free<G: Gl>(mut self, gl: &mut G) -> Result<(), Error> {
+        let mut out = self.release(gl);
+        for p in self.programs {
+            out = out.and(gl.free_program(p));
+        }
+        out
+    }
+
+    /// Draws `chain`'s passes before present's for the `k`-th tile of the
+    /// upright frame, `tile`, whose texture is `upright`: the first pass
+    /// reads that texture, and each later pass the intermediate frame the
+    /// one before drew, in the same tile. Gives the texture present reads:
+    /// the last intermediate frame drawn, or the upright frame's with no
+    /// pass before present's. Each pass draws the whole tile, its quad
+    /// carrying the display's turn for the prelude.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the chain, the tile and its texture, the frame's size and the turn"
+    )]
+    pub(crate) fn draw<'a, G: Gl>(
+        &'a self,
+        gl: &mut G,
+        chain: &Chain,
+        k: usize,
+        tile: &Tile,
+        upright: &'a Texture,
+        size: Size,
+        turn: Turn,
+    ) -> Result<&'a Texture, Error> {
+        let mut input = upright;
+        if self.programs.is_empty() {
+            return Ok(input);
+        }
+        let frames = self
+            .frames
+            .get(k)
+            .filter(|(r, _)| *r == tile.held)
+            .map(|(_, f)| f)
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, "a tile has no intermediate frames"))?;
+        let (w, h) = (tile.held.width, tile.held.height);
+        let i = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
+        let quad = Quad {
+            dst: [0, 0, i(w), i(h)],
+            src: [0, 0, w, h],
+            params: [turn.code(), 0, 0, 0],
+        };
+        for (n, (program, pass)) in self.programs.iter().zip(chain.before()).enumerate() {
+            let target = frames
+                .get(n.checked_rem(frames.len()).unwrap_or(0))
+                .ok_or_else(|| Error::new(ErrorKind::Misuse, "a pass has no frame to draw"))?;
+            let mut inputs: Vec<(&str, Value<'_>)> = vec![
+                ("target_size", Value::Vec2([w as f32, h as f32])),
+                ("frame", Value::Texture(input, filter(pass))),
+                ("spatial_tile", tile_place(tile, size)),
+            ];
+            // each value's own lifetime shortens to the texture's here
+            for (name, value) in pass.values() {
+                inputs.push((name, value));
+            }
+            gl.draw(&Draw {
+                target,
+                program,
+                inputs: &inputs,
+                quads: &[quad],
+                blend: Blend::Replace,
+                scissor: None,
+            })?;
+            input = target.texture().ok_or_else(|| {
+                Error::new(ErrorKind::Misuse, "an intermediate frame has no texture")
+            })?;
+        }
+        Ok(input)
+    }
+}

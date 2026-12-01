@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use vtium_render::Rect;
 use vtium_render::gpu::{
-    Call, Chain, Color, Config, ErrorKind, Gl, Input, InputKind, Limits, Op, Param, Piece,
-    Pipeline, Size, Source, Spatial, StandIn, Work,
+    Call, Chain, Color, Config, ErrorKind, Filter, Gl, Input, InputKind, Limits, Op, Param, Piece,
+    Pipeline, Quad, Size, Source, Spatial, StandIn, Work, tiles,
 };
 
 const DISPLAY: Size = Size::new(64, 32);
@@ -129,10 +129,10 @@ fn a_chain_joins_present_after_the_prelude_with_each_parameter_an_input() {
     assert!(text.ends_with(MAIN));
     for line in [
         "uniform float mask_strength;",
-        "uniform ivec4 mask_size;",
-        "uniform ivec4 mask_kind;",
-        "uniform ivec4 mask_lit;",
-        "uniform vec4 mask_tint;",
+        "uniform int mask_size;",
+        "uniform int mask_kind;",
+        "uniform bool mask_lit;",
+        "uniform vec3 mask_tint;",
         "uniform float sharpen_amount;",
     ] {
         assert!(text.lines().any(|l| l == line), "{line}");
@@ -159,15 +159,7 @@ fn a_chain_joins_present_after_the_prelude_with_each_parameter_an_input() {
             "sharpen_amount",
         ]
     );
-    assert_eq!(
-        ivec4,
-        &[
-            ("spatial_tile", [0, 0, 64, 32]),
-            ("mask_size", [2, 0, 0, 0]),
-            ("mask_kind", [1, 0, 0, 0]),
-            ("mask_lit", [0, 0, 0, 0]),
-        ]
-    );
+    assert_eq!(ivec4, &[("spatial_tile", [0, 0, 64, 32])]);
     p.free(&mut gl).unwrap();
     gl.free_target(buffer).unwrap();
     assert_eq!(gl.live(), (0, 0, 0));
@@ -383,5 +375,286 @@ fn a_color_table_that_fails_under_a_chain_drops_the_chain_too() {
     p.set_color_table(&mut gl, Some((2, &table))).unwrap();
     assert_eq!(p.color(), Color::None);
     p.free(&mut gl).unwrap();
+    assert_eq!(gl.live(), (0, 0, 0));
+}
+
+/// A piece named `name` that reaches `reach` pixels and reads `reads`,
+/// through `SPATIAL_SMOOTH` when `smooth` says so.
+fn reader(name: &str, reach: u32, reads: u32, smooth: bool) -> Piece {
+    let code = if smooth {
+        "vec4 apply(vec2 at) { return SPATIAL_SMOOTH(at + vec2(0.5, 0.0)); }\n"
+    } else {
+        "vec4 apply(vec2 at) { return SPATIAL_IN(at + vec2(1.0, 0.0)); }\n"
+    };
+    Piece::new(name, Arc::from(code), reach, reads, Vec::new()).unwrap()
+}
+
+/// Each draw since the calls were last forgotten: the name of its target,
+/// the names of its inputs, and its textures with their filters.
+type Drawn = (
+    u32,
+    Vec<&'static str>,
+    Vec<(&'static str, u32)>,
+    Vec<(&'static str, Filter)>,
+);
+
+fn drawn(gl: &StandIn) -> Vec<Drawn> {
+    let draws = gl.calls().iter().filter_map(|c| match c {
+        Call::Draw { inputs, .. } => Some(inputs.clone()),
+        _ => None,
+    });
+    draws
+        .zip(gl.seen())
+        .map(|(inputs, s)| (s.target, inputs, s.textures.clone(), s.filters.clone()))
+        .collect()
+}
+
+/// The sizes of the frames made since the calls were last forgotten.
+fn frames_made(gl: &StandIn) -> Vec<Size> {
+    gl.calls()
+        .iter()
+        .filter_map(|c| match c {
+            Call::CreateFrame(s) => Some(*s),
+            _ => None,
+        })
+        .collect()
+}
+
+// A chain of two passes draws its first pass into an intermediate frame,
+// tiled as the upright frame with the same tiles, and present reads that
+// frame in place of the upright frame. Each pass draws the whole tile and
+// gives the tile's place. A chain of three passes or more holds two
+// intermediate frames a tile, which its passes write in turn, and a chain
+// of one pass holds none. The tiles overlap by twice the chain's reach,
+// its passes' reaches together. Everything is given back when the
+// pipeline is freed.
+#[test]
+fn a_chain_of_passes_draws_into_intermediate_frames_tiled_as_the_upright_frame() {
+    let largest = Size::new(24, 24);
+    for (n, intermediates) in [(1usize, 0usize), (2, 1), (3, 2), (4, 2)] {
+        let pieces: Vec<Piece> = (0..n)
+            .map(|k| reader(&format!("shift{k}"), 1, 1, false))
+            .collect();
+        let chain = Chain::new(pieces).unwrap();
+        assert_eq!(chain.passes(), n);
+        let layout = tiles(DISPLAY, largest, 2 * n as u32).unwrap();
+        let mut gl = StandIn::with_limits(Limits {
+            texture: 24,
+            ..StandIn::LIMITS
+        });
+        let mut p = Pipeline::new(&mut gl, DISPLAY, with(Spatial::Chain(chain))).unwrap();
+        let sizes: Vec<Size> = layout
+            .iter()
+            .map(|t| Size::new(t.held.width, t.held.height))
+            .collect();
+        let made = frames_made(&gl);
+        // the upright frame's tiles, then each tile's intermediate frames,
+        // of the tile's size
+        assert_eq!(made[..sizes.len()], sizes[..], "{n} passes");
+        let between: Vec<Size> = sizes
+            .iter()
+            .flat_map(|&s| std::iter::repeat_n(s, intermediates))
+            .collect();
+        assert_eq!(made[sizes.len()..], between[..], "{n} passes");
+        let upright = gl.frame_names()[..sizes.len()].to_vec();
+        let own = gl.frame_names()[sizes.len()..].to_vec();
+        let buffer = gl.import_buffer(&DISPLAY).unwrap();
+        gl.clear_calls();
+        p.frame(&mut gl, &Work::new(BORDER, &[], &[]), &buffer, 0)
+            .unwrap();
+        let draws: Vec<Drawn> = drawn(&gl)
+            .into_iter()
+            .filter(|(_, inputs, _, _)| inputs.contains(&"spatial_tile"))
+            .collect();
+        assert_eq!(draws.len(), layout.len() * n, "{n} passes");
+        let places: Vec<[i32; 4]> = gl
+            .seen()
+            .iter()
+            .filter_map(|s| s.ivec4.iter().find(|(n, _)| *n == "spatial_tile"))
+            .map(|(_, v)| *v)
+            .collect();
+        let frame = |d: &Drawn| d.2.iter().find(|t| t.0 == "frame").unwrap().1;
+        for (k, tile_draws) in draws.chunks(n).enumerate() {
+            let held = layout[k].held;
+            // the first pass reads the upright frame's tile
+            assert_eq!(frame(&tile_draws[0]), upright[k], "{n} passes, tile {k}");
+            for (j, d) in tile_draws.iter().enumerate() {
+                if j + 1 < n {
+                    // a pass before present draws into the tile's own
+                    // intermediate frames in turn
+                    let mine = &own[k * intermediates..(k + 1) * intermediates];
+                    assert_eq!(
+                        d.0,
+                        mine[j % intermediates],
+                        "{n} passes, tile {k}, pass {j}"
+                    );
+                } else {
+                    assert!(!upright.contains(&d.0) && !own.contains(&d.0));
+                }
+                // each later pass reads the frame the pass before drew
+                if j > 0 {
+                    assert_eq!(
+                        frame(d),
+                        tile_draws[j - 1].0,
+                        "{n} passes, tile {k}, pass {j}"
+                    );
+                }
+                assert_eq!(
+                    places[k * n + j],
+                    [held.x as i32, held.y as i32, 64, 32],
+                    "{n} passes, tile {k}, pass {j}"
+                );
+            }
+        }
+        // a pass before present draws one quad over its whole tile
+        let quads: Vec<Vec<Quad>> = gl
+            .calls()
+            .iter()
+            .filter_map(|c| match c {
+                Call::Draw { quads, inputs, .. } if inputs.contains(&"spatial_tile") => {
+                    Some(quads.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        for (k, l) in layout.iter().enumerate() {
+            let (w, h) = (l.held.width, l.held.height);
+            for q in &quads[k * n..k * n + n - 1] {
+                assert_eq!(
+                    (q.len(), q[0].dst, q[0].src),
+                    (1, [0, 0, w as i32, h as i32], [0, 0, w, h])
+                );
+            }
+        }
+        p.free(&mut gl).unwrap();
+        gl.free_target(buffer).unwrap();
+        assert_eq!(gl.live(), (0, 0, 0), "{n} passes");
+    }
+}
+
+// A release gives the intermediate frames back with the upright frame, and
+// the next frame makes them again. A quarter turn that reshapes the
+// upright frame makes them again at its new tiles, freeing the old.
+#[test]
+fn a_release_or_a_reshaping_turn_makes_the_intermediate_frames_again() {
+    let chain = Chain::new(vec![reader("a", 1, 1, false), reader("b", 1, 1, false)]).unwrap();
+    let mut gl = StandIn::new();
+    let mut p = Pipeline::new(&mut gl, DISPLAY, with(Spatial::Chain(chain))).unwrap();
+    let held = gl.live();
+    let buffer = gl.import_buffer(&DISPLAY).unwrap();
+    p.release(&mut gl).unwrap();
+    // the upright frame's tile and its intermediate frame, each a texture
+    // and a target
+    assert_eq!(gl.live(), (held.0 - 2, held.1 - 2 + 1, held.2));
+    gl.clear_calls();
+    p.frame(&mut gl, &Work::new(BORDER, &[], &[]), &buffer, 0)
+        .unwrap();
+    assert_eq!(frames_made(&gl), [DISPLAY, DISPLAY]);
+    gl.free_target(buffer).unwrap();
+    gl.clear_calls();
+    p.turn(&mut gl, vtium_render::Orientation::Right).unwrap();
+    let tall = Size::new(32, 64);
+    let buffer = gl.import_buffer(&DISPLAY).unwrap();
+    p.frame(&mut gl, &Work::new(BORDER, &[], &[]), &buffer, 0)
+        .unwrap();
+    assert_eq!(frames_made(&gl), [tall, tall]);
+    assert_eq!(gl.live().1, held.1 + 1);
+    p.free(&mut gl).unwrap();
+    gl.free_target(buffer).unwrap();
+    assert_eq!(gl.live(), (0, 0, 0));
+}
+
+// A pass whose first piece reads through `SPATIAL_SMOOTH` samples its
+// input with GL_LINEAR, present's pass too, and every other pass samples
+// its input texel by texel.
+#[test]
+fn a_pass_whose_first_piece_reads_smoothly_samples_its_input_linearly() {
+    let filters = |chain: Chain| {
+        let mut gl = StandIn::new();
+        let mut p = Pipeline::new(&mut gl, DISPLAY, with(Spatial::Chain(chain))).unwrap();
+        let buffer = gl.import_buffer(&DISPLAY).unwrap();
+        gl.clear_calls();
+        p.frame(&mut gl, &Work::new(BORDER, &[], &[]), &buffer, 0)
+            .unwrap();
+        let out: Vec<Filter> = drawn(&gl)
+            .into_iter()
+            .filter(|(_, inputs, _, _)| inputs.contains(&"spatial_tile"))
+            .map(|(_, _, _, f)| f.iter().find(|f| f.0 == "frame").unwrap().1)
+            .collect();
+        p.free(&mut gl).unwrap();
+        gl.free_target(buffer).unwrap();
+        out
+    };
+    // scanlines, then curvature reading smoothly in a pass of its own
+    let crt = Chain::new(vec![
+        piece("scanlines", 0, vec![]),
+        reader("curvature", 2, 1, true),
+    ]);
+    assert_eq!(filters(crt.unwrap()), [Filter::Nearest, Filter::Linear]);
+    // a smooth reader first in the chain, then glow in a pass of its own
+    let warp = Chain::new(vec![
+        reader("warp", 2, 1, true),
+        reader("glow", 2, 9, false),
+    ]);
+    assert_eq!(filters(warp.unwrap()), [Filter::Linear, Filter::Nearest]);
+    let plain = Chain::new(vec![reader("left", 1, 1, false)]);
+    assert_eq!(filters(plain.unwrap()), [Filter::Nearest]);
+}
+
+// A pass before present that the driver refuses drops the chain as a
+// present the driver refuses does: present is compiled again without the
+// filters, no intermediate frame is made, and one note says why.
+#[test]
+fn a_refused_pass_compiles_present_again_without_the_filters() {
+    let chain = Chain::new(vec![reader("a", 1, 1, false), reader("b", 1, 1, false)]).unwrap();
+    let mut gl = StandIn::new();
+    gl.fail_after(Op::Compile, programs(), ErrorKind::Compile);
+    let p = Pipeline::new(&mut gl, DISPLAY, with(Spatial::Chain(chain))).unwrap();
+    assert_eq!(p.spatial(), &Spatial::None);
+    assert_eq!(last_compiled(&gl), [HEAD, MAIN].concat());
+    assert_eq!(frames_made(&gl), [DISPLAY]);
+    let notes = {
+        let mut p = p;
+        let n = p.take_notes();
+        p.free(&mut gl).unwrap();
+        n
+    };
+    assert!(
+        notes.len() == 1 && notes[0].contains("compiling the spatial filters failed"),
+        "{notes:?}"
+    );
+    assert_eq!(gl.live(), (0, 0, 0));
+}
+
+// A color table that fails under a chain of passes drops the passes with
+// the chain: their programs and intermediate frames are freed, and the
+// next frame presents straight from the upright frame.
+#[test]
+fn a_color_table_that_fails_under_a_chain_of_passes_frees_the_passes() {
+    let table = {
+        use vtium_render::filter::{Fixed, Given, Map, Table, color};
+        let given = [Given::Color([255, 176, 0]), Given::Number(Fixed::of(1, 0))];
+        Table::build(&[Map::new(color("tint").unwrap(), &given).unwrap()]).unwrap()
+    };
+    let chain = Chain::new(vec![reader("a", 1, 1, false), reader("b", 1, 1, false)]).unwrap();
+    let mut gl = StandIn::new();
+    let bare = {
+        let p = Pipeline::new(&mut gl, DISPLAY, Config::default()).unwrap();
+        let live = gl.live();
+        p.free(&mut gl).unwrap();
+        live
+    };
+    let mut p = Pipeline::new(&mut gl, DISPLAY, with(Spatial::Chain(chain))).unwrap();
+    gl.fail_next(Op::CreateVolume, ErrorKind::Gl);
+    p.set_color_table(&mut gl, Some((1, &table))).unwrap();
+    assert_eq!(p.spatial(), &Spatial::None);
+    assert_eq!(gl.live(), bare);
+    let buffer = gl.import_buffer(&DISPLAY).unwrap();
+    gl.clear_calls();
+    p.frame(&mut gl, &Work::new(BORDER, &[], &[]), &buffer, 0)
+        .unwrap();
+    assert_eq!(present_draws(&gl).len(), 1);
+    p.free(&mut gl).unwrap();
+    gl.free_target(buffer).unwrap();
     assert_eq!(gl.live(), (0, 0, 0));
 }
