@@ -6,7 +6,7 @@ vtium reads one file, `vtium.conf`, in the configuration directory. The director
 
 vtium never reads `/etc/kmscon`, or a seat file such as `seat0.seat.conf`. To use a `kmscon.conf` from kmscon, you copy it to `/etc/vtium/vtium.conf` by hand. vtium reads the keys that `kmscon` takes, in the ways that the vtium crate's README sets out in "Reading the configuration". With no file, vtium runs its defaults and its compiled-in heads and rules.
 
-vtium reads the file when it starts, and again when it reloads its configuration while it runs. The Reload column says when a reload applies a change to each key:
+vtium reads the file when it starts, and a change to it takes effect when vtium restarts. vtium does not reload its configuration while it runs yet. The Reload column says when a reload will apply a change to each key, as ADR-1406 decides:
 
 - **at once**: on every console, while the sessions keep running,
 - **raised: at once; lowered: next session**: a raised scrollback limit applies at once, and a lowered one at each console's next session, so that a reload never drops lines from a screen,

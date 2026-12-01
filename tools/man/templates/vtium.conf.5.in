@@ -7,7 +7,7 @@ vtium.conf - the configuration file of vtium, a terminal for the Linux console
 ## DESCRIPTION
 vtium reads `/etc/vtium/vtium.conf` when it starts on a virtual terminal (VT). The file sets vtium's settings, such as its font, its colors and its key bindings. Its sections say which displays and input devices belong to which screen.
 
-vtium reads the file when it starts, and again when it reloads its configuration while it runs. Each setting below ends by saying when a reload applies a change to it: at once, at each console's next session, by starting its head again in place, or only when vtium restarts. vtium never changes the file.
+vtium reads the file when it starts, and a change to it takes effect when vtium restarts. vtium does not reload its configuration while it runs yet. Each setting below ends by saying when a reload will apply a change to it: at once, at each console's next session, by starting its head again in place, or only when vtium restarts. vtium never changes the file.
 
 vtium reads the file only when root owns it. For a vtium that runs as another user, that user may own it instead. Neither the file's group nor other users may be able to write to the file, or to a directory above it. vtium reads none of a file that fails this check, and runs its built-in configuration instead.
 
