@@ -11,8 +11,10 @@
 //! ([`crate::display::Drm2d::poll`]). A device whose `ID_SEAT` changes is
 //! removed and added again. While a udev daemon runs, the scan leaves a
 //! device that udev has not set up yet to its `add` event, which carries
-//! the card's `ID_PATH`. Another device's `add` at a known node replaces
-//! the old device.
+//! the card's `ID_PATH`. A card udev gave no `ID_PATH`, as every card
+//! where no udev daemon runs, takes the path udev's `path_id` would give
+//! it, read from sysfs ([`crate::path_id`]). Another device's `add` at a
+//! known node replaces the old device.
 //!
 //! The kernel sends a card's `add` event before an open of the card can
 //! succeed: `drm_minor_register` sends it from `device_add`, and only then
@@ -86,7 +88,9 @@ pub struct Device {
     pub kind: DeviceKind,
     pub node: PathBuf,
     pub flags: DeviceFlags,
-    /// udev's `ID_PATH` for a card, which `mode=` lines may name.
+    /// A card's path, which `mode=` lines and the head file's `card:` and
+    /// `connector:` name: udev's `ID_PATH`, else the one udev's `path_id`
+    /// would give it, read from sysfs ([`crate::path_id::card`]).
     pub id_path: Option<String>,
     /// An event node's identity, boxed: a card's event is the common one.
     pub input: Option<Box<InputIdentity>>,
@@ -186,6 +190,8 @@ pub(crate) struct Uevent {
     pub(crate) initialized: bool,
     /// `ID_SEAT`; for an input device, its parent input device's.
     pub(crate) seat: Option<String>,
+    /// `ID_PATH`; for a card where udev gave none, the path read from
+    /// sysfs.
     pub(crate) id_path: Option<String>,
     /// `HOTPLUG=1`.
     pub(crate) hotplug: bool,
@@ -308,6 +314,10 @@ pub(crate) trait Probe {
 /// The socket a udev daemon listens on. While it is present, udev sets up
 /// each device and then announces it.
 const UDEV_CONTROL: &str = "/run/udev/control";
+
+/// Where the kernel shows sysfs, under which a card's path is read where
+/// udev gave the card none.
+const SYSFS: &str = "/sys";
 
 /// A device the monitor found, and the sysfs path of the device the
 /// kernel had at its node then.
@@ -744,6 +754,14 @@ fn uevent(dev: &udev::Device) -> Uevent {
     let pci = parent("pci");
     let event_node = dev.subsystem() == Some(OsStr::new("input"))
         && dev.sysname().to_string_lossy().starts_with("event");
+    let card = dev.subsystem() == Some(OsStr::new("drm"))
+        && numbered(&dev.sysname().to_string_lossy(), "card");
+    let id_path = text(dev.property_value("ID_PATH"));
+    let id_path = if card {
+        crate::path_id::card(id_path, Path::new(SYSFS), dev.syspath())
+    } else {
+        id_path
+    };
     let (properties, attributes) = match (&input_parent, event_node) {
         (Some(p), true) => (
             properties(
@@ -766,7 +784,7 @@ fn uevent(dev: &udev::Device) -> Uevent {
         devnode: dev.devnode().map(Path::to_owned),
         initialized: dev.is_initialized(),
         seat,
-        id_path: text(dev.property_value("ID_PATH")),
+        id_path,
         hotplug: dev.property_value("HOTPLUG") == Some(OsStr::new("1")),
         pci_boot_vga: pci
             .as_ref()
