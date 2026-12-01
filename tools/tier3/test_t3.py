@@ -8712,16 +8712,20 @@ class SplitTest(unittest.TestCase):
         self.assertIn("printf 'm vtium seat\\n' > /usr/lib/sysusers.d/vtium-seatd.conf", setup)
 
     def test_a_reload_keeps_both_processes_and_leaves_the_unit_active(self):
-        sent = ["conf palette = nord", "sent HUP to vtium@tty2.service"]
+        journal = "journal The vtium on VT 2 reloaded vtium.conf."
+        sent = ["conf palette = nord", "reloaded vtium@tty2.service", journal]
         before = t3_split.parse_drawer(self.DRAWER)
         state = ["unit active running"]
         self.assertIsNone(t3_split.judge_reload(sent, before, before, state))
         other_root = t3_split.parse_drawer(["root 790 0 0 0 0", *self.DRAWER[1:]])
         other_drawer = t3_split.parse_drawer([self.DRAWER[0], "drawer 791 parent 780",
                                               *self.DRAWER[2:]])
+        failed = ["conf palette = nord", "reload failed: Job for vtium@tty2.service failed.",
+                  "journal "]
         for args, why in (
-                ((sent[:1], before, before, state), "sent no SIGHUP"),
+                ((failed, before, before, state), "systemctl reload did not succeed"),
                 ((sent[1:], before, before, state), "did not end with the new color scheme"),
+                ((sent[:2] + ["journal "], before, before, state), "holds no answer"),
                 ((sent, before, other_root, state), "root process changed from 780 to 790"),
                 ((sent, before, other_drawer, state), "drawer process changed from 781 to 791"),
                 ((sent, t3_split.parse_drawer(self.DRAWER[:1]), before, state),
@@ -8732,9 +8736,34 @@ class SplitTest(unittest.TestCase):
         with open(os.path.join(t3_common.GUEST, "t3-agent")) as f:
             agent = f.read()
         self.assertIn("        reload-look)\n", agent)
-        self.assertIn('systemctl kill --kill-whom=main --signal=SIGHUP "${units[0]}"', agent)
-        self.assertIn(t3_split.RELOAD, t3_scenario.CHECK_RUNS)
-        self.assertIn(t3_split.RELOAD, t3_evaluate.NO_GOLDEN)
+        self.assertIn('if said=$(systemctl reload "${units[0]}" 2>&1); then', agent)
+        self.assertIn("grep -F '%s'" % t3_split.REPLIED, agent)
+        self.assertNotIn("--signal=SIGHUP", agent)
+        for check in (t3_split.RELOAD, t3_split.RELOAD_ONE):
+            self.assertIn(check, t3_scenario.CHECK_RUNS)
+            self.assertIn(check, t3_evaluate.NO_GOLDEN)
+
+    def test_a_reload_in_one_process_keeps_its_process_and_runs_on_the_minspec_tree(self):
+        journal = "journal The vtium on VT 2 reloaded vtium.conf."
+        sent = ["conf palette = nord", "reloaded vtium@tty2.service", journal]
+        one = t3_split.parse_drawer(["root 780 0 0 0 0", "no drawer"])
+        state = ["unit active running"]
+        self.assertIsNone(t3_split.judge_reload(sent, one, one, state, split=False))
+        restarted = t3_split.parse_drawer(["root 790 0 0 0 0", "no drawer"])
+        two = t3_split.parse_drawer(self.DRAWER)
+        for args, why in (
+                ((sent, one, restarted, state), "process changed from 780 to 790"),
+                ((sent, two, two, state), "ran as two processes"),
+                ((sent[:2], one, one, state), "holds no answer"),
+                ((sent, one, one, ["unit failed failed"]), "not active")):
+            with self.subTest(why):
+                self.assertIn(why, t3_split.judge_reload(*args, split=False) or "")
+        v = t3_scenario.VARIANTS["reload-direct"]
+        self.assertEqual(v["tree_features"], [])
+        self.assertEqual(v["checks"], [t3_split.RELOAD_ONE])
+        self.assertTrue(v["agent"])
+        self.assertEqual(t3_evaluate.GOLDENS_OF["reload-direct"], "2d-potato-min")
+        self.assertEqual(t3_split.RELOADED_ONE, "vtium.conf was reloaded.")
 
     def test_under_logind_only_the_drawing_process_holds_devices(self):
         # Under logind no seatd runs, and the greeter-session check judges

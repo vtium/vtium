@@ -358,12 +358,18 @@ VARIANTS["hand-over"] = dict(SEAT, tree_features=[], checks=["hand-over"], agent
 # switches VTs as 2d-potato-min does, judged by its goldens, then its checks
 # (t3_split.CHECKS) read the drawing process's status, switch away while a
 # graphical program run as root takes the card, reload vtium.conf with a new
-# color scheme through SIGHUP to the unit, and kill the drawing process. The
+# color scheme through systemctl reload, and kill the drawing process. The
 # agent runs the probe as root for the switch and the kill.
 VARIANTS["split-direct"] = dict(SEAT, tree_features=["split"],
                                 checks=["drawer-status", "split-switch", "split-reload",
                                         "drawer-kill"],
                                 agent=True, probe=True)
+# reload-direct runs the minspec tree, built without split, in direct mode,
+# so vtium runs as one process as root and listens on its control socket
+# itself. After seat-seatd's screens, its check (t3_split.CHECKS "reload")
+# reloads vtium.conf with a new color scheme through systemctl reload. The
+# variant runs only when named.
+VARIANTS["reload-direct"] = dict(SEAT, tree_features=[], checks=["reload"], agent=True)
 # split-seatd runs the split under the guest's own seatd, on a tree built as
 # the packages build it, with libseat, logind and split. Its drawing process
 # takes its cards and input devices from seatd's own unit, seatd.service,
