@@ -97,12 +97,6 @@ pub const PACKAGE_SHADERS: &str = match option_env!("VTIUM_PACKAGE_SHADERS") {
 /// The suffix of a shader file's name in vtium's own format.
 pub const SHADER_SUFFIX: &str = ".vtshader";
 
-/// The folders vtium reads shaders from, in the order it looks in them:
-/// the administrator's and then the package's.
-pub fn shader_folders() -> [&'static Path; 2] {
-    [SHADERS, PACKAGE_SHADERS].map(Path::new)
-}
-
 /// The most texels a shader may read for each pixel it writes, D3's cap
 /// on one pass.
 ///
@@ -1557,8 +1551,8 @@ fn param(p: &ShaderParam) -> Param {
 /// Where vtium looks for the shader files a vtlook names, and the gate a
 /// shader file passes before vtium reads it: the folders, in the order
 /// vtium looks in them, and the gate every resource passes, the batch and
-/// the trust rule. vtium passes [`shader_folders`] and the gate it read at
-/// the last login. A test passes fixtures of its own.
+/// the trust rule. vtium passes [`SHADERS`] and [`PACKAGE_SHADERS`], and
+/// the gate it read at the last login. A test passes fixtures of its own.
 #[derive(Clone, Copy, Debug)]
 pub struct Shaders<'a> {
     pub folders: &'a [&'a Path],

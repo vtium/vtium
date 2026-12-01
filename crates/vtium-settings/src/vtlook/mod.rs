@@ -67,7 +67,7 @@ pub use requires::{Depth, Fps, Gpu, Requires, Size};
 #[cfg(feature = "filters")]
 pub use shader::{
     PACKAGE_SHADERS, ParamDefault, ParamKind, Reach, SHADER_SUFFIX, SHADERS, Shader, ShaderParam,
-    Shaders, read_shader, shader_folders,
+    Shaders, read_shader,
 };
 #[cfg(feature = "filters")]
 pub use table::{table, table_with};
