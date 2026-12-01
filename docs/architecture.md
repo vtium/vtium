@@ -60,15 +60,14 @@ vtium-config, the configuration tool, is a binary of its own. A user runs it as 
 
 The console's tests take vtium-font-helper and vtium-config-core as dev-dependencies. They run the font helper in a process of their own, and check that the console and vtium-config agree on font files and on the problems that `vtium check-config` reports. vtium-config's TUI stays in vtium-config, so the console's tests build without it.
 
-Three crates use `unsafe`:
+Two crates use `unsafe`:
 
 - `vtium-platform`, for ioctls and FFI;
-- `vtium-image-helper`, in its one module `src/fork.rs`, which forks the helper's worker (ADR-1101 D1);
-- the console binary, in the broker module that a build with the `split` feature compiles into it (ADR-1400 D4).
+- `vtium-image-helper`, in its one module `src/fork.rs`, which forks the helper's worker (ADR-1101 D1).
 
-The broker has 10 `unsafe` sites, in two files. `src/broker/start.rs` starts the drawing process. It looks up that process's account with `getpwnam_r` and `getgrouplist`, and sets the pre-exec hook that runs in the forked child. The hook moves descriptors with `dup2` and marks the rest close-on-exec with `close_range`. It drops the capability bounding set with `prctl`, and reads back the ids with `getresuid` and `getresgid`. `src/broker/descriptors.rs` calls `setsockopt` to turn off `SO_PASSRIGHTS` on a socket.
+The console binary's broker is the root process of the privilege split, which a build with the `split` feature compiles into the binary (ADR-1400 D4). It makes its calls that need `unsafe` through vtium-platform. vtium-platform's `src/drawer.rs` starts the drawing process. Its pre-exec hook runs in the forked child, moves descriptors with `dup2`, drops the capability bounding set with `prctl`, and reads back the ids with `getresuid` and `getresgid`. Its `src/account.rs` looks up the drawing process's account with `getpwnam_r` and `getgrouplist`, as it does for the image helper's. Its `src/fds.rs` calls `setsockopt` to turn off `SO_PASSRIGHTS` on the broker's end of its socket with the drawing process.
 
-vtium-platform and vtium-image-helper carry `#![deny(unsafe_code)]`. The console binary's `main.rs` sets no level for `unsafe_code`, so Rust's default, which allows it, applies to `main.rs` and the broker. The console's library, `crates/vtium/src/lib.rs`, carries `#![forbid(unsafe_code)]`, as every other crate's library does. In all three crates, each site that uses `unsafe` carries an `#[expect(unsafe_code, reason = "...")]` and a SAFETY comment. The `main.rs` files of `vtium-config`, `vtium-clipboard` and `vtium-image-helper` also set no level, and they use no `unsafe`. A few integration tests under a crate's `tests/` use `unsafe` too, for example the counting allocators that measure memory.
+vtium-platform and vtium-image-helper carry `#![deny(unsafe_code)]`. Every other crate's library carries `#![forbid(unsafe_code)]`, the console's library `crates/vtium/src/lib.rs` among them. The console binary's `main.rs` carries `#![forbid(unsafe_code)]` too, so the broker, which is a module of that binary, cannot use `unsafe`. In both crates that use it, each site carries an `#[expect(unsafe_code, reason = "...")]` and a SAFETY comment. The `main.rs` files of `vtium-config`, `vtium-clipboard` and `vtium-image-helper` set no level, and they use no `unsafe`. A few integration tests under a crate's `tests/` use `unsafe` too, for example the counting allocators that measure memory.
 
 `vtium-settings` holds two things that the console and vtium-config share:
 
@@ -89,14 +88,16 @@ From vtium-font and vtium-term, vtium-settings takes only constants: the bounds 
 
 `vtium-platform` makes its syscalls through rustix (vtium/vtium#6). There is one kind of exception: vtium calls libc where rustix has no call. These files do this:
 
-- `src/fds.rs` calls `close_range` and `fcntl`, to mark descriptors close-on-exec.
+- `src/fds.rs` calls `close_range` and `fcntl`, to mark descriptors close-on-exec, and with `split` calls `setsockopt` to turn off `SO_PASSRIGHTS`.
 - `src/pty.rs` calls `close` in the pre-exec hook of the pty child.
 - `src/vt/kernel.rs` takes a pending SIGUSR2 with `sigtimedwait`, so that the loop's signalfd does not report a VT release twice.
 - `src/gpu.rs` ends the process with `_exit`, which runs no exit handler, while a render thread may still be inside the GPU driver.
 - `src/rt_signal.rs` calls the signalfd, the signal set and mask, `pidfd_send_signal` and `pthread_kill`, because rustix has no safe call for real-time signals.
 - `src/power.rs` calls the `kill` that signals PID 1.
 - `src/image_helper/start.rs` calls `dup2` onto descriptor 3, reads the ids, calls `prctl` to drop capabilities, calls `close_range`, and sends a pidfd signal to the helper's process group.
-- `src/image_helper/identity.rs` looks up the password and group databases, and reads the process's real, effective and saved ids.
+- `src/account.rs` looks up the password and group databases, for the image helper's account and the drawing process's.
+- `src/image_helper/identity.rs` reads the process's real, effective and saved group ids.
+- `src/drawer.rs` calls `dup2` onto the drawing process's standard input and descriptor 3, calls `prctl` to empty its capability bounding set, and reads the ids back.
 - `src/logind/localed.rs` and `src/image_helper/login.rs` call `free` on the strings that libsystemd's functions return.
 
 Other files take only error numbers and types from libc.
@@ -116,7 +117,8 @@ The crate's `unsafe` sites are these:
 
 - the ioctls that rustix does not wrap, in `src/ioctl.rs`, with a test that each request number equals the kernel header's; and the console font's ioctls, in `src/vt/font.rs`;
 - the mmap of a framebuffer, in `src/mmap.rs`;
-- the close-on-exec marking, in `src/fds.rs`;
+- the close-on-exec marking, and `SO_PASSRIGHTS`, in `src/fds.rs`;
+- the drawing process's start, in `src/drawer.rs`, and the account lookups, in `src/account.rs`;
 - the real-time signals' set, mask, signalfd and `pidfd_send_signal`, in `src/rt_signal.rs`;
 - power-off's kill, in `src/power.rs`;
 - the pre-exec hooks of the pty child and of the suspend shell. These hooks make only raw syscalls. Both reset every signal's disposition and clear the signal mask. The pty child's hook also makes the child a session leader, with the pty as its controlling terminal;
