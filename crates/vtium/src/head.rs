@@ -11,6 +11,8 @@
 
 pub mod chord;
 pub mod console;
+#[cfg(feature = "images")]
+mod image_turn;
 pub mod images;
 pub(crate) mod look;
 mod overlays;
@@ -18,6 +20,7 @@ mod pointer;
 pub(crate) mod route;
 pub(crate) mod session;
 mod start;
+pub mod view;
 pub(crate) mod vt;
 
 use vtium_settings::WhenDisplayLost;

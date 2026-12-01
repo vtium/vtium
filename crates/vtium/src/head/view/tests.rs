@@ -1,6 +1,8 @@
 use std::any::Any;
 use std::io;
 use std::path::PathBuf;
+#[cfg(feature = "images")]
+use std::process::ExitStatus;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -8,6 +10,8 @@ use vtium_font::{Font, Unifont};
 use vtium_platform::display::{
     DisplayId, Dpms, Event, Memory, Rect as DisplayRect, SwapError, Swapped, Token,
 };
+#[cfg(feature = "images")]
+use vtium_platform::pty::Consumer;
 #[cfg(feature = "filters")]
 use vtium_render::Canvas;
 use vtium_render::{
@@ -15,12 +19,17 @@ use vtium_render::{
     Renderer,
 };
 
+use vtium_term::Terminal;
+
 use crate::font::DisplayFace;
 use crate::pointer_file::Store as PointerFile;
 use crate::video::Video;
 
 use super::overlay::top_right;
 use super::*;
+use crate::blink::Blink;
+use crate::sync::Sync;
+use crate::term::Clock;
 
 const ID: DisplayId = DisplayId(1);
 const SIZE: (u32, u32) = (36, 34);

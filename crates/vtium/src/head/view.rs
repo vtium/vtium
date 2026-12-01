@@ -24,14 +24,18 @@ use crate::head::DrawHook;
 use crate::pointer::Pointer;
 use crate::pointer_file::Store as PointerFile;
 use crate::sync::{Draw, Wait};
+use crate::term::{Snapshot, Term, echoed};
 use crate::video::Video;
 
-use super::overlay::Overlay;
+mod overlay;
+mod scroll;
+
+pub use overlay::{Overlay, OverlayColors};
+pub use scroll::ScrollDraw;
+
+use scroll::Way;
 #[cfg(feature = "scroll-pan")]
-use super::scroll::tall_for;
-use super::scroll::{ScrollDraw, Way};
-use super::snapshot::Snapshot;
-use super::{Term, earliest, echoed};
+use scroll::tall_for;
 
 /// What a display's frames are drawn with: its renderer, which keeps the
 /// history of each cell, so it knows what a buffer of any age lacks. The
@@ -42,7 +46,7 @@ pub struct Drawing {
     /// The way the renderer drew its last frame: a frame drawn another way
     /// first makes the renderer forget what it drew, since each way keeps
     /// its own record of what each buffer holds.
-    pub(super) way: Option<Way>,
+    way: Option<Way>,
 }
 
 /// The renderer's rectangle of the display's rectangle `r`.
@@ -373,7 +377,7 @@ pub struct Presented {
 
 /// What a frame cost to compose, as the render timer counts it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Cost {
+struct Cost {
     cpu: std::time::Duration,
     damage_px: u64,
     misses: u32,
@@ -417,7 +421,7 @@ static NEXT_DRAWING: AtomicU64 = AtomicU64::new(1);
 pub struct View {
     pub id: DisplayId,
     /// Here between frames; `None` while the render thread composes one.
-    pub(super) drawing: Option<Box<Drawing>>,
+    drawing: Option<Box<Drawing>>,
     /// The number of the drawing the view draws with, which no other
     /// drawing has: a frame composed with another is dropped.
     generation: u64,
@@ -445,7 +449,7 @@ pub struct View {
     /// in flight. The display keeps that frame, and the view sends it once
     /// the flip ends ([`View::send_kept`]), unless a newer frame is drawn
     /// over it first and carries it.
-    pub(super) kept: Option<Cost>,
+    kept: Option<Cost>,
     /// A draw waits for the hold's end.
     pub owed: bool,
     /// A synchronized update ended, and this display has not yet taken the
@@ -461,9 +465,9 @@ pub struct View {
     #[cfg(feature = "scroll-pan")]
     asked: Option<Option<vtium_platform::display::Tall>>,
     /// How much longer than the screen the ring may grow within the
-    /// buffers the view asks for: [`super::scroll::RING_MARGIN`].
+    /// buffers the view asks for: [`scroll::RING_MARGIN`].
     #[cfg(feature = "scroll-pan")]
-    pub(super) ring_margin: u32,
+    ring_margin: u32,
     /// The way of drawing a scroll the log last said this view takes, and
     /// the way `scroll-draw` asked for then.
     #[cfg(feature = "scroll-pan")]
@@ -520,7 +524,7 @@ pub struct View {
     colors: Option<Arc<vtium_render::filter::Table>>,
     /// The drawing's renderer holds `colors` already.
     #[cfg(feature = "filters")]
-    pub(super) colors_held: bool,
+    colors_held: bool,
     /// The line that says which requirement of the head's vtlook this
     /// display does not meet, `None` while it meets them all.
     #[cfg(feature = "filters")]
@@ -566,7 +570,7 @@ impl View {
             #[cfg(feature = "scroll-pan")]
             asked: None,
             #[cfg(feature = "scroll-pan")]
-            ring_margin: super::scroll::RING_MARGIN,
+            ring_margin: scroll::RING_MARGIN,
             #[cfg(feature = "scroll-pan")]
             told: None,
             #[cfg(feature = "scroll-pan")]
@@ -1406,3 +1410,34 @@ impl View {
         }
     }
 }
+
+/// The earlier of two send times, either of which may be missing.
+fn earliest(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+/// Why a display draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reason {
+    /// The child's output changed the screen: coalescing may wait.
+    Output,
+    /// A key, the blink, the pointer or a frame end: at once.
+    Now,
+}
+
+#[cfg(all(test, feature = "scroll-pan"))]
+mod pan_tests;
+
+#[cfg(test)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::disallowed_methods,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a test's sizes are small, its clock is the host's, and a test fails by panicking"
+)]
+mod tests;
