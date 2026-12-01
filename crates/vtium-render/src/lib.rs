@@ -86,6 +86,7 @@ mod reach;
 mod renderer;
 mod skip;
 mod sprite;
+mod start;
 mod stored;
 #[cfg(feature = "bidi")]
 pub mod syllable;

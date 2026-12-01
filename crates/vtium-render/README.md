@@ -26,6 +26,7 @@ vtium-render is vtium's renderer. It takes in frames from `vtium-term`, and it p
 | `src/damage.rs` | What each buffer lacks, cell by cell, and the damage rectangles. |
 | `src/compose.rs` | The row's jobs, composed into display lines through the row scratch. |
 | `src/cache.rs`, `src/cache/tests.rs` | The drawn-glyph cache, and its unit tests in `tests.rs`. It has four pools by format and width, keyed by the glyph's text, width and variant. It holds an LRU on the drawn frame, and the `Profile` budgets. |
+| `src/start.rs` | The start set: the code point ranges a renderer makes glyphs for ahead of any frame that shows them, in the regular style and in bold, and how far a renderer has made it. |
 | `src/reach.rs` | `Reach`, how far a glyph's ink reaches past its cells, kept in one byte for each cell, and `Bound`, the bounds that reach. |
 | `src/variant.rs` | The glyph variant that a cell's attributes ask for: bold, italic, and superscript or subscript. |
 | `src/stored.rs` | A glyph as the cache keeps it. The cache turns the glyph once, keeps it at 1 bit when that is lossless, keeps it at the bitmap font's own size, and draws it a line at a time. |
@@ -458,6 +459,29 @@ The decoration sprites are one R8 texture. Each kind of line in each script's se
 A new renderer, made for a new font or cell size, replaces the pipeline's glyphs and draws whole. Tests: `a_pool_its_budget_refuses_draws_from_a_held_slot_and_takes_the_glyph_once_the_budget_allows`, `a_pool_past_its_first_texture_takes_another_twice_its_size`, `a_new_renderer_on_the_pipeline_replaces_the_glyphs_and_draws_whole`.
 
 The pointer's arrow is drawn upright (`Renderer::upright_arrow`, `Arrow::upright`) as one texture. That texture is uploaded when the arrow's image changes. The arrow is drawn over the pixels that the frame drew beneath it, and over no others. It is drawn as quads cut to those pixels a line at a time, with alike lines joined. This is needed because the upright frame keeps earlier frames' arrows where it drew nothing. In each tile, the pixels beneath those quads are first copied out into the copy that the pictures' paragraph below describes. The arrow's shader (`glsl/arrow.frag`) goes over them with the CPU path's `over_bg`, in whole numbers. It writes each channel as `(c + 0.25) / 255`. So the arrow's outline, black at 220 of 255, lands on the CPU path's byte on any driver. The GPU's own blending is not used. Tests: `the_arrow_is_one_texture_drawn_over_a_copy_of_what_the_frame_drew_beneath_it`, `the_arrow_covers_each_drawn_pixel_under_it_once`, and in the binary's adapter, `the_pointers_arrow_on_llvmpipe_is_the_cpu_paths_byte_for_byte`. That last test judges the arrow's pixels on llvmpipe, since no tier 2 screen draws the arrow.
+
+### The start set
+
+A full-screen program's first frame draws glyphs that the shell before it never showed: box drawing, block elements, arrows, geometric shapes and bold text. Each of them is drawn from the font and packed into the cache on first use. `vtium-config tui`'s first screen at 100×30 drew 111 glyphs from the font after a program's first line. The browser demo counted 178 of them (vtium/vtium#471). So the renderer makes the start set ahead of any frame that shows it (`Renderer::make_start_glyphs`, `src/start.rs`).
+
+The set holds these ranges in the regular style:
+
+- printable ASCII with the space;
+- the printable part of Latin-1;
+- general punctuation, U+2010 to U+205E;
+- arrows, U+2190 to U+21FF;
+- box drawing, block elements and geometric shapes, U+2500 to U+25FF;
+- the check marks and crosses, U+2713 to U+2717.
+
+ASCII, the arrows and U+2500 to U+25FF come in bold too. The set is a list of ranges and not a table, so it costs the binary almost nothing. In unifont at 8×16 it is 1,096 glyphs of one cell each.
+
+The caller makes the set after the display's first frame, while the display has nothing to draw. So the set never delays a frame. The call takes how many glyphs it may draw, and vtium makes the whole set in one turn of its loop (vtium's README, "The font"). Each glyph is made once, and a glyph already cached is passed over. An arrival of a character of the set (`glyphs_changed`, `forget_glyphs`) makes the set owed again. The next walk makes only what the arrival dropped.
+
+The set takes at most half of a pool's glyphs and half of its bytes. Once that half is full, the set is made, and a small display's cache keeps the other half for its screen. The set's glyphs are kept as the least recently used. So a glyph of the set never evicts a glyph a screen shows, and it is the first to go when a screen's glyph needs the room. The cache's budgets and ceilings hold as before. In unifont at 8×16 the set is 19,776 bytes of pixels. Each glyph takes 16 bytes at 1 bit. The 20 sprites of partial coverage, the shades, arcs and diagonals, take 128 bytes each at a byte a pixel.
+
+A character the font lacks, or draws nothing or its missing glyph for, is passed over. It is not remembered as failed or as missing. So a cell that shows it later asks the font, and the console asks the glyph helper for it, as before. A font with gaps in the set makes it no slower.
+
+The GPU path takes each glyph that the CPU path's cache holds in the same form, in place of asking the font for it. The same form is upright, in the same storage, on a color display. The GPU path then only uploads the glyph, so the start set serves both paths. Tests: `tests/start_glyphs.rs`, and vtium's `tests/start_glyphs.rs`, which draws `vtium-config tui`'s first screen on a console that made the set, on each path, with no glyph drawn from the font.
 
 The glyph cache, on both paths, remembers up to `FAILED_GLYPHS` glyphs that the font drew nothing for. It does not ask the font for them again until `glyphs_changed` or `forget_glyphs` names any character. The font draws nothing for a glyph only after its whole fallback chain drew nothing: U+25A1, `?` and its last resort. So any arrival may give the font a glyph, and the table then empties. vtium's font draws nothing only for a glyph it cannot draw, never for want of memory, so the table keeps no expiry. A glyph refused for room is not remembered. Tests: `a_glyph_the_font_draws_nothing_for_is_asked_for_once_until_forgotten`, `a_glyph_the_font_draws_nothing_for_is_not_asked_for_every_frame`.
 
