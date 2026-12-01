@@ -29,7 +29,7 @@ pub struct Snapshot {
     /// The links that have a label, sorted.
     labelled: Vec<LinkId>,
     #[cfg(feature = "images")]
-    pub(super) placements: Vec<vtium_image::FramePlacement>,
+    pub(crate) placements: Vec<vtium_image::FramePlacement>,
     /// The order each row is drawn in, which the frame the snapshot
     /// rebuilds reads its cells through.
     #[cfg(feature = "bidi")]
@@ -38,7 +38,7 @@ pub struct Snapshot {
     /// renderer draws into the spare lines above the grid and whose ink
     /// reaches the screen's top row.
     #[cfg(feature = "scroll-pan")]
-    pub(super) above: Above,
+    pub(crate) above: Above,
 }
 
 /// What a snapshot holds of the rows of history above the screen, as the
@@ -50,15 +50,15 @@ pub struct Snapshot {
 /// - ADR-1310 D10: the spare lines above the grid show the rows above, as many as fit.
 #[cfg(feature = "scroll-pan")]
 #[derive(Default)]
-pub(super) struct Above {
+pub(crate) struct Above {
     /// How many rows above the screen the snapshot asked for. The frame
     /// holds one more where it exists, and fewer where the history holds
     /// fewer.
-    pub(super) asked: usize,
-    pub(super) lines: Vec<Line>,
+    pub(crate) asked: usize,
+    pub(crate) lines: Vec<Line>,
     selection: Vec<Range<usize>>,
     #[cfg(feature = "images")]
-    pub(super) placements: Vec<vtium_image::FramePlacement>,
+    pub(crate) placements: Vec<vtium_image::FramePlacement>,
     #[cfg(feature = "bidi")]
     order: vtium_term::Order,
 }
@@ -152,7 +152,7 @@ impl Snapshot {
     }
 
     /// The frame a display that last drew at `since` reads.
-    pub(super) fn frame(&self, since: Age) -> Frame<'_> {
+    pub(crate) fn frame(&self, since: Age) -> Frame<'_> {
         let frame = Frame::new(
             self.lines.iter().collect(),
             &self.damage,

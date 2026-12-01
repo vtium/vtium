@@ -58,8 +58,8 @@ use vtium_term::Frame;
 use super::PlatformGl;
 use super::flap::{Hold, TRIPS_BACK, TripsBack, Window};
 use crate::font::DisplayFace;
+use crate::head::view::OnGpuFrame;
 use crate::painter::{Fault, GpuSource, Note, SetUpFault, TestGpu};
-use crate::term::OnGpuFrame;
 
 /// One display's frames on the GPU path: its pipeline, and the frame in GL
 /// that each frame is presented into and read back from.

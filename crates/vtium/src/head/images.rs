@@ -8,7 +8,7 @@
 //! In a build with `images`, each console's terminal gets the sixel and
 //! kitty graphics handlers when it is made (`install`). At each turn of
 //! the loop the head gives each of its consoles what the head's state
-//! decides (`Head::image_turn`):
+//! decides:
 //!
 //! - **The budget.** `image-storage-limit`, or under `auto` four frames
 //!   of the head's displays, which the head works out again whenever a
@@ -257,7 +257,7 @@ mod built {
     pub(crate) type Make<'a> = &'a dyn Fn() -> Box<dyn Helper>;
 
     /// What makes the host of console `id` of head `head`, from `helpers`.
-    fn console_host<'a>(
+    pub(crate) fn console_host<'a>(
         helpers: Option<&'a Helpers>,
         head: &'a str,
         id: u64,
@@ -266,7 +266,7 @@ mod built {
     }
 
     /// What makes the host of head `head`'s login picture, from `helpers`.
-    fn login_host<'a>(
+    pub(crate) fn login_host<'a>(
         helpers: Option<&'a Helpers>,
         head: &'a str,
     ) -> Option<impl Fn() -> Box<dyn Helper> + 'a> {
@@ -456,7 +456,7 @@ mod built {
         /// first turn, `term` given `limit`, `switches`, `cell` and
         /// whether its host can start a helper, then its request routed.
         /// Returns whether a reply was handed back.
-        fn turn(
+        pub(crate) fn turn(
             &mut self,
             term: &mut Term,
             pty: Option<&mut Pty>,
@@ -615,124 +615,6 @@ mod built {
         }
     }
 
-    impl crate::head::Head {
-        /// The image turn at `now`: each console gets the budget, the
-        /// switches and the cell size the head's state gives, and whether
-        /// its own host, which `helpers` makes at its first turn, can start
-        /// a helper; the request each one made goes to its host, or its
-        /// reply comes back, the host's socket watched in the loop behind
-        /// `handle` meanwhile. A reply the shown console takes draws the
-        /// head at the turn's end, as the picture it placed or the answer
-        /// it wrote changed the screen.
-        pub(crate) fn image_turn(
-            &mut self,
-            now: Instant,
-            helpers: Option<&Helpers>,
-            handle: &LoopHandle<'static, App>,
-        ) {
-            let draw = self.views.values().all(crate::term::View::draws_placements);
-            let sizes = self.views.values().map(|v| v.size);
-            let (limit, switches) = offer(&self.image_settings, sizes, draw);
-            let name = self.name.as_str();
-            let shown = &mut self.console;
-            let make = console_host(helpers, name, shown.id);
-            if shown.pictures.turn(
-                &mut shown.term,
-                shown.pty.as_mut(),
-                (limit, switches, self.cell),
-                now,
-                make.as_ref().map(|make| make as Make<'_>),
-                handle,
-            ) {
-                self.draw_now = true;
-            }
-            for console in &mut self.hidden {
-                let make = console_host(helpers, name, console.id);
-                console.pictures.turn(
-                    &mut console.term,
-                    console.pty.as_mut(),
-                    (limit, switches, console.fit.cell),
-                    now,
-                    make.as_ref().map(|make| make as Make<'_>),
-                    handle,
-                );
-            }
-            // after every turn, so a note a reply made reaches the log
-            // this turn, and one loop reads every console, shown or hidden
-            for console in std::iter::once(&mut self.console).chain(&mut self.hidden) {
-                log_notes(&self.name, console.id, &mut console.term);
-            }
-            let geometry = self.login_geometry();
-            // The login picture has a host of its own, since the picture is
-            // decoded before any of the head's sessions opens.
-            let make = login_host(helpers, &self.name);
-            self.login_image.turn(
-                geometry,
-                now,
-                make.as_ref().map(|make| make as Make<'_>),
-                handle,
-            );
-        }
-
-        /// When each request out of the head's consoles fails unanswered,
-        /// and the login picture's request.
-        pub(crate) fn image_due(&self) -> impl Iterator<Item = Instant> + '_ {
-            self.consoles()
-                .filter_map(|c| c.pictures.due())
-                .chain(self.login_image.due())
-        }
-
-        /// The screen the login picture is made for: the head's first
-        /// display, as text reads on it, the head's cell and its grid.
-        /// `None` while the head has no display.
-        fn login_geometry(&self) -> Option<vtium_image::login::Geometry> {
-            let view = self.views.values().next()?;
-            login_geometry(
-                view.size,
-                view.orientation,
-                self.placement,
-                self.cell,
-                self.grid,
-            )
-        }
-
-        /// Whether the head's first login prompt waits for its login
-        /// picture, which the head asks for at its first display.
-        pub(crate) fn login_image_waits(&self) -> bool {
-            self.login_image.waits()
-        }
-
-        /// Places the login picture in console `id`, whose session's
-        /// program is about to start, once the head's state has given the
-        /// console its budget and cell. Only a console that stores new
-        /// pictures, on displays that all draw them, takes it.
-        pub(crate) fn place_login_image(&mut self, id: u64) {
-            let draw = self.views.values().all(crate::term::View::draws_placements);
-            let sizes = self.views.values().map(|v| v.size);
-            let (limit, switches) = offer(&self.image_settings, sizes, draw);
-            let (console, cell) = if self.console.id == id {
-                (&mut self.console, self.cell)
-            } else {
-                let Some(console) = self.hidden.iter_mut().find(|c| c.id == id) else {
-                    return;
-                };
-                let cell = console.fit.cell;
-                (console, cell)
-            };
-            let helper = console.pictures.helper();
-            console.pictures.give(
-                &mut console.term,
-                Given {
-                    limit,
-                    switches: iterm2(switches, limit, helper),
-                    cell,
-                    helper,
-                },
-            );
-            self.login_image.place(&mut console.term, draw && limit > 0);
-        }
-    }
-
     /// Writes the notes the image handlers of console `id` of head `head`
     /// left on `term` to vtium's log, a line each: at info level when the
     /// operator can act on the reason, and at debug level when only the
@@ -781,40 +663,6 @@ mod built {
             .collect()
     }
 
-    /// The screen the login picture is made for on a display `size` pixels
-    /// in its own pixels, turned by `orientation`, which draws a grid of
-    /// `grid` columns and rows of `cell` pixels where `placement` puts it:
-    /// the display and the grid as the text reads, and the grid's origin
-    /// from the renderer's own rule, so the picture lines up with the grid
-    /// the renderer draws. `None` for a grid too large to count.
-    ///
-    /// References:
-    /// - ADR-1310 D10 and D12: where the grid sits with smooth scrolling on
-    ///   and off.
-    /// - ADR-1100 D17: the login picture fitted to the grid on the display.
-    fn login_geometry(
-        size: (u32, u32),
-        orientation: vtium_render::Orientation,
-        placement: vtium_render::Placement,
-        cell: (u32, u32),
-        (cols, rows): (usize, usize),
-    ) -> Option<vtium_image::login::Geometry> {
-        use vtium_render::Orientation;
-        let (w, h) = size;
-        let display = match orientation {
-            Orientation::Right | Orientation::Left => (h, w),
-            Orientation::Normal | Orientation::UpsideDown => (w, h),
-        };
-        let grid = (u32::try_from(cols).ok()?, u32::try_from(rows).ok()?);
-        let pixels = (grid.0.checked_mul(cell.0)?, grid.1.checked_mul(cell.1)?);
-        Some(vtium_image::login::Geometry {
-            display,
-            cell,
-            grid,
-            origin: vtium_render::grid_origin(placement, orientation, size, pixels),
-        })
-    }
-
     #[cfg(test)]
     thread_local! {
         /// The lines the image log wrote on this thread, with their level.
@@ -835,31 +683,6 @@ mod built {
                 sixel: true,
                 kitty: true,
             }
-        }
-
-        // The login picture's screen names where the renderer draws the
-        // grid. A display 35x53 in its own pixels, turned left, holds a grid
-        // of 6x2 cells of 8x16 with 3 spare columns and 5 spare lines.
-        // Centred, the odd line goes to the display's bottom, the text's
-        // left, so the grid starts at 3,1 as the text reads. With smooth
-        // scrolling on, all 3 spare columns of the display lie above the
-        // text, so the grid starts at 3,3.
-        //
-        // References:
-        // - ADR-1310 D10 and D12: where the grid sits with smooth scrolling
-        //   on and off.
-        #[test]
-        fn the_login_picture_s_screen_starts_where_the_renderer_draws_the_grid() {
-            use vtium_render::{Orientation, PartialRow, Placement};
-            let screen = |placement| {
-                login_geometry((35, 53), Orientation::Left, placement, (8, 16), (6, 2))
-                    .map(|g| (g.display, g.grid, g.origin))
-            };
-            assert_eq!(screen(Placement::Centred), Some(((53, 35), (6, 2), (3, 1))));
-            assert_eq!(
-                screen(Placement::Bottom(PartialRow::History)),
-                Some(((53, 35), (6, 2), (3, 3)))
-            );
         }
 
         // The setting helper-sandbox=off reaches each image helper as

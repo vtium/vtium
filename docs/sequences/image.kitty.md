@@ -95,7 +95,7 @@ These tests check what vtium does with the sequences on this page.
 - `a_picture_on_a_double_height_pair_starts_where_its_cell_is_drawn` in [crates/vtium-term/tests/line_size_pictures.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/line_size_pictures.rs)
 - `a_picture_on_a_double_width_line_starts_where_its_cell_is_drawn` in [crates/vtium-term/tests/line_size_pictures.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/line_size_pictures.rs)
 - `a_picture_whose_top_row_scrolled_above_the_view_keeps_its_double_width_column` in [crates/vtium-term/tests/line_size_pictures.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/line_size_pictures.rs)
-- `the_childs_exit_drops_a_kitty_upload_it_left_open` in [crates/vtium/src/term/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/src/term/tests.rs)
+- `the_childs_exit_drops_a_kitty_upload_it_left_open` in [crates/vtium/src/head/view/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/src/head/view/tests.rs)
 - [tools/conformance/vtium/cases/kit-g14-margins.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/kit-g14-margins.case)
 - [tools/conformance/vtium/cases/kit-g14-point-deletes.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/kit-g14-point-deletes.case)
 - [tools/conformance/vtium/cases/kit-g14-su-sd.case](https://github.com/vtium/vtium/blob/main/tools/conformance/vtium/cases/kit-g14-su-sd.case)

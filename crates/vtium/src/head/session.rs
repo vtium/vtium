@@ -711,7 +711,7 @@ mod tests {
 
     use super::*;
     use crate::font::DisplayFace;
-    use crate::term::View;
+    use crate::head::view::View;
 
     /// A head named main, with one console and no display.
     fn head() -> Head {

@@ -30,7 +30,7 @@ use vtium_font::Width;
 ///   on cards 5a and 5b.
 #[test]
 fn with_nothing_installed_a_notice_draws_in_the_built_in_font() {
-    use crate::term::{Overlay, OverlayColors};
+    use crate::head::view::{Overlay, OverlayColors};
     use vtium_render::{Canvas, Config as RenderConfig, Notice, Orientation, Renderer, Surface};
     // an empty vtium.conf, an empty vconsole.conf and an empty kernel
     // command line name no font, so vtium asks for the default set;

@@ -12,9 +12,9 @@ use vtium_render::{DrawState, Orientation};
 
 use crate::config::keys;
 use crate::head::Head;
+use crate::head::view::{Prepared, ScrollDraw, View};
 use crate::osd::{self, Osd};
 use crate::painter::{Note, Painter};
-use crate::term::{Prepared, ScrollDraw, View};
 use crate::video::Video;
 
 use super::{App, BRIEF_NEVER, after, scale};
@@ -389,7 +389,7 @@ fn draw_head(
 ) {
     let state = head.draw_state();
     // each display draws its own render timer's line in the box
-    let overlays: Vec<crate::term::Overlay> = head
+    let overlays: Vec<crate::head::view::Overlay> = head
         .views
         .values()
         .map(|v| head.overlay(v.timer_line.as_deref()))
@@ -493,7 +493,7 @@ fn draw_head(
     for (key, view) in &mut head.views {
         view.settle(videos.get(&key.0).map(|v| &**v));
     }
-    term.drawn(head.views.values());
+    term.drawn(head.views.values().any(|v| v.unshown));
 }
 
 /// Head `head`'s GPU path ended during the run, for `why`: it draws on the
@@ -649,8 +649,8 @@ mod tests {
     use crate::app::App;
     use crate::font::DisplayFace;
     use crate::getty::tests::logged;
+    use crate::head::view::View;
     use crate::pointer_file::Store as PointerFile;
-    use crate::term::View;
 
     /// A view of unifont's 8×16 cell on a display of `size`, turned as
     /// `orientation` says.

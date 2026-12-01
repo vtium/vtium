@@ -2992,7 +2992,7 @@ fn settle_frames(lp: &mut Loop<App>, app: &mut App, at: Instant) {
 }
 
 /// The overlay the first display draws next.
-fn first_overlay(app: &App) -> crate::term::Overlay {
+fn first_overlay(app: &App) -> crate::head::view::Overlay {
     let head = app.heads.first().unwrap();
     head.views.values().next().unwrap().overlay.clone()
 }
