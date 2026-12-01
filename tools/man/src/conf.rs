@@ -127,7 +127,9 @@ fn place(k: &Key) -> String {
     format!("Set it in {places}, or on vtium's command line with {option}.")
 }
 
-/// Every key the file takes, by the key table's sections and groups.
+/// Every key the file takes, by the key table's sections and groups: its
+/// description, what it takes and where it is set, then when a reload
+/// applies a change to it.
 fn settings(w: &mut Writer) {
     for section in &SECTIONS {
         let keys: Vec<&&Key> = section
@@ -150,7 +152,7 @@ fn settings(w: &mut Writer) {
             let paragraphs: Vec<String> = k
                 .paragraphs()
                 .map(str::to_owned)
-                .chain([facts, place(k)])
+                .chain([facts, place(k), k.reload.sentence().to_owned()])
                 .collect();
             w.item(
                 &format!("\\fB{}\\fR", inline(k.name)),
@@ -234,6 +236,33 @@ fn is_setting(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Each setting the page lists ends with the sentence that says when a
+    // reload applies a change to it, from its row of the key table.
+    //
+    // References:
+    // - ADR-1406 D3: the man page reads each key's class from the key table.
+    #[test]
+    fn each_setting_ends_by_saying_when_a_reload_applies_a_change() {
+        let mut w = Writer::new("x", 5, "2026-11-30", "vtium 1", "File Formats");
+        settings(&mut w);
+        let page = w.finish();
+        for k in KEYS.iter().filter(|k| k.scope != Scope::CommandLine) {
+            let head = format!(".TP\n\\fB{}\\fR\n", inline(k.name));
+            let rest = page.split_once(&head).map(|(_, r)| r).unwrap_or_default();
+            let end = [rest.find("\n.TP\n"), rest.find("\n.SS ")]
+                .into_iter()
+                .flatten()
+                .min()
+                .unwrap_or(rest.len());
+            let item = rest.get(..end).unwrap_or_default().trim_end();
+            assert!(
+                item.ends_with(&format!(".IP\n{}", k.reload.sentence())),
+                "{}: {item:?}",
+                k.name
+            );
+        }
+    }
 
     #[test]
     fn the_sections_text_becomes_paragraphs_and_examples() {

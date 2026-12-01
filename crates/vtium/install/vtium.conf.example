@@ -7,13 +7,16 @@
 # these lines, and a [look] or [head] section below overrides both.
 #
 # A comment may leave out details that docs/config.md gives for each setting.
+#
+# A heading, or a setting's name, says in parentheses when a reload applies a
+# change.
 
 # == Fonts and text ==========================================================
 #
 # The console's font and its size, who draws box-drawing and block characters,
 # how blinking text looks, and which way text runs.
 
-# -- Font --------------------------------------------------------------------
+# -- Font (at once) ----------------------------------------------------------
 
 ## font-name: The console's font.
 ##
@@ -61,7 +64,7 @@
 #font-engine=
 #font-ligatures=off
 
-# -- Font size and spacing ---------------------------------------------------
+# -- Font size and spacing (at once) -----------------------------------------
 
 ## font-size: The font size in points (1/72 inch).
 ##
@@ -91,7 +94,7 @@
 #font-hinting=
 #font-line-spacing=
 
-# -- Box drawing and block characters ----------------------------------------
+# -- Box drawing and block characters (at once) ------------------------------
 
 ## glyph-source: Who draws box-drawing, block and similar characters (six
 ## ranges): the font, or vtium itself.
@@ -127,14 +130,14 @@
 #glyph-source-octants=
 #glyph-source-legacy=
 
-# -- Missing characters ------------------------------------------------------
+# -- Missing characters (at once) --------------------------------------------
 
 ## What vtium shows for a character the font cannot display: `box` shows □
 ## (U+25A1), and `hex` shows the character's code in hex digits.
 
 #missing=box
 
-# -- Blinking ----------------------------------------------------------------
+# -- Blinking (at once) ------------------------------------------------------
 
 ## blink: Blink blinking text (SGR 5) every 500 ms, and start each session
 ## with a blinking block cursor. When off, the text stays steady and the
@@ -160,7 +163,7 @@
 #blink-text=partial
 #no-blink-decorations
 
-# -- Font switching by programs ----------------------------------------------
+# -- Font switching by programs (at once) ------------------------------------
 
 ## Let programs switch the console's font, and ask which font is in use, with
 ## OSC 50.
@@ -175,7 +178,7 @@
 
 #allow-font-ops
 
-# -- Text area size set by programs ------------------------------------------
+# -- Text area size set by programs (at once) --------------------------------
 
 ## Let programs set the size of the console's text area in rows and columns
 ## (xterm's window operation `CSI 8 ; ROWS ; COLUMNS t`).
@@ -200,7 +203,7 @@
 
 #no-allow-window-ops
 
-# -- The display handed to a graphical program -------------------------------
+# -- The display handed to a graphical program (at once) ---------------------
 
 ## Let a program in a console hand the display to a graphical program, such as
 ## a video player or a kiosk application, and take it back, without a VT
@@ -225,7 +228,7 @@
 
 #allow-display-ops
 
-# -- Right-to-left text ------------------------------------------------------
+# -- Right-to-left text (vtium restarts) -------------------------------------
 
 ## Which way a paragraph of text runs when the program that writes it does not
 ## say.
@@ -244,7 +247,7 @@
 
 #text-direction=ltr
 
-# -- Syllables with vowel signs and joined consonants ------------------------
+# -- Syllables with vowel signs and joined consonants (vtium restarts) -------
 
 ## How many character cells a syllable takes when it has a spacing vowel sign
 ## or a virama that joins two consonants, in Tamil, Devanagari and other
@@ -262,7 +265,7 @@
 # The sixteen basic colors, the default text and background colors, and the
 # colors of underlines and strikethrough.
 
-# -- Palette -----------------------------------------------------------------
+# -- Palette (at once) -------------------------------------------------------
 
 ## palette: The color scheme: the 16 basic colors, the default text and
 ## background colors, and the cursor and selection colors.
@@ -310,7 +313,7 @@
 #palette-foreground=229,229,229
 #palette-background=0,0,0
 
-# -- Underline and strikethrough colors --------------------------------------
+# -- Underline and strikethrough colors (at once) ----------------------------
 
 ## underline-color: The color of underlines (SGR 4 in every style, and SGR
 ## 21).
@@ -334,7 +337,7 @@
 # The keyboard layout and key repeat, the mouse and its pointer, and copy and
 # paste.
 
-# -- Keyboard ----------------------------------------------------------------
+# -- Keyboard (at once) ------------------------------------------------------
 
 ## xkb-model: The keyboard model, as xkeyboard-config names it.
 ## xkb-layout: The keyboard layout, such as `us` or `de`.
@@ -363,7 +366,7 @@
 #xkb-repeat-delay=250
 #xkb-repeat-rate=50
 
-# -- Mouse pointer -----------------------------------------------------------
+# -- Mouse pointer (at once) -------------------------------------------------
 
 ## mouse: Use mice, touchpads and touchscreens.
 ## natural-scrolling: Reverse the mouse wheel.
@@ -395,7 +398,7 @@
 #pointer-hide-timeout=20
 #no-pointer-hide-while-typing
 
-# -- Clipboard and paste -----------------------------------------------------
+# -- Clipboard and paste (at once) -------------------------------------------
 
 ## clipboard-write: Let programs copy text to vtium's clipboard (OSC 52). When
 ## off, vtium ignores what they send.
@@ -420,7 +423,7 @@
 # only on the main screen: on the alternate screen, where editors run, they
 # reach the program. Ctrl+Alt+F1 to F12 always switch the VT.
 
-# -- Scrolling and prompt jumps ----------------------------------------------
+# -- Scrolling and prompt jumps (at once) ------------------------------------
 
 ## key-scroll-up: Scroll the view back one line.
 ## key-scroll-down: Scroll the view forward one line.
@@ -440,7 +443,7 @@
 #key-prompt-up=<Ctrl><Shift>Up
 #key-prompt-down=<Ctrl><Shift>Down
 
-# -- Links -------------------------------------------------------------------
+# -- Links (at once) ---------------------------------------------------------
 
 ## Label each link on the screen with letters, and copy the address of the
 ## link whose label you type.
@@ -449,7 +452,7 @@
 
 #key-link-hints=<Ctrl><Shift>O
 
-# -- Zoom, rotation and reset ------------------------------------------------
+# -- Zoom, rotation and reset (at once) --------------------------------------
 
 ## key-zoom-in: Make the font of the console on screen larger.
 ## key-zoom-out: Make the font of the console on screen smaller.
@@ -471,7 +474,7 @@
 #key-rotate-ccw=<Logo>minus
 #key-reset=<Ctrl><Shift>Delete
 
-# -- Consoles and heads ------------------------------------------------------
+# -- Consoles and heads (at once) --------------------------------------------
 
 ## key-console-next: Show the head's next console.
 ## key-console-previous: Show the head's previous console.
@@ -500,7 +503,7 @@
 # The command each console runs, the terminal type it sees, and how much of
 # its output vtium keeps.
 
-# -- The console's command ---------------------------------------------------
+# -- The console's command (next session) ------------------------------------
 
 ## login: The command each console runs, such as a login prompt or a shell.
 ##
@@ -515,7 +518,7 @@
 #login=
 #no-oneshot
 
-# -- The console's terminal type ---------------------------------------------
+# -- The console's terminal type (next session) ------------------------------
 
 ## term: The value of `TERM` that programs on the console see.
 ##
@@ -533,7 +536,7 @@
 #reset-env
 #backspace-delete
 
-# -- Scrollback --------------------------------------------------------------
+# -- Scrollback (raised: at once; lowered: next session) ---------------------
 
 ## sb-size: How many lines of scrollback each console keeps, up to
 ## `sb-size-cap`.
@@ -558,7 +561,7 @@
 #sb-memory=5373952
 # (in a build with images: sb-memory=4915200)
 
-# -- Bell --------------------------------------------------------------------
+# -- Bell (at once) ----------------------------------------------------------
 
 ## Ring the console's bell when a program sends BEL.
 ##
@@ -567,7 +570,7 @@
 
 #no-bell
 
-# -- Synchronized updates ----------------------------------------------------
+# -- Synchronized updates (at once) ------------------------------------------
 
 ## The longest vtium waits for a program to finish a synchronized update (mode
 ## 2026) before it shows the screen as it is. 0 turns mode 2026 off.
@@ -578,7 +581,7 @@
 #
 # How many consoles the heads can have, and the VT vtium runs on.
 
-# -- Consoles ----------------------------------------------------------------
+# -- Consoles (head restarts) ------------------------------------------------
 
 ## head-consoles-max: The most consoles one head can have. A head's `consoles`
 ## cannot open more than this.
@@ -591,7 +594,7 @@
 #head-consoles-max=4
 #consoles-max=8
 
-# -- The VT ------------------------------------------------------------------
+# -- The VT (vtium restarts) -------------------------------------------------
 
 ## vt: The VT to run on: a number N for `/dev/ttyN`, a name under `/dev`, or a
 ## path. When unset, vtium runs on the VT it was started on, or else the next
@@ -609,7 +612,7 @@
 # head and console you are looking at, a notice about a problem, and the
 # kernel's warnings.
 
-# -- On-screen display -------------------------------------------------------
+# -- On-screen display (at once) ---------------------------------------------
 
 ## osd: What the on-screen display shows at the top of each screen after a
 ## change, such as a console switch.
@@ -639,7 +642,7 @@
 #osd-timeout=3
 #focus-mark=
 
-# -- Kernel messages ---------------------------------------------------------
+# -- Kernel messages (at once) -----------------------------------------------
 
 ## When vtium shows the kernel's warnings and errors on the screen.
 ##
@@ -656,7 +659,7 @@
 
 #kernel-messages=after-plymouth
 
-# -- Notice colors -----------------------------------------------------------
+# -- Notice colors (at once) -------------------------------------------------
 
 ## notice-foreground: The text color of a notice. A notice is a box that
 ## reports a problem, such as errors in vtium.conf. It appears at every level
@@ -672,7 +675,7 @@
 #notice-background=254,226,226
 #notice-border=185,28,28
 
-# -- On-screen display colors ------------------------------------------------
+# -- On-screen display colors (at once) --------------------------------------
 
 ## osd-foreground: The text color of the on-screen display: the line of
 ## `osd = full` and the dot of `osd = minimal`.
@@ -734,7 +737,7 @@
 # Each display's resolution, colors and density, how long vtium waits for a
 # display when it starts, and how it draws to them.
 
-# -- Display resolution ------------------------------------------------------
+# -- Display resolution (head restarts) --------------------------------------
 
 ## use-original-mode: Keep each display's current resolution. When off, vtium
 ## sets each display's preferred resolution.
@@ -752,16 +755,17 @@
 
 # -- Display colors and density ----------------------------------------------
 
-## display-depth: How many colors or shades each display can show.
+## display-depth (head restarts): How many colors or shades each display can
+## show.
 ##
 ## `1` is black and white: each character cell is lit or dark by its colors,
 ## never by their brightness. `gray4` and `gray16` are for gray panels of 4 or
 ## 16 shades; vtium sends color and the panel converts it. `color` is full
 ## color. `auto` uses what the display reports.
 #
-## display-dpi: The pixel density (DPI) used to turn `font-size` and a font
-## set's `size=` from points into pixels, instead of the density each display
-## reports.
+## display-dpi (at once): The pixel density (DPI) used to turn `font-size` and
+## a font set's `size=` from points into pixels, instead of the density each
+## display reports.
 ##
 ## When unset, vtium measures each display's density from the physical size it
 ## reports. If a display reports none, vtium assumes 96 DPI and logs a warning
@@ -770,7 +774,7 @@
 #display-depth=auto
 #display-dpi=
 
-# -- Waiting for a display ---------------------------------------------------
+# -- Waiting for a display (vtium restarts) ----------------------------------
 
 ## How long vtium waits for a display when it starts, counted from when its VT
 ## is shown.
@@ -790,7 +794,7 @@
 
 #display-wait=10
 
-# -- Display buffers ---------------------------------------------------------
+# -- Display buffers (head restarts) -----------------------------------------
 
 ## How many frame buffers each DRM display keeps, the same number for every
 ## display.
@@ -808,7 +812,7 @@
 
 #display-buffers=
 
-# -- Drawing a scroll --------------------------------------------------------
+# -- Drawing a scroll (head restarts) ----------------------------------------
 
 ## scroll-draw: How the displays of a head show text that scrolls.
 ##
@@ -828,7 +832,7 @@
 #smooth-scroll=off
 #partial-row=history
 
-# -- Drawing with the GPU ----------------------------------------------------
+# -- Drawing with the GPU (head restarts) ------------------------------------
 
 ## Draw with the GPU, in a build that supports it.
 ##
@@ -836,7 +840,7 @@
 
 #no-hwaccel
 
-# -- Frame filters -----------------------------------------------------------
+# -- Frame filters (at once) -------------------------------------------------
 
 ## The vtlook, a file of frame filters that change the picture before the
 ## display shows it, such as an amber tint.
@@ -847,7 +851,7 @@
 
 #vtlook=
 
-# -- Frame timer -------------------------------------------------------------
+# -- Frame timer (head restarts) ---------------------------------------------
 
 ## Measure each display's frame times once a second, and write the figures to
 ## the log, show them on screen, or both.
@@ -864,7 +868,7 @@
 # When the displays turn off, and the keys that reboot, power off or suspend
 # the machine.
 
-# -- Blanking the displays ---------------------------------------------------
+# -- Blanking the displays (at once) -----------------------------------------
 
 ## dpms-timeout: Turn the displays off after this long with no key press or
 ## mouse action (a move, a click or the wheel). 0 never turns them off.
@@ -882,7 +886,7 @@
 #dpms-timeout=600
 #program-blank
 
-# -- Power keys --------------------------------------------------------------
+# -- Power keys (at once) ----------------------------------------------------
 
 ## key-reboot: The key that reboots the machine.
 ##
@@ -907,7 +911,7 @@
 # Sixel and kitty graphics, how much memory images use, which protocols vtium
 # offers, and the helper that reads and decodes them.
 
-# -- Image memory and protocols ----------------------------------------------
+# -- Image memory and protocols (at once) ------------------------------------
 
 ## image-storage-limit: The most memory each console uses for images, on both
 ## its screens together.
@@ -945,7 +949,7 @@
 #kitty-graphics
 #max-graphic-size=10000x10000
 
-# -- Sixel colors ------------------------------------------------------------
+# -- Sixel colors (at once) --------------------------------------------------
 
 ## num-color-registers: How many colors a sixel image can use (its color
 ## registers), and the most a program can ask for with XTSMGRAPHICS.
@@ -962,7 +966,7 @@
 #num-color-registers=1024
 #private-color-registers
 
-# -- Image helper ------------------------------------------------------------
+# -- Image helper (vtium restarts) -------------------------------------------
 
 ## The image helper: the program that vtium starts, as the logged-in user, to
 ## read and decode images. It reads image files and shared memory for kitty
@@ -983,7 +987,7 @@
 
 #image-helper=/usr/bin/vtium-image
 
-# -- Login picture -----------------------------------------------------------
+# -- Login picture (next session) --------------------------------------------
 
 ## login-image: A PNG or JPEG picture shown at each login prompt.
 ## login-image-fit: `contain`, `cover`, `stretch`, `none` or `banner`.
@@ -1003,14 +1007,14 @@
 # font's characters, the helpers' sandbox, the character cache, and
 # vtium-config's live macro runs.
 
-# -- Debug log ---------------------------------------------------------------
+# -- Debug log (vtium restarts) ----------------------------------------------
 
 ## Log debug messages too, to help find what went wrong. When off, vtium logs
 ## information messages, warnings and errors.
 
 #no-debug
 
-# -- Font helper -------------------------------------------------------------
+# -- Font helper (vtium restarts) --------------------------------------------
 
 ## The font helper: the program vtium starts to draw a font set's characters.
 ## It runs as `nobody` when vtium runs as root.
@@ -1027,7 +1031,7 @@
 
 #font-helper=/usr/bin/vtium-font-helper
 
-# -- Helper sandbox ----------------------------------------------------------
+# -- Helper sandbox (vtium restarts) -----------------------------------------
 
 ## Whether the font helper and the image helper lock themselves in with
 ## seccomp filters and landlock.
@@ -1037,14 +1041,14 @@
 
 #helper-sandbox=on
 
-# -- Character cache ---------------------------------------------------------
+# -- Character cache (at once) -----------------------------------------------
 
 ## How much memory vtium uses to cache drawn characters. When unset, `minspec`
 ## (small), or `performance` in a build with the `performance-cache` feature.
 
 #glyph-cache=
 
-# -- Live macro runs in vtium-config -----------------------------------------
+# -- Live macro runs in vtium-config (at once) -------------------------------
 
 ## Let `vtium-config tui --macro FILE --live` play a macro on the real
 ## configuration and run its real commands.
