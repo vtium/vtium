@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use crate::arrow::Arrow;
 use crate::bounds::MISSING_CHARS;
-use crate::cache::{Budgets, GlyphCache, Profile, Storage};
+use crate::cache::{Budgets, GlyphCache, Made, Profile, Storage};
 use crate::compose::{Composer, int};
 use crate::damage::Cells;
 use crate::deco::{SCRIPTS, Sprites};
@@ -19,6 +19,7 @@ use crate::mono::{self, Depth, Fallback};
 use crate::picture::PictureCounts;
 use crate::pointer_file::PointerPictures;
 use crate::reach::Bound;
+use crate::start;
 #[cfg(feature = "bidi")]
 use crate::syllable::Runs;
 #[cfg(feature = "filters")]
@@ -390,6 +391,13 @@ pub struct Renderer<F> {
     /// Display areas something other than the renderer drew over since the
     /// last frame ([`Renderer::redraw_area`]).
     touched: Vec<Rect>,
+    /// How far the renderer has made the start set
+    /// ([`Renderer::make_start_glyphs`]).
+    start: start::Progress,
+    /// The glyphs of the start set the font has drawn, for the tests that
+    /// check the set is made once.
+    #[cfg(any(test, feature = "test-hooks"))]
+    start_made: u64,
     /// What the GPU path keeps of this renderer's.
     #[cfg(feature = "gpu")]
     gpu: gpu::State,
@@ -576,6 +584,9 @@ impl<F: Face> Renderer<F> {
             shown_missing_overflowed: false,
             owes_missing: false,
             touched: Vec::new(),
+            start: start::Progress::default(),
+            #[cfg(any(test, feature = "test-hooks"))]
+            start_made: 0,
             #[cfg(feature = "gpu")]
             gpu,
             #[cfg(feature = "scroll-pan")]
@@ -635,11 +646,83 @@ impl<F: Face> Renderer<F> {
     pub fn glyphs_changed(&mut self, chars: &[char]) {
         self.lines_changed();
         let arrived = sorted(chars);
+        self.start_again(&arrived);
         self.compose.cache.forget(&arrived);
         #[cfg(feature = "gpu")]
         self.gpu.forget(&arrived);
         self.changed.extend_from_slice(&arrived);
         self.missing_arrival(!arrived.is_empty());
+    }
+
+    /// Makes glyphs of the start set in the CPU path's glyph cache, until
+    /// the font has drawn `most` of them or the set is made, and gives
+    /// whether glyphs of the set remain to make. The start set is printable
+    /// ASCII, the printable part of Latin-1, general punctuation, arrows,
+    /// box drawing, block elements, geometric shapes and the check marks,
+    /// in the regular style, and ASCII, the arrows, box drawing, the blocks
+    /// and the shapes in bold too: the glyphs a TUI's frames and bold text
+    /// draw. A program
+    /// that draws boxes, arrows or bold text later, such as a TUI started
+    /// a second after the console, then finds their glyphs made, and its
+    /// first frame draws them from the cache. The GPU path takes a glyph
+    /// the CPU path made in place of asking the font. The console calls
+    /// this while the display has nothing to draw, after its first frame,
+    /// so the set never delays a frame; each call costs at most `most`
+    /// glyphs drawn from the font.
+    ///
+    /// Each glyph is made once. A glyph already cached, and a character
+    /// the font lacks or draws nothing for, are passed over, so a font
+    /// that cannot draw a character of the set never holds the set up, and
+    /// none of them is asked for or counted as missing. The set takes at
+    /// most half of a pool, and once that half is full the set is made: a
+    /// small display's cache keeps the rest for its screen. An arrival of new glyphs
+    /// for a character of the set ([`Renderer::glyphs_changed`],
+    /// [`Renderer::forget_glyphs`]) makes the set owed again, and the next
+    /// walk makes only the glyphs the arrival dropped.
+    pub fn make_start_glyphs(&mut self, most: usize) -> bool {
+        let mut drawn = 0;
+        while drawn < most && self.start.owed() {
+            let Some((c, variant)) = start::at(self.start.step()) else {
+                continue;
+            };
+            match self.compose.cache.make(&self.font, c, variant) {
+                Made::Passed => {}
+                Made::Drawn => {
+                    drawn = drawn.saturating_add(1);
+                    #[cfg(any(test, feature = "test-hooks"))]
+                    {
+                        self.start_made = self.start_made.saturating_add(1);
+                    }
+                }
+                Made::Full => self.start.end(),
+            }
+        }
+        self.start.owed()
+    }
+
+    /// Whether glyphs of the start set remain to make
+    /// ([`Renderer::make_start_glyphs`]), for the tests that wait for the
+    /// set.
+    #[cfg(any(test, feature = "test-hooks"))]
+    #[doc(hidden)]
+    pub fn owes_start_glyphs(&self) -> bool {
+        self.start.owed()
+    }
+
+    /// How many glyphs of the start set the font has drawn for this
+    /// renderer, for the tests that check the set is made once.
+    #[cfg(any(test, feature = "test-hooks"))]
+    #[doc(hidden)]
+    pub fn start_glyphs_made(&self) -> u64 {
+        self.start_made
+    }
+
+    /// Makes the start set owed again when `chars`, whose glyphs the font
+    /// now draws differently, hold a character of it.
+    fn start_again(&mut self, chars: &[char]) {
+        if chars.iter().any(|&c| start::holds(c)) {
+            self.start.again();
+        }
     }
 
     /// Forgets what the renderer drew into each buffer: the next frame
@@ -765,6 +848,7 @@ impl<F: Face> Renderer<F> {
     /// [`Renderer::glyphs_changed`] does.
     pub fn forget_glyphs(&mut self, chars: &[char]) {
         self.lines_changed();
+        self.start_again(chars);
         self.compose.cache.forget(&sorted(chars));
         #[cfg(feature = "gpu")]
         self.gpu.forget(chars);

@@ -251,6 +251,8 @@ mod tests {
                 vconsole_conf: std::path::PathBuf::from("/dev/null"),
                 cmdline: std::path::PathBuf::from("/dev/null"),
                 palettes: dir.to_path_buf(),
+                #[cfg(feature = "filters")]
+                shaders: std::path::PathBuf::from("/nonexistent/vtium-test-shaders"),
                 ..batch::Places::system()
             }
         };
@@ -405,6 +407,8 @@ mod tests {
         let places = batch::Places {
             file: etc.join("batch.conf"),
             palettes: share.clone(),
+            #[cfg(feature = "filters")]
+            shaders: std::path::PathBuf::from("/nonexistent/vtium-test-shaders"),
             ..batch::Places::system()
         };
         let read = Batch::system(&places, &trust);

@@ -255,6 +255,17 @@ pub struct CacheCounts {
     pub uncached: u32,
 }
 
+/// What [`GlyphCache::make`] did with a glyph of the start set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Made {
+    /// The glyph was cached already, or the font lacks its character.
+    Passed,
+    /// The font drew it.
+    Drawn,
+    /// The set's half of the pool is full: the set takes no more.
+    Full,
+}
+
 /// The glyph a line of double size last drew at its double size, for its
 /// text, width, variant and size, or `None` where the line doubles the
 /// pixels of the glyph at the normal size.
@@ -392,6 +403,18 @@ impl<T: Held> GlyphCache<T> {
         }
     }
 
+    /// Whether this cache stores its glyphs as `other` does: in the same
+    /// [`Storage`], turned the same way, and on a color display, where
+    /// neither puts a stand-in for a color glyph, so a glyph one holds is
+    /// the glyph the other would make.
+    #[cfg(feature = "gpu")]
+    pub(crate) fn same_form<U>(&self, other: &GlyphCache<U>) -> bool {
+        self.storage == other.storage
+            && self.orientation == other.orientation
+            && self.fallback.is_none()
+            && other.fallback.is_none()
+    }
+
     /// The cache with `fallback` standing in for color glyphs.
     pub(crate) fn with_fallback(self, fallback: Option<Fallback>) -> GlyphCache<T> {
         GlyphCache { fallback, ..self }
@@ -514,16 +537,11 @@ impl<T: Held> GlyphCache<T> {
             };
             return Some((stored, missing));
         }
-        let drawn = if self.storage.unscaled {
-            font.glyph_unscaled_variant(text, width, variant)
-        } else {
-            font.drawn_variant(text, width, variant)
-        };
         let Some(Drawn {
             glyph,
             scale,
             missing,
-        }) = drawn
+        }) = self.font_glyph(font, (text, width, variant))
         else {
             if self.failed.is_empty() {
                 self.failed.resize_with(FAILED_GLYPHS, || None);
@@ -547,13 +565,7 @@ impl<T: Held> GlyphCache<T> {
         if missing {
             self.missing.extend_from_slice(text);
         }
-        let (glyph, scale) = match self
-            .fallback
-            .and_then(|f| f.glyph(&glyph, scale, text, width, variant))
-        {
-            Some(bitmap) => (bitmap, 1),
-            None => (glyph, scale),
-        };
+        let (glyph, scale) = self.stand_in(glyph, scale, (text, width, variant));
         let (glyph, scale, beside) = match piece.doubled() {
             None => (glyph, scale, None),
             Some(size) => {
@@ -567,6 +579,38 @@ impl<T: Held> GlyphCache<T> {
         };
         let stored = Stored::new(&glyph, scale, self.orientation, self.storage.bits);
         Some((stored.with_beside(beside), missing))
+    }
+
+    /// The font's glyph for `text` in `variant`, `width` cells wide, as
+    /// the cache stores it: at the font's own size where [`Storage`]
+    /// allows, else at the cell's.
+    fn font_glyph<F: Face>(
+        &self,
+        font: &Font<F>,
+        (text, width, variant): (&[char], Width, Variant),
+    ) -> Option<Drawn> {
+        if self.storage.unscaled {
+            font.glyph_unscaled_variant(text, width, variant)
+        } else {
+            font.drawn_variant(text, width, variant)
+        }
+    }
+
+    /// `glyph`, drawn at `scale`, as the display shows it: a color
+    /// glyph's bitmap stand-in on a display that needs one, else itself.
+    fn stand_in(
+        &self,
+        glyph: Glyph,
+        scale: u32,
+        (text, width, variant): (&[char], Width, Variant),
+    ) -> (Glyph, u32) {
+        match self
+            .fallback
+            .and_then(|f| f.glyph(&glyph, scale, text, width, variant))
+        {
+            Some(bitmap) => (bitmap, 1),
+            None => (glyph, scale),
+        }
     }
 
     /// The glyph for `text` drawn at the double size `size`
@@ -946,6 +990,32 @@ impl<T: Held> GlyphCache<T> {
         }
     }
 
+    /// Puts entry `i` at its pool's least recently used end: the first to
+    /// go when the pool needs room.
+    fn push_back(&mut self, i: u32) {
+        let Some(pool) = self.entry(i).map(|e| e.pool) else {
+            return;
+        };
+        let Some(tail) = self.pools.get(pool).map(|p| p.tail) else {
+            return;
+        };
+        if let Some(e) = self.entry_mut(i) {
+            e.prev = tail;
+            e.next = NIL;
+        }
+        match self.entry_mut(tail) {
+            Some(t) => t.next = i,
+            None => {
+                if let Some(p) = self.pools.get_mut(pool) {
+                    p.head = i;
+                }
+            }
+        }
+        if let Some(p) = self.pools.get_mut(pool) {
+            p.tail = i;
+        }
+    }
+
     /// Marks entry `i` used by the frame. Recency is the frame, so a glyph
     /// the frame already used is already among its pool's newest.
     fn touch(&mut self, i: u32) {
@@ -994,6 +1064,93 @@ impl GlyphCache<Stored> {
         let (glyph, missing) = self.draw(font, key, piece)?;
         let pool = pool_of(glyph.is_rgba(), wide && piece.is_whole());
         self.keep_piece((key, piece), pool, glyph, missing)
+    }
+
+    /// Makes the glyph for `c` in `variant`, one cell wide, ahead of any
+    /// frame that shows it, as part of the start set ([`crate::start`]).
+    /// A glyph already cached is left as it is. The set takes at most half
+    /// of a pool's glyphs and half of its bytes, so a screen's glyphs keep
+    /// the other half without evicting one, and a glyph of the set is kept
+    /// as the least recently used: a glyph a screen shows is never evicted
+    /// for it, and it is the first to go when a screen's glyph needs the
+    /// room. A character the font lacks, or draws nothing or its missing
+    /// glyph for, is passed over and not remembered: no cell shows it, so
+    /// neither its failure nor its missing glyph may stand for it when a
+    /// cell does. Nothing is counted among a frame's misses.
+    pub(crate) fn make<F: Face>(&mut self, font: &Font<F>, c: char, variant: Variant) -> Made {
+        let text = [c];
+        let key = (&text[..], Width::Narrow, variant);
+        let h = hash(&text, variant, false, Piece::WHOLE);
+        if self
+            .find(h, (&text, variant, false, Piece::WHOLE))
+            .is_some()
+            || !font.has_glyph(c)
+        {
+            return Made::Passed;
+        }
+        // a glyph of one cell goes to a narrow pool, of masks or of color
+        // glyphs, whose half is full when either one's is
+        let half = |cache: &Self, pool: usize, bytes: u64| {
+            let (count, ceiling) = cache.budgets.pool(pool);
+            cache.pools.get(pool).is_some_and(|p| {
+                p.count < count / 2 && p.bytes.saturating_add(bytes) <= ceiling / 2
+            })
+        };
+        if !half(self, pool_of(false, false), 0) || !half(self, pool_of(true, false), 0) {
+            return Made::Full;
+        }
+        let Some(drawn) = self.font_glyph(font, key) else {
+            return Made::Drawn;
+        };
+        if drawn.missing {
+            return Made::Drawn;
+        }
+        let (glyph, scale) = self.stand_in(drawn.glyph, drawn.scale, key);
+        let stored = Stored::new(&glyph, scale, self.orientation, self.storage.bits);
+        let pool = pool_of(stored.is_rgba(), false);
+        let bytes = u64::try_from(stored.bytes()).unwrap_or(u64::MAX);
+        if !half(self, pool, bytes) {
+            return Made::Full;
+        }
+        self.reaching |= stored.reaches();
+        let entry = Entry {
+            text: Text::One(c),
+            variant,
+            wide: false,
+            piece: Piece::WHOLE,
+            hash: h,
+            glyph: stored,
+            missing: false,
+            pool,
+            // older than any frame, so no frame's guard keeps it
+            used: self.frame.wrapping_sub(1),
+            prev: NIL,
+            next: NIL,
+        };
+        if let Some(i) = self.insert(entry) {
+            self.unlink(i);
+            self.push_back(i);
+        }
+        Made::Drawn
+    }
+
+    /// The cached piece `piece` of the glyph for `text` in `variant`,
+    /// `width` cells wide, and whether the font drew it as its missing
+    /// glyph, without marking it used: what the GPU path takes before it
+    /// asks the font, so a glyph the CPU path already made is not drawn
+    /// again.
+    #[cfg(feature = "gpu")]
+    pub(crate) fn peek(
+        &self,
+        (text, width, variant): (&[char], Width, Variant),
+        piece: Piece,
+    ) -> Option<(&Stored, bool)> {
+        let wide = width == Width::Wide;
+        let i = self.find(
+            hash(text, variant, wide, piece),
+            (text, variant, wide, piece),
+        )?;
+        self.entry(i).map(|e| (&e.glyph, e.missing))
     }
 
     /// How far the glyph for `text` in `variant`, `width` cells wide, reaches

@@ -1701,6 +1701,7 @@ dependencies = [
  "vtium-devices",
  "vtium-font",
  "vtium-font-helper",
+ "vtium-gpu",
  "vtium-image",
  "vtium-platform",
  "vtium-render",
@@ -1770,6 +1771,7 @@ dependencies = [
  "vtium-devices",
  "vtium-font",
  "vtium-font-helper",
+ "vtium-gpu",
  "vtium-platform",
  "vtium-render",
  "vtium-script-samples",
@@ -1943,6 +1945,15 @@ dependencies = [
  "vtium-term",
  "vtium-testfont",
  "vtium-testscript",
+]
+
+[[package]]
+name = "vtium-gpu"
+version = "0.1.0-alpha.13"
+dependencies = [
+ "vtium-platform",
+ "vtium-render",
+ "vtium-settings",
 ]
 
 [[package]]

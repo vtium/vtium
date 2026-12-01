@@ -135,6 +135,8 @@ impl App {
         self.pointer_turn(now);
         if self.awake {
             self.draw(now);
+            // after the draw, so a display that sent a frame makes none
+            self.start_glyphs();
         }
         // The draw's commits and the timers' power changes may find a card
         // removed after its events were drained.

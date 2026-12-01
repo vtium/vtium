@@ -19,11 +19,12 @@ default = []
 # VTs, and the notices, font policy and terminal it shows. Only the
 # crate's own [dev-dependencies] turn it on, so the shipped binary leaves
 # them out. It turns on vtium-term's hooks, because the head's hook that
-# reads each console's hovered link calls one of them.
+# reads each console's hovered link calls one of them, and vtium-render's,
+# because a display's count of the start set's glyphs reads one of them.
 #
 # References:
 # - ADR-1515: code that only tests name stays out of the shipped build.
-test-hooks = ["vtium-term/test-hooks"]
+test-hooks = ["vtium-term/test-hooks", "vtium-render/test-hooks", "vtium-gpu?/test-hooks"]
 # Pictures (ADR-1100 D10): the store and the sixel and kitty handlers in
 # vtium-term, the compositor's pictures in vtium-render, vtium-image, and
 # the image helper's host in vtium-platform (ADR-1101).
@@ -31,18 +32,20 @@ images = ["dep:vtium-image", "vtium-term/images", "vtium-render/images", "vtium-
 # key-suspend through logind's Suspend (ADR-1400's L2 layer).
 logind = ["vtium-platform/logind"]
 # The GPU path (ADR-1303): vtium-render's frame and `Gl` trait, and
-# vtium-platform's GL context, which `src/gpu.rs` joins. It loads libEGL and
+# vtium-platform's GL context, which vtium-gpu joins. It loads libEGL and
 # libgbm at run time and links no GL library.
-gpu = ["vtium-render/gpu", "vtium-platform/gpu"]
+gpu = ["vtium-render/gpu", "vtium-platform/gpu", "dep:vtium-gpu"]
 # Right-to-left text (ADR-1004 D13): vtium-term's bidirectional algorithm
 # and its Unicode tables, the renderer's joined forms and bar cursor, and
 # the console's asks and lookup for joined forms. The minspec build leaves
 # it out.
 bidi = ["vtium-term/bidi", "vtium-render/bidi"]
 # Frame filters (ADR-1304 D10): the filters' declarations in vtium-render
-# and the vtlook reader in vtium-settings. The minspec build leaves them
-# out, reads `vtlook`, and draws every head with the built-in vtlook.
-filters = ["vtium-render/filters", "vtium-settings/filters"]
+# and the vtlook reader in vtium-settings, and, with `gpu`, the chain of
+# spatial filters vtium-gpu builds for each display. The minspec build
+# leaves them out, reads `vtlook`, and draws every head with the built-in
+# vtlook.
+filters = ["vtium-render/filters", "vtium-settings/filters", "vtium-gpu?/filters"]
 # The seat through libseat (ADR-1400's L2 layer): when a seat manager,
 # seatd or logind, answers at the start, the display devices and VT
 # switching come from it; otherwise the kernel's VT, as without the
@@ -93,6 +96,10 @@ vtium-term.workspace = true
 vtium-font.workspace = true
 vtium-render.workspace = true
 vtium-platform.workspace = true
+# The GPU path's adapter over vtium-platform's GL context, and, with
+# `filters`, a vtlook's spatial filters as each display's chain; only with
+# `gpu` (ADR-1303 D7).
+vtium-gpu = { workspace = true, optional = true }
 vtium-image = { workspace = true, optional = true }
 # The head file's reader, parser and evaluator, which `check-config` runs
 # as the start will (ADR-1401 D7, D12).

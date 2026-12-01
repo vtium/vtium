@@ -726,7 +726,7 @@ fn filter_section(
 ) -> Option<Filter> {
     let known = match layer {
         Layer::Color => color,
-        Layer::Spatial => filter::PLANNED,
+        Layer::Spatial => filter::SPATIAL,
     };
     let planned = || known.iter().copied().find(|d| d.name == name);
     // a spatial section names a shader file when the reader has the

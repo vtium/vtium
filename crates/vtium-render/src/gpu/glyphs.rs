@@ -440,7 +440,7 @@ impl Glyphs {
     pub(crate) fn reach<G: Gl, F: Face>(
         &mut self,
         gl: &mut G,
-        font: &Font<F>,
+        font: (&Font<F>, Option<&GlyphCache<Stored>>),
         key: (&[char], Width, Variant),
         piece: Piece,
     ) -> Result<Reach, Error> {
@@ -559,21 +559,30 @@ impl Glyphs {
     }
 
     /// Where the piece `piece` of `text`'s glyph lies, drawn and uploaded
-    /// when it is not cached; `None` when the font draws nothing. Each
-    /// upload is a call of the frame's batch of uploads. A doubled piece is
-    /// one cell, so it takes a slot of a one-cell pool whatever the glyph's
-    /// width, or a box when its ink passes its cell.
+    /// when it is not cached; `None` when the font draws nothing. A glyph
+    /// that `made`, the CPU path's cache, holds in the same form is
+    /// uploaded from there, as the start set's glyphs are
+    /// ([`crate::Renderer::make_start_glyphs`]), and the font is not asked
+    /// for it. Each upload is a call of the frame's batch of uploads. A
+    /// doubled piece is one cell, so it takes a slot of a one-cell pool
+    /// whatever the glyph's width, or a box when its ink passes its cell.
     pub(crate) fn glyph<G: Gl, F: Face>(
         &mut self,
         gl: &mut G,
-        font: &Font<F>,
+        (font, made): (&Font<F>, Option<&GlyphCache<Stored>>),
         (text, width, style): (&[char], Width, Variant),
         piece: Piece,
     ) -> Result<Option<Place>, Error> {
         if let Some(&s) = self.cache.lookup((text, width, style), piece) {
             return Ok(self.place(s));
         }
-        let Some((stored, missing)) = self.cache.draw(font, (text, width, style), piece) else {
+        let made = made
+            .filter(|m| m.same_form(&self.cache))
+            .and_then(|m| m.peek((text, width, style), piece))
+            .map(|(stored, missing)| (stored.clone(), missing));
+        let Some((stored, missing)) =
+            made.or_else(|| self.cache.draw(font, (text, width, style), piece))
+        else {
             return Ok(None);
         };
         // a piece of text and color glyphs takes two cells of the color

@@ -13,6 +13,10 @@ vtium (binary)
 ├── vtium-devices    each device present described as the rules match it
 │   ├── vtium-platform
 │   └── vtium-settings
+├── vtium-gpu        (feature `gpu`): vtium-render's `Gl` trait over vtium-platform's GL context, and a vtlook's spatial filters as each display's chain
+│   ├── vtium-render     (feature `gpu`)
+│   ├── vtium-platform   (feature `gpu`)
+│   └── vtium-settings   (feature `filters`): the vtlook reader's types
 ├── vtium-render     frames to pixels: CPU compositor; GPU path behind a feature
 │   ├── vtium-term   screen, cells, lines, scrollback, modes, SGR, replies
 │   │   ├── vtium-parse   bytes to actions: the bounded escape-sequence parser
@@ -37,6 +41,7 @@ vtium-config (binary)   the configuration tool and the glyph helper: the drafts,
 │   ├── vtium-config-widgets
 │   ├── vtium-devices
 │   ├── vtium-font
+│   ├── vtium-gpu        the console's GPU pipeline, which the Effects tab's picture of a vtlook's spatial filters draws through
 │   ├── vtium-platform
 │   ├── vtium-render     (feature `filters`) the frame filters' color tables for a look's specimen
 │   ├── vtium-settings
