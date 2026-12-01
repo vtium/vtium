@@ -162,6 +162,8 @@ Each key of vtium-settings's key table has one class. vtium, `vtium check-config
 
 A head rebuilt sets modes on a DRM master that vtium already holds while its VT is shown, so the root process grants nothing new for it. A head rebuilt while its VT is not shown is rebuilt when the VT is shown again.
 
+> Note 2026-12-01: `mouse` belongs to the head rebuilt class, not to the in-place class where the table above puts it. With `mouse` off, vtium sends every pointer to the input rules' tail, which ignores it, and the input takes pointers only when it first opens a device, so a change of `mouse` means placing the head's inputs again by the rules, which is what a head rebuilt does. Until R6 rebuilds a head in place, a reload names a changed `mouse` as waiting for a restart and keeps its running value, as it does for the other head rebuilt keys. Since every reader takes a key's class from vtium-settings's key table, `mouse` takes the head rebuilt class there too.
+
 ### D4: the colors a program chose
 
 - **A changed scheme applies at once.** When a reload changes `palette` or a `palette-*` key, every console takes the new colors at once, including a console whose program is running. The configured palette, the one that a color reset and RIS return to, becomes the new scheme too.
