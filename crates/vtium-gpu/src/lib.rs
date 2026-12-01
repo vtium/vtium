@@ -24,7 +24,7 @@
 //! draws the Effects tab's picture of a vtlook's spatial filters through
 //! it, in its own process.
 //!
-//! With the `filters` feature, [`chain`] turns a vtlook's spatial filters
+//! With the `filters` feature, `chain` turns a vtlook's spatial filters
 //! into the chain of shader pieces the pipeline draws, at one display's
 //! size. The console and the Effects tab's picture build the chain the
 //! same way, so the picture shows what the console draws.
