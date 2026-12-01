@@ -460,6 +460,10 @@ pub struct View {
     /// within, one the screen's size.
     #[cfg(feature = "scroll-pan")]
     asked: Option<Option<vtium_platform::display::Tall>>,
+    /// How much longer than the screen the ring may grow within the
+    /// buffers the view asks for: [`super::scroll::RING_MARGIN`].
+    #[cfg(feature = "scroll-pan")]
+    pub(super) ring_margin: u32,
     /// The way of drawing a scroll the log last said this view takes, and
     /// the way `scroll-draw` asked for then.
     #[cfg(feature = "scroll-pan")]
@@ -561,6 +565,8 @@ impl View {
             scroll: ScrollDraw::default(),
             #[cfg(feature = "scroll-pan")]
             asked: None,
+            #[cfg(feature = "scroll-pan")]
+            ring_margin: super::scroll::RING_MARGIN,
             #[cfg(feature = "scroll-pan")]
             told: None,
             #[cfg(feature = "scroll-pan")]
@@ -1151,7 +1157,12 @@ impl View {
         let Some(drawing) = &self.drawing else {
             return;
         };
-        let wanted = tall_for(self.scroll, &drawing.renderer, self.size, self.orientation);
+        let wanted = tall_for(
+            self.scroll,
+            &drawing.renderer,
+            (self.size, self.ring_margin),
+            self.orientation,
+        );
         if self.asked == Some(wanted) {
             return;
         }

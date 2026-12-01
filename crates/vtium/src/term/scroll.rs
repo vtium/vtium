@@ -81,8 +81,9 @@ impl Way {
     /// buffer by `renderer`, turned to `orientation`, and whether the
     /// buffer is taller than the screen without fitting the renderer's
     /// ring. A display shows a window of a tall buffer only where the
-    /// buffer is the size the ring needs and runs along the rows: the
-    /// height on an upright display, the width on one turned on its side.
+    /// buffer holds the ring and one screen more and runs along the rows:
+    /// the height on an upright display, the width on one turned on its
+    /// side. The buffer may run on past them ([`tall_for`]).
     /// A display that holds screen-sized buffers, because the driver
     /// refused the tall buffer or the pan, copies under `auto` and `pan`.
     /// A tall buffer that does not fit, as for the moment between a new
@@ -97,7 +98,12 @@ impl Way {
     ) -> (Way, bool) {
         let tall = token.size() != token.screen();
         let turned = matches!(orientation, Orientation::Right | Orientation::Left);
-        let fits = tall && token.size() == renderer.pan_buffer_size() && token.turned() == turned;
+        let ((width, height), (needs_w, needs_h)) = (token.size(), renderer.pan_buffer_size());
+        let holds = match turned {
+            true => height == needs_h && width >= needs_w,
+            false => width == needs_w && height >= needs_h,
+        };
+        let fits = tall && holds && token.turned() == turned;
         match scroll {
             ScrollDraw::Auto | ScrollDraw::Pan if fits => (Way::Pan, false),
             ScrollDraw::Auto | ScrollDraw::Pan | ScrollDraw::Copy if !tall => (Way::Copy, false),
@@ -118,18 +124,30 @@ impl Way {
     }
 }
 
+/// How much longer than the screen the ring that the pan's buffers hold
+/// may be, in pixels along the rows. The ring is one row more than the
+/// screen holds, so it is longer than the screen by at most one cell. A
+/// buffer made for this margin holds the ring of every cell up to 256
+/// pixels long, taller than the cell of the largest height a zoom in
+/// reaches (`ZOOM_IN_MAX`, 150 pixels), so a change
+/// of the font's size asks the display for no new buffers, and drm2d sets
+/// no mode for it. Only a taller cell asks for longer buffers.
+#[cfg(feature = "scroll-pan")]
+pub(super) const RING_MARGIN: u32 = 256;
+
 /// The buffer `view` asks its display for: under `auto` and `pan` on the
 /// CPU path, one longer than the screen by the ring that `renderer` draws
-/// the pan over, along the rows; else one the screen's size.
+/// the pan over, along the rows, or by the screen and `margin`, which is
+/// [`RING_MARGIN`], where that is longer; else one the screen's size.
 ///
 /// References:
-/// - ADR-1310 D6, "The ring inside the buffer": the buffer is the ring and
-///   one screen more.
+/// - ADR-1310 D6, "The ring inside the buffer": the ring and one screen
+///   more lie in the buffer.
 #[cfg(feature = "scroll-pan")]
 pub(super) fn tall_for<F: Face>(
     scroll: ScrollDraw,
     renderer: &Renderer<F>,
-    screen: (u32, u32),
+    (screen, margin): ((u32, u32), u32),
     orientation: Orientation,
 ) -> Option<vtium_platform::display::Tall> {
     if !matches!(scroll, ScrollDraw::Auto | ScrollDraw::Pan) {
@@ -137,9 +155,10 @@ pub(super) fn tall_for<F: Face>(
     }
     let turned = matches!(orientation, Orientation::Right | Orientation::Left);
     let (width, height) = renderer.pan_buffer_size();
-    let ring = match turned {
-        true => width.saturating_sub(screen.0),
-        false => height.saturating_sub(screen.1),
+    let (ring, along) = match turned {
+        true => (width.saturating_sub(screen.0), screen.0),
+        false => (height.saturating_sub(screen.1), screen.1),
     };
+    let ring = ring.max(along.saturating_add(margin));
     Some(vtium_platform::display::Tall { ring, turned })
 }
