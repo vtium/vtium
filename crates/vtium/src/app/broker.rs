@@ -462,7 +462,9 @@ pub fn from_root_or(
 
 /// What a reload in this process did, as the drawing process answers its
 /// root process: the changed keys that wait, by their place in vtium's
-/// key table, or why the file did not apply.
+/// key table, or why the file did not apply. The answer carries key
+/// numbers alone, so a head kept for its sessions is in the drawing
+/// process's log and not in the root process's answer.
 fn answer(reloaded: &super::reload::Reloaded) -> Reloaded {
     match reloaded {
         Ok(waiting) => {
@@ -479,6 +481,7 @@ fn answer(reloaded: &super::reload::Reloaded) -> Reloaded {
                 match when {
                     Waits::NextSession => next_session.insert(n),
                     Waits::Restart => restart.insert(n),
+                    Waits::SessionsEnd => continue,
                 };
             }
             Reloaded::Applied {

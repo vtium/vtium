@@ -327,6 +327,14 @@ pub struct Head {
     /// The screen the display guard lights for a notice alone under the
     /// closed policy ([`Head::notice_screen`]).
     pub(crate) notice_only: bool,
+    /// A reload removed or renamed the head while it held sessions: it
+    /// keeps its displays, its inputs, its consoles and the configuration
+    /// it ran until its last session ends, and a console whose session
+    /// ends closes rather than starting a new one.
+    ///
+    /// References:
+    /// - ADR-1406 D6: a change that would end sessions.
+    pub(crate) kept_for_sessions: bool,
     /// The report the notice screen shows, the panic screen's.
     report: Option<vtium_render::NoticeReport>,
     /// What the image keys give the head's consoles (ADR-1100 D11).
@@ -631,6 +639,7 @@ impl Head {
             kept_size: None,
             kept_grant: None,
             orientation: Orientation::Normal,
+            kept_for_sessions: false,
             grid: GRID,
             draw_hook: None,
             painter: None,

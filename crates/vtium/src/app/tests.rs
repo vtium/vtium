@@ -88,7 +88,14 @@ pub(super) struct Still {
     /// The density of each display across and down its mode, as it
     /// reports it from the display's physical size.
     pub(super) dpi: (f64, f64),
+    /// Each mode policy the owner gave it, as the mode each of its
+    /// displays is asked for, by its name, and `use-original-mode`.
+    pub(super) policies: Vec<Policy>,
 }
+
+/// A mode policy as [`Still`] keeps it: the mode each display is asked
+/// for, by the display's name, and `use-original-mode`.
+pub(super) type Policy = (Vec<(&'static str, Option<(u32, u32)>)>, bool);
 
 impl Still {
     pub(super) fn new(ids: &[(u32, &'static str)]) -> Still {
@@ -121,6 +128,7 @@ impl Still {
             size: (320, 160),
             bits: Some(32),
             dpi: (72.0, 72.0),
+            policies: Vec::new(),
         }
     }
 
@@ -262,6 +270,17 @@ impl Video for Still {
     fn input(&mut self) -> io::Result<()> {
         self.inputs = self.inputs.saturating_add(1);
         Ok(())
+    }
+    fn set_modes(&mut self, policy: vtium_platform::display::ModePolicy, _: Buffers) {
+        let wanted = self
+            .ids
+            .iter()
+            .map(|&(_, name)| {
+                let asked = policy.wanted.as_ref().and_then(|f| f(name));
+                (name, asked.map(|w| (w.width, w.height)))
+            })
+            .collect();
+        self.policies.push((wanted, policy.use_original));
     }
     fn hotplug(&mut self) -> io::Result<()> {
         self.hotplugs = self.hotplugs.saturating_add(1);

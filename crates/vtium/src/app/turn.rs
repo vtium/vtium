@@ -130,6 +130,9 @@ impl App {
         // A reload SIGHUP asked for, after the sessions' turns and before
         // the draw, so the draw shows what it applied.
         self.reload_turn(now);
+        // A start of the heads again that waited for the VT, or for the end
+        // of a kept head's last session.
+        self.reheads_turn();
         self.timers(now);
         self.helper_turn(now);
         self.pointer_turn(now);

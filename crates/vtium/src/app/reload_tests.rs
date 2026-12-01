@@ -11,6 +11,7 @@
     clippy::disallowed_methods,
     clippy::unwrap_used,
     clippy::panic,
+    clippy::indexing_slicing,
     reason = "a test's clock is the host's, and a test fails by panicking"
 )]
 
@@ -49,6 +50,13 @@ fn conf(dir: &Path, text: &str) {
 /// `sleep` on a pty, with a screen of numbered lines and some of them in
 /// its scrollback.
 fn seat(dir: &Path, text: &str) -> (Loop<App>, App) {
+    seat_on(dir, text, &[(1, "A")])
+}
+
+/// [`seat`] on a video device with the displays `ids`, by their ids and
+/// names, each head's console running `sleep` and holding its own
+/// numbered lines.
+fn seat_on(dir: &Path, text: &str, ids: &[(u32, &'static str)]) -> (Loop<App>, App) {
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     conf(dir, text);
     let configdir = format!("--configdir={}", dir.display());
@@ -80,23 +88,38 @@ fn seat(dir: &Path, text: &str) -> (Loop<App>, App) {
     }));
     app.add_video(
         std::path::PathBuf::from("/dev/mem0"),
-        Box::new(Still::new(&[(1, "A")])),
+        Box::new(Still::new(ids)),
     );
     shown_at(&mut app, Instant::now());
     app.start();
+    let running = |app: &App| {
+        app.heads
+            .iter()
+            .filter(|h| !h.notice_only && !h.views.is_empty())
+            .all(|h| h.pty().is_some())
+    };
     for _ in 0..1000 {
-        if app.pty().is_some() {
+        if running(&app) {
             break;
         }
         lp.dispatch(Some(Duration::from_millis(10)), &mut app)
             .unwrap();
         app.turn(Instant::now());
     }
-    assert!(app.pty().is_some(), "the session runs");
-    let lines: String = (0..40).map(|n| format!("line {n}\r\n")).collect();
-    app.term_mut().unwrap().parse(lines.as_bytes(), &mut |_| {});
+    assert!(app.pty().is_some() && running(&app), "the sessions run");
+    for head in app.heads.iter_mut().filter(|h| h.pty().is_some()) {
+        let name = head.name().to_owned();
+        let lines: String = (0..40).map(|n| format!("{name} {n}\r\n")).collect();
+        head.console.term.parse(lines.as_bytes(), &mut |_| {});
+    }
     app.turn(Instant::now());
     (lp, app)
+}
+
+/// What a reload answers when `list` waits, each item with what it waits
+/// for.
+fn waits(list: &[(Waits, &str)]) -> super::reload::Reloaded {
+    Ok(list.iter().map(|&(w, k)| (w, k.to_owned())).collect())
 }
 
 /// What a reload must keep of the shown console: its session's process,
@@ -105,15 +128,21 @@ fn seat(dir: &Path, text: &str) -> (Loop<App>, App) {
 /// from the screen into the scrollback. The scrollback's rows that still
 /// wait to be rewrapped at a new width are rewrapped first, so that they
 /// are read too.
-fn kept(app: &mut App) -> (Option<u32>, Vec<String>) {
+fn kept(app: &mut App) -> Kept {
+    let h = app.focus.unwrap_or(0);
+    kept_of(app, h)
+}
+
+/// A console's session's process and its text, as [`kept`] reads them.
+type Kept = (Option<u32>, Vec<String>);
+
+/// [`kept`] for head `h`'s shown console.
+fn kept_of(app: &mut App, h: usize) -> Kept {
     use vtium_term::Content;
-    app.term_mut()
-        .unwrap()
-        .terminal
-        .screen_mut()
-        .rewrap_scrollback();
-    let pid = app.pty().and_then(|p| p.child_id());
-    let screen = app.term().unwrap().terminal.screen();
+    let head = app.heads.get_mut(h).unwrap();
+    head.console.term.terminal.screen_mut().rewrap_scrollback();
+    let pid = head.pty().and_then(|p| p.child_id());
+    let screen = head.console.term.terminal.screen();
     let text = screen
         .scrollback()
         .chain(screen.lines().iter())
@@ -281,9 +310,9 @@ fn a_key_that_waits_is_named_once_and_keeps_its_running_value() {
     conf(&dir, "cluster-width = single\nterm = vtium\n");
     assert_eq!(
         app.reload(),
-        Ok(vec![
+        waits(&[
             (Waits::Restart, "cluster-width"),
-            (Waits::NextSession, "term"),
+            (Waits::NextSession, "term")
         ])
     );
     assert_eq!(app.config.text(&keys::CLUSTER_WIDTH), Some("double"));
@@ -498,29 +527,26 @@ fn a_reload_of_soft_cursor_reaches_every_display() {
 
 // A key of the class that applies at once which a running vtium cannot
 // change yet is named once, as waiting for a restart, and keeps its
-// running value: `mouse`, which places the inputs again as a head
-// rebuilt does, the font folders, and a raised `sb-size-cap`, since a
+// running value: the font folders, and a raised `sb-size-cap`, since a
 // running console keeps the cap its scrollback was made with.
 #[test]
 fn an_in_place_key_that_cannot_apply_yet_is_named_once_as_waiting() {
     let dir = Scratch::new("reload-not-yet");
     let (_lp, mut app) = seat(
         &dir,
-        "mouse\nfont-frits = /nonexistent/vtium-frits-a\nsb-size-cap = 2000\n",
+        "font-frits = /nonexistent/vtium-frits-a\nsb-size-cap = 2000\n",
     );
     conf(
         &dir,
-        "no-mouse\nfont-frits = /nonexistent/vtium-frits-b\nsb-size-cap = 3000\n",
+        "font-frits = /nonexistent/vtium-frits-b\nsb-size-cap = 3000\n",
     );
     assert_eq!(
         app.reload(),
-        Ok(vec![
-            (Waits::Restart, "mouse"),
+        waits(&[
             (Waits::Restart, "font-frits"),
-            (Waits::Restart, "sb-size-cap"),
+            (Waits::Restart, "sb-size-cap")
         ])
     );
-    assert!(app.config.switch(&keys::MOUSE));
     assert_eq!(
         app.config.text(&keys::FONT_FRITS),
         Some("/nonexistent/vtium-frits-a")
@@ -636,4 +662,193 @@ fn a_reload_gives_a_running_console_its_new_picture_limits() {
     assert_eq!(app.reload(), Ok(Vec::new()), "no key waits");
     let limits = app.term().unwrap().terminal.image_limits();
     assert_eq!((limits.graphic, limits.registers), ((1000, 700), 64));
+}
+
+/// Two heads, `a` and `b`, each on its own display.
+const TWO: &str = "version = 1\n[head a]\n[head b]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
+
+/// The index of the head named `name`.
+fn at(app: &App, name: &str) -> usize {
+    app.heads.iter().position(|h| h.name() == name).unwrap()
+}
+
+/// The ids of the displays the head named `name` draws on.
+fn ids(app: &App, name: &str) -> Vec<u32> {
+    app.heads[at(app, name)]
+        .views
+        .keys()
+        .map(|(_, id)| id.0)
+        .collect()
+}
+
+/// What a start of the heads again must keep of heads `a` and `b`: each
+/// shown console's id, session and text.
+fn both(app: &mut App) -> Vec<(u64, Kept)> {
+    ["a", "b"]
+        .iter()
+        .map(|name| {
+            let h = at(app, name);
+            (app.heads[h].console.id, kept_of(app, h))
+        })
+        .collect()
+}
+
+// A reload that changes a rule starts the heads again in place: the
+// display moves to the head the rule names now, and every console of
+// both heads keeps its id, its session, its screen and its scrollback.
+#[test]
+fn a_rule_change_moves_a_display_and_keeps_every_session_screen_and_scrollback() {
+    let dir = Scratch::new("reheads-rules");
+    let (_lp, mut app) = seat_on(&dir, TWO, &[(1, "A"), (2, "B")]);
+    let before = both(&mut app);
+    assert!(
+        before
+            .iter()
+            .all(|(_, (pid, text))| pid.is_some() && text.len() == 40)
+    );
+    assert_eq!((ids(&app, "a"), ids(&app, "b")), (vec![1], vec![2]));
+    conf(&dir, &TWO.replace("mem/B -> b", "mem/B -> a"));
+    assert_eq!(app.reload(), waits(&[]), "nothing waits");
+    assert_eq!((ids(&app, "a"), ids(&app, "b")), (vec![1, 2], vec![]));
+    assert_eq!(both(&mut app), before);
+    // the rule back where it was moves the display back
+    conf(&dir, TWO);
+    assert_eq!(app.reload(), waits(&[]));
+    assert_eq!((ids(&app, "a"), ids(&app, "b")), (vec![1], vec![2]));
+    assert_eq!(both(&mut app), before);
+}
+
+// A reload that changes `mode` gives the card its new mode policy and
+// scans it, so the card sets each display's mode again under the master
+// it holds, and the console keeps its session, screen and scrollback.
+#[test]
+fn a_mode_change_sets_the_modes_again_and_keeps_the_screen() {
+    let dir = Scratch::new("reheads-mode");
+    let (_lp, mut app) = seat(&dir, "");
+    let before = kept(&mut app);
+    let still = |app: &mut App| {
+        let video = app.videos.get_mut(Path::new("/dev/mem0")).unwrap();
+        let still = video.as_any().downcast_mut::<Still>().unwrap();
+        (still.policies.clone(), still.hotplugs)
+    };
+    let (policies, scans) = still(&mut app);
+    assert_eq!(policies, []);
+    conf(&dir, "mode = 1024x768\n");
+    assert_eq!(app.reload(), waits(&[]), "nothing waits");
+    let (policies, rescans) = still(&mut app);
+    assert_eq!(policies, [(vec![("A", Some((1024, 768)))], false)]);
+    assert!(rescans > scans, "the card scans again");
+    assert_eq!(kept(&mut app), before);
+    assert_eq!(app.heads[0].views.len(), 1, "the display draws again");
+}
+
+// A reload that removes a head while it holds a session keeps the head
+// running as it was, with its display and its console, and the answer
+// names it. Once its last session ends the head goes, and its display
+// walks the reloaded rules to the head they name.
+#[test]
+fn a_removed_head_keeps_its_session_until_it_ends_then_its_display_follows_the_rules() {
+    let dir = Scratch::new("reheads-removed");
+    let (mut lp, mut app) = seat_on(&dir, TWO, &[(1, "A"), (2, "B")]);
+    let h = at(&app, "b");
+    let b = kept_of(&mut app, h);
+    conf(&dir, "version = 1\n[head a]\n[rules]\ndisplay * -> a\n");
+    assert_eq!(app.reload(), waits(&[(Waits::SessionsEnd, "b")]));
+    assert_eq!(
+        crate::control::answer(&waits(&[(Waits::SessionsEnd, "b")])),
+        "ok sessions-end=head:b"
+    );
+    assert_eq!((ids(&app, "a"), ids(&app, "b")), (vec![1], vec![2]));
+    assert!(app.heads[at(&app, "b")].kept_for_sessions);
+    let h = at(&app, "b");
+    assert_eq!(kept_of(&mut app, h), b, "its session runs");
+    // a reload that changes nothing still names the head that waits
+    assert_eq!(app.reload(), waits(&[]));
+    let pid = b.0.unwrap();
+    let _ = rustix::process::kill_process(
+        rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap(),
+        rustix::process::Signal::KILL,
+    );
+    for _ in 0..1000 {
+        if app.heads.iter().all(|h| h.name() != "b") {
+            break;
+        }
+        lp.dispatch(Some(Duration::from_millis(10)), &mut app)
+            .unwrap();
+        app.turn(Instant::now());
+    }
+    assert!(app.heads.iter().all(|h| h.name() != "b"), "head b goes");
+    assert_eq!(ids(&app, "a"), [1, 2]);
+    assert!(app.heads[at(&app, "a")].pty().is_some(), "a's session runs");
+}
+
+// A reload that lowers `head-consoles-max` below the consoles a head has
+// open closes none of them, and no console opens past the new cap.
+#[test]
+fn a_lowered_cap_closes_no_console_and_opens_none_past_it() {
+    let dir = Scratch::new("reheads-cap");
+    let file = "version = 1\n[head a]\nconsoles = 2\n[rules]\ndisplay * -> a\n";
+    let (_lp, mut app) = seat(&dir, file);
+    assert_eq!(app.heads[0].console_count(), 2);
+    let before = kept(&mut app);
+    conf(&dir, &format!("head-consoles-max = 1\n{file}"));
+    assert_eq!(app.reload(), waits(&[]), "the cap applies");
+    assert_eq!(app.heads[0].console_count(), 2, "no console closes");
+    assert!(
+        !app.open_console(0, Instant::now()),
+        "none opens past the cap"
+    );
+    assert_eq!(app.heads[0].console_count(), 2);
+    assert_eq!(kept(&mut app), before);
+}
+
+// A reload while another VT shows applies at once what applies at once,
+// and starts the heads again only when vtium's VT is shown again.
+#[test]
+fn a_rebuild_while_another_vt_shows_waits_for_vtiums_vt() {
+    let dir = Scratch::new("reheads-hidden");
+    let (_lp, mut app) = seat_on(&dir, TWO, &[(1, "A"), (2, "B")]);
+    let before = both(&mut app);
+    app.vt.leave().unwrap();
+    app.turn(Instant::now());
+    let video = app.videos.get_mut(Path::new("/dev/mem0")).unwrap();
+    video
+        .as_any()
+        .downcast_mut::<Still>()
+        .unwrap()
+        .events
+        .push(vtium_platform::display::Event::Asleep);
+    app.turn(Instant::now());
+    assert!(!app.awake && !app.vt.is_active(), "the VT is let go");
+    conf(&dir, &TWO.replace("mem/B -> b", "mem/B -> a"));
+    assert_eq!(app.reload(), waits(&[]));
+    assert_eq!(
+        (ids(&app, "a"), ids(&app, "b")),
+        (vec![1], vec![2]),
+        "it waits"
+    );
+    app.turn(Instant::now());
+    assert_eq!(ids(&app, "b"), [2], "it still waits");
+    shown_at(&mut app, Instant::now());
+    assert_eq!((ids(&app, "a"), ids(&app, "b")), (vec![1, 2], vec![]));
+    assert_eq!(both(&mut app), before);
+}
+
+// `mouse` applies by starting the heads again: a pointer that roamed to
+// the focus goes to the input rules' tail, which ignores it, and back.
+#[test]
+fn a_mouse_change_takes_effect_on_the_rebuilt_head() {
+    use vtium_settings::{Class, Identity};
+    let dir = Scratch::new("reheads-mouse");
+    let (_lp, mut app) = seat(&dir, "mouse\n");
+    let node = Path::new("/dev/input/event9");
+    app.add_input(node, Identity::input().with_class(Class::Mouse));
+    let reaches = |app: &App| app.routes.head(&app.vt_heads, Some(node), app.focus);
+    assert_eq!(reaches(&app), Some(0));
+    conf(&dir, "no-mouse\n");
+    assert_eq!(app.reload(), waits(&[]), "nothing waits");
+    assert_eq!(reaches(&app), None, "the pointer is ignored");
+    conf(&dir, "mouse\n");
+    assert_eq!(app.reload(), waits(&[]));
+    assert_eq!(reaches(&app), Some(0));
 }

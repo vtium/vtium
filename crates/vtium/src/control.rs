@@ -499,8 +499,9 @@ fn wait_for_request<D: 'static>(
 
 /// The answer to a reload request that `reloaded` gives: `ok`, followed
 /// by `next-session=KEY` for each changed key that waits for each
-/// console's next session and then `restart=KEY` for each that waits for
-/// a restart, or `error not-applied` and the reason's code.
+/// console's next session, then `restart=KEY` for each that waits for a
+/// restart, then `sessions-end=head:NAME` for each head kept for its
+/// sessions, or `error not-applied` and the reason's code.
 ///
 /// References:
 /// - ADR-1406 D7: the answer and its codes.
@@ -508,11 +509,12 @@ pub fn answer(reloaded: &Reloaded) -> String {
     match reloaded {
         Ok(waiting) => {
             let mut waits = Vec::new();
-            for when in [Waits::NextSession, Waits::Restart] {
-                for (_, key) in waiting.iter().filter(|(w, _)| *w == when) {
+            for when in [Waits::NextSession, Waits::Restart, Waits::SessionsEnd] {
+                for (_, what) in waiting.iter().filter(|(w, _)| *w == when) {
                     waits.push(match when {
-                        Waits::NextSession => Wait::NextSession((*key).to_owned()),
-                        Waits::Restart => Wait::Restart((*key).to_owned()),
+                        Waits::NextSession => Wait::NextSession(what.clone()),
+                        Waits::Restart => Wait::Restart(what.clone()),
+                        Waits::SessionsEnd => Wait::SessionsEnd(what.clone()),
                     });
                 }
             }

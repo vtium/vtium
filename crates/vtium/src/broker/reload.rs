@@ -315,8 +315,8 @@ pub fn answer(reloaded: &Reloaded) -> String {
             next_session,
             restart,
         } => Ok(names(next_session)
-            .map(|k| (Waits::NextSession, k))
-            .chain(names(restart).map(|k| (Waits::Restart, k)))
+            .map(|k| (Waits::NextSession, k.to_owned()))
+            .chain(names(restart).map(|k| (Waits::Restart, k.to_owned())))
             .collect()),
         Reloaded::NotApplied(why) => Err(refused(*why)),
     })
@@ -641,34 +641,41 @@ mod tests {
     }
 
     // A reload gives the sessions the root process starts from now on the
-    // keys a session reads at its start, such as the login command, while
-    // a key that waits for its head to start again, such as the caps on
-    // consoles, keeps its running value, as in the drawing process.
+    // keys a session reads at its start, such as the login command. It
+    // gives them the caps on consoles too, which the drawing process takes
+    // as it starts its heads again: a session open past a lowered cap
+    // runs on, and no new one starts past it. A head the file adds may
+    // start sessions from now on, and a head it removed still may, since
+    // that head runs on while it holds sessions.
     #[test]
-    fn a_reload_gives_the_next_session_its_keys_and_keeps_the_caps() {
+    fn a_reload_gives_the_next_session_its_keys_and_the_caps() {
         let scratch = Scratch::new("next-session");
         let (mut jobs, broker, drawer) = started(&scratch, "", "echo FIRST-LOGIN; sleep 1000");
         let mut out = Outbox::new(&broker);
+        let open = |jobs: &mut Jobs, head: &str, id| {
+            jobs.processes
+                .sessions
+                .open(&console(head, id), &GRID, Display::Kms, true)
+        };
+        let second = open(&mut jobs, "left", 2).unwrap();
+        assert!(read_until(&second, "LOGIN").contains("FIRST-LOGIN"));
         let script = scratch.0.join("new-login");
         std::fs::write(&script, "#!/bin/sh\necho NEW-LOGIN\nexec sleep 1000\n").unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         scratch.conf(&format!(
-            "login = {}\nhead-consoles-max = 1\n",
+            "login = {}\nhead-consoles-max = 2\nversion = 1\n[head right]\n[rules]\ndisplay * -> right\n",
             script.display()
         ));
         reloads(&mut jobs).ask();
         jobs.tick(&mut out);
         assert!(order(&drawer).is_some());
-        let sessions = &mut jobs.processes.sessions;
-        for id in [1, 2] {
-            let master = sessions
-                .open(&console("left", id), &GRID, Display::Kms, true)
-                .unwrap_or_else(|e| panic!("console {id}: {e:?}"));
-            let said = read_until(&master, "LOGIN");
-            assert!(said.contains("NEW-LOGIN"), "console {id}: {said}");
-        }
-        for id in [1, 2] {
-            sessions.close(&console("left", id));
+        let first = open(&mut jobs, "left", 1).unwrap();
+        assert!(read_until(&first, "LOGIN").contains("NEW-LOGIN"));
+        assert!(open(&mut jobs, "left", 3).is_err(), "past the new cap");
+        let right = open(&mut jobs, "right", 1).unwrap();
+        assert!(read_until(&right, "LOGIN").contains("NEW-LOGIN"));
+        for (head, id) in [("left", 1), ("left", 2), ("right", 1)] {
+            jobs.processes.sessions.close(&console(head, id));
         }
     }
 

@@ -308,7 +308,10 @@ impl App {
             let Some(head) = self.heads.get_mut(h) else {
                 return;
             };
-            let after = head.exited(id, since, self.oneshot);
+            // A head kept for its sessions starts no new one: the console
+            // closes as its session ends (ADR-1406 D6).
+            let oneshot = self.oneshot || head.kept_for_sessions;
+            let after = head.exited(id, since, oneshot);
             // Before the console's next session starts, at the size it
             // returns to.
             if matches!(after, Some(AfterExit::Restart | AfterExit::Ended)) {
