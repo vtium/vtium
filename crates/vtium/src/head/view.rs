@@ -938,6 +938,41 @@ impl View {
         }
     }
 
+    /// Makes the start set in the display's renderer
+    /// ([`Renderer::make_start_glyphs`]), once the display has taken a
+    /// frame since it last lost its picture and while its drawing is here.
+    /// A renderer that has made it makes nothing.
+    pub fn make_start_glyphs(&mut self) {
+        if self.lost {
+            return;
+        }
+        if let Some(d) = &mut self.drawing {
+            d.renderer.make_start_glyphs(usize::MAX);
+        }
+    }
+
+    /// Whether the display owes glyphs of the start set: it has taken a
+    /// frame since it last lost its picture, its drawing is here, and the
+    /// renderer has not made the set, for the tests that wait for it.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn owes_start_glyphs(&self) -> bool {
+        !self.lost
+            && self
+                .drawing
+                .as_ref()
+                .is_some_and(|d| d.renderer.owes_start_glyphs())
+    }
+
+    /// How many glyphs of the start set the font has drawn for the
+    /// display's renderer, while its drawing is here: the tests' check
+    /// that the set is made once.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn start_glyphs_made(&self) -> Option<u64> {
+        self.drawing
+            .as_ref()
+            .map(|d| d.renderer.start_glyphs_made())
+    }
+
     /// Lets go of the finished frame this view owes when its display
     /// cannot take a frame by itself. A display takes the frame on its own
     /// when it is ready for a frame, when its flip ends, or when the frame
