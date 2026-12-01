@@ -78,7 +78,7 @@ fn render_rect(r: &DisplayRect) -> RenderRect {
 }
 
 /// The display's rectangle of the renderer's rectangle `r`.
-#[cfg(feature = "scroll-pan")]
+#[cfg(any(feature = "scroll-pan", feature = "gpu"))]
 fn display_rect(r: &RenderRect) -> DisplayRect {
     DisplayRect {
         x: r.x,
@@ -122,7 +122,11 @@ impl Job {
     /// picture at age 0, and the overlay goes over them. With `gpu`, the
     /// head's GPU path, the frame is drawn through the display's pipeline
     /// and what the buffer lacks is read back into it; a frame the GPU path
-    /// fails, or does not draw, is drawn on the CPU path whole.
+    /// fails, or does not draw, is drawn on the CPU path whole. A token
+    /// that lends the display's own buffer as a dma-buf has no memory for
+    /// the CPU to write: the GPU path draws the frame straight into it,
+    /// the overlay with it, and a frame the GPU path does not draw there
+    /// goes back undrawn.
     pub fn compose(self, gpu: OnGpu<'_>) -> Composed {
         #[cfg(not(feature = "gpu"))]
         let _ = gpu;
@@ -158,8 +162,28 @@ impl Job {
                 rest,
             )
         };
+        #[cfg(feature = "gpu")]
+        if token.dma_buf().is_some() {
+            return Job::compose_straight(Straight {
+                key: self.key,
+                generation: self.generation,
+                drawing,
+                token,
+                frame: &frame,
+                grid,
+                gpu,
+                state: &self.state,
+                overlay: &self.overlay,
+                orientation: self.orientation,
+                whole: self.whole,
+                tip: self.tip,
+                echo: self.echo,
+            });
+        }
         let mut failed_gpu = None;
         let mut refused_gpu = None;
+        #[cfg(feature = "gpu")]
+        let mut straight = None;
         let drawn = token
             .draw(|canvas| {
                 let stride = usize::try_from(canvas.stride).ok()?;
@@ -174,7 +198,7 @@ impl Job {
                         &self.key,
                         (&mut drawing.renderer, &drawing.spatial),
                         &frame,
-                        (&mut target, size),
+                        (crate::gpu::head::Lent::Memory(&mut target), size),
                         self.orientation,
                         age,
                         &self.state,
@@ -210,7 +234,13 @@ impl Job {
                         );
                         (drawn.damage.to_vec(), drawn.stats)
                     }
-                    (Way::Redraw, Some(OnGpuFrame::Drawn(damage, stats))) => (damage, stats),
+                    (Way::Redraw, Some(OnGpuFrame::Drawn(damage, stats))) => {
+                        #[cfg(feature = "gpu")]
+                        {
+                            straight = Some(false);
+                        }
+                        (damage, stats)
+                    }
                     (Way::Redraw, other) => {
                         match other {
                             // after a failed GPU frame the buffer may hold
@@ -223,6 +253,9 @@ impl Job {
                             }
                             Some(OnGpuFrame::Refused(why)) => refused_gpu = Some(why),
                             Some(OnGpuFrame::Drawn(..)) | None => {}
+                            // only a buffer lent as a dma-buf is imported
+                            #[cfg(feature = "gpu")]
+                            Some(OnGpuFrame::Unimported(_)) => {}
                         }
                         let drawn = drawing.renderer.draw(&frame, &mut target, age, &self.state);
                         (drawn.damage.to_vec(), drawn.stats)
@@ -313,9 +346,138 @@ impl Job {
             refused_gpu,
             back_on_gpu: false,
             left_gpu: None,
+            #[cfg(feature = "gpu")]
+            unimported: None,
+            #[cfg(feature = "gpu")]
+            straight,
+            #[cfg(feature = "gpu")]
+            dropped: false,
             echo: self.echo,
         }
     }
+
+    /// Composes the frame on the GPU path straight into the display's own
+    /// buffer, which the token lends as a dma-buf, the overlay composed
+    /// over the terminal upright, as the GPU path composes everything it
+    /// draws. A frame the GPU path does not draw there goes back undrawn,
+    /// since the CPU path has no memory to write: a frame that failed, as
+    /// a token that came back too late, and the next frame is drawn whole;
+    /// a buffer the GPU path cannot import, and the loop asks the display
+    /// for buffers in memory; a head the GPU path no longer draws, whose
+    /// displays the loop asks for buffers in memory too.
+    ///
+    /// References:
+    /// - ADR-1401 D2, "The GPU path keeps no shadow either": the render thread draws straight into the display's GBM buffer.
+    /// - ADR-1303 D9: a GL error drops the frame, and a buffer the render thread cannot import reaches its display through a staging copy.
+    #[cfg(feature = "gpu")]
+    fn compose_straight(job: Straight<'_, '_>) -> Composed {
+        let Straight {
+            key,
+            generation,
+            mut drawing,
+            token,
+            frame,
+            grid,
+            gpu,
+            state,
+            overlay,
+            orientation,
+            whole,
+            tip,
+            echo,
+        } = job;
+        let (most_cols, most_rows) = drawing.renderer.grid_size();
+        let grid = (grid.0.min(most_cols), grid.1.min(most_rows));
+        let screen = token.screen();
+        let overlays = overlay.upright(&drawing.renderer, grid, orientation, screen);
+        let age = if whole { 0 } else { token.age() };
+        let on_gpu = match token.dma_buf() {
+            Some(buffer) => {
+                let lent = crate::gpu::head::Lent::DmaBuf(crate::gpu::head::Straight {
+                    buffer,
+                    lease: token.lease(),
+                    index: token.buffer(),
+                    overlays: &overlays,
+                });
+                // a buffer the screen's size is the `redraw` way's alone,
+                // and the drawing learns it, so a later buffer in memory
+                // drawn another way starts its record anew
+                drawing.way = Some(Way::Redraw);
+                gpu.and_then(|g| {
+                    g.draw(
+                        &key,
+                        (&mut drawing.renderer, &drawing.spatial),
+                        frame,
+                        (lent, token.size()),
+                        orientation,
+                        age,
+                        state,
+                    )
+                })
+            }
+            None => None,
+        };
+        let mut composed = Composed {
+            key,
+            generation,
+            drawing,
+            token,
+            damage: Vec::new(),
+            overlaid: Vec::new(),
+            panned: false,
+            stats: Stats::default(),
+            at: None,
+            tip,
+            failed_gpu: None,
+            refused_gpu: None,
+            back_on_gpu: false,
+            left_gpu: None,
+            unimported: None,
+            straight: None,
+            dropped: true,
+            echo,
+        };
+        match on_gpu {
+            Some(OnGpuFrame::Drawn(damage, stats)) => {
+                composed.damage = damage.iter().map(display_rect).collect();
+                composed.stats = stats;
+                composed.straight = Some(true);
+                composed.dropped = false;
+            }
+            // the GPU may have drawn part of the frame, and the renderer
+            // may have recorded it as drawn: it forgets its history, and
+            // the loop draws the next frame whole
+            Some(OnGpuFrame::Failed(why)) => {
+                composed.drawing.renderer.forget_history();
+                composed.failed_gpu = Some(why);
+            }
+            Some(OnGpuFrame::Refused(why)) => composed.refused_gpu = Some(why),
+            Some(OnGpuFrame::Unimported(why)) => composed.unimported = Some(why),
+            None => {}
+        }
+        composed.at = tip.and_then(|t| composed.drawing.renderer.pointer_at(t));
+        composed
+    }
+}
+
+/// A frame for the GPU path to draw straight into the display's own
+/// buffer: the parts of a [`Job`] that [`Job::compose_straight`] takes,
+/// with the frame taken of the screen and its grid.
+#[cfg(feature = "gpu")]
+struct Straight<'f, 's> {
+    key: (PathBuf, DisplayId),
+    generation: u64,
+    drawing: Box<Drawing>,
+    token: Token,
+    frame: &'f vtium_term::Frame<'s>,
+    grid: (usize, usize),
+    gpu: OnGpu<'f>,
+    state: &'f DrawState,
+    overlay: &'f Overlay,
+    orientation: Orientation,
+    whole: bool,
+    tip: Option<(u32, u32)>,
+    echo: Option<Instant>,
 }
 
 /// What the head's GPU path did with a display's frame (ADR-1303 D9).
@@ -328,6 +490,12 @@ pub enum OnGpuFrame {
     /// The display's set-up failed at its size, for this reason, and the
     /// CPU path draws the whole head while the display keeps that size.
     Refused(String),
+    /// The display's own buffer, lent as a dma-buf, cannot be imported,
+    /// for this reason: the frame draws nothing, and the display takes
+    /// buffers in memory, which the GPU path draws through its staging
+    /// copy.
+    #[cfg(feature = "gpu")]
+    Unimported(String),
 }
 
 /// The head's GPU path, which a frame is drawn through when there is one.
@@ -365,11 +533,39 @@ pub struct Composed {
     /// Why the head's GPU path ended with this frame: the head draws on
     /// the CPU path from now on (ADR-1303 D9).
     pub left_gpu: Option<String>,
+    /// Why the GPU path cannot import the display's own buffer, which the
+    /// token lent as a dma-buf: the display takes buffers in memory again
+    /// (ADR-1303 D9).
+    #[cfg(feature = "gpu")]
+    pub unimported: Option<String>,
+    /// How the GPU path drew the frame: `true` straight into the display's
+    /// own buffer, `false` through its staging copy. `None` for a frame it
+    /// did not draw.
+    #[cfg(feature = "gpu")]
+    pub straight: Option<bool>,
+    /// The frame went back undrawn: the token lent the display's own
+    /// buffer, which only the GPU path draws into, and it did not draw
+    /// this frame there. The view gives the token back unused and draws
+    /// the next frame whole.
+    #[cfg(feature = "gpu")]
+    dropped: bool,
     /// Where the display's cursor plane shows the pointer's tip.
     at: Option<(i32, i32)>,
     tip: Option<(u32, u32)>,
     /// When the oldest key whose echo this frame carries was sent.
     echo: Option<Instant>,
+}
+
+impl Composed {
+    /// Whether the frame went back undrawn: the token lent the display's
+    /// own buffer, and the GPU path did not draw this frame there. Never
+    /// in a build without `gpu`, whose displays lend only memory.
+    pub fn dropped(&self) -> bool {
+        #[cfg(feature = "gpu")]
+        return self.dropped;
+        #[cfg(not(feature = "gpu"))]
+        false
+    }
 }
 
 /// What [`View::prepare`] made of a draw.
@@ -502,6 +698,20 @@ pub struct View {
     /// The log said once that the GPU path failed one of the display's
     /// frames.
     pub gpu_failure_logged: bool,
+    /// Whether the loop last asked the display for buffers the GPU draws
+    /// into, `true`, or for buffers in memory, `false`; `None` before it
+    /// asked.
+    #[cfg(feature = "gpu")]
+    pub gpu_buffers_asked: Option<bool>,
+    /// The GPU path could not import the display's own buffers, so the
+    /// display keeps buffers in memory while the view lasts, which the GPU
+    /// path draws through its staging copy (ADR-1303 D9).
+    #[cfg(feature = "gpu")]
+    pub gpu_buffers_refused: bool,
+    /// The log said that the GPU path draws straight into the display's
+    /// own buffers, and has not said since that it draws through a copy.
+    #[cfg(feature = "gpu")]
+    pub told_straight: bool,
     pub timer: Option<RenderTimer>,
     /// The render timer's line for the display, which the console draws
     /// in the on-screen display's box under `render-timer=osd` or `both`:
@@ -604,6 +814,12 @@ impl View {
             rows_above: Rc::default(),
             fit_told: std::cell::Cell::new(None),
             gpu_failure_logged: false,
+            #[cfg(feature = "gpu")]
+            gpu_buffers_asked: None,
+            #[cfg(feature = "gpu")]
+            gpu_buffers_refused: false,
+            #[cfg(feature = "gpu")]
+            told_straight: false,
             timer: measure.then(RenderTimer::new),
             timer_line: None,
             size,
@@ -1352,6 +1568,8 @@ impl View {
         awake: bool,
         clock: &dyn Fn() -> Instant,
     ) -> Presented {
+        #[cfg(feature = "gpu")]
+        let dropped = composed.dropped();
         let Composed {
             generation,
             mut drawing,
@@ -1385,6 +1603,17 @@ impl View {
                 .glyphs_changed(&std::mem::take(&mut self.arrived));
         }
         self.drawing = Some(drawing);
+        #[cfg(feature = "gpu")]
+        if dropped {
+            // nothing was drawn into the buffer: it goes back unused, and
+            // the next frame draws whole, the overlay with it
+            video.give_back(token);
+            self.lost = true;
+            self.pending = true;
+            self.overlay_sent = None;
+            self.echo_owed = earliest(self.echo_owed, echo);
+            return Presented::default();
+        }
         self.overlaid = overlaid;
         if !awake {
             self.lost = true;

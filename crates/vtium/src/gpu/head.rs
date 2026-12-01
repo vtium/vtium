@@ -2,17 +2,26 @@
 //!
 //! A head whose `hwaccel` is on makes one GL context on its render thread,
 //! on the render node of the card that drives its first display, and keeps
-//! a [`Pipeline`] for each of its displays. Each frame is drawn through the
-//! pipeline into a frame of the display's size kept in GL, the staging
-//! frame, and the part of it the display's buffer lacks at its age is read
-//! back into that buffer, which the display lent in memory, as the CPU
-//! path's buffer is. That read is the staging copy ADR-1401 D2 names for a
-//! display whose buffer the context does not import; every display takes
-//! it until the displays lend their buffers as dma-bufs. The staging frame
-//! is a renderbuffer, which the GPU's largest renderbuffer bounds as it
-//! bounds a display's own buffer, so a display wider or taller than the
-//! GPU's largest texture draws on the GPU path, its upright frame in tiles
-//! (ADR-1303 D3).
+//! a [`Pipeline`] for each of its displays. A display that lends its own
+//! buffer as a dma-buf has each frame drawn straight into that buffer: the
+//! head imports it once for each buffer of the display's lease, presents
+//! the pipeline into it at the buffer's age, and waits on the frame's fence
+//! before the buffer goes back, with no copy and nothing read back. A
+//! display that lends its buffer in memory, as the CPU path's buffer is,
+//! has each frame drawn into a frame of the display's size kept in GL, the
+//! staging frame, and the part of it the buffer lacks at its age is read
+//! back into the buffer. That read is the staging copy, which a display
+//! takes until its buffers are dma-bufs, and again when the head cannot
+//! import them. The staging frame is a renderbuffer, which the GPU's
+//! largest renderbuffer bounds as it bounds a display's own buffer, so a
+//! display wider or taller than the GPU's largest texture draws on the GPU
+//! path, its upright frame in tiles (ADR-1303 D3).
+//!
+//! A buffer the head cannot import is no failure of the GPU path: the frame
+//! goes back undrawn, and the loop asks the display for buffers in memory,
+//! which the staging copy serves. A frame that fails on a display's own
+//! buffer cannot be drawn on the CPU path, which has no memory to write, so
+//! it is dropped, and the next frame is drawn whole.
 //!
 //! A set-up that fails at any step leaves the head on the CPU path, and the
 //! loop logs the step. During a run the failures are sorted by their kind
@@ -41,20 +50,26 @@
 //!
 //! When the head's VT is released ([`HeadGpu::release`]), and when a display
 //! holds the head on the CPU path, each display gives back what it holds in
-//! GL, its glyph and picture textures, its upright frame and its staging
-//! frame, and keeps the context and the compiled programs, so a console in
-//! the background or on the CPU path holds no textures. The next frame on
-//! the GPU path makes them again and draws whole.
+//! GL, its glyph and picture textures, its upright frame, its staging frame
+//! and its imported buffers, and keeps the context and the compiled
+//! programs, so a console in the background or on the CPU path holds no
+//! textures. The next frame on the GPU path makes them again and draws
+//! whole.
+//!
+//! References:
+//! - ADR-1401 D2, "The GPU path keeps no shadow either": the display's GBM buffer, imported as an EGL image and drawn into.
+//! - ADR-1303 D9: a buffer the render thread cannot import reaches its display through a staging copy, and a GL error drops the frame.
+//! - ADR-1303 D11 part 6: the displays lending their buffers as dma-bufs.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use vtium_platform::display::DisplayId;
+use vtium_platform::display::{DisplayId, DmaBuf};
 use vtium_platform::gpu as platform;
 use vtium_render::gpu::{
     Config, DrawTarget, Error, ErrorKind, Gl, Limits, Pipeline, Size, Spatial,
 };
-use vtium_render::{Depth, DrawState, Mapped, Orientation, Rect, Renderer, Stats, Target};
+use vtium_render::{Depth, DrawState, Mapped, Orientation, Placed, Rect, Renderer, Stats, Target};
 use vtium_term::Frame;
 
 use super::PlatformGl;
@@ -65,8 +80,9 @@ use crate::head::view::OnGpuFrame;
 use crate::painter::{Fault, SetUpFault, TestGpu};
 use crate::painter::{GpuSource, Note};
 
-/// One display's frames on the GPU path: its pipeline, and the frame in GL
-/// that each frame is presented into and read back from.
+/// One display's frames on the GPU path: its pipeline, and the buffer in
+/// GL that each frame is presented into: the display's own buffers,
+/// imported, or the staging frame, read back from.
 struct Display {
     pipeline: Pipeline,
     /// The chain of spatial filters the pipeline was set up with. The
@@ -75,23 +91,98 @@ struct Display {
     /// up again until the head's vtlook changes it.
     spatial: std::sync::Arc<Spatial>,
     /// The buffer in GL's memory that each frame is presented into and
-    /// read back from, made at the display's set-up and again at the first
-    /// frame after a release.
+    /// read back from, while the display lends its buffers in memory: made
+    /// at the display's set-up, and again at the first frame after a
+    /// release or after the display lent its own buffers.
     staging: Option<DrawTarget>,
+    /// The display's own buffers, imported, while it lends them as
+    /// dma-bufs.
+    imports: Imports,
+}
+
+/// A display's own buffers, imported for one lease of them, each by its
+/// index among the display's buffers. A display given new buffers takes a
+/// new lease, so the imports of the old lease are freed at the first token
+/// of the new one: the head keeps no import past the buffers it was made
+/// for, and never the dma-buf itself.
+#[derive(Default)]
+struct Imports {
+    lease: u64,
+    targets: Vec<(usize, DrawTarget)>,
+}
+
+impl Imports {
+    /// Frees each import. An error freeing one is the driver's to report at
+    /// the next check.
+    fn free(&mut self, gl: &mut PlatformGl) {
+        for (_, target) in self.targets.drain(..) {
+            let _ = gl.free_target(target);
+        }
+    }
+
+    /// The import of the buffer `lent` names, made with `import` when the
+    /// lease has none of it yet. A new lease frees the imports of the old.
+    fn target(
+        &mut self,
+        gl: &mut PlatformGl,
+        lent: &Straight<'_>,
+        import: impl FnOnce(&mut PlatformGl, &DmaBuf) -> Result<DrawTarget, Error>,
+    ) -> Result<&DrawTarget, Error> {
+        if self.lease != lent.lease {
+            self.free(gl);
+            self.lease = lent.lease;
+        }
+        let at = match self.targets.iter().position(|(i, _)| *i == lent.index) {
+            Some(at) => at,
+            None => {
+                let target = import(gl, lent.buffer)?;
+                self.targets.push((lent.index, target));
+                self.targets.len().saturating_sub(1)
+            }
+        };
+        self.targets
+            .get(at)
+            .map(|(_, t)| t)
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, "an import kept and lost"))
+    }
+}
+
+/// The buffer a display lent for a frame on the GPU path.
+pub enum Lent<'a, 'm> {
+    /// A buffer in memory, which the CPU writes: the frame is drawn into
+    /// the staging frame, and what the buffer lacks is read back into it.
+    Memory(&'a mut Mapped<'m>),
+    /// The display's own buffer as a dma-buf, which the frame is drawn
+    /// straight into.
+    DmaBuf(Straight<'a>),
+}
+
+/// A display's own buffer, lent as a dma-buf for one frame, and what the
+/// frame draws over the terminal there.
+pub struct Straight<'a> {
+    pub buffer: &'a DmaBuf,
+    /// The lease of the display's buffers when it lent this one.
+    pub lease: u64,
+    /// Its index among the display's buffers.
+    pub index: usize,
+    /// What vtium draws of its own over the frame, upright: the frame
+    /// composes it on the GPU, since no CPU writes this buffer.
+    pub overlays: &'a [Placed],
 }
 
 impl Display {
-    /// Frees the pipeline, with its upright frame and glyph pools, and the
-    /// staging frame. An error freeing them is the driver's to report at
-    /// the next check.
-    fn free(self, gl: &mut PlatformGl) {
+    /// Frees the pipeline, with its upright frame and glyph pools, the
+    /// staging frame and the imports. An error freeing them is the
+    /// driver's to report at the next check.
+    fn free(mut self, gl: &mut PlatformGl) {
         let _ = self.pipeline.free(gl);
         if let Some(staging) = self.staging {
             let _ = gl.free_target(staging);
         }
+        self.imports.free(gl);
     }
 
-    /// Gives back the display's textures and frames and keeps its
+    /// Gives back the display's textures, frames and imports and keeps its
     /// programs. An error is the driver's to report at the next frame,
     /// which makes them again.
     fn release(&mut self, gl: &mut PlatformGl) {
@@ -99,6 +190,7 @@ impl Display {
         if let Some(staging) = self.staging.take() {
             let _ = gl.free_target(staging);
         }
+        self.imports.free(gl);
     }
 }
 
@@ -294,18 +386,21 @@ impl HeadGpu {
         back
     }
 
-    /// Draws `frame` for the display `key` through its pipeline, and reads
-    /// what `target`, the display's buffer `age` frames old, lacks back into
-    /// it, and says how that went. `None` is a frame the GPU path does not
+    /// Draws `frame` for the display `key` through its pipeline into
+    /// `target`, the display's buffer `age` frames old, and says how that
+    /// went: straight into the buffer where the display lent it as a
+    /// dma-buf, and else into the staging frame, with what the buffer
+    /// lacks read back into it. `None` is a frame the GPU path does not
     /// draw: a 1-bit display's, whose depth present does not reduce yet
     /// (ADR-1303 D6), any frame while a display of the head is at a size
     /// the GPU path could not set up (D9), and any frame once the GPU path
     /// ended. A display refused at one size is set up again at its next.
     /// A frame that fails may leave part of it in the buffer, when its read
-    /// back fails partway. A lost context, an out-of-memory error, GL
-    /// errors in as many of the display's frames as its `Window` allows,
-    /// or a refusal once the head has taken its trips back ends the GPU
-    /// path.
+    /// back fails partway or the GPU drew part of it. A lost context, an
+    /// out-of-memory error, GL errors in as many of the display's frames as
+    /// its `Window` allows, or a refusal once the head has taken its trips
+    /// back ends the GPU path. A dma-buf the context cannot import is
+    /// neither: the frame says so, and draws nothing.
     #[expect(
         clippy::too_many_arguments,
         reason = "the display, its renderer and frame, its buffer and age, and the frame's state"
@@ -315,7 +410,7 @@ impl HeadGpu {
         key: &(PathBuf, DisplayId),
         (renderer, spatial): (&mut Renderer<DisplayFace>, &std::sync::Arc<Spatial>),
         frame: &Frame<'_>,
-        (target, size): (&mut Mapped<'_>, (u32, u32)),
+        (target, size): (Lent<'_, '_>, (u32, u32)),
         orientation: Orientation,
         age: u32,
         state: &DrawState,
@@ -334,7 +429,8 @@ impl HeadGpu {
         if self.refused.is_some() {
             return None;
         }
-        if let Err(e) = self.set_up(key, size, orientation, spatial) {
+        let staging = matches!(target, Lent::Memory(_));
+        if let Err(e) = self.set_up(key, size, orientation, spatial, staging) {
             let said = match e.kind {
                 ErrorKind::Gl | ErrorKind::OutOfMemory | ErrorKind::ContextLost => {
                     Some(self.failed(key, &e))
@@ -343,9 +439,7 @@ impl HeadGpu {
                 ErrorKind::Limit | ErrorKind::Compile | ErrorKind::Misuse | ErrorKind::Handle => {
                     self.hold(key, size, &e)
                 }
-                // set_up imports no buffer, so it never meets this; D9 sends
-                // a buffer the context cannot import to the staging copy,
-                // which every display takes already
+                // set_up imports no buffer, so it never meets this
                 ErrorKind::Import => self.hold(key, size, &e),
             };
             self.count();
@@ -355,10 +449,18 @@ impl HeadGpu {
         let lose_at_read = self.raise_a_queued_fault(key);
         #[cfg(not(any(test, feature = "test-hooks")))]
         let lose_at_read = false;
-        let drawn = self.draw_through(key, renderer, frame, target, age, state, lose_at_read);
+        let drawn = match target {
+            Lent::Memory(target) => {
+                self.draw_through(key, renderer, frame, target, age, state, lose_at_read)
+            }
+            Lent::DmaBuf(lent) => self.draw_straight(key, renderer, frame, &lent, age, state),
+        };
         self.take_pipeline_notes();
         self.count();
         match drawn {
+            // ADR-1303 D9: a buffer the context cannot import is no failed
+            // frame; the display takes buffers in memory instead
+            Err(e) if e.kind == ErrorKind::Import => Some(OnGpuFrame::Unimported(e.to_string())),
             Ok((damage, stats)) => {
                 self.frames.entry(key.clone()).or_default().frame(false);
                 #[cfg(any(test, feature = "test-hooks"))]
@@ -505,23 +607,29 @@ impl HeadGpu {
         }
     }
 
-    /// Makes the display `key`'s pipeline and staging frame at `size` and
-    /// `orientation` with the chain of spatial filters `spatial`, unless it
+    /// Makes the display `key`'s pipeline at `size` and `orientation` with
+    /// the chain of spatial filters `spatial`, and its staging frame where
+    /// `staging` says the display lends its buffers in memory, unless it
     /// has them at that size with that chain; a display whose size or chain
     /// changed gives up its old ones first, and a display that gave its
-    /// frames back makes its staging frame again. A new chain changes the
-    /// reach, so the upright frame is made anew, present is compiled again
-    /// and the next frame is drawn whole. A display whose buffer
-    /// passes the GPU's largest renderbuffer or viewport is refused before
-    /// anything is made (ADR-1303 D9). The staging frame is a buffer in GL's
-    /// memory, held to the same limits, so the GPU's largest texture refuses
-    /// no display: the pipeline holds the upright frame in tiles.
+    /// frames back makes its staging frame again. A display that lends its
+    /// own buffers frees its staging frame, and one that lends memory
+    /// frees its imports. A new chain changes the reach, so the upright
+    /// frame is made anew, present is compiled again and the next frame is
+    /// drawn whole. A display whose buffer passes the GPU's largest
+    /// renderbuffer or viewport is refused before anything is made
+    /// (ADR-1303 D9): the check is of the display's own buffer, which an
+    /// import draws into, and the staging frame is a buffer in GL's memory
+    /// of the same size, held to the same limits. So the GPU's largest
+    /// texture refuses no display: the pipeline holds the upright frame in
+    /// tiles.
     fn set_up(
         &mut self,
         key: &(PathBuf, DisplayId),
         size: Size,
         orientation: Orientation,
         spatial: &std::sync::Arc<Spatial>,
+        staging: bool,
     ) -> Result<(), Error> {
         match self.displays.get_mut(key) {
             Some(d)
@@ -530,8 +638,13 @@ impl HeadGpu {
             {
                 // the same chain in another Arc: compare by address next time
                 d.spatial = std::sync::Arc::clone(spatial);
-                if d.staging.is_none() {
-                    d.staging = Some(self.gl.create_buffer(size)?);
+                if staging {
+                    d.imports.free(&mut self.gl);
+                    if d.staging.is_none() {
+                        d.staging = Some(self.gl.create_buffer(size)?);
+                    }
+                } else if let Some(t) = d.staging.take() {
+                    let _ = self.gl.free_target(t);
                 }
                 return Ok(());
             }
@@ -568,7 +681,7 @@ impl HeadGpu {
             ..Config::default()
         };
         let pipeline = Pipeline::turned(gl, size, orientation, config)?;
-        let staging = match gl.create_buffer(size) {
+        let staging = match staging.then(|| gl.create_buffer(size)).transpose() {
             Ok(t) => t,
             Err(err) => {
                 let _ = pipeline.free(gl);
@@ -580,7 +693,8 @@ impl HeadGpu {
             Display {
                 pipeline,
                 spatial: std::sync::Arc::clone(spatial),
-                staging: Some(staging),
+                staging,
+                imports: Imports::default(),
             },
         );
         Ok(())
@@ -625,8 +739,102 @@ impl HeadGpu {
         for r in &damage {
             read_into(gl, staging, *r, (&mut self.read, &mut self.pixels), target)?;
         }
+        #[cfg(any(test, feature = "test-hooks"))]
+        if let Some(test) = &self.test {
+            test.reads
+                .fetch_add(damage.len(), std::sync::atomic::Ordering::SeqCst);
+        }
         Ok((damage, stats))
     }
+
+    /// Draws the frame through the display's pipeline straight into the
+    /// display's own buffer, which `lent` names, imported once for each
+    /// buffer of the display's lease, and presented at its age. The
+    /// pipeline waits on the frame's fence before it gives back the
+    /// damage, so the buffer holds the frame once the token goes back.
+    fn draw_straight(
+        &mut self,
+        key: &(PathBuf, DisplayId),
+        renderer: &mut Renderer<DisplayFace>,
+        frame: &Frame<'_>,
+        lent: &Straight<'_>,
+        age: u32,
+        state: &DrawState,
+    ) -> Result<(Vec<Rect>, Stats), Error> {
+        let gl = &mut self.gl;
+        #[cfg(any(test, feature = "test-hooks"))]
+        let test = self.test.as_deref();
+        let Some(Display {
+            pipeline, imports, ..
+        }) = self.displays.get_mut(key)
+        else {
+            return Err(Error::new(
+                ErrorKind::Misuse,
+                "a display drawn before its set-up",
+            ));
+        };
+        let target = imports.target(gl, lent, |gl, buffer| {
+            import(
+                gl,
+                #[cfg(any(test, feature = "test-hooks"))]
+                test,
+                buffer,
+            )
+        })?;
+        let drawn = renderer.draw_gpu(gl, pipeline, frame, target, age, state, lent.overlays)?;
+        let stats = drawn.stats;
+        let damage = drawn.damage.to_vec();
+        #[cfg(any(test, feature = "test-hooks"))]
+        if let Some(test) = test {
+            show_the_test(gl, test, target)?;
+        }
+        Ok((damage, stats))
+    }
+}
+
+/// Imports `buffer`, a display's own buffer, as a target the context draws
+/// into. A test's GPU stands a buffer in GL's memory of the dma-buf's size
+/// in for it, through the same checks of its size, since llvmpipe imports
+/// no display's buffer: the stand-in fails as a real import fails when the
+/// test asks.
+fn import(
+    gl: &mut PlatformGl,
+    #[cfg(any(test, feature = "test-hooks"))] test: Option<&TestGpu>,
+    buffer: &DmaBuf,
+) -> Result<DrawTarget, Error> {
+    #[cfg(any(test, feature = "test-hooks"))]
+    if let Some(test) = test {
+        if test.refuse_import.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(Error::new(
+                ErrorKind::Import,
+                "the test's GPU cannot import the display's buffer",
+            ));
+        }
+        let (width, height) = buffer.size();
+        let made = gl.create_buffer(Size::new(width, height))?;
+        test.imports
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        return Ok(made);
+    }
+    gl.import_buffer(buffer)
+}
+
+/// Reads the whole of `target`, a test's stand-in for a display's own
+/// buffer, into what the test sees the display show.
+#[cfg(any(test, feature = "test-hooks"))]
+fn show_the_test(gl: &mut PlatformGl, test: &TestGpu, target: &DrawTarget) -> Result<(), Error> {
+    let size = target.size();
+    let mut out = vec![
+        0u8;
+        usize::try_from(size.rect().area())
+            .unwrap_or(0)
+            .saturating_mul(4)
+    ];
+    gl.read(target, size.rect(), &mut out)?;
+    if let Ok(mut shown) = test.straight.lock() {
+        *shown = out;
+    }
+    Ok(())
 }
 
 /// Waits while a test holds the set-up's gate, standing in for a driver

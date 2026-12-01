@@ -155,6 +155,19 @@ pub struct TestGpu {
     pub set_ups: std::sync::Mutex<Vec<(PathBuf, vtium_platform::display::DisplayId)>>,
     /// The frames the GPU path drew into a display's buffer.
     pub drawn: std::sync::atomic::AtomicUsize,
+    /// The GPU refuses to import a display's own buffer, as a driver that
+    /// cannot draw into the card's buffers does (ADR-1303 D9).
+    pub refuse_import: std::sync::atomic::AtomicBool,
+    /// The display buffers the GPU path imported, each once for a buffer
+    /// of a display's lease. A test's GPU stands a buffer in GL's memory in
+    /// for each, since llvmpipe imports no display's buffer.
+    pub imports: std::sync::atomic::AtomicUsize,
+    /// The rectangles the GPU path read back from its staging frame into a
+    /// display's buffer in memory.
+    pub reads: std::sync::atomic::AtomicUsize,
+    /// What the last frame drawn straight into a display's own buffer left
+    /// there, the whole buffer as RGBA rows from the top.
+    pub straight: std::sync::Mutex<Vec<u8>>,
 }
 
 /// A failure a test makes the GPU raise in a frame.
