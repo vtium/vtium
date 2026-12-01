@@ -1,8 +1,10 @@
-// The spatial step's prelude, joined into present after its head and
-// before the pieces of a vtlook's spatial filters. It defines what every
-// piece reads besides its own parameters: the frame's size, the display's
-// turn, the panel's own pixel for a place, the two conversions between
-// encoded color and linear light, and the frame itself.
+// The spatial step's prelude, joined into each pass of a vtlook's spatial
+// filters after the pass's head and before its pieces: into present, and
+// into each pass that draws an intermediate frame before it. It defines
+// what every piece reads besides its own parameters: the frame's size,
+// the display's turn, the panel's own pixel for a place, the two
+// conversions between encoded color and linear light, and the pass's
+// input, read pixel by pixel or smoothly.
 //
 // A place is in pixels of the upright frame, counted from its top left
 // corner, x to the right and y down, and a pixel's place is its center:
@@ -14,6 +16,7 @@
 // - ADR-1304 D3: the prelude, SPATIAL_SIZE, SPATIAL_TURN and SPATIAL_PANEL.
 // - ADR-1304 D15: SPATIAL_TURN and SPATIAL_PANEL, so a mask follows the panel's subpixel columns.
 // - ADR-1304 D17: places from the top left at a pixel's center, encoded color, vtToLinear and vtToEncoded.
+// - ADR-1304 D18: the smooth read through the GPU's linear filter.
 #define SPATIAL_STEP
 
 // The tile this draw reads, by the place of its top left pixel in the
@@ -54,11 +57,22 @@ vec3 vtToEncoded(vec3 l) {
     return mix(high, low, lessThanEqual(l, vec3(0.0031308)));
 }
 
-// The upright frame's pixel that holds the place `p`, read from this
-// draw's tile with no filtering. A place past the tile's edge takes the
+// The pixel of this pass's input that holds the place `p`, read from
+// this draw's tile with no filtering. The input is the upright frame for
+// the first pass, and the intermediate frame the pass before drew for
+// each later one, tiled alike. A place past the tile's edge takes the
 // nearest pixel at that edge; the tiles' overlap holds the neighbours
 // past an edge between two tiles.
 vec4 spatial_frame(vec2 p) {
     ivec2 local = ivec2(floor(p)) - spatial_tile.xy;
     return texelFetch(frame, clamp(local, ivec2(0), textureSize(frame, 0) - 1), 0);
+}
+
+// This pass's input at the place `p`, blended by the GPU's linear filter
+// from the four pixels whose centers surround it. A pass whose first
+// piece reads smoothly samples its input with GL_LINEAR, clamped to the
+// tile's edge, which spatial_frame's texelFetch ignores. The piece's own
+// SPATIAL_SMOOTH clamps `p` first, so the blend stays within its reach.
+vec4 spatial_smooth(vec2 p) {
+    return texture(frame, (p - vec2(spatial_tile.xy)) / vec2(textureSize(frame, 0)));
 }

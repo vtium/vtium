@@ -8,21 +8,25 @@
 //! 3. [`Color`] maps each pixel's color to a new one.
 //! 4. [`Spatial`] reads the upright frame around a pixel.
 //! 5. [`Present`] turns the upright frame into the display's buffer, with
-//!    the color and spatial steps that are switched on folded into its one
-//!    pass.
+//!    the color and spatial steps that are switched on folded into its
+//!    pass. A chain of spatial filters that reads other pixels in more than
+//!    one filter draws its earlier passes into intermediate frames first,
+//!    and present runs the last.
 //!
 //! The slots never change and a configuration changes only what a slot
 //! holds. A slot with nothing to do holds a no-op that makes no GL call,
 //! joins no shader source and changes no pixel. In a build with `filters`
 //! the color slot holds the head's color table ([`Pipeline::set_color_table`]),
 //! and the spatial slot the chain of a vtlook's spatial filters that the
-//! pipeline was set up with.
+//! pipeline was set up with, with the programs and intermediate frames of
+//! its passes before present's.
 //!
 //! A vtlook's filters stand or fall together. When the driver refuses
-//! present with the spatial filters joined, or GL refuses the color table,
-//! the pipeline drops both slots' steps, compiles present without them,
-//! and leaves a note for the log: the display then draws the built-in
-//! vtlook, which has no filters, until the pipeline is set up again.
+//! present or a pass with the spatial filters joined, or GL refuses the
+//! color table, the pipeline drops both slots' steps, compiles present
+//! without them, and leaves a note for the log: the display then draws the
+//! built-in vtlook, which has no filters, until the pipeline is set up
+//! again.
 //!
 //! GL's errors are read at the batch boundaries D7 names: after the set-up's
 //! allocations, after the composition's draws and at the end of the frame,
@@ -51,7 +55,9 @@ use super::gl::{
 };
 use super::glyphs::{Glyphs, Spec};
 #[cfg(feature = "filters")]
-use super::spatial::Chain;
+use super::passes::{Passes, SPATIAL_PRELUDE, SPATIAL_TILE, filter, tile_place};
+#[cfg(feature = "filters")]
+use super::spatial::{Chain, Pass};
 use super::tile::{Tile, meet};
 use super::turn::{Turn, upright};
 #[cfg(feature = "filters")]
@@ -66,22 +72,12 @@ const PRESENT_HEAD: &str = include_str!("glsl/present_head.frag");
 const PRESENT_MAIN: &str = include_str!("glsl/present_main.frag");
 #[cfg(feature = "filters")]
 const PRESENT_COLOR: &str = include_str!("glsl/present_color.frag");
-#[cfg(feature = "filters")]
-const SPATIAL_PRELUDE: &str = include_str!("glsl/spatial_prelude.frag");
 
 /// The color step's input: the color table as a 3D texture.
 #[cfg(feature = "filters")]
 const COLOR_TABLE: Input = Input {
     name: "color_table",
     kind: InputKind::Volume,
-};
-
-/// The spatial step's own input: the place of the tile a draw reads, and
-/// the upright frame's size.
-#[cfg(feature = "filters")]
-const SPATIAL_TILE: Input = Input {
-    name: "spatial_tile",
-    kind: InputKind::IVec4,
 };
 
 /// Present's own inputs, before those of the steps folded into it.
@@ -140,24 +136,34 @@ pub enum Spatial {
     /// No spatial step.
     #[default]
     None,
-    /// A vtlook's spatial filters, joined after the prelude into present's
-    /// pass, before the turn and the color step.
+    /// A vtlook's spatial filters, in passes: each pass but the last draws
+    /// into an intermediate frame, and the last joins present after the
+    /// prelude, before the turn and the color step.
     ///
     /// References:
-    /// - ADR-1304 D3: the spatial layer, a chain of pieces that ends in present.
+    /// - ADR-1304 D3: the spatial layer, a chain of pieces in passes that ends in present.
     #[cfg(feature = "filters")]
     Chain(Chain),
 }
 
 impl Spatial {
+    /// The chain's last pass, which present runs.
+    #[cfg(feature = "filters")]
+    fn last(&self) -> Option<&Pass> {
+        match self {
+            Spatial::None => None,
+            Spatial::Chain(c) => c.last(),
+        }
+    }
+
     /// The GLSL it joins into present's fragment shader: the macro
     /// `SPATIAL_STEP` and `vec4 spatial_step(ivec2)`, which takes the
-    /// upright frame's texel in the tile present draws from.
+    /// texel of the pass's input in the tile present draws from.
     fn source(&self) -> Vec<&str> {
         match self {
             Spatial::None => Vec::new(),
             #[cfg(feature = "filters")]
-            Spatial::Chain(c) => vec![SPATIAL_PRELUDE, c.glsl()],
+            Spatial::Chain(c) => vec![SPATIAL_PRELUDE, c.last().map_or("", Pass::glsl)],
         }
     }
 
@@ -166,7 +172,10 @@ impl Spatial {
         match self {
             Spatial::None => Vec::new(),
             #[cfg(feature = "filters")]
-            Spatial::Chain(c) => [SPATIAL_TILE].into_iter().chain(c.inputs()).collect(),
+            Spatial::Chain(c) => [SPATIAL_TILE]
+                .into_iter()
+                .chain(c.last().into_iter().flat_map(Pass::inputs))
+                .collect(),
         }
     }
 
@@ -180,20 +189,22 @@ impl Spatial {
         match self {
             Spatial::None => Vec::new(),
             #[cfg(feature = "filters")]
-            Spatial::Chain(c) => {
-                let i = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
-                let place = [
-                    i(tile.held.x),
-                    i(tile.held.y),
-                    i(size.width),
-                    i(size.height),
-                ];
-                [("spatial_tile", Value::IVec4(place))]
-                    .into_iter()
-                    .chain(c.values())
-                    .collect()
-            }
+            Spatial::Chain(c) => [("spatial_tile", tile_place(tile, size))]
+                .into_iter()
+                .chain(c.last().into_iter().flat_map(Pass::values))
+                .collect(),
         }
+    }
+
+    /// How present samples its input: through the GPU's linear filter when
+    /// the last pass's first piece reads smoothly, and texel by texel
+    /// otherwise.
+    fn filter(&self) -> Filter {
+        #[cfg(feature = "filters")]
+        if let Some(pass) = self.last() {
+            return filter(pass);
+        }
+        Filter::Nearest
     }
 
     /// How many pixels from the pixel it writes the step reads, on each
@@ -300,6 +311,10 @@ impl Present {
     /// buffer it drew, the frame's damage. A buffer that lacks nothing is
     /// not drawn, and the frame does not count for the ages that follow, as
     /// on the CPU path.
+    ///
+    /// Under a chain of several passes, each tile present draws in first
+    /// runs the passes before present's, and present reads the last
+    /// intermediate frame they drew in place of the upright frame.
     #[expect(
         clippy::too_many_arguments,
         reason = "the frame, the buffer and its age, what the frame composed, and the steps' inputs"
@@ -313,6 +328,7 @@ impl Present {
         age: u32,
         composed: Vec<Rect>,
         spatial: &Spatial,
+        #[cfg(feature = "filters")] passes: &Passes,
         table: Option<&Texture>,
     ) -> Result<Vec<Rect>, Error> {
         let whole = spatial.presents_whole();
@@ -342,7 +358,11 @@ impl Present {
         } else {
             lacking
         };
-        for (tile, frame) in composition.tiles() {
+        #[cfg_attr(
+            not(feature = "filters"),
+            expect(unused_variables, reason = "no passes before present")
+        )]
+        for (k, (tile, frame)) in composition.tiles().enumerate() {
             let frame =
                 frame.ok_or_else(|| Error::new(ErrorKind::Misuse, "present reads no frame"))?;
             let quads: Vec<Quad> = rects
@@ -353,12 +373,19 @@ impl Present {
             if quads.is_empty() {
                 continue;
             }
+            #[cfg(feature = "filters")]
+            let frame = match spatial {
+                Spatial::Chain(c) => {
+                    passes.draw(gl, c, k, tile, frame, composition.size(), turn)?
+                }
+                Spatial::None => frame,
+            };
             let inputs: Vec<(&str, Value<'_>)> = [
                 (
                     "target_size",
                     Value::Vec2([size.width as f32, size.height as f32]),
                 ),
-                ("frame", Value::Texture(frame, Filter::Nearest)),
+                ("frame", Value::Texture(frame, spatial.filter())),
             ]
             .into_iter()
             .chain(table.map(|t| ("color_table", Value::Volume(t, Filter::Linear))))
@@ -379,6 +406,51 @@ impl Present {
     /// Forgets what the buffers hold, so the next present draws whole.
     fn forget(&mut self) {
         self.history.clear();
+    }
+}
+
+/// The programs of slots 3 and 4: present's, with the steps joined in,
+/// and in a build with `filters` each pass of the spatial chain before
+/// present's. They compile together, and a vtlook whose chain the driver
+/// refuses in any of them draws without its filters.
+#[derive(Debug)]
+struct Steps {
+    present: Present,
+    #[cfg(feature = "filters")]
+    passes: Passes,
+}
+
+impl Steps {
+    /// Compiles the passes of `spatial` before present's, then present's
+    /// program with the steps of `color` and `spatial` joined in. A
+    /// compile that fails frees what compiled before it.
+    fn new<G: Gl>(gl: &mut G, color: Color, spatial: &Spatial) -> Result<Steps, Error> {
+        #[cfg(feature = "filters")]
+        let passes = match spatial {
+            Spatial::Chain(c) => Passes::compile(gl, c)?,
+            Spatial::None => Passes::default(),
+        };
+        match Present::new(gl, color, spatial) {
+            Ok(present) => Ok(Steps {
+                present,
+                #[cfg(feature = "filters")]
+                passes,
+            }),
+            Err(e) => {
+                // the error that matters is the compile's
+                #[cfg(feature = "filters")]
+                let _ = passes.free(gl);
+                Err(e)
+            }
+        }
+    }
+
+    /// Frees the programs.
+    fn free<G: Gl>(self, gl: &mut G) -> Result<(), Error> {
+        let present = gl.free_program(self.present.program);
+        #[cfg(feature = "filters")]
+        let present = present.and(self.passes.free(gl));
+        present
     }
 }
 
@@ -428,6 +500,10 @@ pub struct Pipeline {
     #[cfg(feature = "filters")]
     failed: Option<u64>,
     spatial: Spatial,
+    /// The passes of the spatial chain before present's, and their
+    /// intermediate frames.
+    #[cfg(feature = "filters")]
+    passes: Passes,
     /// Whether the vtlook's filters failed on this display after a chain
     /// of spatial filters was set up: the display draws the built-in
     /// vtlook, and the color slot stays empty whatever table the renderer
@@ -450,10 +526,12 @@ impl Pipeline {
     /// says: the upright frame in tiles, overlapping by twice the spatial
     /// step's reach, the composition's programs, and present's program with
     /// the configured steps joined in. Its allocations are one batch,
-    /// checked once.
+    /// checked once. A chain of spatial filters in several passes also
+    /// compiles a program for each pass before present's and makes their
+    /// intermediate frames, in the same batch.
     ///
-    /// When the driver refuses present with a chain of spatial filters
-    /// joined, or the ledger finds a piece's uniforms unlike its
+    /// When the driver refuses present or a pass with a chain of spatial
+    /// filters joined, or the ledger finds a piece's uniforms unlike its
     /// parameters, the vtlook's filters fail: present is compiled again
     /// with neither step, the display draws the built-in vtlook, and a note
     /// for the log carries the driver's log on one line. The set-up fails
@@ -474,10 +552,10 @@ impl Pipeline {
         let composition = Composition::new(gl, turn.upright(), overlap)?;
         let Config { color, spatial } = config;
         // the notes for the log: why the vtlook's filters were dropped
-        let (present, color, spatial, notes) = match Present::new(gl, color, &spatial) {
+        let (steps, color, spatial, notes) = match Steps::new(gl, color, &spatial) {
             Ok(p) => (p, color, spatial, Vec::new()),
             #[cfg(feature = "filters")]
-            Err(e) if spatial.refused(&e) => match Present::new(gl, Color::None, &Spatial::None) {
+            Err(e) if spatial.refused(&e) => match Steps::new(gl, Color::None, &Spatial::None) {
                 Ok(p) => {
                     let why = words::compiling_spatial(&one_line(&e.detail));
                     (p, Color::None, Spatial::None, vec![words::dropped(&why)])
@@ -501,11 +579,16 @@ impl Pipeline {
             Err(e) => {
                 // the error that matters is the upload's
                 let _ = composition.free(gl);
-                let _ = gl.free_program(present.program);
+                let _ = steps.free(gl);
                 return Err(e);
             }
         };
-        let pipeline = Pipeline {
+        let Steps {
+            present,
+            #[cfg(feature = "filters")]
+            passes,
+        } = steps;
+        let mut pipeline = Pipeline {
             turn,
             pictures: Pictures::new(),
             composition,
@@ -515,11 +598,17 @@ impl Pipeline {
             failed: None,
             spatial,
             #[cfg(feature = "filters")]
+            passes,
+            #[cfg(feature = "filters")]
             dropped,
             present,
             notes,
         };
-        if let Err(e) = gl.check(Batch::Uploads) {
+        // the intermediate frames are allocations of the same batch
+        if let Err(e) = pipeline
+            .ready_passes(gl)
+            .and_then(|_| gl.check(Batch::Uploads))
+        {
             // the error that matters is the check's
             let _ = pipeline.free(gl);
             return Err(e);
@@ -563,8 +652,12 @@ impl Pipeline {
         target: &DrawTarget,
         age: u32,
     ) -> Result<Vec<Rect>, Error> {
-        // a frame after a release makes the upright frame again first
-        let restored = self.composition.restore(gl)?;
+        // a frame after a release makes the upright frame again first, and
+        // the intermediate frames of a chain of passes at its tiles
+        let restored = self
+            .composition
+            .restore(gl)?
+            .saturating_add(self.ready_passes(gl)?);
         #[cfg(feature = "images")]
         let pictures = self
             .pictures
@@ -588,7 +681,8 @@ impl Pipeline {
         if !composed.is_empty() {
             gl.check(Batch::Draws)?;
         }
-        // slots 3 and 4 run inside present's one pass
+        // slots 3 and 4 run in present's pass, after a chain's passes
+        // before it
         let damage = self.present.draw(
             gl,
             &self.composition,
@@ -597,6 +691,8 @@ impl Pipeline {
             age,
             composed,
             &self.spatial,
+            #[cfg(feature = "filters")]
+            &self.passes,
             self.table.as_ref().map(|(t, _)| t),
         )?;
         if damage.is_empty() {
@@ -608,16 +704,43 @@ impl Pipeline {
         Ok(damage)
     }
 
-    /// Gives back the glyph and picture textures and the upright frame,
-    /// keeping the compiled programs and the context, as a head does when
-    /// its VT is released (ADR-1303 D9). The next frame makes the upright
-    /// frame again at the display's size, makes the glyphs again, uploads
-    /// the pictures it draws, and composes and presents whole.
+    /// Gives back the glyph and picture textures, the upright frame and the
+    /// intermediate frames of a chain's passes, keeping the compiled
+    /// programs and the context, as a head does when its VT is released
+    /// (ADR-1303 D9). The next frame makes the upright frame and the
+    /// intermediate frames again at the display's size, makes the glyphs
+    /// again, uploads the pictures it draws, and composes and presents
+    /// whole.
     pub fn release<G: Gl>(&mut self, gl: &mut G) -> Result<(), Error> {
         let pictures = self.pictures.release(gl);
         let composition = self.composition.release(gl);
+        #[cfg(feature = "filters")]
+        let composition = composition.and(self.passes.release(gl));
         self.present.forget();
         pictures.and(composition)
+    }
+
+    /// Makes the intermediate frames of a chain of several passes at the
+    /// upright frame's tiles, where they do not stand yet: at set-up, after
+    /// a release, and after a turn that reshaped the upright frame. Gives
+    /// how many it made.
+    #[cfg_attr(
+        not(feature = "filters"),
+        expect(
+            clippy::unnecessary_wraps,
+            clippy::unused_self,
+            unused_variables,
+            reason = "no passes"
+        )
+    )]
+    fn ready_passes<G: Gl>(&mut self, gl: &mut G) -> Result<usize, Error> {
+        #[cfg(feature = "filters")]
+        {
+            let held: Vec<Rect> = self.composition.tiles().map(|(t, _)| t.held).collect();
+            self.passes.ready(gl, &held)
+        }
+        #[cfg(not(feature = "filters"))]
+        Ok(0)
     }
 
     /// Chooses the step that draws pictures at another size: GPU scaling,
@@ -739,6 +862,8 @@ impl Pipeline {
     pub fn free<G: Gl>(mut self, gl: &mut G) -> Result<(), Error> {
         let pictures = self.pictures.release(gl);
         let program = gl.free_program(self.present.program);
+        #[cfg(feature = "filters")]
+        let program = program.and(self.passes.free(gl));
         let table = self.table.map_or(Ok(()), |(t, _)| gl.free_texture(t));
         self.composition
             .free(gl)
@@ -844,6 +969,7 @@ impl Pipeline {
         if self.spatial != Spatial::None {
             self.spatial = Spatial::None;
             self.dropped = true;
+            core::mem::take(&mut self.passes).free(gl)?;
             self.recompile(gl, Color::None)?;
         }
         self.empty_color(gl)

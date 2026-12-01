@@ -452,7 +452,8 @@ mod tests {
     /// vtium-render builds is compiled: present's, with each color and
     /// spatial step joined in. A step added to `Color` or `Spatial` is
     /// added here. The spatial step is joined with a chain of one piece
-    /// that takes a parameter of each kind, and with a chain of two.
+    /// that takes a parameter of each kind, with a chain of two pieces in
+    /// one pass, and with a chain of three passes.
     fn configs() -> Vec<Config> {
         let colors = [
             Color::None,
@@ -465,6 +466,8 @@ mod tests {
             Spatial::Chain(spatial_tests::every_kind()),
             #[cfg(feature = "filters")]
             Spatial::Chain(spatial_tests::two_pieces()),
+            #[cfg(feature = "filters")]
+            Spatial::Chain(spatial_tests::three_passes()),
         ];
         colors
             .iter()

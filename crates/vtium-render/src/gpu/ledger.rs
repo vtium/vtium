@@ -649,7 +649,7 @@ struct Uniform {
 }
 
 /// `glsl` with each comment replaced by a space.
-fn without_comments(glsl: &str) -> String {
+pub(super) fn without_comments(glsl: &str) -> String {
     let mut out = String::with_capacity(glsl.len());
     let mut rest = glsl;
     loop {

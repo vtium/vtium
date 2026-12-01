@@ -23,6 +23,8 @@ mod ink;
 mod ledger;
 #[cfg(any(test, feature = "test-hooks"))]
 mod model;
+#[cfg(feature = "filters")]
+mod passes;
 #[cfg(feature = "images")]
 pub(crate) mod pictures;
 mod pipeline;
