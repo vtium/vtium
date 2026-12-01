@@ -34,43 +34,6 @@ use crate::term::Clock;
 const ID: DisplayId = DisplayId(1);
 const SIZE: (u32, u32) = (36, 34);
 
-// The snapshot holds the rows of history above the screen that its
-// views ask for, and one more for the ink of the row above the last,
-// each with its text; none before the screen has history, and none on
-// the alternate screen.
-//
-// References:
-// - ADR-1310 D2, "What the capture holds under `scroll-pan`": the K+1 rows above, where they exist.
-#[cfg(feature = "scroll-pan")]
-#[test]
-fn a_snapshot_holds_the_rows_above_the_screen_that_its_views_ask_for() {
-    let mut t = Terminal::new(4, 3, 1000);
-    t.screen_mut().set_scrollback_max(100);
-    let held = |t: &Terminal| {
-        let s = Snapshot::take_reaching(t, 4);
-        let frame = s.frame(Age::NEVER);
-        let text = |row: isize| -> String {
-            (0..2)
-                .filter_map(|c| frame.cell_at(row, c))
-                .map(|c| match c.glyph {
-                    vtium_term::Glyph::Char(c) => c,
-                    _ => ' ',
-                })
-                .collect()
-        };
-        (frame.rows_above(), text(-1), text(-5))
-    };
-    assert_eq!(held(&t).0, 0, "no history yet");
-    for i in 0..20 {
-        t.input(format!("{i:02}\r\n").as_bytes());
-    }
-    // the screen shows 18, 19 and the cursor's empty line
-    assert_eq!(held(&t), (5, "17".into(), "13".into()));
-    assert_eq!(Snapshot::take(&t).frame(Age::NEVER).rows_above(), 0);
-    t.input(b"\x1b[?1049h");
-    assert_eq!(held(&t).0, 0, "the alternate screen");
-}
-
 // A display's view hands the head's color table to its renderer at
 // the next draw, and to each renderer a rebuild makes after it; the
 // built-in vtlook takes the table away again.
@@ -205,61 +168,6 @@ fn a_composed_notice_passes_the_vtlook_s_color_table() {
         moved += usize::from(p != b && c != p);
     }
     assert!(moved > 0, "the tint moved no pixel of the notice");
-}
-
-// ADR-1002, section 7: the frame a head's render thread draws from the
-// snapshot carries the labels of link hints and vtium's note on the
-// overlay row.
-#[test]
-fn a_snapshot_carries_the_labels_of_link_hints() {
-    let mut terminal = Terminal::new(10, 2, 0);
-    terminal.input(b"  \x1b]8;;x:a\x1b\\link\x1b]8;;\x1b\\");
-    let links = terminal.screen().view_links();
-    let screen = terminal.screen_mut();
-    screen.set_link_hints(links.into_iter().map(|l| (l, "a".to_owned())).collect());
-    screen.set_overlay_note(Some("pick".to_owned()));
-    let snapshot = Snapshot::take(&terminal);
-    let frame = snapshot.frame(Age::NEVER);
-    let placed: Vec<_> = frame
-        .link_hints()
-        .iter()
-        .map(|h| (h.label.as_str(), h.at))
-        .collect();
-    assert_eq!(placed, [("a", (2, 0))]);
-    assert_eq!(frame.overlay().map(|o| (o.row, o.uri)), Some((1, "pick")));
-}
-
-// ADR-1004 D8 to D10: the frame a head's render thread draws from the
-// snapshot shows a mixed line in the order vtium-term draws it, the
-// cursor on the cell its logical cell is drawn in, and the selection
-// on the logical cells it holds, wherever they are drawn.
-#[cfg(feature = "bidi")]
-#[test]
-fn a_snapshot_draws_a_mixed_line_in_its_drawn_order() {
-    // abc, shalom, (1), def; the cursor back on the shin, logical
-    // column 4, which the row draws at column 11
-    let mut terminal = Terminal::new(20, 1, 0);
-    terminal.input("abc \u{5E9}\u{5DC}\u{5D5}\u{5DD} (1) def\x1b[5G".as_bytes());
-    // a drag from the drawn 1 (logical 10) to the drawn shin (logical 4)
-    terminal.screen_mut().select_start(5, 0);
-    terminal.screen_mut().select_to(11, 0);
-    let snapshot = Snapshot::take(&terminal);
-    let frame = snapshot.frame(Age::NEVER);
-    let row: String = frame
-        .cells(0)
-        .map(|c| match c.glyph {
-            vtium_term::Glyph::Char(ch) => ch,
-            _ => '.',
-        })
-        .collect();
-    assert_eq!(row, "abc (1) \u{5DD}\u{5D5}\u{5DC}\u{5E9} def....");
-    let cursor = frame.cursor();
-    assert_eq!((cursor.col, cursor.rtl), (11, true));
-    let selected: String = frame
-        .cells(0)
-        .map(|c| if c.selected { '#' } else { '.' })
-        .collect();
-    assert_eq!(selected, ".....#######........");
 }
 
 /// A display in memory, with a cursor plane or without: what each swap

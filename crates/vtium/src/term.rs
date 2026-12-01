@@ -395,3 +395,6 @@ impl Consumer for Term {
         self.exited = Some(status);
     }
 }
+
+#[cfg(test)]
+mod tests;
