@@ -40,7 +40,7 @@ pub struct PlatformGl {
     ledger: Ledger,
     /// Each program's inputs, by the program's GL name, with the place the
     /// driver gave each.
-    uniforms: BTreeMap<u32, Vec<(&'static str, Option<platform::Location>)>>,
+    uniforms: BTreeMap<u32, Vec<(String, Option<platform::Location>)>>,
 }
 
 /// The kind of a platform error, as vtium-render sorts it.
@@ -277,7 +277,7 @@ impl Gl for PlatformGl {
             let mut places = Vec::with_capacity(source.inputs.len());
             for input in source.inputs {
                 match gl.uniform_location(program, input.name) {
-                    Ok(at) => places.push((input.name, at)),
+                    Ok(at) => places.push((input.name.to_owned(), at)),
                     Err(e) => {
                         let _ = gl.free_program(program);
                         return Err(met.keep(e));

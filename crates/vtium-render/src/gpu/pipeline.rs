@@ -98,7 +98,7 @@ impl Color {
     }
 
     /// The inputs it adds to present's.
-    fn inputs(self) -> &'static [Input] {
+    fn inputs(self) -> &'static [Input<'static>] {
         match self {
             Color::None => &[],
             #[cfg(feature = "filters")]
@@ -127,7 +127,7 @@ impl Spatial {
     }
 
     /// The inputs it adds to present's.
-    fn inputs(self) -> &'static [Input] {
+    fn inputs(self) -> &'static [Input<'static>] {
         match self {
             Spatial::None => &[],
         }

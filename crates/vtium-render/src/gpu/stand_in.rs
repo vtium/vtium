@@ -14,7 +14,8 @@
 //! [`Gl::check`] reports, as GL's error flag does, and can make a call of
 //! one kind fail as a driver would, the next one or one later.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Mutex, PoisonError};
 
 use super::compose::{CELL_FRAG, INK, OVER};
 use super::gl::{
@@ -222,7 +223,7 @@ impl StandIn {
     /// without `OVER`, with `inputs` bound.
     fn draw_cells(
         &mut self,
-        inputs: &[(&'static str, Resolved)],
+        inputs: &[(&str, Resolved)],
         program: u32,
         target: u32,
         quads: &[Quad],
@@ -311,6 +312,21 @@ impl StandIn {
             }
         }
     }
+}
+
+/// `name` as a string that lives as long as the tests: the recorded calls
+/// name each input as `&'static str`, so that a test compares them with
+/// its literals, while a spatial filter's inputs are named at run time.
+/// Each name is kept once, so the names the tests use bound what it keeps.
+fn interned(name: &str) -> &'static str {
+    static NAMES: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+    let mut names = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(&kept) = names.get(name) {
+        return kept;
+    }
+    let kept: &'static str = Box::leak(name.to_owned().into_boxed_str());
+    names.insert(kept);
+    kept
 }
 
 /// The failure a test planned for the next call of `op`, once the calls it
@@ -494,7 +510,7 @@ impl Gl for StandIn {
                 .inputs
                 .iter()
                 .filter_map(|(n, v)| match v {
-                    Resolved::IVec4(v) => Some((*n, *v)),
+                    Resolved::IVec4(v) => Some((interned(n), *v)),
                     _ => None,
                 })
                 .collect(),
@@ -502,7 +518,7 @@ impl Gl for StandIn {
                 .inputs
                 .iter()
                 .filter_map(|(n, v)| match v {
-                    Resolved::Texture(t, _) | Resolved::Volume(t, _) => Some((*n, *t)),
+                    Resolved::Texture(t, _) | Resolved::Volume(t, _) => Some((interned(n), *t)),
                     _ => None,
                 })
                 .collect(),
@@ -516,7 +532,7 @@ impl Gl for StandIn {
         self.calls.push(Call::Draw {
             quads: draw.quads.to_vec(),
             blend: draw.blend,
-            inputs: checked.inputs.iter().map(|(n, _)| *n).collect(),
+            inputs: checked.inputs.iter().map(|(n, _)| interned(n)).collect(),
         });
         Ok(())
     }

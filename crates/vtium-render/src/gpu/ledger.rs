@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::gl::{
-    ContextId, Draw, DrawTarget, Error, ErrorKind, Fence, Filter, Format, Handle, Input, InputKind,
+    ContextId, Draw, DrawTarget, Error, ErrorKind, Fence, Filter, Format, Handle, InputKind,
     Limits, Program, Size, Source, Texture, VOLUME_SIDE_MAX, Value,
 };
 use crate::target::Rect;
@@ -50,7 +50,8 @@ pub struct TargetInfo {
 #[derive(Clone, Debug)]
 struct ProgramInfo {
     name: u32,
-    inputs: Vec<Input>,
+    /// Each input's name and kind, as the program's source listed them.
+    inputs: Vec<(String, InputKind)>,
 }
 
 /// A value of a draw's input with its texture resolved to the
@@ -68,11 +69,11 @@ pub enum Resolved {
 
 /// A draw whose handles have all passed, with the implementation's names.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Checked {
+pub struct Checked<'a> {
     pub target: TargetInfo,
     pub program: u32,
     /// Each input's name and value, in the order the draw gave them.
-    pub inputs: Vec<(&'static str, Resolved)>,
+    pub inputs: Vec<(&'a str, Resolved)>,
 }
 
 /// One context's live handles and limits.
@@ -504,7 +505,11 @@ impl Ledger {
             h.serial,
             ProgramInfo {
                 name,
-                inputs: source.inputs.to_vec(),
+                inputs: source
+                    .inputs
+                    .iter()
+                    .map(|i| (i.name.to_owned(), i.kind))
+                    .collect(),
             },
         );
         Ok(Program(h))
@@ -535,26 +540,22 @@ impl Ledger {
     /// nothing else, each texture live and this context's and none the
     /// target draws into. On success it gives the draw with each handle
     /// resolved.
-    pub fn draw(&self, draw: &Draw<'_>) -> Result<Checked, Error> {
+    pub fn draw<'a>(&self, draw: &Draw<'a>) -> Result<Checked<'a>, Error> {
         let target = self.target(draw.target)?;
         let program = self.program_info(draw.program)?;
-        for input in &program.inputs {
-            if !draw.inputs.iter().any(|(n, _)| *n == input.name) {
-                return Err(misuse(format!(
-                    "the draw gives no value for `{}`",
-                    input.name
-                )));
+        for (input, _) in &program.inputs {
+            if !draw.inputs.iter().any(|(n, _)| n == input) {
+                return Err(misuse(format!("the draw gives no value for `{input}`")));
             }
         }
         let mut inputs = Vec::with_capacity(draw.inputs.len());
         for (i, (name, value)) in draw.inputs.iter().enumerate() {
-            let Some(input) = program.inputs.iter().find(|p| p.name == *name) else {
+            let Some((_, kind)) = program.inputs.iter().find(|(p, _)| p == name) else {
                 return Err(misuse(format!("the program has no input `{name}`")));
             };
-            if input.kind != value.kind() {
+            if *kind != value.kind() {
                 return Err(misuse(format!(
-                    "`{name}` takes a {:?}, not a {:?}",
-                    input.kind,
+                    "`{name}` takes a {kind:?}, not a {:?}",
                     value.kind()
                 )));
             }
