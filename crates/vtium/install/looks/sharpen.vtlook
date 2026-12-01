@@ -1,0 +1,20 @@
+# sharpen.vtlook: sharper edges.
+#
+# Sharpens the edges of text and lines, for a display whose picture looks
+# soft, such as a panel driven at less than its own resolution. Each pixel
+# moves away from the average of its four nearest neighbors by half the
+# difference. The sharpen filter is a shader file in /usr/share/vtium/shaders.
+#
+# Sharpening needs the GPU path, so the vtlook requires it: a head drawn on
+# the CPU path draws the built-in vtlook instead.
+#
+# vtium ships this vtlook in /usr/share/vtium/looks. To change it, copy it to
+# /etc/vtium/looks under the same name and edit the copy: vtium reads the
+# copy instead. Raise amount, up to 2, to sharpen more.
+version = 1
+
+[requires]
+gpu = yes
+
+[spatial sharpen]
+amount = 0.5

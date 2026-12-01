@@ -2034,8 +2034,8 @@ vec4 apply(vec2 at) {
         let planned: Vec<&str> = look.planned.iter().map(|p| p.declaration.name).collect();
         assert_eq!(planned, ["sharpen"]);
         assert!(look.planned.iter().all(|p| p.shader.is_none()));
-        let Err(failure) = f.look("plan", "version = 1\n[spatial glow]\n", &[]) else {
-            panic!("glow read");
+        let Err(failure) = f.look("plan", "version = 1\n[spatial bloom]\n", &[]) else {
+            panic!("bloom read");
         };
         let said: Vec<String> = failure
             .reports
@@ -2045,7 +2045,7 @@ vec4 apply(vec2 at) {
         assert_eq!(
             said,
             [format!(
-                "{}:2: spatial filter 1 of 1, glow: reading: There is no shader file glow.vtshader in {} or {}.",
+                "{}:2: spatial filter 1 of 1, bloom: reading: There is no shader file bloom.vtshader in {} or {}.",
                 f.root.join("looks/plan.vtlook").display(),
                 f.etc().display(),
                 f.share().display()
@@ -2063,9 +2063,9 @@ vec4 apply(vec2 at) {
             ]
         );
         // a file that is there and not active is named, and why
-        f.write("share/glow.vtshader", MASK, 0o644);
-        let Err(failure) = f.look("plan", "version = 1\n[spatial glow]\n", &[]) else {
-            panic!("glow read");
+        f.write("share/bloom.vtshader", MASK, 0o644);
+        let Err(failure) = f.look("plan", "version = 1\n[spatial bloom]\n", &[]) else {
+            panic!("bloom read");
         };
         let said = failure
             .reports
@@ -2075,7 +2075,7 @@ vec4 apply(vec2 at) {
         assert!(
             said.starts_with(&format!(
                 "{}: vtium treats this file as missing, because it is not active",
-                f.share().join("glow.vtshader").display()
+                f.share().join("bloom.vtshader").display()
             )),
             "{said}"
         );

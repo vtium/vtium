@@ -1,0 +1,15 @@
+
+version = 1
+[spatial scanlines]
+period = 3
+[spatial curvature]
+horizontal = 0.031
+vertical = 0.042
+vignette = 0.25
+[spatial glow]
+radius = 4
+[spatial mask]
+kind = grille
+[color levels]
+black = 255,255,255
+white = 0,0,0

@@ -12,17 +12,22 @@
 //!
 //! The preset vtlooks that vtium ships, in crates/vtium/install/looks, are
 //! read the same way: each must read cleanly and hold the filters its
-//! comments describe.
+//! comments describe. The reader reads them here without the shader
+//! folders, as vtium-config does, so each spatial filter is checked
+//! against the declaration vtium knows it by, and those declarations must
+//! give the parameters the packaged shader files' headers give.
 //!
 //! References:
 //! - ADR-1304 D13: docs/looks.md carries the examples, slice 3 the `.cube` ones, and these tests read them.
 //! - ADR-1304 D14: the info strings that name what each block holds.
 //! - ADR-1304 D4, its note of 2026-11-19: the six presets, each phosphor a tint and each correction a color-blind filter in correct mode.
+//! - ADR-1304 D4, its note of 2026-11-30: the five presets `crt`, `night`, `high-contrast`, `dim` and `sharpen`, and their sections.
+//! - ADR-1304 D8: the spatial filters' parameters, ranges and defaults, which the shader files' headers declare.
 #![cfg(feature = "filters")]
 
 use std::path::PathBuf;
 
-use vtium_render::filter::Fixed;
+use vtium_render::filter::{Declaration, Fixed, Given, Kind};
 use vtium_settings::vtlook::{self, Report, Value};
 
 /// The page's fenced blocks, each with its info string and its text.
@@ -151,7 +156,10 @@ fn number(whole: i32, fraction: i32) -> Value {
 // the filters its comments describe: amber the tint and contrast of tier 2's
 // look-amber, green and white one tint each, and each correction one
 // color-blind filter in correct mode. Every floor is 0 until the maintainer
-// chooses one by eye.
+// chooses one by eye. crt chains scanlines, curvature, glow and mask at
+// their defaults; night and dim set levels' white, dim then a gamma of 1.2;
+// high-contrast sets a contrast of 1.5; and sharpen requires the GPU path
+// and sharpens by 0.5. Only sharpen holds a requirement.
 #[test]
 fn the_presets_read_cleanly_and_hold_what_they_say() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../vtium/install/looks");
@@ -168,9 +176,14 @@ fn the_presets_read_cleanly_and_hold_what_they_say() {
         names,
         [
             "amber.vtlook",
+            "crt.vtlook",
             "deuteranopia.vtlook",
+            "dim.vtlook",
             "green.vtlook",
+            "high-contrast.vtlook",
+            "night.vtlook",
             "protanopia.vtlook",
+            "sharpen.vtlook",
             "tritanopia.vtlook",
             "white.vtlook",
         ]
@@ -195,19 +208,75 @@ fn the_presets_read_cleanly_and_hold_what_they_say() {
             ],
         )
     };
-    let contrast = (
-        "contrast",
-        vec![("contrast", number(1, 1500)), ("brightness", number(0, 0))],
-    );
-    let want = [
-        ("amber", vec![tint([255, 176, 0]), contrast]),
-        ("deuteranopia", vec![correct("deuteranopia")]),
-        ("green", vec![tint([51, 255, 102])]),
-        ("protanopia", vec![correct("protanopia")]),
-        ("tritanopia", vec![correct("tritanopia")]),
-        ("white", vec![tint([230, 235, 255])]),
+    let contrast = |whole, fraction| {
+        (
+            "contrast",
+            vec![
+                ("contrast", number(whole, fraction)),
+                ("brightness", number(0, 0)),
+            ],
+        )
+    };
+    let levels = |white: [u8; 3]| {
+        (
+            "levels",
+            vec![
+                ("black", Value::Color([0, 0, 0])),
+                ("white", Value::Color(white)),
+            ],
+        )
+    };
+    let gamma = ("gamma", vec![("gamma", number(1, 2000))]);
+    let crt = vec![
+        (
+            "scanlines",
+            vec![("period", Value::Integer(3)), ("strength", number(0, 3000))],
+        ),
+        (
+            "curvature",
+            vec![
+                ("horizontal", number(0, 310)),
+                ("vertical", number(0, 420)),
+                ("vignette", number(0, 2500)),
+            ],
+        ),
+        (
+            "glow",
+            vec![
+                ("strength", number(0, 3000)),
+                ("radius", Value::Integer(4)),
+                ("threshold", number(0, 5000)),
+            ],
+        ),
+        (
+            "mask",
+            vec![
+                ("kind", Value::Choice("grille")),
+                ("strength", number(0, 3000)),
+                ("size", Value::Integer(1)),
+            ],
+        ),
     ];
-    for (name, filters) in want {
+    let sharpen = vec![("sharpen", vec![("amount", number(0, 5000))])];
+    // each preset's color filters, then its spatial filters
+    let want = [
+        (
+            "amber",
+            vec![tint([255, 176, 0]), contrast(1, 1500)],
+            vec![],
+        ),
+        ("crt", vec![], crt),
+        ("deuteranopia", vec![correct("deuteranopia")], vec![]),
+        ("dim", vec![levels([160, 160, 160]), gamma], vec![]),
+        ("green", vec![tint([51, 255, 102])], vec![]),
+        ("high-contrast", vec![contrast(1, 5000)], vec![]),
+        ("night", vec![levels([255, 180, 110])], vec![]),
+        ("protanopia", vec![correct("protanopia")], vec![]),
+        ("sharpen", vec![], sharpen),
+        ("tritanopia", vec![correct("tritanopia")], vec![]),
+        ("white", vec![tint([230, 235, 255])], vec![]),
+    ];
+    for (name, filters, spatial) in want {
         let file = PathBuf::from(dir).join(format!("{name}.vtlook"));
         let text = std::fs::read_to_string(&file).unwrap_or_default();
         assert!(
@@ -221,12 +290,74 @@ fn the_presets_read_cleanly_and_hold_what_they_say() {
             Ok(look) => look,
             Err(e) => panic!("{name}: {:?}", shown(&e.reports)),
         };
+        // read without the shader folders, a spatial filter reads as one
+        // vtium draws nothing for
         assert!(look.spatial.is_empty(), "{name}");
-        let got: Vec<(&str, Vec<(&str, Value)>)> = look
-            .color
-            .iter()
-            .map(|f| (f.declaration.name, f.values.clone()))
-            .collect();
-        assert_eq!(got, filters, "{name}");
+        let got = |list: &[vtlook::Filter]| -> Vec<(&'static str, Vec<(&'static str, Value)>)> {
+            list.iter()
+                .map(|f| (f.declaration.name, f.values.clone()))
+                .collect()
+        };
+        assert_eq!(got(&look.color), filters, "{name}");
+        assert_eq!(got(&look.planned), spatial, "{name}");
+        let gpu = if name == "sharpen" {
+            vtlook::Gpu::Yes
+        } else {
+            vtlook::Gpu::Any
+        };
+        let requires = vtlook::Requires {
+            gpu,
+            ..vtlook::Requires::default()
+        };
+        assert_eq!(look.requires, requires, "{name}");
     }
+}
+
+// The declarations a reader without the shader folders checks a spatial
+// section against give the parameters of the packaged shader files'
+// headers, name, kind, range and default, in the same order. So a preset
+// that reads cleanly in vtium-config reads cleanly on a console, which reads
+// the files, and a shader whose header changes fails here until its
+// declaration follows. Every packaged shader has a declaration, and `crt`,
+// which has no shader file yet, is the one declaration without a file.
+#[test]
+fn the_spatial_declarations_match_the_packaged_shader_files() {
+    let dir = PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../vtium/install/shaders"
+    ));
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .map(|entries| entries.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    files.sort();
+    let mut named = Vec::new();
+    for file in &files {
+        let name = file
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let bytes = std::fs::read(file).unwrap_or_default();
+        let shader = match vtlook::read_shader(&name, file, &bytes) {
+            Ok(shader) => shader,
+            Err(faults) => panic!("{name}: {faults:?}"),
+        };
+        let header = shader.declaration();
+        let Some(known) = vtium_render::filter::planned(&name) else {
+            panic!("{name}: no declaration in vtium_render::filter::PLANNED");
+        };
+        let params = |d: &Declaration| -> Vec<(&'static str, Kind, Option<Given>)> {
+            d.params
+                .iter()
+                .map(|p| (p.name, p.kind, p.default))
+                .collect()
+        };
+        assert_eq!(params(header), params(known), "{name}");
+        named.push(name);
+    }
+    let unfiled: Vec<&str> = vtium_render::filter::PLANNED
+        .iter()
+        .map(|d| d.name)
+        .filter(|n| !named.iter().any(|m| m == n))
+        .collect();
+    assert_eq!(unfiled, ["crt"]);
 }
