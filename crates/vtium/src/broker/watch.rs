@@ -128,10 +128,19 @@ impl Watched {
         Ok(())
     }
 
-    /// Stops watching the socket.
+    /// Stops watching the socket. calloop's removal asks the poller to
+    /// forget the descriptor whether or not the source is disabled, and
+    /// the poller refuses a descriptor it does not watch with `ENOENT`,
+    /// which calloop logs as a warning. So a disabled source, such as the
+    /// room while no order waits, is enabled again before it leaves.
     pub fn unwatch(self, lp: &Loop<Seen>) {
-        lp.handle().remove(self.messages);
-        lp.handle().remove(self.room);
+        for (token, on) in [(self.messages, self.reading), (self.room, self.writing)] {
+            // A source the poller cannot take back leaves all the same.
+            if !on {
+                let _ = lp.handle().enable(&token);
+            }
+            lp.handle().remove(token);
+        }
     }
 }
 
