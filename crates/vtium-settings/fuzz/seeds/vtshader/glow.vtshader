@@ -1,0 +1,26 @@
+// glow.vtshader: a seed with a reach expression, a libretro line and loops.
+#pragma vtium shader 1
+#pragma vtium help "Spreads light from bright pixels."
+#pragma vtium license MIT
+#pragma vtium reach max(radius, min(width, height) / 512) + 1
+#pragma vtium reads 25
+#pragma vtium requires gpu yes
+#pragma vtium param radius integer 1 16 4 "How far the light spreads."
+#pragma vtium param tint color 255,255,255 "The light's color."
+#pragma vtium param on on/off yes "Whether it glows."
+#pragma parameter GLOW_STRENGTH "How strongly it glows" 0.3 0.0 1.0 0.05
+
+const int N = 2;
+#define TAPS 5
+
+vec4 apply(vec2 at) {
+    vec4 c = SPATIAL_IN(at);
+    vec3 sum = vec3(0.0);
+    for (int y = -N; y <= N; y++) {
+        for (int x = 0; x < TAPS; ++x) {
+            sum += SPATIAL_SMOOTH(at + vec2(float(x - N), float(y)) * float(radius)).rgb;
+        }
+    }
+    /* a comment */ // and another
+    return vec4(c.rgb + glow_strength * sum / 25.0, c.a);
+}
