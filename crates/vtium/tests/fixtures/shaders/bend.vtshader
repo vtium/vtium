@@ -1,0 +1,10 @@
+#pragma vtium shader 1
+#pragma vtium help "A test's bend: reads the pixel spread hundredths of the width to the right."
+#pragma vtium license MIT
+#pragma vtium reach spread * width / 100
+#pragma vtium reads 1
+#pragma vtium param spread integer 0 100 1 "Hundredths of the frame's width to read from."
+
+vec4 apply(vec2 at) {
+    return SPATIAL_IN(at + vec2(float(spread) * SPATIAL_SIZE.x / 100.0, 0.0));
+}
