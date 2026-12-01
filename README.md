@@ -12,6 +12,8 @@
 
 **vtium is a terminal that runs on the Linux console.**
 
+**Try it in your browser:** [vtium.github.io/vtium-demo](https://vtium.github.io/vtium-demo/) boots a small Linux system straight into vtium, inside your browser tab. You install nothing, and a first visit downloads about 52 MB.
+
 vtium runs on a Linux virtual terminal (VT), one of the text screens you reach with Ctrl+Alt and a function key. It takes the place of getty, the program that normally shows the login prompt there. The console your machine boots into becomes a full terminal, with 24-bit color, color emoji, images, mouse reporting, and text in the scripts your fonts cover. Rendering goes through [KMS/DRM](https://en.wikipedia.org/wiki/Direct_Rendering_Manager), the modern graphics interface, on the CPU or the GPU.
 
 That helps wherever you work at the machine's own screen: a server without a desktop, a kiosk, a small board, or the console before a desktop starts. Editors, file managers and tmux get the color, mouse and image support they expect there.
