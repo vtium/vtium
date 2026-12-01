@@ -886,10 +886,10 @@ fn a_refused_request_that_waits_for_an_answer_gets_an_error() {
     }
 }
 
-/// The kernel's log and its font each come with their descriptor, and
-/// the reader refuses either without one.
+/// The kernel's log, its font and a reload's vtium.conf each come with
+/// their descriptor, and the reader refuses each without one.
 #[test]
-fn the_kernels_log_and_font_come_with_a_descriptor() {
+fn the_kernels_log_and_font_and_a_reloads_file_come_with_a_descriptor() {
     let (broker, theirs) = Link::pair().unwrap();
     let drawer = Link::passed(theirs).unwrap();
     let (file, _other) = rustix::pipe::pipe().unwrap();
