@@ -20,12 +20,14 @@ which runs as root, about the two processes:
   before that line is lost, as with any compositor on a seat manager
   (ADR-1400 D4, the note of 2026-12-01), so the check waits for it and
   types once.
-- split-reload adds `palette = nord` to vtium.conf and runs `systemctl
-  reload` on the unit, whose `ExecReload=` runs `vtium reload`. That asks
-  vtium's root process over its control socket and waits for the answer.
-  systemctl reload must succeed, the unit's journal must hold the answer
-  as vtium reload says it, and the root process must log that the drawing
-  process applied the reload. The screen must change to the new colors,
+- split-reload adds `palette = nord` to vtium.conf and runs `vtium reload`,
+  the unit's `ExecReload=` command, as root. That asks vtium's root process
+  over its control socket and waits for the answer. vtium reload must exit
+  0 and say that vtium reloaded vtium.conf, and the root process must log
+  the drawing process's answer, which the journal holds. The check does
+  not run `systemctl reload`: systemd resets and hangs up the unit's TTY
+  for each process the unit runs, the `ExecReload=` command's included, so
+  vtium would exit as at any hangup of its VT. The screen must change to the new colors,
   the unit must be active again rather than reloading, both processes must
   keep running, and a line typed in the session must reach it, so the
   session was kept (ADR-1406 D1, D7, D8).
@@ -105,15 +107,16 @@ CHECKS = {
             "run as root becomes its master, and a line typed there never reaches vtium's "
             "session; back on vtium's VT, the session reads what is typed and vtium draws "
             "again (ADR-1400 D4, \"What the broker does\")",
-    RELOAD: "systemctl reload on vtium's unit asks vtium's root process over its control socket "
-            "to read vtium.conf again, and its drawing process draws the new color scheme, while "
-            "both processes and the session logged in keep running; systemctl reload succeeds, "
-            "the journal holds the answer, and the unit is active again (ADR-1406 D1, D7, D8)",
-    RELOAD_ONE: "systemctl reload on vtium's unit asks vtium, running as one process, over its "
-                "control socket to read vtium.conf again, and it draws the new color scheme while "
-                "its process and the session logged in keep running; systemctl reload succeeds, "
-                "the journal holds the answer, and the unit is active again (ADR-1406 D1, D7, "
-                "D8)",
+    RELOAD: "vtium reload, the unit's ExecReload= command, asks vtium's root process over its "
+            "control socket to read vtium.conf again, and its drawing process draws the new color "
+            "scheme, while both processes and the session logged in keep running; vtium reload "
+            "exits 0 with the answer, the journal holds it, and the unit is active again "
+            "(ADR-1406 D1, D7, D8)",
+    RELOAD_ONE: "vtium reload, the unit's ExecReload= command, asks vtium, running as one process, "
+                "over its control socket to read vtium.conf again, and it draws the new color "
+                "scheme while its process and the session logged in keep running; vtium reload "
+                "exits 0 with the answer, vtium logs the reload, and the unit is active again "
+                "(ADR-1406 D1, D7, D8)",
     KILL: "When vtium's drawing process is killed, vtium's root process puts the VT back in "
           "text mode, lets the kernel switch VTs again, gives back a keyboard mode other than "
           "K_OFF, and exits with a failure; under seatd, seatd puts the VT back in text mode "
@@ -392,19 +395,19 @@ def check_kill(v, vm, work, caps, errors, log):
 
 
 def judge_reload(sent, before, after, state, split=True):
-    """Why the reload checks' answers show a reload that systemctl reload
-    could not ask for, that left no answer in the journal, ended a process
+    """Why the reload checks' answers show a reload that vtium reload
+    could not ask for, whose answer it did not print, that ended a process
     or left the unit reloading; None when vtium answered, its processes kept
     running and the unit is active again. `sent` is the agent's answer to
     `reload-look`, `before` and `after` its answers to `drawer`, parsed, and
     `state` its answer to `unit-state`. With `split`, vtium runs as a root
     process and a drawing process, and otherwise as one process."""
     if not any(line.startswith("reloaded ") for line in sent):
-        return "systemctl reload did not succeed: %s" % "; ".join(sent)
+        return "vtium reload did not exit 0: %s" % "; ".join(sent)
     if not any(line == "conf palette = nord" for line in sent):
         return "vtium.conf did not end with the new color scheme: %s" % "; ".join(sent)
-    if not any(line.startswith("journal ") and line.endswith(REPLIED) for line in sent):
-        return "the unit's journal holds no answer of vtium reload: %s" % "; ".join(sent)
+    if not any(line.startswith("said ") and line.endswith(REPLIED) for line in sent):
+        return "vtium reload did not say that vtium reloaded vtium.conf: %s" % "; ".join(sent)
     if before["root"] is None:
         return "vtium did not run before the reload"
     if not split:

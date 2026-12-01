@@ -145,13 +145,14 @@
 #                    active, and leader
 #   kill-drawer KILL sends SIGKILL to vtium's drawing process on tty2
 #   reload-look      adds palette = nord to /etc/vtium/vtium.conf, then runs
-#                    systemctl reload on vtium's unit on tty2, whose
-#                    ExecReload= asks vtium over its control socket with
-#                    vtium reload and waits for the answer (t3_split.py's
-#                    split-reload and reload checks); answers the line it
-#                    added, whether systemctl reload succeeded, and the
-#                    line in the unit's journal where vtium reload says
-#                    the answer, waiting up to 5 s for it
+#                    vtium reload --vt=tty2, the unit's ExecReload=
+#                    command, which asks vtium over its control socket and
+#                    waits for the answer (t3_split.py's split-reload and
+#                    reload checks); answers the line it added, each line
+#                    vtium reload printed, and whether it exited 0. It
+#                    does not run systemctl reload, because systemd resets
+#                    and hangs up the unit's TTY for each process the unit
+#                    runs, ExecReload='s included
 #   unit-state       the active state and the sub-state of vtium's unit on
 #                    tty2
 #   hold-vt          adds a drop-in to vtium's unit on tty2 that keeps
@@ -836,19 +837,14 @@ while True:
         reload-look)
             printf '\npalette = nord\n' >> /etc/vtium/vtium.conf
             echo "conf $(tail -n1 /etc/vtium/vtium.conf)"
-            since=$(date +%s)
-            if said=$(systemctl reload "${units[0]}" 2>&1); then
+            said=$(/usr/bin/vtium reload --vt=tty2 2>&1)
+            status=$?
+            printf '%s\n' "$said" | sed 's/^/said /'
+            if [ "$status" = 0 ]; then
                 echo "reloaded ${units[0]}"
             else
-                echo "reload failed: $(echo "$said" | tr '\n' ' ')"
+                echo "reload failed with status $status"
             fi
-            for _ in $(seq 50); do
-                line=$(journalctl -u "${units[0]}" -o cat --since "@$since" -q \
-                    | grep -F 'reloaded vtium.conf.' | tail -n1)
-                [ -z "$line" ] || break
-                sleep 0.1
-            done
-            echo "journal $line"
             ;;
         unit-state)
             echo "unit $(systemctl show -P ActiveState "${units[0]}") $(systemctl show -P SubState "${units[0]}")"

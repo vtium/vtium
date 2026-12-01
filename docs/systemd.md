@@ -402,7 +402,7 @@ vtium reads vtium.conf and the batch again when its main process receives SIGHUP
 
 `vtium reload --vt N` sends that request to the vtium on VT N and prints the answer in sentences. It exits 0 when the file applied, and 1 otherwise. It never sends a signal. Where VT N has no control socket, it says that the vtium there cannot reload and must restart.
 
-**With systemd:** The unit has `ExecReload=/usr/bin/vtium reload --vt=%I`. So `systemctl reload vtium@ttyN` waits until vtium has applied the reload, and fails when vtium refuses it. A vtium too old to reload has no control socket, so `systemctl reload` fails on it and ends nothing. `systemctl kill --kill-whom=main -s SIGHUP vtium@ttyN` sends the signal to vtium alone. Without `--kill-whom=main`, the login session's programs get SIGHUP too, and end.
+**With systemd:** `vtium reload --vt N` reloads the vtium of `vtium@ttyN`. The unit has `ExecReload=/usr/bin/vtium reload --vt=%I`, but do not run `systemctl reload vtium@ttyN` yet. systemd applies the unit's `TTYReset=`, `TTYVHangup=` and `TTYVTDisallocate=` to each process the unit runs, the `ExecReload=` command included. So `systemctl reload` resets VT N to text mode and hangs it up before `vtium reload` starts, and vtium exits as after any hangup of its VT. `systemctl kill --kill-whom=main -s SIGHUP vtium@ttyN` sends the signal to vtium alone, and starts no process in the unit. Without `--kill-whom=main`, the login session's programs get SIGHUP too, and end.
 
 When a reload begins, vtium sends `RELOADING=1` with `MONOTONIC_USEC=` on the unit's notification socket. When it ends, applied or not, vtium sends `READY=1`. So `systemctl status` shows the unit reloading meanwhile. The unit keeps `Type=notify`.
 
