@@ -181,6 +181,19 @@ if [ -f "$disc"/seat ]; then
         systemctl start --no-block seatd.service
     fi
 fi
+# A variant whose drawing process takes its seat from seatd under the
+# privilege split (t3_split.py) adds the account vtium to seatd's group as
+# vtium's Arch package does, with the same sysusers line (ADR-1400 D4, "The
+# accounts"). The drawing process reaches seatd's socket only through that
+# group; without it, vtium runs as one process.
+if [ -f "$disc"/seat-group ]; then
+    printf 'm vtium seat\n' > /etc/sysusers.d/vtium-seatd.conf
+    if ! out=$(systemd-sysusers /etc/sysusers.d/vtium-seatd.conf 2>&1); then
+        printf 'TIER3-INSTALL-FAIL systemd-sysusers: %s\n' "$out" > /dev/ttyS0
+        exit 1
+    fi
+    split="$split, seatd's group: $(id -Gn vtium | tr ' ' ',')"
+fi
 # A variant on a machine without kernel VTs (t3_heads.py) starts vtium
 # through t3-novt, which hides /dev/tty0 from vtium alone. The drop-in
 # starts vtium with none of the unit's options. vtium@.service names the VT

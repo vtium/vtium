@@ -125,7 +125,13 @@
 #                    /proc/PID/status that hold its ids, its capability
 #                    sets, NoNewPrivs and Seccomp; the owner of
 #                    /proc/PID/status, which is root's for a process that
-#                    is not dumpable; and the ids of the account vtium
+#                    is not dumpable; the ids of the account vtium; and the
+#                    group of seatd's socket, when seatd listens
+#   seat-devices     under the privilege split, the device nodes that
+#                    vtium's root process and its drawing process on tty2
+#                    hold open, each with the process that holds it, and
+#                    the state and main process of seatd.service, the
+#                    distribution's own unit of seatd
 #   kill-drawer KILL sends SIGKILL to vtium's drawing process on tty2
 #   hold-vt          adds a drop-in to vtium's unit on tty2 that keeps
 #                    systemd from restarting it, from starting its getty
@@ -767,6 +773,21 @@ while True:
                 echo "proc-owner $(stat -c %u:%g "/proc/$pid/status")"
             fi
             echo "account vtium $(id -u vtium 2>&1) $(id -g vtium 2>&1)"
+            if [ -S /run/seatd.sock ]; then
+                echo "seatd-socket $(stat -c %g /run/seatd.sock)"
+            fi
+            ;;
+        seat-devices)
+            for who in "root $(systemctl show -P MainPID "${units[0]}")" "drawer $(drawer_pid)"; do
+                read -r name pid <<< "$who"
+                [ -n "${pid:-}" ] && [ "$pid" != 0 ] || continue
+                for fd in /proc/"$pid"/fd/*; do
+                    case $(readlink "$fd") in
+                        /dev/dri/* | /dev/input/* | /dev/fb*) echo "$name $(readlink "$fd")" ;;
+                    esac
+                done
+            done
+            echo "seatd $(systemctl show -P ActiveState seatd.service) $(systemctl show -P MainPID seatd.service)"
             ;;
         "kill-drawer KILL")
             pid=$(drawer_pid)

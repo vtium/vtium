@@ -22,6 +22,24 @@ which runs as root, about the two processes:
   with the kernel switching VTs and a keyboard mode that is not K_OFF, and
   must have exited with a failure. Then the agent starts vtium again.
 
+The variant split-seatd runs the same tree, built with libseat and logind
+too as the packages build it, under the guest's own seatd, its distribution's
+seatd.service, with the account vtium in seatd's group as vtium's Arch
+package puts it (guest/setup). The drawing process takes its cards and input
+devices from seatd there, and the root process holds the VT only to switch
+it (ADR-1400 D4, "Seat mode under the split"). Its checks are the three
+above, read for seat mode, and one more:
+
+- seat-devices asks the agent which device nodes each process holds: the
+  root process must hold none, and the drawing process the card and an input
+  device, while seatd.service runs.
+- drawer-status lets the drawing process keep one supplementary group,
+  the group of seatd's socket.
+- drawer-kill then finds the VT as seatd leaves it when its client goes:
+  text mode and K_UNICODE, whatever mode the VT had before. seatd leaves the
+  VT's switching in VT_PROCESS, under which the kernel still switches VTs
+  (ADR-1400 D4, checks 1 and 2).
+
 The fallback to a getty after the drawing process is killed is the
 getty-fallback check's failure "drawer-kill" (t3_heads), which the variant
 split-fallback runs.
@@ -37,6 +55,7 @@ from t3_qemu import not_blank, wait_stable
 STATUS = "drawer-status"
 SWITCH = "split-switch"
 KILL = "drawer-kill"
+DEVICES = "seat-devices"
 
 CHECKS = {
     STATUS: "vtium's drawing process runs as the account vtium, the child of vtium's root "
@@ -48,7 +67,11 @@ CHECKS = {
             "again (ADR-1400 D4, \"What the broker does\")",
     KILL: "When vtium's drawing process is killed, vtium's root process puts the VT back in "
           "text mode, lets the kernel switch VTs again, gives back a keyboard mode other than "
-          "K_OFF, and exits with a failure (ADR-1400 D4, \"When the drawer dies\")",
+          "K_OFF, and exits with a failure; under seatd, seatd puts the VT back in text mode "
+          "and K_UNICODE (ADR-1400 D4, \"When the drawer dies\")",
+    DEVICES: "Under seatd, vtium's root process holds no card and no input device, and its "
+             "drawing process holds the card and an input device, which the distribution's "
+             "seatd.service gave it (ADR-1400 D4, \"Seat mode under the split\")",
 }
 
 # An empty capability set as /proc/PID/status prints it.
@@ -68,9 +91,10 @@ def parse_drawer(lines):
     """The agent's answer to `drawer` as {"root": (PID, [uids]),
     "drawer": PID or None, "parent": PID, "status": {key: [values]},
     "proc_owner": the owner of /proc/PID/status as "UID:GID",
-    "account": (uid, gid)}."""
+    "account": (uid, gid), "seatd_group": the group of seatd's socket or
+    None}."""
     out = {"root": None, "drawer": None, "parent": None, "status": {},
-           "proc_owner": None, "account": None}
+           "proc_owner": None, "account": None, "seatd_group": None}
     for line in lines:
         f = line.split()
         if f[:1] == ["root"] and len(f) >= 2:
@@ -83,12 +107,16 @@ def parse_drawer(lines):
             out["proc_owner"] = f[1]
         elif f[:2] == ["account", "vtium"] and len(f) == 4:
             out["account"] = (f[2], f[3])
+        elif f[:1] == ["seatd-socket"] and len(f) == 2:
+            out["seatd_group"] = f[1]
     return out
 
 
-def judge_drawer(d):
+def judge_drawer(d, seatd=False):
     """Why the parsed answer `d` (parse_drawer) shows a drawing process that
-    is not the one ADR-1400 D4 sets up; None when it is."""
+    is not the one ADR-1400 D4 sets up; None when it is. Under seatd
+    (`seatd`), the drawing process keeps the group of seatd's socket, which
+    it reaches the socket through."""
     if d["root"] is None or d["root"][1] != ["0"] * 4:
         return "vtium's root process on tty2 does not run as root: %s" % (d["root"],)
     if d["drawer"] is None:
@@ -106,7 +134,15 @@ def judge_drawer(d):
     if st.get("Gid") != [gid] * 4:
         return "the drawing process's group ids are %s, not the account vtium's %s" % (
             st.get("Gid"), gid)
-    if set(st.get("Groups") or ()) - {gid}:
+    allowed = {gid}
+    if seatd:
+        if d["seatd_group"] is None:
+            return "the guest has no socket of seatd"
+        if d["seatd_group"] not in (st.get("Groups") or ()):
+            return ("the drawing process is not in the group %s of seatd's socket: its groups "
+                    "are %s" % (d["seatd_group"], st.get("Groups")))
+        allowed.add(d["seatd_group"])
+    if set(st.get("Groups") or ()) - allowed:
         return "the drawing process keeps the supplementary groups %s" % st.get("Groups")
     held = ["%s %s" % (c, " ".join(st.get(c) or ["missing"])) for c in CAP_SETS
             if st.get(c) != [NO_CAPS]]
@@ -144,11 +180,13 @@ def judge_vt_running(vt):
     return None
 
 
-def judge_vt_after(vt):
+def judge_vt_after(vt, seatd=False):
     """Why the unit and the VT after the drawing process's kill (parse_vt)
     are not what ADR-1400 D4's "When the drawer dies" says; None when they
     are. systemctl prints ExecMainCode 1 for a process that exited, so the
-    root process must have exited, with a status other than 0."""
+    root process must have exited, with a status other than 0. Under seatd
+    (`seatd`), seatd puts the VT back: text mode and K_UNICODE, and its own
+    VT_PROCESS stays, under which the kernel still switches VTs."""
     unit = vt.get("unit") or []
     if len(unit) != 5 or unit[0] not in ("failed", "inactive") or unit[3] != "1" or unit[4] == "0":
         return ("after the drawing process's kill vtium's unit is %s; its root process must "
@@ -156,6 +194,13 @@ def judge_vt_after(vt):
     if vt.get("kd") != "KD_TEXT":
         return "after the drawing process's kill tty2's display mode is %s, not KD_TEXT" % (
             vt.get("kd"))
+    if seatd:
+        if vt.get("kb") != "K_UNICODE":
+            return ("after the drawing process's kill tty2's keyboard mode is %s, not the "
+                    "K_UNICODE seatd sets" % vt.get("kb"))
+        if vt.get("switch") not in ("VT_AUTO", "VT_PROCESS"):
+            return "after the drawing process's kill tty2's switch mode is %s" % vt.get("switch")
+        return None
     if vt.get("switch") != "VT_AUTO":
         return "after the drawing process's kill tty2's switch mode is %s, not VT_AUTO" % (
             vt.get("switch"))
@@ -165,12 +210,17 @@ def judge_vt_after(vt):
     return None
 
 
+def seatd(v):
+    """Whether the variant `v` runs its drawing process under seatd."""
+    return v.get("seat") == "seatd"
+
+
 def check_status(v, vm, work, caps, errors, log):
     """The drawer-status check (CHECKS)."""
     answer = vm.ask("drawer")
     for line in answer:
         log("%s: %s" % (STATUS, line))
-    why = judge_drawer(parse_drawer(answer))
+    why = judge_drawer(parse_drawer(answer), seatd(v))
     if why:
         errors[STATUS] = why
         return
@@ -240,7 +290,7 @@ def check_kill(v, vm, work, caps, errors, log):
         after = vm.ask("vt-after", timeout=60)
         for line in after:
             log("%s: %s" % (KILL, line))
-        why = judge_vt_after(parse_vt(after))
+        why = judge_vt_after(parse_vt(after), seatd(v))
         if why:
             raise RuntimeError(why)
         since = t3_heads.serial_size(vm)
@@ -260,4 +310,45 @@ def check_kill(v, vm, work, caps, errors, log):
     caps[KILL] = None
 
 
-CHECK_RUNS = {STATUS: check_status, SWITCH: check_switch, KILL: check_kill}
+def parse_devices(lines):
+    """The agent's answer to `seat-devices` as {"root": [nodes],
+    "drawer": [nodes], "seatd": (state, PID) or None}."""
+    out = {"root": [], "drawer": [], "seatd": None}
+    for line in lines:
+        f = line.split()
+        if f[:1] in (["root"], ["drawer"]) and len(f) == 2:
+            out[f[0]].append(f[1])
+        elif f[:1] == ["seatd"] and len(f) == 3:
+            out["seatd"] = (f[1], f[2])
+    return out
+
+
+def judge_devices(d):
+    """Why the parsed answer `d` (parse_devices) shows a root process that
+    holds a device, or a drawing process that took no card and no input
+    device from a running seatd.service; None when it does not."""
+    if d["seatd"] is None or d["seatd"][0] != "active" or d["seatd"][1] in ("", "0"):
+        return "seatd.service does not run: %s" % (d["seatd"],)
+    if d["root"]:
+        return "vtium's root process holds %s in seat mode" % ", ".join(d["root"])
+    if not any(n.startswith("/dev/dri/card") for n in d["drawer"]):
+        return "the drawing process holds no card: %s" % (d["drawer"],)
+    if not any(n.startswith("/dev/input/") for n in d["drawer"]):
+        return "the drawing process holds no input device: %s" % (d["drawer"],)
+    return None
+
+
+def check_devices(v, vm, work, caps, errors, log):
+    """The seat-devices check (CHECKS)."""
+    answer = vm.ask("seat-devices")
+    for line in answer:
+        log("%s: %s" % (DEVICES, line))
+    why = judge_devices(parse_devices(answer))
+    if why:
+        errors[DEVICES] = why
+        return
+    caps[DEVICES] = None
+
+
+CHECK_RUNS = {STATUS: check_status, SWITCH: check_switch, KILL: check_kill,
+              DEVICES: check_devices}
