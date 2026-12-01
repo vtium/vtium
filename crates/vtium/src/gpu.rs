@@ -22,6 +22,8 @@
 
 mod flap;
 pub mod head;
+#[cfg(all(test, feature = "filters"))]
+mod spatial_tests;
 
 use std::collections::BTreeMap;
 
@@ -40,7 +42,7 @@ pub struct PlatformGl {
     ledger: Ledger,
     /// Each program's inputs, by the program's GL name, with the place the
     /// driver gave each.
-    uniforms: BTreeMap<u32, Vec<(&'static str, Option<platform::Location>)>>,
+    uniforms: BTreeMap<u32, Vec<(String, Option<platform::Location>)>>,
 }
 
 /// The kind of a platform error, as vtium-render sorts it.
@@ -277,7 +279,7 @@ impl Gl for PlatformGl {
             let mut places = Vec::with_capacity(source.inputs.len());
             for input in source.inputs {
                 match gl.uniform_location(program, input.name) {
-                    Ok(at) => places.push((input.name, at)),
+                    Ok(at) => places.push((input.name.to_owned(), at)),
                     Err(e) => {
                         let _ = gl.free_program(program);
                         return Err(met.keep(e));
@@ -446,20 +448,28 @@ mod tests {
     /// Each configuration of the pipeline's slots, so that every program
     /// vtium-render builds is compiled: present's, with each color and
     /// spatial step joined in. A step added to `Color` or `Spatial` is
-    /// added here.
+    /// added here. The spatial step is joined with a chain of one piece
+    /// that takes a parameter of each kind, and with a chain of two.
     fn configs() -> Vec<Config> {
         let colors = [
             Color::None,
             #[cfg(feature = "filters")]
             Color::Table,
         ];
-        let spatials = [Spatial::None];
+        let spatials = [
+            Spatial::None,
+            #[cfg(feature = "filters")]
+            Spatial::Chain(spatial_tests::every_kind()),
+            #[cfg(feature = "filters")]
+            Spatial::Chain(spatial_tests::two_pieces()),
+        ];
         colors
             .iter()
             .flat_map(|&color| {
-                spatials
-                    .iter()
-                    .map(move |&spatial| Config { color, spatial })
+                spatials.iter().map(move |spatial| Config {
+                    color,
+                    spatial: spatial.clone(),
+                })
             })
             .collect()
     }
@@ -468,8 +478,10 @@ mod tests {
     fn every_program_vtium_render_builds_compiles_and_links_on_llvmpipe() {
         let mut gl = software();
         for config in configs() {
-            let pipeline = Pipeline::new(&mut gl, Size::new(64, 40), config)
+            let pipeline = Pipeline::new(&mut gl, Size::new(64, 40), config.clone())
                 .unwrap_or_else(|e| panic!("{config:?}: {e}"));
+            // a chain the driver refused would leave the slot empty
+            assert_eq!(pipeline.spatial(), &config.spatial);
             pipeline.free(&mut gl).unwrap();
         }
         assert_eq!(gl.ledger.live(), (0, 0, 0));

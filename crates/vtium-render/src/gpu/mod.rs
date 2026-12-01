@@ -8,7 +8,9 @@
 //!
 //! A display's frame passes through the [`Pipeline`]'s five slots: pictures
 //! at another size, composition into the upright frame, color, spatial
-//! effects, and present into the display's buffer. The renderer decides
+//! effects, and present into the display's buffer. In a build with
+//! `filters`, the spatial slot holds a vtlook's spatial filters as a
+//! `Chain` of `Piece`s. The renderer decides
 //! what each frame draws, as on the CPU path, and draws it through the
 //! pipeline with `Renderer::draw_gpu`.
 
@@ -24,10 +26,14 @@ mod model;
 #[cfg(feature = "images")]
 pub(crate) mod pictures;
 mod pipeline;
+#[cfg(feature = "filters")]
+mod spatial;
 #[cfg(any(test, feature = "test-hooks"))]
 mod stand_in;
 mod tile;
 pub(crate) mod turn;
+#[cfg(feature = "filters")]
+mod words;
 
 pub use compose::{ArrowAt, Work};
 pub use gl::{
@@ -38,6 +44,8 @@ pub use ledger::{Checked, Ledger, Resolved, TargetInfo, TextureInfo};
 #[cfg(feature = "images")]
 pub use pictures::PictureStep;
 pub use pipeline::{Color, Config, Pipeline, Spatial};
+#[cfg(feature = "filters")]
+pub use spatial::{Chain, Param, Piece, Refused};
 #[cfg(any(test, feature = "test-hooks"))]
 pub use stand_in::{Call, Op, Seen, StandIn};
 pub use tile::{Tile, tiles};

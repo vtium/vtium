@@ -14,9 +14,15 @@
 //! The slots never change and a configuration changes only what a slot
 //! holds. A slot with nothing to do holds a no-op that makes no GL call,
 //! joins no shader source and changes no pixel. In a build with `filters`
-//! the color slot holds the head's color table ([`Pipeline::set_color_table`]);
-//! the spatial slot holds only its no-op until the spatial filters are
-//! built.
+//! the color slot holds the head's color table ([`Pipeline::set_color_table`]),
+//! and the spatial slot the chain of a vtlook's spatial filters that the
+//! pipeline was set up with.
+//!
+//! A vtlook's filters stand or fall together. When the driver refuses
+//! present with the spatial filters joined, or GL refuses the color table,
+//! the pipeline drops both slots' steps, compiles present without them,
+//! and leaves a note for the log: the display then draws the built-in
+//! vtlook, which has no filters, until the pipeline is set up again.
 //!
 //! GL's errors are read at the batch boundaries D7 names: after the set-up's
 //! allocations, after the composition's draws and at the end of the frame,
@@ -32,6 +38,9 @@
 //! upright frame, as a head does when its VT is released, keeping the
 //! programs and the context, and the next frame makes the frame again and
 //! draws whole (ADR-1303 D9).
+//!
+//! References:
+//! - ADR-1304 D6: any error in a vtlook's filters puts the display on the built-in vtlook, and a refused compile compiles present again without the filters.
 
 use std::collections::VecDeque;
 
@@ -41,8 +50,14 @@ use super::gl::{
     Size, Source, Texture, Value,
 };
 use super::glyphs::{Glyphs, Spec};
+#[cfg(feature = "filters")]
+use super::spatial::Chain;
 use super::tile::{Tile, meet};
 use super::turn::{Turn, upright};
+#[cfg(feature = "filters")]
+use super::words;
+#[cfg(feature = "filters")]
+use crate::bounds::COMPILE_LOG_MAX;
 use crate::bounds::PRESENT_HISTORY;
 use crate::notice::Placed;
 use crate::target::{Orientation, Rect};
@@ -51,12 +66,22 @@ const PRESENT_HEAD: &str = include_str!("glsl/present_head.frag");
 const PRESENT_MAIN: &str = include_str!("glsl/present_main.frag");
 #[cfg(feature = "filters")]
 const PRESENT_COLOR: &str = include_str!("glsl/present_color.frag");
+#[cfg(feature = "filters")]
+const SPATIAL_PRELUDE: &str = include_str!("glsl/spatial_prelude.frag");
 
 /// The color step's input: the color table as a 3D texture.
 #[cfg(feature = "filters")]
 const COLOR_TABLE: Input = Input {
     name: "color_table",
     kind: InputKind::Volume,
+};
+
+/// The spatial step's own input: the place of the tile a draw reads, and
+/// the upright frame's size.
+#[cfg(feature = "filters")]
+const SPATIAL_TILE: Input = Input {
+    name: "spatial_tile",
+    kind: InputKind::IVec4,
 };
 
 /// Present's own inputs, before those of the steps folded into it.
@@ -98,7 +123,7 @@ impl Color {
     }
 
     /// The inputs it adds to present's.
-    fn inputs(self) -> &'static [Input] {
+    fn inputs(self) -> &'static [Input<'static>] {
         match self {
             Color::None => &[],
             #[cfg(feature = "filters")]
@@ -109,50 +134,103 @@ impl Color {
 
 /// Slot 4: a step that reads the upright frame around a pixel, such as a
 /// CRT look. Its no-op is the identity, which present leaves out.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub enum Spatial {
     /// No spatial step.
     #[default]
     None,
+    /// A vtlook's spatial filters, joined after the prelude into present's
+    /// pass, before the turn and the color step.
+    ///
+    /// References:
+    /// - ADR-1304 D3: the spatial layer, a chain of pieces that ends in present.
+    #[cfg(feature = "filters")]
+    Chain(Chain),
 }
 
 impl Spatial {
     /// The GLSL it joins into present's fragment shader: the macro
-    /// `SPATIAL_STEP` and `vec4 spatial_step(ivec2)`.
-    fn source(self) -> &'static [&'static str] {
+    /// `SPATIAL_STEP` and `vec4 spatial_step(ivec2)`, which takes the
+    /// upright frame's texel in the tile present draws from.
+    fn source(&self) -> Vec<&str> {
         match self {
-            Spatial::None => &[],
+            Spatial::None => Vec::new(),
+            #[cfg(feature = "filters")]
+            Spatial::Chain(c) => vec![SPATIAL_PRELUDE, c.glsl()],
         }
     }
 
     /// The inputs it adds to present's.
-    fn inputs(self) -> &'static [Input] {
+    fn inputs(&self) -> Vec<Input<'_>> {
         match self {
-            Spatial::None => &[],
+            Spatial::None => Vec::new(),
+            #[cfg(feature = "filters")]
+            Spatial::Chain(c) => [SPATIAL_TILE].into_iter().chain(c.inputs()).collect(),
+        }
+    }
+
+    /// The values of its inputs for a draw from `tile` of an upright frame
+    /// of `size`.
+    #[cfg_attr(
+        not(feature = "filters"),
+        expect(unused_variables, reason = "no spatial step")
+    )]
+    fn values(&self, tile: &Tile, size: Size) -> Vec<(&str, Value<'static>)> {
+        match self {
+            Spatial::None => Vec::new(),
+            #[cfg(feature = "filters")]
+            Spatial::Chain(c) => {
+                let i = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
+                let place = [
+                    i(tile.held.x),
+                    i(tile.held.y),
+                    i(size.width),
+                    i(size.height),
+                ];
+                [("spatial_tile", Value::IVec4(place))]
+                    .into_iter()
+                    .chain(c.values())
+                    .collect()
+            }
         }
     }
 
     /// How many pixels from the pixel it writes the step reads, on each
     /// side. The upright frame's tiles overlap by twice it, so that every
     /// pixel a tile owns has its neighbours in that tile (ADR-1303 D3).
-    pub fn reach(self) -> u32 {
+    pub fn reach(&self) -> u32 {
         match self {
             Spatial::None => 0,
+            #[cfg(feature = "filters")]
+            Spatial::Chain(c) => c.reach(),
         }
     }
 
+    /// Whether `e`, from compiling present with this step joined, is the
+    /// vtlook's failure and not the GPU path's: a chain whose code the
+    /// driver refuses, or whose uniforms the ledger finds unlike its
+    /// parameters.
+    #[cfg(feature = "filters")]
+    fn refused(&self, e: &Error) -> bool {
+        matches!(self, Spatial::Chain(_))
+            && matches!(e.kind, ErrorKind::Compile | ErrorKind::Misuse)
+    }
+
     /// Whether every present draws the whole buffer: a step that reads other
-    /// pixels than the one it writes, or the time (ADR-1303 D5).
-    pub fn presents_whole(self) -> bool {
-        match self {
-            Spatial::None => false,
-        }
+    /// pixels than the one it writes, or the time (ADR-1303 D5). A chain
+    /// whose filters all read only their own pixel leaves present drawing
+    /// only what changed.
+    ///
+    /// References:
+    /// - ADR-1304 D3: a filter that reads only the pixel it writes keeps damage tracking, and one that reads any other makes every present whole.
+    pub fn presents_whole(&self) -> bool {
+        self.reach() > 0
     }
 }
 
 /// What the configuration puts in each slot.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Config {
     pub color: Color,
     pub spatial: Spatial,
@@ -189,18 +267,18 @@ struct Present {
 impl Present {
     /// Compiles present's program, with the steps of `color` and `spatial`
     /// joined in.
-    fn new<G: Gl>(gl: &mut G, color: Color, spatial: Spatial) -> Result<Present, Error> {
-        let fragment: Vec<&'static str> = [PRESENT_HEAD]
+    fn new<G: Gl>(gl: &mut G, color: Color, spatial: &Spatial) -> Result<Present, Error> {
+        let fragment: Vec<&str> = [PRESENT_HEAD]
             .into_iter()
-            .chain(spatial.source().iter().copied())
+            .chain(spatial.source())
             .chain(color.source().iter().copied())
             .chain([PRESENT_MAIN])
             .collect();
-        let inputs: Vec<Input> = PRESENT_INPUTS
+        let inputs: Vec<Input<'_>> = PRESENT_INPUTS
             .iter()
-            .chain(spatial.inputs())
-            .chain(color.inputs())
             .copied()
+            .chain(spatial.inputs())
+            .chain(color.inputs().iter().copied())
             .collect();
         let program = gl.compile(&Source {
             vertex: &[CELL_VERT],
@@ -216,14 +294,15 @@ impl Present {
     /// Turns into `target`, a buffer `age` frames old, what it lacks: the
     /// upright frame's rectangles composed over its age, `composed` the
     /// newest, or the whole buffer at age 0 or past the history; the whole
-    /// buffer too when `whole` and it lacks anything, or when what it lacks
-    /// includes the whole. Each tile of the upright frame draws the part it
-    /// owns. Gives the rectangles of the buffer it drew, the frame's damage.
-    /// A buffer that lacks nothing is not drawn, and the frame does not
-    /// count for the ages that follow, as on the CPU path.
+    /// buffer too when the spatial step presents whole and it lacks
+    /// anything, or when what it lacks includes the whole. Each tile of the
+    /// upright frame draws the part it owns. Gives the rectangles of the
+    /// buffer it drew, the frame's damage. A buffer that lacks nothing is
+    /// not drawn, and the frame does not count for the ages that follow, as
+    /// on the CPU path.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the frame, the buffer and its age, and what the frame composed"
+        reason = "the frame, the buffer and its age, what the frame composed, and the steps' inputs"
     )]
     fn draw<G: Gl>(
         &mut self,
@@ -233,9 +312,10 @@ impl Present {
         target: &DrawTarget,
         age: u32,
         composed: Vec<Rect>,
-        whole: bool,
+        spatial: &Spatial,
         table: Option<&Texture>,
     ) -> Result<Vec<Rect>, Error> {
+        let whole = spatial.presents_whole();
         self.history.push_front(composed);
         let age = usize::try_from(age).unwrap_or(usize::MAX);
         // The history holds every frame composed since the pipeline was
@@ -273,27 +353,21 @@ impl Present {
             if quads.is_empty() {
                 continue;
             }
-            let target_size = (
-                "target_size",
-                Value::Vec2([size.width as f32, size.height as f32]),
-            );
-            let frame = ("frame", Value::Texture(frame, Filter::Nearest));
-            let with_table;
-            let inputs: &[(&'static str, Value<'_>)] = match table {
-                Some(t) => {
-                    with_table = [
-                        target_size,
-                        frame,
-                        ("color_table", Value::Volume(t, Filter::Linear)),
-                    ];
-                    &with_table
-                }
-                None => &[target_size, frame],
-            };
+            let inputs: Vec<(&str, Value<'_>)> = [
+                (
+                    "target_size",
+                    Value::Vec2([size.width as f32, size.height as f32]),
+                ),
+                ("frame", Value::Texture(frame, Filter::Nearest)),
+            ]
+            .into_iter()
+            .chain(table.map(|t| ("color_table", Value::Volume(t, Filter::Linear))))
+            .chain(spatial.values(tile, composition.size()))
+            .collect();
             gl.draw(&Draw {
                 target,
                 program: &self.program,
-                inputs,
+                inputs: &inputs,
                 quads: &quads,
                 blend: Blend::Replace,
                 scissor: None,
@@ -354,6 +428,12 @@ pub struct Pipeline {
     #[cfg(feature = "filters")]
     failed: Option<u64>,
     spatial: Spatial,
+    /// Whether the vtlook's filters failed on this display after a chain
+    /// of spatial filters was set up: the display draws the built-in
+    /// vtlook, and the color slot stays empty whatever table the renderer
+    /// hands over, until the pipeline is set up again.
+    #[cfg(feature = "filters")]
+    dropped: bool,
     present: Present,
     /// The pipeline's own notes for the log, beside the composition's.
     notes: Vec<String>,
@@ -367,9 +447,22 @@ impl Pipeline {
     }
 
     /// Sets up the frame for a display of `size` turned as `orientation`
-    /// says: the upright frame in tiles, the composition's programs, and
-    /// present's program with the configured steps joined in. Its
-    /// allocations are one batch, checked once.
+    /// says: the upright frame in tiles, overlapping by twice the spatial
+    /// step's reach, the composition's programs, and present's program with
+    /// the configured steps joined in. Its allocations are one batch,
+    /// checked once.
+    ///
+    /// When the driver refuses present with a chain of spatial filters
+    /// joined, or the ledger finds a piece's uniforms unlike its
+    /// parameters, the vtlook's filters fail: present is compiled again
+    /// with neither step, the display draws the built-in vtlook, and a note
+    /// for the log carries the driver's log on one line. The set-up fails
+    /// only when present does not compile even without the steps, as a
+    /// failure of the GPU path itself. The upright frame keeps the overlap
+    /// it was made with.
+    ///
+    /// References:
+    /// - ADR-1304 D6: a refused compile puts the head on the built-in vtlook, present is compiled again without filter pieces, and only a compile that fails without them counts as a failed set-up.
     pub fn turned<G: Gl>(
         gl: &mut G,
         size: Size,
@@ -379,15 +472,31 @@ impl Pipeline {
         let overlap = config.spatial.reach().saturating_mul(2);
         let turn = Turn::new(orientation, size);
         let composition = Composition::new(gl, turn.upright(), overlap)?;
-        let present = match Present::new(gl, config.color, config.spatial) {
-            Ok(p) => p,
+        let Config { color, spatial } = config;
+        // the notes for the log: why the vtlook's filters were dropped
+        let (present, color, spatial, notes) = match Present::new(gl, color, &spatial) {
+            Ok(p) => (p, color, spatial, Vec::new()),
+            #[cfg(feature = "filters")]
+            Err(e) if spatial.refused(&e) => match Present::new(gl, Color::None, &Spatial::None) {
+                Ok(p) => {
+                    let why = words::compiling_spatial(&one_line(&e.detail));
+                    (p, Color::None, Spatial::None, vec![words::dropped(&why)])
+                }
+                Err(e) => {
+                    // the error that matters is the compile's
+                    let _ = composition.free(gl);
+                    return Err(e);
+                }
+            },
             Err(e) => {
                 // the error that matters is the compile's
                 let _ = composition.free(gl);
                 return Err(e);
             }
         };
-        let table = match identity(gl, config.color) {
+        #[cfg(feature = "filters")]
+        let dropped = !notes.is_empty();
+        let table = match identity(gl, color) {
             Ok(t) => t,
             Err(e) => {
                 // the error that matters is the upload's
@@ -400,13 +509,15 @@ impl Pipeline {
             turn,
             pictures: Pictures::new(),
             composition,
-            color: config.color,
+            color,
             table: table.map(|t| (t, None)),
             #[cfg(feature = "filters")]
             failed: None,
-            spatial: config.spatial,
+            spatial,
+            #[cfg(feature = "filters")]
+            dropped,
             present,
-            notes: Vec::new(),
+            notes,
         };
         if let Err(e) = gl.check(Batch::Uploads) {
             // the error that matters is the check's
@@ -485,7 +596,7 @@ impl Pipeline {
             target,
             age,
             composed,
-            self.spatial.presents_whole(),
+            &self.spatial,
             self.table.as_ref().map(|(t, _)| t),
         )?;
         if damage.is_empty() {
@@ -641,6 +752,12 @@ impl Pipeline {
         self.color
     }
 
+    /// What the spatial slot holds: the chain the pipeline was set up with,
+    /// or no step once the vtlook's filters failed on this display.
+    pub fn spatial(&self) -> &Spatial {
+        &self.spatial
+    }
+
     /// Puts `table`, a head's color table with the id its renderer gave
     /// it, in the color slot, or empties the slot with `None`. A table of
     /// the id the slot holds already changes nothing, so a renderer can
@@ -650,25 +767,31 @@ impl Pipeline {
     /// the next frame compose and present whole.
     ///
     /// A failure that the look causes, an upload GL refuses or a present
-    /// the driver will not compile with the step joined, leaves the slot
-    /// empty, so the display draws without the look's colors, and gives a
-    /// note for the log. Only GL running out of memory, a lost context and
-    /// a present that does not compile even without the step fail the
-    /// call, as failures of the GPU path itself. The pipeline remembers the
-    /// id of a table that failed and does not try that table again: the
-    /// renderer hands its table over before every frame, and a driver that
-    /// refused it once refuses it each time, so each attempt would cost an
-    /// upload or a compile, a note and a whole present at every frame.
+    /// the driver will not compile with the step joined, drops the
+    /// vtlook's filters, the spatial chain with the table, so the display
+    /// draws the built-in vtlook, and gives a note for the log. Only GL
+    /// running out of memory, a lost context and a present that does not
+    /// compile even without the steps fail the call, as failures of the GPU
+    /// path itself. The pipeline remembers the id of a table that failed
+    /// and does not try that table again: the renderer hands its table
+    /// over before every frame, and a driver that refused it once refuses
+    /// it each time, so each attempt would cost an upload or a compile, a
+    /// note and a whole present at every frame. Once the vtlook's filters
+    /// failed with a spatial chain in force, no table goes in until the
+    /// pipeline is set up again, which a head does when its vtlook changes.
     ///
     /// References:
     /// - ADR-1304 D2: the GPU path uploads the table as an RGBA16F 3D texture and presents whole after a change.
-    /// - ADR-1304 D6: a filter's failure is never the GPU path's failure, the log line is written once and never once a frame, and vtium never retries a failed look within a run.
+    /// - ADR-1304 D6: any layer that fails fails the whole stack, a filter's failure is never the GPU path's failure, the log line is written once and never once a frame, and vtium never retries a failed look within a run.
     #[cfg(feature = "filters")]
     pub fn set_color_table<G: Gl>(
         &mut self,
         gl: &mut G,
         table: Option<(u64, &crate::filter::Table)>,
     ) -> Result<(), Error> {
+        if self.dropped {
+            return Ok(());
+        }
         let held = self.table.as_ref().and_then(|(_, id)| *id);
         if held == table.map(|(id, _)| id) && (table.is_some() || self.color == Color::None) {
             return Ok(());
@@ -682,37 +805,25 @@ impl Pipeline {
         let texels = match table.rgba16f() {
             Ok(t) => t,
             Err(e) => {
-                return self.drop_colors(gl, id, format!("building the color table failed: {e}"));
+                return self.drop_look(gl, id, words::building_table(&e.to_string()));
             }
         };
         let texture = match upload(gl, &texels) {
             Ok(t) => t,
             Err(e) if serious(&e) => return Err(e),
             Err(e) => {
-                return self.drop_colors(gl, id, format!("uploading the color table failed: {e}"));
+                return self.drop_look(gl, id, words::uploading_table(&e.to_string()));
             }
         };
-        if self.color != Color::Table {
-            match Present::new(gl, Color::Table, self.spatial) {
-                Ok(present) => {
-                    let old = core::mem::replace(&mut self.present, present);
-                    self.present.history = old.history;
-                    gl.free_program(old.program)?;
-                }
-                Err(e) => {
-                    let _ = gl.free_texture(texture);
-                    if e.kind == ErrorKind::Compile {
-                        return self.drop_colors(
-                            gl,
-                            id,
-                            format!("compiling the color step failed: {e}"),
-                        );
-                    }
-                    return Err(e);
-                }
+        if self.color != Color::Table
+            && let Err(e) = self.recompile(gl, Color::Table)
+        {
+            let _ = gl.free_texture(texture);
+            if e.kind == ErrorKind::Compile {
+                return self.drop_look(gl, id, words::compiling_color(&e.to_string()));
             }
+            return Err(e);
         }
-        self.color = Color::Table;
         if let Some((old, _)) = self.table.replace((texture, Some(id))) {
             gl.free_texture(old)?;
         }
@@ -721,16 +832,20 @@ impl Pipeline {
         Ok(())
     }
 
-    /// Empties the color slot after the table of `id` failed for a reason
-    /// the look caused, with a note for the log that says what failed, and
-    /// remembers the id so that the table is not tried again. The head that
-    /// logs the note names the display it is about.
+    /// Drops the vtlook's filters after the table of `id` failed for a
+    /// reason the look caused: the color slot is emptied, a chain of
+    /// spatial filters goes with it, and a note for the log says what
+    /// failed. The pipeline remembers the id so that the table is not tried
+    /// again. The head that logs the note names the display it is about.
     #[cfg(feature = "filters")]
-    fn drop_colors<G: Gl>(&mut self, gl: &mut G, id: u64, why: String) -> Result<(), Error> {
+    fn drop_look<G: Gl>(&mut self, gl: &mut G, id: u64, why: String) -> Result<(), Error> {
         self.failed = Some(id);
-        self.notes.push(format!(
-            "vtium draws this display without the vtlook's color filters: {why}"
-        ));
+        self.notes.push(words::dropped(&why));
+        if self.spatial != Spatial::None {
+            self.spatial = Spatial::None;
+            self.dropped = true;
+            self.recompile(gl, Color::None)?;
+        }
         self.empty_color(gl)
     }
 
@@ -740,11 +855,7 @@ impl Pipeline {
     #[cfg(feature = "filters")]
     fn empty_color<G: Gl>(&mut self, gl: &mut G) -> Result<(), Error> {
         if self.color != Color::None {
-            let present = Present::new(gl, Color::None, self.spatial)?;
-            let old = core::mem::replace(&mut self.present, present);
-            self.present.history = old.history;
-            gl.free_program(old.program)?;
-            self.color = Color::None;
+            self.recompile(gl, Color::None)?;
         }
         if let Some((old, _)) = self.table.take() {
             gl.free_texture(old)?;
@@ -752,6 +863,37 @@ impl Pipeline {
         self.redraw_whole();
         Ok(())
     }
+
+    /// Compiles present again with `color` and the spatial slot's step,
+    /// keeping what it knows of the buffers. A compile that fails changes
+    /// nothing.
+    #[cfg(feature = "filters")]
+    fn recompile<G: Gl>(&mut self, gl: &mut G, color: Color) -> Result<(), Error> {
+        let present = Present::new(gl, color, &self.spatial)?;
+        let old = core::mem::replace(&mut self.present, present);
+        self.present.history = old.history;
+        self.color = color;
+        gl.free_program(old.program)
+    }
+}
+
+/// A driver's compile log on one line, for the log: each line break
+/// written as `\n`, and cut at the bounds table's `COMPILE_LOG_MAX` bytes
+/// with the cut marked.
+///
+/// References:
+/// - ADR-1304 D6: a compile log in the log line, its line breaks written as `\n` and cut at 4 KiB.
+#[cfg(feature = "filters")]
+fn one_line(log: &str) -> String {
+    let flat = log.trim_end().replace("\r\n", "\n").replace('\n', "\\n");
+    if flat.len() <= COMPILE_LOG_MAX {
+        return flat;
+    }
+    let mut cut = COMPILE_LOG_MAX;
+    while !flat.is_char_boundary(cut) {
+        cut = cut.saturating_sub(1);
+    }
+    format!("{}{}", flat.get(..cut).unwrap_or_default(), words::LOG_CUT)
 }
 
 /// Whether `e` is a failure of the GPU path itself, whatever the look: GL
@@ -802,5 +944,24 @@ fn identity<G: Gl>(gl: &mut G, color: Color) -> Result<Option<Texture>, Error> {
             )
             .map(Some)
         }
+    }
+}
+
+#[cfg(all(test, feature = "filters"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_compile_log_is_one_line_cut_at_its_bound() {
+        assert_eq!(
+            one_line("0:3(5): error: `nowhere' undeclared\r\n0:3(5): error: type mismatch\n"),
+            "0:3(5): error: `nowhere' undeclared\\n0:3(5): error: type mismatch"
+        );
+        // a log past the bound, with a character of two bytes across it
+        let long = format!("{}é{}", "x".repeat(COMPILE_LOG_MAX - 1), "\ny".repeat(100));
+        let cut = one_line(&long);
+        assert!(cut.ends_with(words::LOG_CUT), "{cut}");
+        assert_eq!(cut.len(), COMPILE_LOG_MAX - 1 + words::LOG_CUT.len());
+        assert!(!cut.contains('\n'));
     }
 }
