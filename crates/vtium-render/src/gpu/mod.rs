@@ -28,6 +28,7 @@ mod passes;
 #[cfg(feature = "images")]
 pub(crate) mod pictures;
 mod pipeline;
+mod region;
 #[cfg(feature = "filters")]
 mod spatial;
 #[cfg(any(test, feature = "test-hooks"))]

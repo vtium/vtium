@@ -56,6 +56,7 @@ use super::gl::{
 use super::glyphs::{Glyphs, Spec};
 #[cfg(feature = "filters")]
 use super::passes::{Passes, SPATIAL_PRELUDE, SPATIAL_TILE, filter, tile_place};
+use super::region;
 #[cfg(feature = "filters")]
 use super::spatial::{Chain, Pass};
 use super::tile::{Tile, meet};
@@ -303,14 +304,16 @@ impl Present {
     }
 
     /// Turns into `target`, a buffer `age` frames old, what it lacks: the
-    /// upright frame's rectangles composed over its age, `composed` the
-    /// newest, or the whole buffer at age 0 or past the history; the whole
-    /// buffer too when the spatial step presents whole and it lacks
-    /// anything, or when what it lacks includes the whole. Each tile of the
-    /// upright frame draws the part it owns. Gives the rectangles of the
-    /// buffer it drew, the frame's damage. A buffer that lacks nothing is
-    /// not drawn, and the frame does not count for the ages that follow, as
-    /// on the CPU path.
+    /// union of the upright frame's rectangles composed over its age,
+    /// `composed` the newest, or the whole buffer at age 0 or past the
+    /// history; the whole buffer too when the spatial step presents whole
+    /// and it lacks anything, or when what it lacks includes the whole.
+    /// Each tile of the upright frame draws the part it owns. Gives the
+    /// rectangles of the buffer it drew, the frame's damage, which do not
+    /// overlap, so the display reads back and commits each damaged pixel
+    /// once however many of the frames composed it. A buffer that lacks
+    /// nothing is not drawn, and the frame does not count for the ages that
+    /// follow, as on the CPU path.
     ///
     /// Under a chain of several passes, each tile present draws in first
     /// runs the passes before present's, and present reads the last
@@ -344,7 +347,7 @@ impl Present {
         let lacking: Vec<Rect> = if unknown {
             Vec::new()
         } else {
-            self.history.iter().take(age).flatten().copied().collect()
+            region::union(self.history.iter().take(age).flatten().copied())
         };
         if !unknown && lacking.is_empty() {
             self.history.pop_front();

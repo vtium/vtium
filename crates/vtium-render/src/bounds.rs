@@ -126,6 +126,15 @@ const PRESENT_FRAMES: Bound = bound! {
     cite: "`display-buffers`, at most 3 buffers a display (ADR-1401 D2); ADR-1303 D6",
 };
 
+#[cfg(any(test, feature = "gpu"))]
+const DAMAGE_RECTS_MAX: Bound = bound! {
+    name: "DAMAGE_RECTS",
+    value: 20,
+    what: "Rectangles that the GPU path's present draws, reads back and commits for one buffer, once the damage over the buffer's age is cut into rectangles that do not overlap, in a build with `gpu`",
+    past: "The damage is the bounding box of its rectangles; a pixel present draws that was not damaged is copied from the upright frame, which the buffer already matches",
+    cite: "wlroots' damage ring takes the bounding box past 20 rectangles (`WLR_DAMAGE_RING_MAX_RECTS`); ADR-1303 D6",
+};
+
 const FAILED: Bound = bound! {
     name: "FAILED_GLYPHS",
     value: 1024,
@@ -243,7 +252,7 @@ const OVERSCAN: Bound = bound! {
 
 /// Every bound, in the README table's order.
 #[cfg(test)]
-pub(crate) const BOUNDS: [Bound; 23] = [
+pub(crate) const BOUNDS: [Bound; 24] = [
     POOL_BYTES,
     ROW_SCRATCH,
     TIMER_SAMPLES,
@@ -254,6 +263,7 @@ pub(crate) const BOUNDS: [Bound; 23] = [
     POINTER_THEME_PIXELS,
     PICTURE_SCREENS,
     PRESENT_FRAMES,
+    DAMAGE_RECTS_MAX,
     FAILED,
     MISSING,
     GLYPH_TEXTURE,
@@ -316,6 +326,11 @@ pub const PICTURE_CACHE_SCREENS: usize = PICTURE_SCREENS.value;
 /// Frames of composed rectangles the GPU path's present keeps.
 #[cfg(feature = "gpu")]
 pub const PRESENT_HISTORY: usize = PRESENT_FRAMES.value;
+
+/// Rectangles the GPU path's present gives for one buffer before it gives
+/// their bounding box.
+#[cfg(feature = "gpu")]
+pub(crate) const DAMAGE_RECTS: usize = DAMAGE_RECTS_MAX.value;
 
 /// Glyphs the font drew nothing for that the cache remembers.
 pub(crate) const FAILED_GLYPHS: usize = FAILED.value;
