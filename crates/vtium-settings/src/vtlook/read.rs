@@ -9,9 +9,15 @@
 //! it, so a check names every error the file holds. Any error at all
 //! makes the whole vtlook fail, and the head draws the built-in vtlook.
 //!
-//! A `[spatial FILTER]` section names one of the planned spatial filters,
-//! which vtium does not draw yet. The reader checks the section against
-//! the filter's declaration as it checks a color filter's, and keeps the
+//! A `[spatial FILTER]` section names a shader file, `FILTER.vtshader`,
+//! when the reader is given the shader folders and the gate a shader
+//! passes. The reader reads the file, and the section's values are
+//! checked against the parameters its header declares. Any fault of the
+//! file fails the vtlook, with a report that names the file and its line.
+//! A section whose name has no active shader file in either folder names
+//! a planned spatial filter, which vtium does not draw yet, or it is an
+//! error. The reader checks a planned filter's section against the
+//! filter's declaration as it checks a color filter's, and keeps the
 //! filter apart as planned, so vtium draws the rest of the vtlook without
 //! it.
 //!
@@ -20,13 +26,17 @@
 //! - ADR-1304 D6: the reading and checking stages, and that any error fails the whole vtlook.
 //! - ADR-1304 D7: the `[requires]` section.
 //! - ADR-1304 D3, its note of 2026-11-28: a planned filter reads in a vtlook and does nothing until its slice builds it.
+//! - ADR-1304 D15: a spatial filter's name is its shader file's, whose header declares its parameters.
+//! - ADR-1304 D14: a shader file's faults, each reported at the file's own line, and at most one shader that reads its previous frame.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use vtium_render::filter::{self, Declaration, Fixed, Given, Kind, Layer};
 
 use super::report::{Failure, Part, Report, Stage, keep_first, quoted};
 use super::requires::{Requires, list};
+use super::shader::{Found, Shader, Shaders, find_shader};
 use super::{DEFAULT, LOOKS, SUFFIX, named};
 use crate::bounds::{ERRORS_MAX, VTLOOK_FILE_MAX, VTLOOK_SECTIONS_MAX};
 use crate::conf::comment;
@@ -51,12 +61,17 @@ pub enum Value {
 /// One filter a vtlook chooses, with every parameter's value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Filter {
+    /// A color filter's declaration built into vtium, a planned filter's,
+    /// or the one a spatial filter's shader file declares in its header.
     pub declaration: &'static Declaration,
     /// The line of its section heading.
     pub line: usize,
     /// Each parameter in its declaration's order, with the value the file
     /// sets or the declared default.
     pub values: Vec<(&'static str, Value)>,
+    /// A spatial filter's shader file, as read; `None` for a color filter
+    /// or a planned one.
+    pub shader: Option<Arc<Shader>>,
 }
 
 /// A vtlook that reads cleanly.
@@ -65,7 +80,8 @@ pub struct Vtlook {
     pub name: String,
     pub file: PathBuf,
     pub requires: Requires,
-    /// The spatial filters vtium draws, in the order of their sections.
+    /// The spatial filters vtium draws, each with its shader file, in the
+    /// order of their sections.
     pub spatial: Vec<Filter>,
     /// The color filters, in the order of their sections.
     pub color: Vec<Filter>,
@@ -90,6 +106,16 @@ impl Vtlook {
 /// the file's order and counts the rest. The built-in vtlook's name is an
 /// error here, since no file may take it.
 pub fn read(name: &str, dir: &Path, trust: &Trust) -> Result<Vtlook, Failure> {
+    read_in(name, dir, trust, None)
+}
+
+/// [`read`], with the shader files of `shaders` when given.
+fn read_in(
+    name: &str,
+    dir: &Path,
+    trust: &Trust,
+    shaders: Option<&Shaders>,
+) -> Result<Vtlook, Failure> {
     let file = dir.join(format!("{name}{SUFFIX}"));
     let fail = |file: &Path, message: String| {
         Err(Failure::one(Report {
@@ -121,7 +147,7 @@ pub fn read(name: &str, dir: &Path, trust: &Trust) -> Result<Vtlook, Failure> {
         );
     }
     match read_limited(&file, trust, VTLOOK_FILE_MAX) {
-        Ok(Some(bytes)) => read_text(name, &file, &bytes),
+        Ok(Some(bytes)) => read_bytes(name, &file, &bytes, filter::COLOR, shaders),
         Ok(None) if dangling(&file) => fail(
             &file,
             format!(
@@ -165,10 +191,35 @@ pub fn read(name: &str, dir: &Path, trust: &Trust) -> Result<Vtlook, Failure> {
 /// - ADR-1304 D4, its note of 2026-11-19: the administrator's vtlook wins over a preset of the same name.
 /// - ADR-1304 D15: the rule it follows, a local shader hiding a packaged one until it is removed.
 pub fn find(name: &str, folders: &[&Path], trust: &Trust) -> Result<Vtlook, Failure> {
+    find_in(name, folders, trust, None)
+}
+
+/// [`find`], with each `[spatial NAME]` section looked up as a shader file
+/// in `shaders`' folders through its gate, as vtium reads a vtlook at
+/// start. A section whose name has no active shader file reads as a
+/// planned filter when one has the name, and is an error otherwise.
+///
+/// References:
+/// - ADR-1304 D15: the administrator's shader folder first, then the package's, under the trust rule and the batch.
+pub fn find_with(
+    name: &str,
+    folders: &[&Path],
+    trust: &Trust,
+    shaders: &Shaders,
+) -> Result<Vtlook, Failure> {
+    find_in(name, folders, trust, Some(shaders))
+}
+
+fn find_in(
+    name: &str,
+    folders: &[&Path],
+    trust: &Trust,
+    shaders: Option<&Shaders>,
+) -> Result<Vtlook, Failure> {
     let first = folders.first().copied().unwrap_or(Path::new(LOOKS));
     if name == DEFAULT || !named(name) {
         // the name is no file's in any folder, and read says why
-        return read(name, first, trust);
+        return read_in(name, first, trust, shaders);
     }
     let file = format!("{name}{SUFFIX}");
     let holds = |dir: &&Path| match dir.join(&file).symlink_metadata() {
@@ -181,7 +232,10 @@ pub fn find(name: &str, folders: &[&Path], trust: &Trust) -> Result<Vtlook, Fail
     let mut rest = folders.iter();
     if let Some(dir) = rest.find(|dir| holds(dir)) {
         // the folders after the one read, where a hidden preset may lie
-        return match (read(name, dir, trust), rest.find(|dir| holds(dir))) {
+        return match (
+            read_in(name, dir, trust, shaders),
+            rest.find(|dir| holds(dir)),
+        ) {
             (Err(mut failure), Some(preset)) if dangling(&dir.join(&file)) => {
                 if let Some(report) = failure.reports.first_mut() {
                     report.message.push_str(&format!(
@@ -220,7 +274,7 @@ fn dangling(file: &Path) -> bool {
 }
 
 /// Reads a vtlook's bytes, `bytes`, as the file `file` of the vtlook
-/// `name`, against vtium's own filters.
+/// `name`, against vtium's own filters, with each spatial filter planned.
 pub fn read_text(name: &str, file: &Path, bytes: &[u8]) -> Result<Vtlook, Failure> {
     read_text_with(name, file, bytes, filter::COLOR)
 }
@@ -249,9 +303,43 @@ struct Reader<'a> {
     reports: Vec<Report>,
     /// The errors dropped, past the first [`ERRORS_MAX`] by line.
     more: usize,
+    /// Where the shader files are, `None` to read each spatial filter as
+    /// planned.
+    shaders: Option<&'a Shaders<'a>>,
+    /// The errors in the shader files the vtlook names, in the order of
+    /// their sections and then of their lines. A shader's line does not
+    /// compare with the vtlook's, so these follow the vtlook's own.
+    shader_reports: Vec<Report>,
+    /// The shader files' errors past those kept.
+    shader_more: usize,
 }
 
 impl Reader<'_> {
+    /// An error in the shader file `file` that a section names.
+    fn shader_error(
+        &mut self,
+        file: PathBuf,
+        line: Option<usize>,
+        part: Part,
+        stage: Stage,
+        message: String,
+    ) {
+        // the reader finds these in order, a shader's faults already cut
+        // to the bound, so it keeps the first and counts the rest
+        if self.shader_reports.len() >= ERRORS_MAX {
+            self.shader_more = self.shader_more.saturating_add(1);
+            return;
+        }
+        self.shader_reports.push(Report {
+            vtlook: self.name.to_owned(),
+            file,
+            line,
+            part: Some(part),
+            stage,
+            message,
+        });
+    }
+
     fn error(&mut self, line: Option<usize>, part: Option<Part>, stage: Stage, message: String) {
         self.reports.push(Report {
             vtlook: self.name.to_owned(),
@@ -280,11 +368,27 @@ pub fn read_text_with(
     bytes: &[u8],
     color: &[&'static Declaration],
 ) -> Result<Vtlook, Failure> {
+    read_bytes(name, file, bytes, color, None)
+}
+
+/// Reads a vtlook's bytes against the color filters `color`, and each
+/// spatial filter against its shader file in `shaders`, or as planned
+/// when `shaders` is `None` or holds no file of its name.
+fn read_bytes(
+    name: &str,
+    file: &Path,
+    bytes: &[u8],
+    color: &[&'static Declaration],
+    shaders: Option<&Shaders>,
+) -> Result<Vtlook, Failure> {
     let mut r = Reader {
         name,
         file,
         reports: Vec::new(),
         more: 0,
+        shaders,
+        shader_reports: Vec::new(),
+        shader_more: 0,
     };
     let sections = lines(&mut r, bytes);
     let mut look = Vtlook {
@@ -296,11 +400,20 @@ pub fn read_text_with(
         planned: Vec::new(),
     };
     check(&mut r, &sections, color, &mut look);
-    if r.reports.is_empty() {
-        Ok(look)
-    } else {
-        Err(Failure::of(r.reports, r.more))
+    if r.reports.is_empty() && r.shader_reports.is_empty() {
+        return Ok(look);
     }
+    let mut failure = Failure::of(r.reports, r.more);
+    let room = ERRORS_MAX.saturating_sub(failure.reports.len());
+    let past = r.shader_reports.len().saturating_sub(room);
+    failure
+        .reports
+        .extend(r.shader_reports.into_iter().take(room));
+    failure.more = failure
+        .more
+        .saturating_add(past)
+        .saturating_add(r.shader_more);
+    Err(failure)
 }
 
 /// The file's lines, read into its sections, with every reading error.
@@ -524,14 +637,53 @@ fn check(r: &mut Reader, sections: &[Section], color: &[&'static Declaration], l
                 if let Some(f) = filter_section(r, s, *layer, name, part, color) {
                     match layer {
                         Layer::Color => look.color.push(f),
-                        // vtium draws no spatial filter yet, so each one
-                        // the reader knows is planned
+                        Layer::Spatial if f.shader.is_some() => look.spatial.push(f),
+                        // a spatial filter with no shader file is planned
                         Layer::Spatial => look.planned.push(f),
                     }
                 }
             }
             Heading::Unknown => {}
         }
+    }
+    one_feedback(r, sections, look);
+}
+
+/// The error of each shader after the first that reads its previous
+/// frame, since a vtlook holds at most one.
+///
+/// References:
+/// - ADR-1304 D3: a look holds at most one feedback shader.
+fn one_feedback(r: &mut Reader, sections: &[Section], look: &Vtlook) {
+    let place = |line: usize| {
+        sections
+            .iter()
+            .take_while(|s| s.line != line)
+            .filter(|s| matches!(s.heading, Heading::Filter(Layer::Spatial, _)))
+            .count()
+            .saturating_add(1)
+    };
+    let mut feedback = look
+        .spatial
+        .iter()
+        .filter(|f| f.shader.as_ref().is_some_and(|s| s.feedback));
+    let Some(first) = feedback.next() else {
+        return;
+    };
+    for other in feedback {
+        r.error(
+            Some(other.line),
+            Some(Part::Pair {
+                layer: Layer::Spatial,
+                names: [
+                    first.declaration.name.to_owned(),
+                    other.declaration.name.to_owned(),
+                ],
+                places: [place(first.line), place(other.line)],
+            }),
+            Stage::Checking,
+            "found two shaders that read their previous frame, needs at most one".to_owned(),
+        );
     }
 }
 
@@ -572,13 +724,48 @@ fn filter_section(
     part: Part,
     color: &[&'static Declaration],
 ) -> Option<Filter> {
-    // the spatial filters' shader files arrive with the spatial layer, and
-    // until then a spatial section names a planned filter
     let known = match layer {
         Layer::Color => color,
         Layer::Spatial => filter::PLANNED,
     };
-    let Some(declaration) = known.iter().copied().find(|d| d.name == name) else {
+    let planned = || known.iter().copied().find(|d| d.name == name);
+    // a spatial section names a shader file when the reader has the
+    // folders, and a planned filter when no folder holds an active file of
+    // its name
+    let (declaration, shader) = match (layer, r.shaders) {
+        (Layer::Spatial, Some(shaders)) => match find_shader(name, shaders) {
+            Found::Shader(shader) => (Some(shader.declaration()), Some(Arc::new(shader))),
+            Found::Unread { file, message } => {
+                r.shader_error(file, None, part, Stage::Reading, message);
+                return None;
+            }
+            Found::Faults { file, faults } => {
+                r.shader_more = r.shader_more.saturating_add(faults.more);
+                for fault in faults.faults {
+                    let part = part.clone();
+                    r.shader_error(
+                        file.clone(),
+                        fault.line,
+                        part,
+                        Stage::Checking,
+                        fault.message,
+                    );
+                }
+                return None;
+            }
+            Found::Nowhere(_) if planned().is_some() => (planned(), None),
+            Found::Nowhere(message) => {
+                r.error(Some(s.line), Some(part), Stage::Reading, message);
+                return None;
+            }
+            Found::Unnamed(message) => {
+                r.error(Some(s.line), Some(part), Stage::Checking, message);
+                return None;
+            }
+        },
+        _ => (planned(), None),
+    };
+    let Some(declaration) = declaration else {
         let names: Vec<&str> = known.iter().map(|d| d.name).collect();
         let message = if names.is_empty() {
             format!(
@@ -658,6 +845,7 @@ fn filter_section(
         declaration,
         line: s.line,
         values,
+        shader,
     })
 }
 
@@ -728,7 +916,7 @@ fn parse_value(kind: Kind, value: &str) -> Option<Value> {
 }
 
 /// A whole number with an optional sign.
-fn integer(value: &str) -> Option<i64> {
+pub(super) fn integer(value: &str) -> Option<i64> {
     let digits = value.strip_prefix(['+', '-']).unwrap_or(value);
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
@@ -738,7 +926,7 @@ fn integer(value: &str) -> Option<i64> {
 
 /// A decimal with an optional sign and at most four digits after the
 /// point, in ten-thousandths.
-fn number(value: &str) -> Option<Fixed> {
+pub(super) fn number(value: &str) -> Option<Fixed> {
     let negative = value.starts_with('-');
     let unsigned = value.strip_prefix(['+', '-']).unwrap_or(value);
     let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));

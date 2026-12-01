@@ -121,7 +121,7 @@ fn measure(value: &str) -> Option<u32> {
 }
 
 /// What a key takes, as its error says it.
-fn needs(key: &str) -> &'static str {
+pub(super) fn needs(key: &str) -> &'static str {
     match key {
         "min-depth" | "max-depth" => "any, 1, 8, 16 or 24",
         "min-size" | "max-size" => "any or WxH, each side a whole number from 1 to 65535",
