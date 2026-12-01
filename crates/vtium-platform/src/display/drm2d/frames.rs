@@ -9,7 +9,7 @@ use rustix::io::Errno;
 
 use super::super::kms::{Kms, Request};
 use super::super::{DisplayId, Loan, Memory, Rect, SwapError, Swapped, Token, lock};
-use super::buffers::Source;
+use super::buffers::{Held, Source};
 use super::output::{Output, clip_bytes};
 use super::{Drm2d, card_removed, drop_cursor, errno};
 
@@ -17,8 +17,9 @@ use super::{Drm2d, card_removed, drop_cursor, errno};
 impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     /// The prepare step: lends the buffer the next frame is drawn into, as
     /// a token with its age, while the display is ready for a frame
-    /// ([`Drm2d::ready_for_frame`]). While the token is out the display
-    /// lends no other. Give it back with [`Drm2d::swap`], or unused with
+    /// ([`Drm2d::ready_for_frame`]). The token lends memory, or, where the
+    /// display holds buffers the GPU draws into, a dma-buf. While the
+    /// token is out the display lends no other. Give it back with [`Drm2d::swap`], or unused with
     /// [`Drm2d::give_back`]; a token dropped instead leaves every buffer of
     /// the display at age 0.
     pub fn lend(&mut self, id: DisplayId) -> Option<Token> {
@@ -34,16 +35,17 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         }
         let o = self.output_mut(id)?;
         let buffer = o.buffers.get(o.back)?;
-        let memory: Arc<Memory> = buffer.map.clone();
-        let (token, loan) = Loan::lend(
-            id,
-            o.back,
-            o.ages.age(o.back),
-            o.lease,
-            buffer.size,
-            buffer.pitch,
-            memory,
-        );
+        let age = o.ages.age(o.back);
+        let (token, loan) = match &buffer.held {
+            Held::Memory(map) => {
+                let memory: Arc<Memory> = map.clone();
+                Loan::lend(id, o.back, age, o.lease, buffer.size, buffer.pitch, memory)
+            }
+            #[cfg(feature = "gpu")]
+            Held::Gpu { dma_buf, .. } => {
+                Loan::lend_dma_buf(id, o.back, age, o.lease, Arc::clone(dma_buf))
+            }
+        };
         #[cfg(feature = "scroll-pan")]
         let token = match o.tall().filter(|_| o.holds_tall()) {
             Some(t) => token.showing(o.size(), o.pan.window, t.turned),

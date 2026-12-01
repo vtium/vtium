@@ -471,6 +471,78 @@ impl Kms for FakeCard {
         Ok(fb)
     }
 
+    /// A buffer the GPU draws into, as libgbm makes one on a card: one
+    /// plane of 4 bytes a pixel, its modifier unnamed, and its dma-buf's
+    /// descriptor `/dev/null`, which nothing reads. A planted error, or a
+    /// card that makes none, fails it.
+    #[cfg(feature = "gpu")]
+    fn create_scanout(
+        &self,
+        width: u32,
+        height: u32,
+        format: u32,
+    ) -> io::Result<super::super::kms::Scanout> {
+        use super::super::{DmaBuf, MODIFIER_INVALID, Plane};
+        self.unplugged("create_scanout")?;
+        let mut s = self.state.borrow_mut();
+        if s.no_scanouts {
+            return Err(err(Errno::OPNOTSUPP));
+        }
+        if let Some(e) = s.scanout_errors.pop_front() {
+            s.planted(e);
+            return Err(err(e));
+        }
+        drop(s);
+        let handle = self.id();
+        self.state
+            .borrow_mut()
+            .buffer_calls
+            .push(BufferCall::CreateScanout(handle));
+        let plane = Plane {
+            fd: std::fs::File::open("/dev/null")?.into(),
+            offset: 0,
+            stride: width * 4,
+        };
+        let dma_buf = DmaBuf::new((width, height), format, MODIFIER_INVALID, vec![plane])
+            .ok_or_else(|| err(Errno::INVAL))?;
+        self.scanouts.borrow_mut().insert(handle, (width, height));
+        Ok(super::super::kms::Scanout {
+            handle,
+            dma_buf,
+            object: Box::new(super::FakeBo {
+                handle,
+                live: Rc::clone(&self.scanouts),
+            }),
+        })
+    }
+
+    /// Refuses a planted error, a handle that names no buffer the GPU
+    /// draws into with `ENOENT`, and a size past the card's largest
+    /// framebuffer with `EINVAL`, as [`Kms::add_fb`] does.
+    #[cfg(feature = "gpu")]
+    fn add_scanout_fb(&self, scanout: &super::super::kms::Scanout, _: u32) -> io::Result<u32> {
+        self.unplugged("add_scanout_fb")?;
+        let mut s = self.state.borrow_mut();
+        s.buffer_calls
+            .push(BufferCall::AddScanoutFb(scanout.handle));
+        if let Some(e) = s.fb_errors.pop_front() {
+            s.planted(e);
+            return Err(err(e));
+        }
+        let (width, height) = scanout.dma_buf.size();
+        let past = |size: u32, most: u32| most != 0 && size > most;
+        if past(width, s.max_fb.0) || past(height, s.max_fb.1) {
+            return Err(err(Errno::INVAL));
+        }
+        if self.scanouts.borrow().get(&scanout.handle) != Some(&(width, height)) {
+            return Err(err(Errno::NOENT));
+        }
+        drop(s);
+        let fb = self.id();
+        self.state.borrow_mut().fbs.insert(fb, (width, height));
+        Ok(fb)
+    }
+
     /// Removing a framebuffer a plane shows takes the plane off its CRTC,
     /// as the kernel's `drm_mode_rmfb` does (`atomic_remove_fb`). On a
     /// primary plane under [`RemoveFb::CrtcOff`] the CRTC goes off too,

@@ -1,4 +1,5 @@
-//! Displays: DRM/KMS through dumb buffers (drm2d), and fbdev.
+//! Displays: DRM/KMS through dumb buffers, or buffers the GPU draws into
+//! (drm2d), and fbdev.
 //!
 //! A video device is one DRM card ([`Drm2d`]) or one fbdev node
 //! ([`Fbdev`]), opened by the seat and handed over as a descriptor. Each

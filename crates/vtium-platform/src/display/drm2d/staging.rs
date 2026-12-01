@@ -3,7 +3,6 @@
 //! display lets go, freed once their tokens come back.
 
 use std::io;
-use std::sync::Arc;
 
 #[cfg(doc)]
 use super::super::Buffers;
@@ -13,12 +12,16 @@ use super::super::kms::Kms;
 #[cfg(feature = "scroll-pan")]
 use super::super::kms::Request;
 use super::super::{Ages, lock};
+#[cfg(feature = "scroll-pan")]
+use super::Staged;
 use super::buffers::{Buffer, Source};
+#[cfg(feature = "gpu")]
+use super::buffers::{create_gpu, destroy_gpu};
+#[cfg(any(feature = "scroll-pan", feature = "gpu"))]
+use super::card_removed;
 use super::output::Output;
 use super::source::Clock;
 use super::{Drm2d, drop_cursor};
-#[cfg(feature = "scroll-pan")]
-use super::{Staged, card_removed};
 
 #[expect(private_bounds, reason = "the card is a Card outside the crate")]
 impl<K: Kms, S: Source<K>> Drm2d<K, S> {
@@ -26,20 +29,46 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     /// [`Buffers`] says, cleared, the size of its mode, or taller where the
     /// display makes tall buffers. `None` where its buffers already fit, so
     /// a display online keeps what it shows.
+    ///
+    /// Where the owner asked for buffers the GPU draws into, they are made
+    /// instead, and left as the card makes them: the head draws the first
+    /// frame into each whole. Where the card cannot make them all, the
+    /// display makes dumb buffers, logs why once, and keeps dumb buffers
+    /// until the owner asks again.
+    ///
+    /// References:
+    /// - ADR-1303 D9: a display whose buffer the GPU path cannot reach
+    ///   draws on the CPU path's dumb buffers.
     pub(super) fn stage(
         &self,
-        o: &Output<S::Memory>,
+        o: &mut Output<S::Memory>,
     ) -> io::Result<Option<Vec<Buffer<S::Memory>>>> {
         let count = self.buffers.count();
-        if o.buffers.len() == count && self.buffer_size_matches(o) {
+        if o.buffers.len() == count && self.buffer_size_matches(o) && o.holds_kind() {
             return Ok(None);
         }
         let (w, h) = o.buffer_size();
+        #[cfg(feature = "gpu")]
+        if o.makes_gpu() {
+            match self.stage_gpu(count, w, h) {
+                Ok(made) => return Ok(Some(made)),
+                Err(e) if card_removed(&e) => return Err(e),
+                Err(e) => {
+                    o.gpu.refused = true;
+                    log::warn!(
+                        "{}",
+                        super::words::gpu_buffers_refused(&o.name, &e.to_string())
+                    );
+                }
+            }
+        }
         let mut made = Vec::with_capacity(count);
         for _ in 0..count {
             match self.source.create(&self.card, w, h) {
                 Ok(b) => {
-                    lock(&b.map).as_mut().fill(0);
+                    if let Some(map) = b.memory() {
+                        lock(map).as_mut().fill(0);
+                    }
                     made.push(b);
                 }
                 Err(e) => {
@@ -49,6 +78,23 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             }
         }
         Ok(Some(made))
+    }
+
+    /// `count` buffers the GPU draws into, `w` by `h`, each with its
+    /// framebuffer, or the first error, with none of them left.
+    #[cfg(feature = "gpu")]
+    fn stage_gpu(&self, count: usize, w: u32, h: u32) -> io::Result<Vec<Buffer<S::Memory>>> {
+        let mut made = Vec::with_capacity(count);
+        for _ in 0..count {
+            match create_gpu(&self.card, w, h) {
+                Ok(b) => made.push(b),
+                Err(e) => {
+                    self.release(made);
+                    return Err(e);
+                }
+            }
+        }
+        Ok(made)
     }
 
     /// The new buffers of `o`, as [`Self::stage`] makes them, where the
@@ -218,12 +264,22 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             if self.card.removed() {
                 return;
             }
-            if Arc::strong_count(&b.map) > 1 {
+            if b.lent_out() {
                 self.retired.borrow_mut().push(b);
             } else {
-                self.source.destroy(&self.card, b);
+                self.destroy(b);
             }
         }
+    }
+
+    /// Frees a buffer through the source that made it.
+    fn destroy(&self, b: Buffer<S::Memory>) {
+        #[cfg(feature = "gpu")]
+        if b.gpu() {
+            destroy_gpu(&self.card, b);
+            return;
+        }
+        self.source.destroy(&self.card, b);
     }
 
     /// Frees the buffers let go of whose tokens have come back.
@@ -232,12 +288,12 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             let mut retired = self.retired.borrow_mut();
             let (free, kept) = std::mem::take(&mut *retired)
                 .into_iter()
-                .partition(|b| Arc::strong_count(&b.map) == 1);
+                .partition(|b| !b.lent_out());
             *retired = kept;
             free
         };
         for b in back {
-            self.source.destroy(&self.card, b);
+            self.destroy(b);
         }
     }
 
