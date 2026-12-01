@@ -31,6 +31,7 @@ nav = [
       { "Releases" = "releases/index.md" },
   ] },
   { "Tutorials" = [
+      { "Try vtium in your browser" = "try-in-browser.md" },
       { "Try vtium on one VT" = "tutorial-try-vtium.md" },
   ] },
   { "How-to guides" = [

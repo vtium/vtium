@@ -1,6 +1,6 @@
 # Try vtium on one VT
 
-In this tutorial, you install vtium and give it one spare VT. You log in there and try what it renders. Then you go back to your desktop, and take vtium off again. A VT, or virtual terminal, is one of the full-screen text screens that the Linux kernel keeps beside your desktop. You switch between them with Ctrl+Alt and a function key. The package's install gives vtium every free VT, from the next boot. In step 3, you take those VTs back and give vtium only one. vtium never takes the VT that your desktop runs on, so your desktop keeps running the whole time. At the end, vtium is off the machine again.
+In this tutorial, you install vtium and give it one spare VT. You log in there and try what it renders. Then you go back to your desktop, and take vtium off again. A VT, or virtual terminal, is one of the full-screen text screens that the Linux kernel keeps beside your desktop. You switch between them with Ctrl+Alt and a function key. The package's install gives vtium every free VT, from the next boot. In step 3, you take those VTs back and give vtium only one. vtium never takes the VT that your desktop runs on, so your desktop keeps running the whole time. At the end, vtium is off the machine again. To see vtium before you install anything, [try it in your browser](try-in-browser.md) first.
 
 You need these things:
 
