@@ -9,7 +9,7 @@ use super::{Mode, Which};
 
 pub const USAGE: &str = "Usage: vtium console enable --direct|--seat N|--all | enable [N|--all] | disable N|--all | status | fallback N\n\n\
 enable makes vtium run on VT N, or on every VT, from its next start, and disable undoes that. N is 1 to 63, or ttyN.\n\n\
---direct runs vtium in direct mode, which opens the screen and the keyboards itself as root, or takes them from seatd where seatd runs and vtium is built with libseat. --seat runs it in seat mode, which takes them from logind.\n\n\
+--direct runs vtium in direct mode, which opens the screen and the keyboards itself as root, or takes them from seatd where seatd runs and vtium is built with libseat. --seat runs it in seat mode, which takes them from logind. Where vtium can split into a root process and a drawing process, seat mode uses vtium-seat-split@.service, and elsewhere vtium-seat@.service.\n\n\
 enable with no mode changes nothing: it says which mode fits this machine and the command to run.\n\n\
 enable and disable need root, and they start or stop nothing now. disable turns off either mode. status shows what runs on each VT.\n\n\
 fallback N is what vtium-getty@.service runs when vtium on VT N fails: it starts a login prompt (getty) on VT N, unless that would stop another program.\n";
@@ -36,12 +36,19 @@ pub fn disable_no_mode(flag: &str) -> String {
     )
 }
 
-/// The unit of the mode whose prefix is `prefix`, in words.
+/// The mode of the unit whose prefix is `prefix`, in words.
 fn mode_of(prefix: &str) -> &'static str {
-    if prefix == super::SEAT {
-        "seat mode"
+    mode_name(Mode::of(prefix))
+}
+
+/// The unit whose prefix is `prefix` as the words that follow "vtium is
+/// enabled" or "vtium runs" in the middle of a sentence: its mode, and on
+/// the split's seat unit how vtium runs there.
+fn in_unit(prefix: &str) -> String {
+    if prefix == super::SEAT_SPLIT {
+        "in seat mode, split into a root process and a drawing process,".to_owned()
     } else {
-        "direct mode"
+        format!("in {}", mode_of(prefix))
     }
 }
 
@@ -194,27 +201,35 @@ pub fn own_link_not_link(n: u16) -> String {
     )
 }
 
-pub fn already_given(n: u16, mode: Mode) -> String {
+/// What `enable N` says when VT `n` has the unit whose prefix is `prefix`
+/// already.
+pub fn already_given(n: u16, prefix: &str) -> String {
     format!(
-        "vtium is already enabled in {} on VT {n}. Nothing changed.",
-        mode_name(mode)
+        "vtium is already enabled {} on VT {n}. Nothing changed.",
+        in_unit(prefix)
     )
 }
 
-/// What `enable` says for a VT it moved from the other mode.
-pub fn moved(n: u16, mode: Mode) -> String {
-    let (from, to) = match mode {
-        Mode::Direct => ("seat mode", "direct mode"),
-        Mode::Seat => ("direct mode", "seat mode"),
+/// What `enable` says for a VT it moved to the unit whose prefix is `to`
+/// from the unit whose prefix is `from`: from the other mode, or from seat
+/// mode's other unit.
+pub fn moved(n: u16, from: &str, to: &str) -> String {
+    if Mode::of(from) != Mode::of(to) {
+        let (from, to) = (mode_of(from), mode_of(to));
+        return format!("VT {n} moves from {from} to {to}: the unit of {from} is disabled there.");
+    }
+    let how = if to == super::SEAT_SPLIT {
+        "on which vtium splits into a root process and a drawing process"
+    } else {
+        "on which vtium runs as one process"
     };
-    format!("VT {n} moves from {from} to {to}: the unit of {from} is disabled there.")
+    format!("VT {n} moves to {to}@tty{n}.service, {how}: {from}@tty{n}.service is disabled there.")
 }
 
-/// What `enable N` says once VT `n` is vtium's in `mode`; `running` when
-/// vtium runs on VT `n` in that mode already, so there is nothing to start
-/// and no getty to stop.
-pub fn given(n: u16, mode: Mode, running: bool) -> String {
-    let unit = mode.prefix();
+/// What `enable N` says once VT `n` is vtium's on the unit whose prefix
+/// is `unit`; `running` when vtium runs on VT `n` on that unit already, so
+/// there is nothing to start and no getty to stop.
+pub fn given(n: u16, unit: &str, running: bool) -> String {
     let switch = match n {
         // logind never starts a console on VT 1.
         1 => String::new(),
@@ -232,8 +247,8 @@ pub fn given(n: u16, mode: Mode, running: bool) -> String {
         )
     };
     format!(
-        "vtium is enabled in {} on VT {n}. systemd starts it there at the next boot{switch}.{now}",
-        mode_name(mode)
+        "vtium is enabled {} on VT {n}. systemd starts it there at the next boot{switch}.{now}",
+        in_unit(unit)
     )
 }
 
@@ -259,10 +274,12 @@ pub fn template_still_vtium(n: u16, unit: &str) -> String {
     )
 }
 
-pub fn already_all(mode: Mode) -> String {
+/// What `enable --all` says when every VT it would claim has the unit
+/// whose prefix is `prefix` already.
+pub fn already_all(prefix: &str) -> String {
     format!(
-        "vtium is already enabled in {} on every VT. Nothing changed.",
-        mode_name(mode)
+        "vtium is already enabled {} on every VT. Nothing changed.",
+        in_unit(prefix)
     )
 }
 
@@ -280,12 +297,12 @@ fn vt_list(vts: &[u16]) -> String {
     }
 }
 
-/// What `enable --all` says once it is done: `at_boot` names the VTs from
-/// 1 to 6 that systemd starts vtium on at boot, `switched` the VTs from 2
-/// to 5 that logind starts it on at a switch instead, and `vt6` whether
-/// logind starts vtium on VT 6, its reserved VT, at the next switch there.
-pub fn given_all(mode: Mode, at_boot: &[u16], switched: &[u16], vt6: bool) -> String {
-    let unit = mode.prefix();
+/// What `enable --all` says once it is done, on the unit whose prefix is
+/// `unit`: `at_boot` names the VTs from 1 to 6 that systemd starts vtium
+/// on at boot, `switched` the VTs from 2 to 5 that logind starts it on at
+/// a switch instead, and `vt6` whether logind starts vtium on VT 6, its
+/// reserved VT, at the next switch there.
+pub fn given_all(unit: &str, at_boot: &[u16], switched: &[u16], vt6: bool) -> String {
     let boot = if at_boot.is_empty() {
         " systemd starts it at boot on no VT, because other programs hold VTs 1 to 6.".to_owned()
     } else {
@@ -318,8 +335,8 @@ pub fn given_all(mode: Mode, at_boot: &[u16], switched: &[u16], vt6: bool) -> St
         String::new()
     };
     format!(
-        "vtium is enabled in {} on every VT from its next start.{boot}{switch} A login prompt running now keeps its VT until it stops.{six}{now}",
-        mode_name(mode)
+        "vtium is enabled {} on every VT from its next start.{boot}{switch} A login prompt running now keeps its VT until it stops.{six}{now}",
+        in_unit(unit)
     )
 }
 
@@ -493,18 +510,14 @@ pub fn login_on_reserved_vt(n: u16, list: &[Holder], all: bool) -> String {
     reserved_vt(cause, fix)
 }
 
-/// Why `enable` in `mode` refuses VT `n`, logind's reserved VT, while
-/// vtium runs there in the other mode.
-pub fn other_mode_on_reserved_vt(n: u16, mode: Mode) -> String {
-    let other = match mode {
-        Mode::Direct => super::SEAT,
-        Mode::Seat => super::VTIUM,
-    };
+/// Why `enable` refuses VT `n`, logind's reserved VT, for the unit whose
+/// prefix is `unit` while vtium runs there on its unit `other`.
+pub fn other_mode_on_reserved_vt(n: u16, other: &str, unit: &str) -> String {
     let cause = format!(
-        "vtium runs in {} on VT {n} ({other}@tty{n}.service), and VT {n} is logind's reserved VT: logind starts autovt@tty{n}.service every time you switch to it, even while the VT is in use. After this change, the next switch to VT {n} would start vtium in {} there, and that would stop vtium in {} and end every session on VT {n}, the logins in it included. Nothing changed.",
-        mode_of(other),
-        mode_name(mode),
-        mode_of(other)
+        "vtium runs {} on VT {n} ({other}@tty{n}.service), and VT {n} is logind's reserved VT: logind starts autovt@tty{n}.service every time you switch to it, even while the VT is in use. After this change, the next switch to VT {n} would start vtium {} there, and that would stop vtium {} and end every session on VT {n}, the logins in it included. Nothing changed.",
+        in_unit(other),
+        in_unit(unit),
+        in_unit(other)
     );
     let fix = format!(
         "When nobody needs a session on VT {n} any more, stop vtium there with systemctl stop {other}@tty{n}.service, from another VT, and run this command again."
@@ -644,7 +657,7 @@ pub fn still_running(vts: &[u16]) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "vtium keeps running on VT {list} until it stops. To stop it now, run systemctl stop vtium@ttyN.service, or vtium-seat@ttyN.service in seat mode; that ends every session on that VT."
+        "vtium keeps running on VT {list} until it stops. To stop it now, run systemctl stop vtium@ttyN.service, or in seat mode vtium-seat@ttyN.service or vtium-seat-split@ttyN.service, whichever runs there; that ends every session on that VT."
     )
 }
 
@@ -662,6 +675,7 @@ pub fn template_names(unit: &str) -> String {
     let who = match unit {
         "vtium" => "vtium in direct mode",
         "vtium-seat" => "vtium in seat mode",
+        "vtium-seat-split" => "vtium in seat mode, split into a root process and a drawing process",
         "getty" => "a login prompt (getty)",
         "kmsconvt" => "kmscon",
         "vtium-dev" => "the development build of vtium",

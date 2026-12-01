@@ -96,6 +96,26 @@ fn clock() -> Clock {
     Rc::new(Instant::now)
 }
 
+/// Whether this vtium can split into a root process and a drawing process
+/// on this machine, which `vtium console enable --seat` asks to choose seat
+/// mode's unit: the build has `split`, the kernel's landlock ABI meets
+/// vtium's floor, and the drawing process's account exists.
+///
+/// References:
+/// - ADR-1400 D4, "Seat mode under the split": the two seat units.
+/// - ADR-1400 D4, "The kernel floor": the floor and how vtium tests it.
+#[cfg(feature = "split")]
+fn splits_here() -> bool {
+    use vtium_platform::landlock;
+    landlock::at_floor(&landlock::abi()) && broker::start::lookup(broker::start::ACCOUNT).is_some()
+}
+
+/// A build without `split` never splits.
+#[cfg(not(feature = "split"))]
+fn splits_here() -> bool {
+    false
+}
+
 fn main() -> ExitCode {
     vtium::logger::init(log::Level::Info);
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
@@ -125,7 +145,7 @@ fn main() -> ExitCode {
     };
     if let Some(status) = vtium::config_tool::subcommand(&args)
         .or_else(|| vtium::blank::subcommand(&args))
-        .or_else(|| vtium::console::subcommand(&args))
+        .or_else(|| vtium::console::subcommand(&args, splits_here))
         .or_else(|| vtium::survive::hold::subcommand(&args))
     {
         return ExitCode::from(u8::try_from(status).unwrap_or(1));

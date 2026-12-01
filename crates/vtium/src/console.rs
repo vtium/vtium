@@ -1,9 +1,13 @@
 //! `vtium console`: gives one VT, or every VT, to the packaged vtium, and
 //! takes them back (ADR-1500 D7). vtium runs on a VT in one of two modes
 //! (ADR-1400 D3): direct mode through `vtium@.service`, and seat mode
-//! through `vtium-seat@.service`. `enable` takes the mode as `--direct` or
-//! `--seat`, and moves a VT that has the other mode to the one asked for.
-//! Without a mode it changes nothing and gives advice (`advice`).
+//! through one of two units. Where this vtium can split into a root
+//! process and a drawing process, seat mode's unit is the split's,
+//! `vtium-seat-split@.service`; elsewhere it is `vtium-seat@.service`, on
+//! which vtium runs as one process. `enable` takes the mode as `--direct`
+//! or `--seat`, and moves a VT that has another of vtium's units to the
+//! one asked for. Without a mode it changes nothing and gives advice
+//! (`advice`).
 //!
 //! systemd starts the units `getty.target` wants at boot, and logind starts
 //! `autovt@ttyN.service` on a VT that nothing holds when the user switches
@@ -69,15 +73,20 @@ const LOGIND_VTS: u16 = 6;
 /// The packaged vtium's unit in direct mode, `vtium@.service`, by its
 /// template's prefix.
 const VTIUM: &str = "vtium";
-/// The packaged vtium's unit in seat mode, `vtium-seat@.service`.
+/// The packaged vtium's unit in seat mode for a vtium that runs as one
+/// process, `vtium-seat@.service`, on which systemd opens vtium's logind
+/// session through `PAMName=`.
 const SEAT: &str = "vtium-seat";
 /// The packaged vtium's second unit in seat mode, `vtium-seat-split@.service`,
-/// on which vtium runs as a root process and a drawing process (ADR-1400
-/// D4, "Seat mode under the split"). `vtium console enable` does not turn
-/// it on yet; its getty fallback is the one both modes share.
+/// on which vtium runs as a root process and a drawing process. `enable
+/// --seat` turns it on where this vtium can split ([`Host::split`]).
+///
+/// References:
+/// - ADR-1400 D4, "Seat mode under the split": the two seat units, and
+///   `vtium console enable --seat` choosing between them.
 const SEAT_SPLIT: &str = "vtium-seat-split";
-/// The packaged vtium's units, one for each mode.
-const VTIUMS: [&str; 2] = [VTIUM, SEAT];
+/// The packaged vtium's units: direct mode's, and seat mode's two.
+const VTIUMS: [&str; 3] = [VTIUM, SEAT, SEAT_SPLIT];
 /// The development install's unit (ADR-1500 D4).
 const DEV: &str = "vtium-dev";
 /// systemd's getty.
@@ -85,7 +94,7 @@ const GETTY: &str = "getty";
 /// kmscon's console, the released `kmscon`'s unit `kmsconvt@.service`.
 const KMSCON: &str = "kmsconvt";
 /// The consoles `vtium console` knows by name, each with rules of its own.
-const CONSOLES: [&str; 5] = [VTIUM, SEAT, DEV, GETTY, KMSCON];
+const CONSOLES: [&str; 6] = [VTIUM, SEAT, SEAT_SPLIT, DEV, GETTY, KMSCON];
 
 /// systemd's system unit directories that the administrator, the running
 /// system or a package installs into, in the order systemd's unit search
@@ -131,16 +140,18 @@ pub enum Mode {
     /// `vtium@.service`.
     Direct,
     /// vtium takes the seat from logind through a session of its own,
-    /// through `vtium-seat@.service`.
+    /// through `vtium-seat-split@.service` where it can split, else through
+    /// `vtium-seat@.service`.
     Seat,
 }
 
 impl Mode {
-    /// The prefix of the mode's unit.
-    fn prefix(self) -> &'static str {
-        match self {
-            Mode::Direct => VTIUM,
-            Mode::Seat => SEAT,
+    /// The mode of the unit of vtium's whose prefix is `prefix`.
+    fn of(prefix: &str) -> Mode {
+        if prefix == VTIUM {
+            Mode::Direct
+        } else {
+            Mode::Seat
         }
     }
 
@@ -153,9 +164,9 @@ impl Mode {
     }
 }
 
-/// The prefix of the other mode's unit.
-fn other_vtium(prefix: &str) -> &'static str {
-    if prefix == SEAT { VTIUM } else { SEAT }
+/// The prefixes of vtium's units other than `prefix`.
+fn other_vtiums(prefix: &str) -> impl Iterator<Item = &'static str> + '_ {
+    VTIUMS.into_iter().filter(move |p| *p != prefix)
 }
 
 /// Which VTs a verb acts on.
@@ -333,8 +344,10 @@ pub fn usage() -> &'static str {
 
 /// The subcommand `args` names, run against the running system: `None`
 /// when it names none, so the console starts. Its exit status otherwise,
-/// 2 for words it cannot take.
-pub fn subcommand(args: &[OsString]) -> Option<i32> {
+/// 2 for words it cannot take. `splits` says whether this vtium can split
+/// into a root process and a drawing process on this machine
+/// ([`Host::split`]), and is asked only when the subcommand runs.
+pub fn subcommand(args: &[OsString], splits: fn() -> bool) -> Option<i32> {
     Some(match parse(args)? {
         Ok(Parsed::Run(verb)) => {
             let mut systemd = RunningSystemd;
@@ -342,6 +355,7 @@ pub fn subcommand(args: &[OsString]) -> Option<i32> {
                 root: PathBuf::from("/"),
                 root_user: rustix::process::geteuid().is_root(),
                 seat_build: cfg!(all(feature = "libseat", feature = "logind")),
+                split: splits(),
                 systemd: &mut systemd,
             };
             run(verb, &mut host, &mut io::stdout(), &mut io::stderr())

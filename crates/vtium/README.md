@@ -91,7 +91,7 @@ vtium console status                         # per VT: what systemd starts at bo
 vtium console enable                         # changes nothing: what vtium finds on this machine, the mode it recommends, and the command
 sudo vtium console enable --direct 3         # VT 3 is vtium's from its next start, in direct mode, and its getty is disabled
 sudo systemctl start vtium@tty3.service      # start vtium on VT 3 now, which ends every session there
-sudo vtium console enable --seat 3           # VT 3 moves to seat mode, vtium-seat@tty3.service, from its next start
+sudo vtium console enable --seat 3           # VT 3 moves to seat mode from its next start: vtium-seat-split@tty3.service where vtium can split, else vtium-seat@tty3.service
 sudo vtium console disable 3                 # VT 3 goes back to what it had from its next start, whichever mode it had
 sudo vtium console enable --direct --all     # every VT is vtium's, on a machine whose autovt@.service link does not name kmscon
 sudo vtium console disable --all             # every VT goes back as vtium console found it
@@ -728,7 +728,7 @@ At its start the drawing process waits for the root process to name each console
 
 These gaps remain under the split:
 
-- On `vtium-seat@.service`, vtium runs in a logind session that systemd opens for it, so `broker::plan` keeps vtium in one process there and logs one line that says so. `vtium console enable --seat` turns on that unit, and the split's seat unit is turned on with `systemctl`.
+- On `vtium-seat@.service`, vtium runs in a logind session that systemd opens for it, so `broker::plan` keeps vtium in one process there and logs one line that says so. `vtium console enable --seat` turns on the split's seat unit where vtium can split (`Host::split`) and that unit where it cannot.
 - The drawing process runs with no seccomp filter and no landlock domain, as ADR-1400 D4's "The drawer's setup" decides for the first two slices.
 
 ## Bounds

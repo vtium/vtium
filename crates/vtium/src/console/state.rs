@@ -11,15 +11,16 @@ use super::held::Holder;
 use super::systemd::{Link, Record, instance};
 use super::verbs::{Step, Stop, join, units};
 use super::{
-    BOOTED, ETC, GETTY, LOGIND_VTS, Mode, RESERVED_VT, Reply, SEAT, Systemd, TEMPLATE, UNIT_DIRS,
-    VTIUM, VTIUMS, WANTS, other_vtium, text,
+    BOOTED, ETC, GETTY, LOGIND_VTS, Mode, RESERVED_VT, Reply, Systemd, TEMPLATE, UNIT_DIRS, VTIUM,
+    VTIUMS, WANTS, other_vtiums, text,
 };
 
 /// What vtium reads of systemd's state and its own records.
 #[derive(Debug, Default)]
 pub(super) struct State {
-    /// The prefix of the unit of the mode a verb gives VTs to: `vtium`, or
-    /// `vtium-seat` for `enable --seat`.
+    /// The prefix of the unit a verb gives VTs to: `vtium`, or for
+    /// `enable --seat` `vtium-seat-split` where vtium can split and
+    /// `vtium-seat` elsewhere.
     pub(super) prefix: &'static str,
     /// The template link in force: `autovt@.service` in the first unit
     /// directory that has it.
@@ -57,14 +58,14 @@ pub(super) struct State {
     pub(super) template_record: Option<Option<String>>,
 }
 
-/// Whether a link names one of vtium's two units.
+/// Whether a link names one of vtium's units.
 pub(super) fn names_vtium(link: &Link) -> bool {
     VTIUMS.iter().any(|p| link.names(p))
 }
 
-/// The prefixes of vtium's two units that a cell of `status`'s table
-/// names on VT `n`, `vtium@ttyN` or `vtium-seat@ttyN`, each as one of its
-/// parts, which `, ` separates.
+/// The prefixes of vtium's units that a cell of `status`'s table names on
+/// VT `n`, such as `vtium@ttyN` or `vtium-seat-split@ttyN`, each as one of
+/// its parts, which `, ` separates.
 fn vtium_parts(cell: &str, n: u16) -> impl Iterator<Item = &'static str> + '_ {
     cell.split(", ").filter_map(move |part| {
         VTIUMS
@@ -79,9 +80,9 @@ fn vtium_parts(cell: &str, n: u16) -> impl Iterator<Item = &'static str> + '_ {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Enabled {
     pub vts: BTreeSet<u16>,
-    /// Seat mode when every unit of vtium's that the VTs name is seat
-    /// mode's, and direct mode when they mix or none is enabled, the
-    /// reading vtium-config's install uses.
+    /// Seat mode when every unit of vtium's that the VTs name is one of
+    /// seat mode's two, and direct mode when they mix modes or none is
+    /// enabled, the reading vtium-config's install uses.
     pub mode: Mode,
 }
 
@@ -128,7 +129,7 @@ pub fn enabled_vts(root: &Path) -> Option<Enabled> {
             prefixes.extend(named);
         }
     }
-    let mode = if prefixes.iter().eq([SEAT].iter()) {
+    let mode = if !prefixes.is_empty() && prefixes.iter().all(|p| Mode::of(p) == Mode::Seat) {
         Mode::Seat
     } else {
         Mode::Direct
@@ -281,8 +282,8 @@ impl State {
 
     /// Where vtium is enabled on VT `n`, in either mode, read from
     /// `status`'s table as vtium-config reads it: the row's "at boot" or
-    /// "when switched to" cell names `vtium@ttyN` or `vtium-seat@ttyN` as a
-    /// part of its own. A mask's part, `vtium@ttyN masked`, and the
+    /// "when switched to" cell names one of vtium's units, such as
+    /// `vtium@ttyN`, as a part of its own. A mask's part, `vtium@ttyN masked`, and the
     /// development install's unit name neither. Gives the prefix of each
     /// unit of vtium's they name, none where vtium is not enabled.
     fn vtium_enabled(&self, n: u16) -> BTreeSet<&'static str> {
@@ -321,12 +322,12 @@ impl State {
     }
 
     /// Whether `enable N` in the mode asked for is done on VT `n`: its unit
-    /// enabled there, and neither the getty nor the other mode's unit.
+    /// enabled there, and neither the getty nor another unit of vtium's.
     pub(super) fn given(&self, n: u16) -> bool {
         self.wanted(n, self.prefix)
             && self.own(n).names(self.prefix)
             && !self.wanted(n, GETTY)
-            && !self.wanted(n, other_vtium(self.prefix))
+            && other_vtiums(self.prefix).all(|other| !self.wanted(n, other))
     }
 
     /// Whether VT `n`'s own link is a getty's that an earlier claim left
@@ -340,11 +341,18 @@ impl State {
             && matches!(self.records.get(&n), Some(Record::Getty(_)))
     }
 
-    /// Whether VT `n` has the other mode: its unit enabled there, or the
-    /// VT's own link naming it.
-    pub(super) fn other_mode(&self, n: u16) -> bool {
-        let other = other_vtium(self.prefix);
-        self.wanted(n, other) || self.own(n).names(other)
+    /// The unit of vtium's other than the one asked for that VT `n` has:
+    /// enabled there, or named by the VT's own link. A VT that `enable`
+    /// moves to the unit asked for, from the other mode or from seat
+    /// mode's other unit.
+    pub(super) fn other_unit(&self, n: u16) -> Option<&'static str> {
+        other_vtiums(self.prefix).find(|other| self.wanted(n, other) || self.own(n).names(other))
+    }
+
+    /// The unit of vtium's other than the one asked for that runs on VT
+    /// `n`.
+    pub(super) fn other_running(&self, n: u16) -> Option<&'static str> {
+        other_vtiums(self.prefix).find(|other| self.runs(n, other))
     }
 
     /// Whether anything of `enable N`'s, in either mode, is on VT `n`.
@@ -355,7 +363,7 @@ impl State {
             || self.records.contains_key(&n)
     }
 
-    /// Whether vtium runs on VT `n`, in either mode.
+    /// Whether vtium runs on VT `n`, on any of its units.
     pub(super) fn vtium_runs(&self, n: u16) -> bool {
         VTIUMS.iter().any(|p| self.runs(n, p))
     }

@@ -85,7 +85,7 @@ Turns on the displays of the vtium on VT N (it sends SIGRTMIN+2). Run it as root
 .PP
 enable makes vtium run on VT N, or on every VT, from its next start, and disable undoes that. N is 1 to 63, or ttyN.
 .PP
-\-\-direct runs vtium in direct mode, which opens the screen and the keyboards itself as root, or takes them from seatd where seatd runs and vtium is built with libseat. \-\-seat runs it in seat mode, which takes them from logind.
+\-\-direct runs vtium in direct mode, which opens the screen and the keyboards itself as root, or takes them from seatd where seatd runs and vtium is built with libseat. \-\-seat runs it in seat mode, which takes them from logind. Where vtium can split into a root process and a drawing process, seat mode uses vtium-seat-split@.service, and elsewhere vtium-seat@.service.
 .PP
 enable with no mode changes nothing: it says which mode fits this machine and the command to run.
 .PP

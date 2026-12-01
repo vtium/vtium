@@ -305,8 +305,9 @@ KillMode=process"
 # logind through libseat, and starts each login in a systemd scope of its
 # own, where the login gets a logind session with no seat. It conflicts
 # with $unit and $seat_unit on the same VT, so a VT runs one unit at a
-# time. vtium console enable --seat turns on $seat_unit, so this unit is
-# turned on with systemctl, naming the VT, here VT 3:
+# time. vtium console enable --seat turns this unit on where vtium can
+# split, and $seat_unit elsewhere. To turn it on with systemctl
+# instead, name the VT, here VT 3:
 #   systemctl disable --now $name-seat@tty3.service
 #   systemctl enable --now $name-seat-split@tty3.service
 # Enabling $split_unit with no VT named fails and links nothing,

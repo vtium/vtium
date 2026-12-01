@@ -13,8 +13,9 @@ use super::state::{State, names, names_vtium, running, systemctl_quiet};
 use super::systemd::{Link, Record, UnitFile, drop_in_names, instance, template_prefix};
 use super::{
     BOOTED, CONSOLES, DEV, DISPLAY_MANAGER, ETC, GETTY, Host, KMSCON, LOGIND_VTS, Mode, RECORDS,
-    RESERVED_VT, Reply, SEAT, SEAT_PAM, SEAT0, TEMPLATE, UNIT_DIRS, VTIUM, VTIUMS, Verb, WANTS,
-    Which, advice, graphical, held, other_vtium, process, text, vt_digits, which_word,
+    RESERVED_VT, Reply, SEAT, SEAT_PAM, SEAT_SPLIT, SEAT0, TEMPLATE, UNIT_DIRS, VTIUM, VTIUMS,
+    Verb, WANTS, Which, advice, graphical, held, other_vtiums, process, text, vt_digits,
+    which_word,
 };
 
 /// Who holds which VT, a VT once for each holder.
@@ -72,7 +73,7 @@ impl Run<'_, '_, '_> {
             return self.fallback(n);
         }
         let prefix = match verb {
-            Verb::Enable(_, mode) => mode.prefix(),
+            Verb::Enable(_, mode) => self.prefix(mode),
             _ => VTIUM,
         };
         let unit = self.unit_file(prefix);
@@ -121,22 +122,22 @@ impl Run<'_, '_, '_> {
         };
         match verb {
             Verb::Status | Verb::Advise(_) => Ok(0),
-            Verb::Enable(Which::Vt(n), mode) => {
-                if self.refuse_one(&state, n, mode)? {
-                    self.say(&text::already_given(n, mode));
+            Verb::Enable(Which::Vt(n), _) => {
+                if self.refuse_one(&state, n)? {
+                    self.say(&text::already_given(n, prefix));
                     return Ok(0);
                 }
-                let moved = state.other_mode(n);
+                let moved = state.other_unit(n);
                 if self.enable_vt(&mut state, n, &unit)? {
                     self.reload()?;
                 }
-                if moved {
-                    self.say(&text::moved(n, mode));
+                if let Some(from) = moved {
+                    self.say(&text::moved(n, from, prefix));
                 }
-                self.say(&text::given(n, mode, state.runs(n, prefix)));
+                self.say(&text::given(n, prefix, state.runs(n, prefix)));
                 Ok(0)
             }
-            Verb::Enable(Which::All, mode) => self.enable_all(&mut state, &unit, mode),
+            Verb::Enable(Which::All, _) => self.enable_all(&mut state, &unit),
             Verb::Disable(Which::Vt(n)) => {
                 if !state.vtium_on(n) {
                     // A run whose last step, the reload, failed finds its
@@ -163,6 +164,27 @@ impl Run<'_, '_, '_> {
             }
             Verb::Disable(Which::All) => self.disable_all(&mut state),
             Verb::Fallback(_) => Ok(0),
+        }
+    }
+
+    /// The prefix of the unit `enable` in `mode` turns on. In seat mode it
+    /// is the split's unit where this vtium can split ([`Host::split`]) and
+    /// systemd finds that unit unmasked, and `vtium-seat@.service`
+    /// elsewhere. A split unit that is missing or masked leaves seat mode
+    /// to the one-process unit, which every install of a seat build ships.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "Seat mode under the split": the two seat units, and
+    ///   the choice that `vtium console enable --seat` makes.
+    fn prefix(&self, mode: Mode) -> &'static str {
+        match mode {
+            Mode::Direct => VTIUM,
+            Mode::Seat
+                if self.host.split && matches!(self.unit_file(SEAT_SPLIT), UnitFile::At(_)) =>
+            {
+                SEAT_SPLIT
+            }
+            Mode::Seat => SEAT,
         }
     }
 
@@ -207,14 +229,15 @@ impl Run<'_, '_, '_> {
     /// the checks `enable` makes before it changes anything, and changes
     /// nothing.
     fn refusal(&mut self, which: Which, mode: Mode) -> Step<Option<String>> {
-        let state = self.read(mode.prefix())?;
-        let refused = match self.unit_file(mode.prefix()) {
+        let prefix = self.prefix(mode);
+        let state = self.read(prefix)?;
+        let refused = match self.unit_file(prefix) {
             UnitFile::At(_) => match which {
-                Which::Vt(n) => self.refuse_one(&state, n, mode).map(drop),
-                Which::All => self.refuse_all(&state, mode),
+                Which::Vt(n) => self.refuse_one(&state, n).map(drop),
+                Which::All => self.refuse_all(&state),
             },
-            UnitFile::Masked => Err(Stop(text::template_masked(mode.prefix()))),
-            UnitFile::Missing => Err(Stop(text::not_installed(mode.prefix()))),
+            UnitFile::Masked => Err(Stop(text::template_masked(prefix))),
+            UnitFile::Missing => Err(Stop(text::not_installed(prefix))),
         };
         Ok(refused.err().map(|Stop(why)| why))
     }
@@ -529,9 +552,10 @@ impl Run<'_, '_, '_> {
         }
     }
 
-    /// Refuses VT `n` for `enable N` in `mode` before it changes anything,
-    /// or says whether vtium is enabled there in `mode` already.
-    fn refuse_one(&self, state: &State, n: u16, mode: Mode) -> Step<bool> {
+    /// Refuses VT `n` for `enable N` on the unit asked for before it
+    /// changes anything, or says whether vtium is enabled there on that
+    /// unit already.
+    fn refuse_one(&self, state: &State, n: u16) -> Step<bool> {
         self.refuse_kmscon(state, n)?;
         self.refuse_held(state, n)?;
         self.refuse_vt(state, n)?;
@@ -547,11 +571,17 @@ impl Run<'_, '_, '_> {
         {
             return Err(Stop(text::login_on_reserved_vt(n, logins, false)));
         }
-        // vtium in the other mode there would be stopped at the next
+        // vtium on another of its units there would be stopped at the next
         // switch. Seat mode's logins carry no VT number, so the logins on
         // the VT cannot show what that would end.
-        if n == RESERVED_VT && state.runs(n, other_vtium(state.prefix)) {
-            return Err(Stop(text::other_mode_on_reserved_vt(n, mode)));
+        if n == RESERVED_VT
+            && let Some(other) = state.other_running(n)
+        {
+            return Err(Stop(text::other_mode_on_reserved_vt(
+                n,
+                other,
+                state.prefix,
+            )));
         }
         Ok(false)
     }
@@ -636,21 +666,21 @@ impl Run<'_, '_, '_> {
     }
 
     /// `enable N`'s changes on VT `n`, once its refusals have passed, for
-    /// the mode whose unit file is at `unit`: the getty's record; the VT's
-    /// own link moved from the other mode's unit to `unit`, where it names
-    /// the other mode; the mode's enable; the other mode's disable; then
-    /// the getty's disable, each skipped when done. So a run cut short
-    /// always leaves a console enabled on VT `n`. Returns whether a link
-    /// was changed by hand, which the manager has yet to read.
+    /// the unit whose file is at `unit`: the getty's record; the VT's own
+    /// link moved to `unit`, where it names another unit of vtium's; the
+    /// unit's enable; the disable of vtium's other units; then the getty's
+    /// disable, each skipped when done. So a run cut short always leaves a
+    /// console enabled on VT `n`. Returns whether a link was changed by
+    /// hand, which the manager has yet to read.
     fn enable_vt(&mut self, state: &mut State, n: u16, unit: &str) -> Step<bool> {
-        let (prefix, other) = (state.prefix, other_vtium(state.prefix));
+        let prefix = state.prefix;
         let getty = state.wanted(n, GETTY);
         self.record_vt(state, n)?;
         let mut by_hand = false;
         // systemctl enable refuses an alias that links elsewhere, so the
-        // VT's own link moves to the mode's unit first, from the other
-        // mode's unit or from a getty an earlier claim left it naming.
-        if state.own(n).names(other) || state.stranded_getty(n) {
+        // VT's own link moves to the unit asked for first, from another
+        // unit of vtium's or from a getty an earlier claim left it naming.
+        if other_vtiums(prefix).any(|other| state.own(n).names(other)) || state.stranded_getty(n) {
             self.link(ETC, &format!("autovt@tty{n}.service"), Some(unit))?;
             state.own.insert(n, Link::To(unit.to_owned()));
             by_hand = true;
@@ -666,10 +696,12 @@ impl Run<'_, '_, '_> {
             // Alias=autovt@.service.
             state.own.insert(n, Link::To(unit.to_owned()));
         }
-        if state.wanted(n, other) {
-            self.systemctl(&["disable", &format!("{other}@tty{n}.service")])?;
-            if let Some(w) = state.wants.get_mut(&n) {
-                w.remove(other);
+        for other in other_vtiums(prefix) {
+            if state.wanted(n, other) {
+                self.systemctl(&["disable", &format!("{other}@tty{n}.service")])?;
+                if let Some(w) = state.wants.get_mut(&n) {
+                    w.remove(other);
+                }
             }
         }
         if getty {
@@ -749,13 +781,14 @@ impl Run<'_, '_, '_> {
         Ok(by_hand)
     }
 
-    /// Refuses `enable --all` in `mode` before it changes anything: while
+    /// Refuses `enable --all` on the unit asked for before it changes
+    /// anything: while
     /// kmscon holds the template link or someone wrote it as a file, while
     /// vtium cannot tell which sessions run, while a program on logind's
     /// reserved VT would meet vtium there at the next switch, while a mask
     /// does not keep vtium from a VT the template link reaches, and where
     /// `enable 1` would refuse VT 1.
-    fn refuse_all(&self, state: &State, mode: Mode) -> Step {
+    fn refuse_all(&self, state: &State) -> Step {
         if state.template().names(KMSCON) {
             return Err(Stop(text::KMSCON_TEMPLATE.to_owned()));
         }
@@ -775,13 +808,17 @@ impl Run<'_, '_, '_> {
         if let Some(holders) = state.held.get(&RESERVED_VT) {
             return Err(Stop(text::graphics_on_reserved_vt(RESERVED_VT, holders)));
         }
-        // vtium in the other mode on VT 6 would be stopped at the next
-        // switch, when logind starts the asked mode's unit there through
+        // vtium on another of its units on VT 6 would be stopped at the
+        // next switch, when logind starts the unit asked for there through
         // the template link or through VT 6's own link once it moves.
-        if state.runs(RESERVED_VT, other_vtium(state.prefix))
-            && (state.templated(RESERVED_VT) || state.other_mode(RESERVED_VT))
+        if let Some(other) = state.other_running(RESERVED_VT)
+            && (state.templated(RESERVED_VT) || state.other_unit(RESERVED_VT).is_some())
         {
-            return Err(Stop(text::other_mode_on_reserved_vt(RESERVED_VT, mode)));
+            return Err(Stop(text::other_mode_on_reserved_vt(
+                RESERVED_VT,
+                other,
+                state.prefix,
+            )));
         }
         if state.templated(RESERVED_VT) {
             // A login inside a vtium that runs on VT 6 already is safe: the
@@ -825,8 +862,8 @@ impl Run<'_, '_, '_> {
         Ok(())
     }
 
-    fn enable_all(&mut self, state: &mut State, unit: &str, mode: Mode) -> Step<i32> {
-        self.refuse_all(state, mode)?;
+    fn enable_all(&mut self, state: &mut State, unit: &str) -> Step<i32> {
+        self.refuse_all(state)?;
         // What each VT keeps, the VTs from 2 to 6 that vtium starts on at
         // boot, and the VTs above 6 that move from the other mode.
         let mut kept: Vec<String> = Vec::new();
@@ -886,7 +923,7 @@ impl Run<'_, '_, '_> {
                 if !state.given(n) {
                     boot.push(n);
                 }
-            } else if state.other_mode(n) {
+            } else if state.other_unit(n).is_some() {
                 moves.push(n);
             } else if state.wanted(n, GETTY) {
                 kept.push(text::kept_high_getty(n));
@@ -899,19 +936,23 @@ impl Run<'_, '_, '_> {
             // A run whose last step, the reload, failed finds its links
             // done, so a run that changes nothing reloads.
             self.reload()?;
-            self.say(&text::already_all(mode));
+            self.say(&text::already_all(state.prefix));
             for line in &kept {
                 self.say(line);
             }
             return Ok(0);
         }
-        // The VTs from 1 to 6 that move from the other mode, named once
-        // their move is done.
-        let mut moved: Vec<u16> = Vec::new();
-        if !vt1_kept && state.other_mode(1) {
-            moved.push(1);
+        // The VTs that move from another unit of vtium's, each with that
+        // unit, named once their move is done.
+        let mut moved: Vec<(u16, &'static str)> = Vec::new();
+        if !vt1_kept && let Some(from) = state.other_unit(1) {
+            moved.push((1, from));
         }
-        moved.extend(boot.iter().copied().filter(|&n| state.other_mode(n)));
+        for &n in boot.iter().chain(&moves) {
+            if let Some(from) = state.other_unit(n) {
+                moved.push((n, from));
+            }
+        }
         if !template_done {
             // The record keeps what the template named before vtium took
             // it, never one of vtium's own units: a move between modes
@@ -932,9 +973,8 @@ impl Run<'_, '_, '_> {
             self.enable_vt(state, n, unit)?;
         }
         self.reload()?;
-        moved.extend(&moves);
-        for &n in &moved {
-            self.say(&text::moved(n, mode));
+        for &(n, from) in &moved {
+            self.say(&text::moved(n, from, state.prefix));
         }
         let at_boot: Vec<u16> = (1..=LOGIND_VTS).filter(|&n| state.given(n)).collect();
         // The VTs from 2 to 5 where logind starts vtium through the
@@ -948,7 +988,7 @@ impl Run<'_, '_, '_> {
             })
             .collect();
         let vt6 = boot.contains(&RESERVED_VT) || state.templated(RESERVED_VT);
-        self.say(&text::given_all(mode, &at_boot, &switched, vt6));
+        self.say(&text::given_all(state.prefix, &at_boot, &switched, vt6));
         for line in &kept {
             self.say(line);
         }
@@ -1071,11 +1111,11 @@ impl Run<'_, '_, '_> {
         // started at boot on each claimed VT: a display manager that picks
         // the first free VT can take them. logind holds VT 6 open itself,
         // so no display manager takes it.
-        let mode = match state.template().unit() {
-            Some(VTIUM) => Some(Mode::Direct),
-            Some(SEAT) => Some(Mode::Seat),
-            _ => None,
-        };
+        let mode = state
+            .template()
+            .unit()
+            .filter(|unit| VTIUMS.contains(unit))
+            .map(Mode::of);
         if let Some(mode) = mode {
             let free: Vec<u16> = (2..RESERVED_VT.min(LOGIND_VTS + 1))
                 .filter(|&n| {
