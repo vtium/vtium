@@ -25,10 +25,23 @@
 //! through that table. A table vtium cannot build puts the head on the
 //! built-in vtlook, with the same kind of log line as a read that fails.
 //!
+//! A vtlook's spatial filters are shader files, which vtium looks up in
+//! the administrator's shader folder and then the package's, through the
+//! same gate as a `.cube` file: the batch must list the file and it must
+//! pass the trust rule. A section whose shader file vtium cannot find or
+//! read is an error of the vtlook, so the head draws the built-in vtlook.
+//! On the GPU path each display joins the shaders into a chain at its own
+//! size, since a shader's reach may grow with the frame, and a chain that
+//! passes a cap at one display's size is an error of the vtlook for the
+//! whole head. On the CPU path the head draws the color filters, and of
+//! the spatial filters only the package's scanlines and mask, which read
+//! only the pixel they write. vtium logs once for the head the spatial
+//! filters the CPU path does not draw. That line is a note, not an error.
+//!
 //! A vtlook may name planned spatial filters, which vtium reads and does
-//! not draw yet. The head draws the vtlook's color filters alone, on
-//! either path, and vtium logs one line that names the planned filters.
-//! That line is a note, not an error of the vtlook.
+//! not draw yet: a planned name with no shader file. The head draws the
+//! vtlook's other filters, and vtium logs one line that names the planned
+//! filters. That line is a note, not an error of the vtlook.
 //!
 //! Each display is checked against the vtlook's `[requires]` section. A
 //! display that does not meet it draws the built-in vtlook alone, while
@@ -52,6 +65,9 @@
 //! - ADR-1304 D10: a build without `filters` logs once and draws the built-in vtlook.
 //! - ADR-1304 D12: the built-in vtlook reads no file.
 //! - ADR-1304 D3, its note of 2026-11-28: a planned filter reads and does nothing, and vtium logs it once for the head, as it logs the CPU path's skip of the spatial layer.
+//! - ADR-1304 D3, the maintainer's decision of 2026-11-30: the CPU path draws scanlines and the mask, the package's shaders of those names alone, and skips the other spatial filters with one log line.
+//! - ADR-1304 D3 and D6: a chain whose reach or reads pass a cap at one display's size is an error of the checking stage, which drops the head to the built-in vtlook.
+//! - ADR-1304 D15: the two shader folders, the administrator's first, under the trust rule and the batch.
 
 use crate::config::{Config, keys};
 use crate::term::Term;
@@ -130,6 +146,14 @@ pub(crate) struct Chosen {
     /// display's renderer takes; `None` for a vtlook with no color filter.
     #[cfg(feature = "filters")]
     pub(crate) table: Option<std::sync::Arc<vtium_render::filter::Table>>,
+    /// The places, among the vtlook's spatial filters, of those the CPU
+    /// path draws: the package's scanlines and mask.
+    #[cfg(feature = "filters")]
+    pub(crate) on_cpu: Vec<usize>,
+    /// vtium has logged the spatial filters the CPU path does not draw for
+    /// this vtlook, which it does once for the head.
+    #[cfg(feature = "filters")]
+    pub(crate) cpu_said: bool,
 }
 
 /// What a display is, as a vtlook's requirements judge it.
@@ -187,6 +211,207 @@ impl Chosen {
             described(display)
         ))
     }
+}
+
+#[cfg(feature = "filters")]
+impl Chosen {
+    /// The spatial filters the CPU path draws, in the vtlook's order: the
+    /// package's scanlines and mask, each with the values the vtlook sets.
+    /// Both read only the pixel they write, so the CPU path can draw them
+    /// without a pass of its own. A shader of either name in the
+    /// administrator's folder may hold other code, so the CPU path does
+    /// not draw it.
+    ///
+    /// This is where the CPU path's spatial step starts. vtium-render has
+    /// no CPU version of either filter yet, so no renderer takes these, and
+    /// the CPU path draws the vtlook's color table alone. The work that
+    /// writes the two filters in vtium-render hands these to each
+    /// display's renderer where vtium hands it the color table.
+    ///
+    /// References:
+    /// - ADR-1304 D3, the maintainer's decision of 2026-11-30: scanlines and the mask run on the CPU path, the package's shaders of those names alone.
+    pub(crate) fn cpu_filters(&self) -> Vec<&vtlook::Filter> {
+        let Some(look) = &self.vtlook else {
+            return Vec::new();
+        };
+        self.on_cpu
+            .iter()
+            .filter_map(|&i| look.spatial.get(i))
+            .collect()
+    }
+
+    /// The line vtium logs for head `head` the first time it draws on the
+    /// CPU path: the vtlook's spatial filters that the CPU path does not
+    /// draw, which the head draws the vtlook without. `None` when the CPU
+    /// path draws every spatial filter the vtlook names, and once the line
+    /// was given for this vtlook. The CPU path's skip is the path's design,
+    /// so the line is a note.
+    ///
+    /// References:
+    /// - ADR-1304 D3: a head on the CPU path draws the color layer, skips the spatial filters it cannot draw, and logs that once for the head, naming the vtlook.
+    pub(crate) fn cpu_skip(&mut self, head: &str) -> Option<String> {
+        if self.cpu_said {
+            return None;
+        }
+        let look = self.vtlook.as_ref()?;
+        let drawn = self.cpu_filters();
+        let skipped: Vec<&str> = look
+            .spatial
+            .iter()
+            .filter(|f| !drawn.iter().any(|d| std::ptr::eq(*d, *f)))
+            .map(|f| f.declaration.name)
+            .collect();
+        let (last, rest) = skipped.split_last()?;
+        let said = if rest.is_empty() {
+            format!(
+                "the CPU path does not draw the spatial filter {last}, so head {head} draws the vtlook without it"
+            )
+        } else {
+            format!(
+                "the CPU path does not draw the spatial filters {} and {last}, so head {head} draws the vtlook without them",
+                rest.join(", ")
+            )
+        };
+        self.cpu_said = true;
+        Some(format!(
+            "vtlook {} ({}): {said}",
+            look.name,
+            look.file.display()
+        ))
+    }
+}
+
+/// The places, among `look`'s spatial filters, of those the CPU path
+/// draws: scanlines and mask whose shader file lies in `package`, the
+/// package's shader folder.
+#[cfg(feature = "filters")]
+pub(crate) fn drawn_on_cpu(look: &vtlook::Vtlook, package: &std::path::Path) -> Vec<usize> {
+    const ON_CPU: [&str; 2] = ["scanlines", "mask"];
+    look.spatial
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| {
+            ON_CPU.contains(&f.declaration.name)
+                && f.shader
+                    .as_ref()
+                    .is_some_and(|s| s.file.parent() == Some(package))
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+#[cfg(all(feature = "filters", feature = "gpu"))]
+impl Chosen {
+    /// The chain of spatial filters a display on the GPU path draws with,
+    /// built at the size of its upright frame, `width` by `height`: each
+    /// filter's shader with the values the vtlook sets and its reach worked
+    /// out at that size. `Spatial::None` for a vtlook with no spatial
+    /// filter, and for the built-in vtlook. A reach the shader's expression
+    /// cannot give at that size, and a chain whose reach or reads pass a
+    /// cap, are errors of the vtlook's checking stage, which `Err` reports
+    /// as the vtlook reader reports its errors.
+    ///
+    /// References:
+    /// - ADR-1304 D3: the reach is worked out for each display when vtium sets that display's pipeline up, and the caps of 25 reads a pass and 256 pixels of reach.
+    /// - ADR-1304 D6: a chain past a cap at the size of one of the head's displays is an error of the checking stage.
+    pub(crate) fn chain_at(
+        &self,
+        width: u32,
+        height: u32,
+    ) -> Result<vtium_render::gpu::Spatial, vtlook::Failure> {
+        use vtium_render::gpu::{Chain, Piece, Spatial};
+        let Some(look) = self.vtlook.as_ref().filter(|l| !l.spatial.is_empty()) else {
+            return Ok(Spatial::None);
+        };
+        let of = look.spatial.len();
+        let fails =
+            |line: Option<usize>, part: Option<vtlook::Part>, message: String| vtlook::Failure {
+                reports: vec![vtlook::Report {
+                    vtlook: look.name.clone(),
+                    file: look.file.clone(),
+                    line,
+                    part,
+                    stage: vtlook::Stage::Checking,
+                    message,
+                }],
+                more: 0,
+            };
+        let mut pieces = Vec::with_capacity(of);
+        for (i, filter) in look.spatial.iter().enumerate() {
+            let part = Some(vtlook::Part::Filter {
+                layer: vtium_render::filter::Layer::Spatial,
+                name: filter.declaration.name.to_owned(),
+                place: i.saturating_add(1),
+                of,
+            });
+            let Some(shader) = &filter.shader else {
+                continue;
+            };
+            let values: Vec<(&str, vtlook::Value)> = filter
+                .values
+                .iter()
+                .map(|(name, value)| (*name, value.clone()))
+                .collect();
+            let Some(reach) = shader.reach.pixels(&values, width, height) else {
+                return Err(fails(
+                    Some(filter.line),
+                    part,
+                    format!(
+                        "found a reach vtium cannot work out at {width}x{height}, needs a whole number of pixels from 0"
+                    ),
+                ));
+            };
+            let params = filter
+                .values
+                .iter()
+                .filter_map(|(name, value)| {
+                    Some(((*name).to_owned(), param(filter.declaration, name, value)?))
+                })
+                .collect();
+            let piece = Piece::new(
+                filter.declaration.name,
+                std::sync::Arc::from(shader.source.as_str()),
+                reach,
+                shader.reads,
+                params,
+            )
+            .map_err(|e| fails(Some(filter.line), part, e.to_string()))?;
+            pieces.push(piece);
+        }
+        if pieces.is_empty() {
+            return Ok(Spatial::None);
+        }
+        Chain::new(pieces)
+            .map(Spatial::Chain)
+            .map_err(|e| fails(None, None, format!("at {width}x{height}: {e}")))
+    }
+}
+
+/// The value a shader's piece reads for parameter `name` of the filter
+/// `declaration` declares, set to `value`: a number as a float, a choice as
+/// its word's place in the declared list. `None` for a file, which no
+/// spatial filter takes.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+fn param(
+    declaration: &vtium_render::filter::Declaration,
+    name: &str,
+    value: &vtlook::Value,
+) -> Option<vtium_render::gpu::Param> {
+    use vtium_render::filter::{Fixed, Kind};
+    use vtium_render::gpu::Param;
+    Some(match value {
+        vtlook::Value::Number(n) => Param::Number(n.0 as f32 / Fixed::ONE as f32),
+        vtlook::Value::Integer(n) => Param::Integer(i32::try_from(*n).ok()?),
+        vtlook::Value::Color(c) => Param::Color(*c),
+        vtlook::Value::Switch(b) => Param::Switch(*b),
+        vtlook::Value::Choice(word) => {
+            let Kind::Choice(words) = &declaration.param(name)?.kind else {
+                return None;
+            };
+            Param::Choice(u32::try_from(words.iter().position(|w| w == word)?).ok()?)
+        }
+        vtlook::Value::File(_) => return None,
+    })
 }
 
 /// Display `display` as a log line names it: its connector, its mode and
@@ -299,13 +524,15 @@ fn planned(_head: &str, _chosen: &Chosen) -> Option<String> {
 /// administrator's folder first and then in the package's, so a preset
 /// such as `amber` draws with no copy in the administrator's folder, and
 /// a copy there takes its place. A `cube` filter's `.cube` file is in the
-/// administrator's folder, and vtium reads it only when the batch lists it
-/// and it passes the trust rule.
+/// administrator's folder, and a spatial filter's shader file in the
+/// administrator's shader folder or the package's, and vtium reads each
+/// only when the batch lists it and it passes the trust rule.
 ///
 /// References:
 /// - ADR-1304 D4, its note of 2026-11-19: the two folders, and the administrator's vtlook winning on a name.
 /// - ADR-1304 D9: the `.cube` file sits beside the administrator's vtlooks.
-/// - ADR-1205 D4: the batch and the trust rule a `.cube` file passes.
+/// - ADR-1304 D15: the shader folders, the administrator's first.
+/// - ADR-1205 D4: the batch and the trust rule a `.cube` file and a shader file pass.
 #[cfg(feature = "filters")]
 fn read(head: &str, name: &str) -> (Chosen, Option<String>) {
     let gate = crate::font::gate();
@@ -315,10 +542,19 @@ fn read(head: &str, name: &str) -> (Chosen, Option<String>) {
             dir: &dir,
             gate: &gate,
         };
-        return read_in(head, name, &[dir.as_path()], &trust, &cubes);
+        // a test's folder holds its shaders as the package's folder does
+        let shaders = vtlook::Shaders {
+            folders: &[dir.as_path()],
+            gate: &gate,
+        };
+        return read_in(head, name, &[dir.as_path()], &trust, &cubes, &shaders);
     }
     let cubes = vtlook::Cubes {
         dir: std::path::Path::new(vtlook::LOOKS),
+        gate: &gate,
+    };
+    let shaders = vtlook::Shaders {
+        folders: &shader_folders(),
         gate: &gate,
     };
     read_in(
@@ -327,7 +563,15 @@ fn read(head: &str, name: &str) -> (Chosen, Option<String>) {
         &vtlook::folders(),
         &crate::font::trust(),
         &cubes,
+        &shaders,
     )
+}
+
+/// The folders vtium reads shader files from, in the order it looks in
+/// them: the administrator's and then the package's.
+#[cfg(feature = "filters")]
+pub(crate) fn shader_folders() -> [&'static std::path::Path; 2] {
+    [vtlook::SHADERS, vtlook::PACKAGE_SHADERS].map(std::path::Path::new)
 }
 
 #[cfg(all(test, feature = "filters"))]
@@ -355,8 +599,10 @@ fn read(head: &str, name: &str) -> (Chosen, Option<String>) {
 }
 
 /// Reads the vtlook `name` from the first of `folders` that holds it,
-/// under `trust`, and each `cube` filter's file through `cubes`: the
-/// vtlook read, or the built-in one with the line that says why.
+/// under `trust`, each `cube` filter's file through `cubes` and each
+/// spatial filter's shader file through `shaders`, whose last folder is
+/// the package's: the vtlook read, or the built-in one with the line that
+/// says why.
 #[cfg(feature = "filters")]
 fn read_in(
     head: &str,
@@ -364,15 +610,22 @@ fn read_in(
     folders: &[&std::path::Path],
     trust: &vtium_settings::Trust,
     cubes: &vtlook::Cubes,
+    shaders: &vtlook::Shaders,
 ) -> (Chosen, Option<String>) {
-    let look = match vtlook::find(name, folders, trust) {
+    let look = match vtlook::find_with(name, folders, trust, shaders) {
         Ok(look) => look,
         Err(failure) => return (Chosen::default(), vtlook::log_line(&failure, head)),
     };
+    let on_cpu = shaders
+        .folders
+        .last()
+        .map(|package| drawn_on_cpu(&look, package))
+        .unwrap_or_default();
     if look.color.is_empty() {
         let chosen = Chosen {
             vtlook: Some(look),
-            table: None,
+            on_cpu,
+            ..Chosen::default()
         };
         return (chosen, None);
     }
@@ -381,11 +634,72 @@ fn read_in(
             let chosen = Chosen {
                 vtlook: Some(look),
                 table: Some(std::sync::Arc::new(table)),
+                on_cpu,
+                cpu_said: false,
             };
             (chosen, None)
         }
         Err(failure) => (Chosen::default(), vtlook::log_line(&failure, head)),
     }
+}
+
+/// The test's shader files, as a folder of shaders holds them: a small
+/// scanlines and mask, which read only their own pixel, and `bend`, which
+/// reads `spread` hundredths of the frame's width to the right, so its
+/// reach grows with the frame, and `invert`, which turns each color into
+/// its opposite, so a frame shows whether it went through the chain.
+#[cfg(all(test, feature = "filters"))]
+pub(crate) const TEST_SHADERS: [(&str, &str); 4] = [
+    (
+        "scanlines.vtshader",
+        include_str!("../../tests/fixtures/shaders/scanlines.vtshader"),
+    ),
+    (
+        "mask.vtshader",
+        include_str!("../../tests/fixtures/shaders/mask.vtshader"),
+    ),
+    (
+        "bend.vtshader",
+        include_str!("../../tests/fixtures/shaders/bend.vtshader"),
+    ),
+    (
+        "invert.vtshader",
+        include_str!("../../tests/fixtures/shaders/invert.vtshader"),
+    ),
+];
+
+/// Reads the vtlook `name` for head `head` as a start reads it, with
+/// `folders` the vtlook folders and `shaders` the shader folders, the
+/// package's last, under a trust rule that takes the test's own user's
+/// files below `top`, and with the files `active` names, each a path, as
+/// the batch.
+#[cfg(all(test, feature = "filters"))]
+pub(crate) fn read_test_vtlook(
+    head: &str,
+    name: &str,
+    (folders, shaders): (&[&std::path::Path], &[&std::path::Path]),
+    top: &std::path::Path,
+    active: &[std::path::PathBuf],
+) -> (Chosen, Option<String>) {
+    use std::os::unix::fs::MetadataExt;
+    use vtium_settings::batch::{Batch, Entry};
+    let me = std::fs::metadata(top).map_or(0, |m| m.uid());
+    let gate = vtium_settings::cullet::Gate::new(
+        vtium_settings::cullet::Rule::new(vtium_settings::Trust::owner(me)).below(top),
+        Some(vtium_settings::mounts::Mounts::system().unwrap_or_default()),
+        Batch::new(active.iter().cloned().map(Entry::Path).collect()),
+    );
+    let first = folders.first().copied().unwrap_or(top);
+    let cubes = vtlook::Cubes {
+        dir: first,
+        gate: &gate,
+    };
+    let shaders = vtlook::Shaders {
+        folders: shaders,
+        gate: &gate,
+    };
+    let trust = vtium_settings::Trust::owner(me).below(top);
+    read_in(head, name, folders, &trust, &cubes, &shaders)
 }
 
 #[cfg(test)]
@@ -542,12 +856,12 @@ mod tests {
             let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644));
         };
         write("plain", "version = 1\n[requires]\nmin-depth = 8\n");
-        let (chosen, said) = read_in(
+        let (chosen, said) = read_at(
             "console",
             "plain",
             &[dir.as_path()],
             &trust,
-            &Cubes::active(&dir, &[]).gate(),
+            &Cubes::active(&dir, &[]),
         );
         assert_eq!(said, None);
         assert!(chosen.vtlook.is_some_and(|l| !l.holds_filters()));
@@ -555,12 +869,12 @@ mod tests {
             "crt",
             "version = 1\n[requires]\nmin-depth = 12\n[color sepia]\n[spatial scanlines]\nperiod = 12\n",
         );
-        let (chosen, said) = read_in(
+        let (chosen, said) = read_at(
             "console",
             "crt",
             &[dir.as_path()],
             &trust,
-            &Cubes::active(&dir, &[]).gate(),
+            &Cubes::active(&dir, &[]),
         );
         assert_eq!(chosen, Chosen::default());
         assert_eq!(
@@ -570,12 +884,12 @@ mod tests {
                 dir.join("crt.vtlook").display()
             ))
         );
-        let (chosen, said) = read_in(
+        let (chosen, said) = read_at(
             "desk",
             "gone",
             &[dir.as_path()],
             &trust,
-            &Cubes::active(&dir, &[]).gate(),
+            &Cubes::active(&dir, &[]),
         );
         assert_eq!(chosen, Chosen::default());
         assert!(
@@ -616,11 +930,10 @@ mod tests {
         );
         write("amber", "version = 1\n[color tint]\ncolor = 255,176,0\n");
         write("lines", "version = 1\n[spatial sharpen]\n");
-        let cubes = Cubes::active(&dir, &[]);
-        let gate = cubes.gate();
-        let (crt, said) = read_in("console", "crt", &[dir.as_path()], &trust, &gate);
+        let gate = Cubes::active(&dir, &[]);
+        let (crt, said) = read_at("console", "crt", &[dir.as_path()], &trust, &gate);
         assert_eq!(said, None);
-        let (amber, _) = read_in("console", "amber", &[dir.as_path()], &trust, &gate);
+        let (amber, _) = read_at("console", "amber", &[dir.as_path()], &trust, &gate);
         assert!(crt.table.is_some());
         assert_eq!(crt.table, amber.table);
         assert_eq!(
@@ -632,7 +945,7 @@ mod tests {
         );
         assert_eq!(planned("console", &amber), None);
         // planned filters alone build no table, as the built-in vtlook does
-        let (lines, said) = read_in("console", "lines", &[dir.as_path()], &trust, &gate);
+        let (lines, said) = read_at("console", "lines", &[dir.as_path()], &trust, &gate);
         assert_eq!(said, None);
         assert!(lines.vtlook.is_some() && lines.table.is_none());
         assert!(planned("console", &lines).is_some());
@@ -664,20 +977,20 @@ mod tests {
             "version = 1\n[requires]\nmin-depth = 16\nmax-size = 1920x1080\nmin-dpi = 90\nmax-dpi = 200\ngpu = any\n[color tint]\ncolor = 255,176,0\n",
         );
         write("plain", "version = 1\n");
-        let (plain, said) = read_in(
+        let (plain, said) = read_at(
             "console",
             "plain",
             &[dir.as_path()],
             &trust,
-            &Cubes::active(&dir, &[]).gate(),
+            &Cubes::active(&dir, &[]),
         );
         assert_eq!((plain.table.is_none(), said), (true, None));
-        let (chosen, said) = read_in(
+        let (chosen, said) = read_at(
             "console",
             "amber",
             &[dir.as_path()],
             &trust,
-            &Cubes::active(&dir, &[]).gate(),
+            &Cubes::active(&dir, &[]),
         );
         assert_eq!(said, None);
         let want = chosen
@@ -797,6 +1110,23 @@ mod tests {
         }
     }
 
+    /// Reads the vtlook `name` as [`read_in`] does, its `.cube` files and
+    /// shader files from the folder of `cubes`, through its batch.
+    #[cfg(feature = "filters")]
+    fn read_at(
+        head: &str,
+        name: &str,
+        folders: &[&std::path::Path],
+        trust: &vtium_settings::Trust,
+        cubes: &Cubes,
+    ) -> (Chosen, Option<String>) {
+        let shaders = vtlook::Shaders {
+            folders: &[cubes.dir.as_path()],
+            gate: &cubes.active,
+        };
+        read_in(head, name, folders, trust, &cubes.gate(), &shaders)
+    }
+
     // A vtlook whose cube filter names an active .cube file that passes
     // the trust rule draws through the file's table. One that names a
     // file the batch does not list draws the built-in vtlook, and the line
@@ -825,7 +1155,7 @@ mod tests {
         let cubes = Cubes::active(&dir, &["warm.cube"]);
         let me = std::fs::metadata(&dir).map_or(0, |m| std::os::unix::fs::MetadataExt::uid(&m));
         let trust = vtium_settings::Trust::owner(me).below(&dir);
-        let (chosen, said) = read_in("console", "film", &[dir.as_path()], &trust, &cubes.gate());
+        let (chosen, said) = read_at("console", "film", &[dir.as_path()], &trust, &cubes);
         assert_eq!(said, None);
         let cube = std::fs::read(dir.join("warm.cube")).unwrap_or_default();
         let want = vtlook::read_cube(&cube).ok().and_then(|cube| {
@@ -835,13 +1165,7 @@ mod tests {
         assert!(want.is_some());
         assert_eq!(chosen.table.as_deref(), want.as_ref());
         let inactive = Cubes::active(&dir, &["other.cube"]);
-        let (chosen, said) = read_in(
-            "console",
-            "film",
-            &[dir.as_path()],
-            &trust,
-            &inactive.gate(),
-        );
+        let (chosen, said) = read_at("console", "film", &[dir.as_path()], &trust, &inactive);
         assert_eq!(chosen, Chosen::default());
         assert_eq!(
             said,
@@ -885,26 +1209,313 @@ mod tests {
             })
         };
         write(&share, "version = 1\n[color tint]\ncolor = 255,176,0\n");
-        let (chosen, said) = read_in(
+        let (chosen, said) = read_at(
             "console",
             "amber",
             &folders,
             &trust,
-            &Cubes::active(&etc, &[]).gate(),
+            &Cubes::active(&etc, &[]),
         );
         assert_eq!(said, None);
         assert_eq!(filters(&chosen), Some(vec!["tint".to_owned()]));
         assert!(chosen.table.is_some());
         write(&etc, "version = 1\n[color gamma]\n");
-        let (chosen, said) = read_in(
+        let (chosen, said) = read_at(
             "console",
             "amber",
             &folders,
             &trust,
-            &Cubes::active(&etc, &[]).gate(),
+            &Cubes::active(&etc, &[]),
         );
         assert_eq!(said, None);
         assert_eq!(filters(&chosen), Some(vec!["gamma".to_owned()]));
         let _ = std::fs::remove_dir_all(&top);
+    }
+
+    /// A folder for a test, `tag` naming it, that holds the test's shader
+    /// files, each readable by all and written by the test's own user.
+    #[cfg(feature = "filters")]
+    fn shader_folder(tag: &str) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("vtium-look-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_default();
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755));
+        for (name, text) in TEST_SHADERS {
+            write_0644(&dir.join(name), text);
+        }
+        dir
+    }
+
+    /// Writes `text` to `path`, readable by all.
+    #[cfg(feature = "filters")]
+    fn write_0644(path: &std::path::Path, text: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(path, text).unwrap_or_default();
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644));
+    }
+
+    /// Each file of `dir` named in `names`, as the batch lists it.
+    #[cfg(feature = "filters")]
+    fn listed(dir: &std::path::Path, names: &[&str]) -> Vec<std::path::PathBuf> {
+        names.iter().map(|n| dir.join(n)).collect()
+    }
+
+    /// The names of the spatial filters `chosen` reads.
+    #[cfg(feature = "filters")]
+    fn spatial_names(chosen: &Chosen) -> Vec<&'static str> {
+        chosen
+            .vtlook
+            .iter()
+            .flat_map(|l| &l.spatial)
+            .map(|f| f.declaration.name)
+            .collect()
+    }
+
+    // A vtlook's spatial filters read from their shader files. On the
+    // GPU path a display gets the chain of their pieces, built at its size
+    // with the vtlook's values, beside the color table. On the CPU path
+    // the head gets the color table, the package's scanlines and mask
+    // are the filters that path draws, and vtium logs once for the head
+    // the filter it skips.
+    //
+    // References:
+    // - ADR-1304 D3: the chain on the GPU path, and the CPU path's skip of the filters it does not draw, logged once for the head.
+    // - ADR-1304 D3, the maintainer's decision of 2026-11-30: the CPU path draws the package's scanlines and mask.
+    #[cfg(feature = "filters")]
+    #[test]
+    fn a_spatial_vtlook_draws_its_pieces_on_the_gpu_path_and_its_table_on_the_cpu_path() {
+        let dir = shader_folder("spatial");
+        write_0644(
+            &dir.join("crt.vtlook"),
+            "version = 1\n[spatial scanlines]\nperiod = 4\n[spatial bend]\nspread = 2\n[spatial mask]\nkind = slot\n[color tint]\ncolor = 255,176,0\n",
+        );
+        let active = listed(
+            &dir,
+            &["scanlines.vtshader", "bend.vtshader", "mask.vtshader"],
+        );
+        let (mut chosen, said) =
+            read_test_vtlook("console", "crt", (&[&dir], &[&dir]), &dir, &active);
+        assert_eq!(said, None);
+        assert_eq!(spatial_names(&chosen), ["scanlines", "bend", "mask"]);
+        assert!(chosen.table.is_some(), "the color table");
+        #[cfg(feature = "gpu")]
+        {
+            use vtium_render::gpu::{Param, Spatial};
+            let chain = match chosen.chain_at(400, 300) {
+                Ok(Spatial::Chain(chain)) => chain,
+                other => {
+                    assert!(
+                        matches!(other, Ok(Spatial::Chain(_))),
+                        "no chain: {other:?}"
+                    );
+                    return;
+                }
+            };
+            let pieces: Vec<(&str, u32)> = chain
+                .pieces()
+                .iter()
+                .map(|p| (p.name(), p.reach()))
+                .collect();
+            // bend reaches 2 hundredths of the width: 8 pixels at 400
+            assert_eq!(pieces, [("scanlines", 0), ("bend", 8), ("mask", 0)]);
+            let wide = chosen.chain_at(1000, 300);
+            let wide = match wide {
+                Ok(Spatial::Chain(wide)) => wide,
+                other => {
+                    assert!(
+                        matches!(other, Ok(Spatial::Chain(_))),
+                        "no chain: {other:?}"
+                    );
+                    return;
+                }
+            };
+            assert_eq!(wide.reach(), 20, "the reach at the display's own size");
+            let want = vec![
+                ("period".to_owned(), Param::Integer(4)),
+                ("strength".to_owned(), Param::Number(0.3)),
+            ];
+            let first = chain.pieces().first().cloned();
+            let made = vtium_render::gpu::Piece::new(
+                "scanlines",
+                std::sync::Arc::from(TEST_SHADERS[0].1),
+                0,
+                1,
+                want,
+            )
+            .ok();
+            assert_eq!(first, made, "the vtlook's values, each of its kind");
+            let mask = chain.pieces().get(2).cloned();
+            let made = vtium_render::gpu::Piece::new(
+                "mask",
+                std::sync::Arc::from(TEST_SHADERS[1].1),
+                0,
+                1,
+                vec![
+                    ("kind".to_owned(), Param::Choice(1)),
+                    ("strength".to_owned(), Param::Number(0.3)),
+                ],
+            )
+            .ok();
+            assert_eq!(mask, made, "a choice as its word's place");
+            // the built-in vtlook has no chain
+            assert_eq!(Chosen::default().chain_at(400, 300), Ok(Spatial::None));
+        }
+        let cpu: Vec<&str> = chosen
+            .cpu_filters()
+            .iter()
+            .map(|f| f.declaration.name)
+            .collect();
+        assert_eq!(cpu, ["scanlines", "mask"]);
+        assert_eq!(
+            chosen.cpu_skip("console"),
+            Some(format!(
+                "vtlook crt ({}): the CPU path does not draw the spatial filter bend, so head console draws the vtlook without it",
+                dir.join("crt.vtlook").display()
+            ))
+        );
+        assert_eq!(chosen.cpu_skip("console"), None, "once for the head");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The CPU path draws a scanlines or mask shader only from the
+    // package's folder. The administrator's copy of scanlines may hold
+    // other code, so the CPU path skips it with the filters it cannot
+    // draw.
+    //
+    // References:
+    // - ADR-1304 D3, the maintainer's decision of 2026-11-30: the CPU path runs its own versions only for the package's shader of each name.
+    #[cfg(feature = "filters")]
+    #[test]
+    fn the_cpu_path_draws_only_the_package_s_scanlines_and_mask() {
+        let top = shader_folder("local");
+        let (etc, share) = (top.join("etc"), top.join("share"));
+        for d in [&etc, &share] {
+            std::fs::create_dir_all(d).unwrap_or_default();
+            let _ =
+                std::fs::set_permissions(d, std::os::unix::fs::PermissionsExt::from_mode(0o755));
+        }
+        for (name, text) in TEST_SHADERS {
+            write_0644(&share.join(name), text);
+        }
+        write_0644(&etc.join("scanlines.vtshader"), TEST_SHADERS[0].1);
+        write_0644(
+            &top.join("crt.vtlook"),
+            "version = 1\n[spatial scanlines]\n[spatial bend]\n[spatial mask]\n",
+        );
+        let mut active = listed(
+            &share,
+            &["scanlines.vtshader", "bend.vtshader", "mask.vtshader"],
+        );
+        active.push(etc.join("scanlines.vtshader"));
+        let (mut chosen, said) =
+            read_test_vtlook("console", "crt", (&[&top], &[&etc, &share]), &top, &active);
+        assert_eq!(said, None);
+        let cpu: Vec<&str> = chosen
+            .cpu_filters()
+            .iter()
+            .map(|f| f.declaration.name)
+            .collect();
+        assert_eq!(cpu, ["mask"]);
+        assert_eq!(
+            chosen.cpu_skip("desk"),
+            Some(format!(
+                "vtlook crt ({}): the CPU path does not draw the spatial filters scanlines and bend, so head desk draws the vtlook without them",
+                top.join("crt.vtlook").display()
+            ))
+        );
+        let _ = std::fs::remove_dir_all(&top);
+    }
+
+    // A spatial filter whose shader file is missing, or that the batch
+    // does not list, drops the head to the built-in vtlook, with one line
+    // that names the file vtium looked for. A planned name with no file
+    // still reads, as planned.
+    //
+    // References:
+    // - ADR-1304 D6: any error drops the head to the built-in vtlook.
+    // - ADR-1304 D15: a name with no shader file is an error of the reading stage.
+    #[cfg(feature = "filters")]
+    #[test]
+    fn a_missing_shader_file_drops_the_head_to_the_built_in_vtlook() {
+        let dir = shader_folder("missing");
+        write_0644(
+            &dir.join("wobbly.vtlook"),
+            "version = 1\n[color tint]\n[spatial wobble]\n",
+        );
+        write_0644(&dir.join("bent.vtlook"), "version = 1\n[spatial bend]\n");
+        let (chosen, said) = read_test_vtlook("console", "wobbly", (&[&dir], &[&dir]), &dir, &[]);
+        assert_eq!(chosen, Chosen::default());
+        assert!(
+            said.as_deref()
+                .is_some_and(|s| s.contains("wobble.vtshader")
+                    && s.ends_with("head console draws the built-in vtlook instead")),
+            "{said:?}"
+        );
+        // bend.vtshader is there, but the batch does not list it
+        let (chosen, said) = read_test_vtlook("console", "bent", (&[&dir], &[&dir]), &dir, &[]);
+        assert_eq!(chosen, Chosen::default());
+        assert!(
+            said.as_deref()
+                .is_some_and(|s| s.ends_with("head console draws the built-in vtlook instead")),
+            "{said:?}"
+        );
+        let (chosen, said) = read_test_vtlook(
+            "console",
+            "bent",
+            (&[&dir], &[&dir]),
+            &dir,
+            &listed(&dir, &["bend.vtshader"]),
+        );
+        assert_eq!((spatial_names(&chosen), said), (vec!["bend"], None));
+        // a planned filter with no shader file reads as planned
+        write_0644(&dir.join("soft.vtlook"), "version = 1\n[spatial sharpen]\n");
+        let (chosen, said) = read_test_vtlook("console", "soft", (&[&dir], &[&dir]), &dir, &[]);
+        assert_eq!(said, None);
+        assert!(
+            chosen
+                .vtlook
+                .is_some_and(|l| l.spatial.is_empty() && l.planned.len() == 1)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // A chain whose reach passes the cap at a display's size is an error
+    // of the checking stage, which names the size; at a smaller size the
+    // same vtlook builds its chain.
+    //
+    // References:
+    // - ADR-1304 D3: the cap of 256 pixels on a chain's reach.
+    // - ADR-1304 D6: a chain past a cap at the size of one of the head's displays is an error of the checking stage.
+    #[cfg(all(feature = "filters", feature = "gpu"))]
+    #[test]
+    fn a_chain_past_the_reach_cap_at_a_display_s_size_is_an_error_of_the_vtlook() {
+        let dir = shader_folder("cap");
+        write_0644(
+            &dir.join("far.vtlook"),
+            "version = 1\n[spatial bend]\nspread = 50\n",
+        );
+        let (chosen, said) = read_test_vtlook(
+            "console",
+            "far",
+            (&[&dir], &[&dir]),
+            &dir,
+            &listed(&dir, &["bend.vtshader"]),
+        );
+        assert_eq!(said, None);
+        assert!(chosen.chain_at(512, 300).is_ok(), "a reach of 256 at 512");
+        let failure = chosen.chain_at(514, 300).err();
+        let line = failure
+            .as_ref()
+            .and_then(|f| vtlook::log_line(f, "console"));
+        assert!(
+            line.as_deref().is_some_and(|l| l.starts_with(&format!(
+                "vtlook far ({}): checking: at 514x300:",
+                dir.join("far.vtlook").display()
+            )) && l
+                .ends_with("head console draws the built-in vtlook instead")),
+            "{line:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

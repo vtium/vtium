@@ -38,6 +38,8 @@ mod notes;
 mod palettes;
 mod resources;
 mod words;
+#[cfg(feature = "filters")]
+use resources::Shading;
 use resources::{
     batch_findings, font_files, font_needs, palette_findings, pointer_findings, vtlook_findings,
 };
@@ -356,6 +358,21 @@ fn outcome_with(
         .zip(loaded.config.origin(&keys::VTLOOK))
         .filter(|(_, origin)| !(heads.refused && matches!(origin, Origin::File { .. })))
         .map(|(name, origin)| (name, origin.to_string()));
+    // a head on the CPU path skips the spatial filters it cannot draw
+    #[cfg(feature = "filters")]
+    let (vtlooks, vtlook_notes) = vtlook_findings(
+        top_vtlook,
+        path,
+        &heads.vtlooks,
+        &vtium_settings::vtlook::folders(),
+        &Shading {
+            folders: &crate::head::look::shader_folders(),
+            gpu: cfg!(feature = "gpu") && loaded.config.switch(&keys::HWACCEL),
+        },
+        &settings.trust,
+        &gate,
+    );
+    #[cfg(not(feature = "filters"))]
     let (vtlooks, vtlook_notes) = vtlook_findings(
         top_vtlook,
         path,

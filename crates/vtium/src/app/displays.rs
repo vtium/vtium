@@ -402,7 +402,14 @@ impl App {
 
     /// Checks display `key` of head `h` against the requirements of the
     /// head's vtlook, and hands the display's view the vtlook's color table
-    /// when the display meets them, else the built-in vtlook. vtium runs
+    /// when the display meets them, else the built-in vtlook. On the GPU
+    /// path the view also takes the chain of the vtlook's spatial filters,
+    /// built at the size of the display's upright frame. A chain that
+    /// passes a cap at that size, or whose reach the size leaves no whole
+    /// number, is an error of the vtlook: vtium logs it, and the whole head
+    /// draws the built-in vtlook until its vtlook is chosen again. On the
+    /// CPU path vtium logs once for the head the spatial filters that path
+    /// does not draw. vtium runs
     /// the check when the display joins the head, at each modeset that may
     /// change the display's size, refresh or depth, and each time the head
     /// moves between the GPU path and the CPU path. A display that stops
@@ -419,6 +426,8 @@ impl App {
     ///
     /// References:
     /// - ADR-1304 D7: when vtium checks a display against the requirements, and how it judges depth, size, density and the path.
+    /// - ADR-1304 D3: each display's reach is worked out at its size when vtium sets its pipeline up, and a head on the CPU path logs its skip once.
+    /// - ADR-1304 D6: any error drops the whole head to the built-in vtlook.
     #[cfg(feature = "filters")]
     pub(super) fn give_colors(&mut self, h: usize, key: &(PathBuf, DisplayId)) {
         use vtium_settings::vtlook::Depth as Needs;
@@ -477,10 +486,42 @@ impl App {
         };
         let (table, line) = head.vtlook.table_for(&display);
         let again = head.vtlook.met_again(&display);
+        let meets = line.is_none();
+        #[cfg(feature = "gpu")]
+        let spatial = if display.gpu && meets {
+            // the upright frame, which the shaders read, is the frame
+            // before the display's turn
+            let (w, ht) = if turned { (size.1, size.0) } else { size };
+            match head.vtlook.chain_at(w, ht) {
+                Ok(spatial) => spatial,
+                Err(failure) => {
+                    if let Some(said) = vtium_settings::vtlook::log_line(&failure, head.name()) {
+                        log::warn!(target: "look", "{said}");
+                    }
+                    head.vtlook = crate::head::look::Chosen::default();
+                    self.give_colors_again(h);
+                    return;
+                }
+            }
+        } else {
+            vtium_render::gpu::Spatial::None
+        };
+        let name = head.name().to_owned();
+        if !display.gpu
+            && meets
+            && let Some(said) = head.vtlook.cpu_skip(&name)
+        {
+            log::info!(target: "look", "{said}");
+        }
+        // The CPU path's spatial step starts here: head.vtlook.cpu_filters()
+        // gives the package's scanlines and mask, which the renderer takes
+        // beside the color table once vtium-render draws them.
         let Some(view) = head.views.get_mut(key) else {
             return;
         };
         view.set_colors(table);
+        #[cfg(feature = "gpu")]
+        view.set_spatial(spatial);
         if view.set_unmet(line.clone()).is_some()
             && let Some(said) = line.or(again)
         {

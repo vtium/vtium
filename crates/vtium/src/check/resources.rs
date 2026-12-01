@@ -19,6 +19,19 @@ use crate::notice::check_config;
 /// The heads that a vtlook named at the top level are for.
 pub(super) const TOP_HEADS: &str = "the heads whose look names no vtlook of its own";
 
+/// Where check-config looks for the shader files of a vtlook's spatial
+/// filters, and whether the heads draw on the GPU path.
+#[cfg(feature = "filters")]
+pub(super) struct Shading<'a> {
+    /// The shader folders, in the order a start looks in them: the
+    /// administrator's, then the package's.
+    pub(super) folders: &'a [&'a Path],
+    /// The heads draw on the GPU path: the build has `gpu` and `hwaccel`
+    /// is on. Otherwise they draw on the CPU path, which skips every
+    /// spatial filter but the package's scanlines and mask.
+    pub(super) gpu: bool,
+}
+
 /// What check-config says of the vtlooks a start would read: `top`, the
 /// one vtium.conf's top level or the command line names, with where it is
 /// named, and those its looks name in `looks`, each with its look's name
@@ -41,11 +54,15 @@ pub(super) const TOP_HEADS: &str = "the heads whose look names no vtlook of its 
 /// rule and mount table, as the start does. For each vtlook that fails,
 /// it lists the vtlook's errors, each starting with the file and line at
 /// fault, the vtlook's or a `.cube` file's, and then each place in
-/// vtium.conf that names the vtlook. It also reports a file named
-/// `default.vtlook` in any of `folders`, which vtium never reads. These
-/// are the first list, which counts against the file. The second list is
-/// notes: for each vtlook that reads, one note for each planned filter it
-/// names, which vtium reads and does nothing with yet.
+/// vtium.conf that names the vtlook. Each spatial filter's shader file is
+/// looked up in `shading`'s folders through `gate`, as the start looks it
+/// up, so a missing or faulty shader file is an error of the vtlook. It
+/// also reports a file named `default.vtlook` in any of `folders`, which
+/// vtium never reads. These are the first list, which counts against the
+/// file. The second list is notes: for each vtlook that reads, one note
+/// for each planned filter it names, which vtium reads and does nothing
+/// with yet, and, when the heads draw on the CPU path, one note for each
+/// spatial filter that path does not draw.
 ///
 /// References:
 /// - ADR-1304 D4: vtium refuses a file named default.vtlook, and its note of 2026-11-19 gives the two folders and the administrator's file winning on a name.
@@ -54,12 +71,15 @@ pub(super) const TOP_HEADS: &str = "the heads whose look names no vtlook of its 
 /// - ADR-1304 D9: a `.cube` file sits beside the administrator's vtlooks.
 /// - ADR-1205 D4: a `.cube` file counts as missing unless the batch lists it and it passes the trust rule.
 /// - ADR-1304 D3, its note of 2026-11-28: a planned filter reads, so check-config notes it and never counts it as an error.
+/// - ADR-1304 D3: check-config warns of the spatial filters a head on the CPU path skips, when `hwaccel` is off or the build has no `gpu`; the skip is the path's design and not an error.
+/// - ADR-1304 D15: the shader folders, the administrator's first, under the trust rule and the batch.
 #[cfg(feature = "filters")]
 pub(super) fn vtlook_findings(
     top: Option<(&str, String)>,
     conf: &Path,
     looks: &[(String, String, usize)],
     folders: &[&Path],
+    shading: &Shading<'_>,
     trust: &Trust,
     gate: &vtium_settings::cullet::Gate,
 ) -> (Vec<String>, Vec<String>) {
@@ -67,6 +87,10 @@ pub(super) fn vtlook_findings(
     // a `.cube` file sits in the administrator's folder, the first one
     let cubes = vtlook::Cubes {
         dir: folders.first().copied().unwrap_or(Path::new(vtlook::LOOKS)),
+        gate,
+    };
+    let shaders = vtlook::Shaders {
+        folders: shading.folders,
         gate,
     };
     let mut names: Vec<&str> = top.iter().map(|(name, _)| *name).collect();
@@ -77,11 +101,14 @@ pub(super) fn vtlook_findings(
     }
     let (mut out, mut notes) = (Vec::new(), Vec::new());
     for name in names {
-        let failure = match vtlook::find(name, folders, trust) {
+        let failure = match vtlook::find_with(name, folders, trust, &shaders) {
             Err(failure) => failure,
             Ok(look) => match vtlook::table_with(&look, &cubes) {
                 Ok(_) => {
                     notes.extend(vtlook::planned_notes(&look));
+                    if !shading.gpu {
+                        notes.extend(cpu_skips(&look, shading.folders.last().copied()));
+                    }
                     continue;
                 }
                 Err(failure) => failure,
@@ -133,6 +160,35 @@ pub(super) fn vtlook_findings(
         );
     }
     (out, notes)
+}
+
+/// The notes check-config gives for `look` when the heads draw on the CPU
+/// path: one for each spatial filter that path does not draw, at its
+/// line. The CPU path draws scanlines and mask from `package`, the
+/// package's shader folder, and no other spatial filter.
+#[cfg(feature = "filters")]
+fn cpu_skips(look: &vtium_settings::vtlook::Vtlook, package: Option<&Path>) -> Vec<String> {
+    let drawn = package
+        .map(|p| crate::head::look::drawn_on_cpu(look, p))
+        .unwrap_or_default();
+    let why = if cfg!(feature = "gpu") {
+        "hwaccel is off"
+    } else {
+        "this build of vtium has no GPU support"
+    };
+    look.spatial
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !drawn.contains(i))
+        .map(|(_, f)| {
+            format!(
+                "{}:{}: The spatial filter {} needs the GPU and {why}, so the heads that use this vtlook draw it without that filter.",
+                look.file.display(),
+                f.line,
+                f.declaration.name
+            )
+        })
+        .collect()
 }
 
 /// [`vtlook_findings`] in a build without frame filters, which reads no
