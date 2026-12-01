@@ -24,6 +24,11 @@ vtium-font = { workspace = true, features = ["psf"] }
 # bound, which the tests under tests/ use
 vtium-render = { path = ".", features = ["test-hooks"] }
 
+[[example]]
+name = "picture_bench"
+# the benchmark sends kitty pictures, which only a build with images draws
+required-features = ["images"]
+
 [features]
 # the glyph cache defaults to its performance profile (ADR-1300 D4)
 performance-cache = []

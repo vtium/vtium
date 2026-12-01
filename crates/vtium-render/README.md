@@ -77,6 +77,7 @@ vtium-render is vtium's renderer. It takes in frames from `vtium-term`, and it p
 | `src/bounds.rs` | Every bound, with its value, what happens past it, and its citation. This file is the one source for the constants and for the table below. |
 | `tests/` | The integration tests, and vtium's digests of whole cells and sprites. See its README. |
 | `examples/draw_bench.rs` | The drawing benchmark: the CPU time a full redraw of a screen of text into memory takes. |
+| `examples/picture_bench.rs` | With `images`: the picture benchmark, the time a video player's kitty frames take to read and to draw on the CPU path, at the picture's own size and scaled to twice it. |
 
 `cargo test -p vtium-render` runs every test. The bounds table below is generated from `src/bounds.rs`. The test `readme_table_matches_bounds` fails when the table drifts from that file. `VTIUM_RENDER_BLESS=1 cargo test -p vtium-render readme_table` rewrites the table. `cargo test -p vtium-render --test memory -- --nocapture` prints ADR-1300's memory table from filled caches. `cargo test --release -p vtium-render --test figures -- --nocapture` prints the render timer's figures at 1366×768.
 
