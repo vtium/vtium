@@ -89,7 +89,10 @@ fn empty_color_and_spatial_slots_join_no_source_and_make_no_call() {
     // present's alone
     let mut gl = StandIn::new();
     let config = Config::default();
-    assert_eq!((config.color, config.spatial), (Color::None, Spatial::None));
+    assert_eq!(
+        (config.color, &config.spatial),
+        (Color::None, &Spatial::None)
+    );
     let mut p = Pipeline::new(&mut gl, DISPLAY, config).unwrap();
     // present's program is the last set up compiles
     let Some(fragment) = gl.calls().iter().rev().find_map(|c| match c {

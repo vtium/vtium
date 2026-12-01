@@ -178,6 +178,33 @@ const COLOR_TABLE: Bound = bound! {
     cite: "ADR-1304 D2: 33 is the size `.cube` files most often hold, it keeps the table under half a megabyte, and a gamma of 1.2 stays within one level of the exact curve",
 };
 
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
+const SPATIAL_REACH: Bound = bound! {
+    name: "SPATIAL_REACH_MAX",
+    value: 256,
+    what: "Pixels from the pixel they write that a vtlook's spatial filters read, their reaches together, in a build with `gpu` and `filters`",
+    past: "The chain is refused, and the head draws the built-in vtlook",
+    cite: "ADR-1304 D3: a hard limit, so that the upright frame's tiles, which overlap by twice the reach, keep 1536 of OpenGL ES 3.0's least 2048 pixels for their own",
+};
+
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
+const SPATIAL_READS: Bound = bound! {
+    name: "SPATIAL_READS_MAX",
+    value: 25,
+    what: "Pixels of its input that one pass of a vtlook's spatial filters reads for each pixel it writes, its filters' reads multiplied, in a build with `gpu` and `filters`",
+    past: "The chain is refused, and the head draws the built-in vtlook",
+    cite: "ADR-1304 D3 and D18: a starting value, which the maintainer revisits once real shaders have run",
+};
+
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
+const COMPILE_LOG: Bound = bound! {
+    name: "COMPILE_LOG_MAX",
+    value: 4096,
+    what: "Bytes of a driver's compile log that the log line about a refused vtlook carries, its line breaks written as `\\n`, in a build with `gpu` and `filters`",
+    past: "The log is cut there, and the cut is marked",
+    cite: "ADR-1304 D6: a compile log can run to many lines, and the log line is written once for each set-up",
+};
+
 #[cfg(any(test, feature = "scroll-pan"))]
 const TWINS: Bound = bound! {
     name: "TWIN_BUFFERS",
@@ -207,7 +234,7 @@ const OVERSCAN: Bound = bound! {
 
 /// Every bound, in the README table's order.
 #[cfg(test)]
-pub(crate) const BOUNDS: [Bound; 19] = [
+pub(crate) const BOUNDS: [Bound; 22] = [
     POOL_BYTES,
     ROW_SCRATCH,
     TIMER_SAMPLES,
@@ -224,6 +251,9 @@ pub(crate) const BOUNDS: [Bound; 19] = [
     GLYPH_CEILING,
     IDLE,
     COLOR_TABLE,
+    SPATIAL_REACH,
+    SPATIAL_READS,
+    COMPILE_LOG,
     TWINS,
     COPY_LOG,
     OVERSCAN,
@@ -240,6 +270,20 @@ pub(crate) const OVERSCAN_ROWS: usize = OVERSCAN.value;
 /// Nodes on each side of a look's color table.
 #[cfg(feature = "filters")]
 pub const COLOR_TABLE_SIDE: usize = COLOR_TABLE.value;
+
+/// Pixels a vtlook's spatial filters reach together.
+#[cfg(all(feature = "gpu", feature = "filters"))]
+#[expect(clippy::cast_possible_truncation, reason = "the bound is 256")]
+pub const SPATIAL_REACH_MAX: u32 = SPATIAL_REACH.value as u32;
+
+/// Pixels one pass of a vtlook's spatial filters reads for each pixel.
+#[cfg(all(feature = "gpu", feature = "filters"))]
+#[expect(clippy::cast_possible_truncation, reason = "the bound is 25")]
+pub const SPATIAL_READS_MAX: u32 = SPATIAL_READS.value as u32;
+
+/// Bytes of a driver's compile log that a log line carries.
+#[cfg(all(feature = "gpu", feature = "filters"))]
+pub(crate) const COMPILE_LOG_MAX: usize = COMPILE_LOG.value;
 
 /// Bytes each glyph pool may hold in the performance profile.
 pub const POOL_BYTES_PERFORMANCE: u64 = POOL_BYTES.value as u64;

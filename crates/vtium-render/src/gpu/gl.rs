@@ -203,23 +203,31 @@ pub enum InputKind {
 }
 
 /// A named input of a program, which its source declares as a uniform.
+/// The renderer's own inputs have names fixed in its source; a spatial
+/// filter's parameters have names made from the filter's and the
+/// parameter's, so a name is borrowed for as long as the source is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Input {
-    pub name: &'static str,
+pub struct Input<'a> {
+    pub name: &'a str,
     pub kind: InputKind,
 }
 
-/// A program's source: the vertex and fragment shaders, each the renderer's
-/// own pieces of GLSL joined in order, and the inputs the program takes.
+/// A program's source: the vertex and fragment shaders, each pieces of GLSL
+/// joined in order, and the inputs the program takes.
 ///
-/// The pieces are `'static`, so every program is built from source compiled
-/// into vtium-render. Joining pieces is how the present pass folds in the
-/// color and spatial steps that are switched on (ADR-1303 D6).
+/// Joining pieces is how the present pass folds in the color and spatial
+/// steps that are switched on. Every piece is vtium-render's own GLSL but
+/// a spatial filter's, which comes from its shader file, and which the
+/// pipeline wraps in a prelude of its own.
+///
+/// References:
+/// - ADR-1303 D6: present folds the color and spatial steps into its pass.
+/// - ADR-1304 D3: a spatial filter's piece joins present after a prelude.
 #[derive(Clone, Copy, Debug)]
 pub struct Source<'a> {
-    pub vertex: &'a [&'static str],
-    pub fragment: &'a [&'static str],
-    pub inputs: &'a [Input],
+    pub vertex: &'a [&'a str],
+    pub fragment: &'a [&'a str],
+    pub inputs: &'a [Input<'a>],
 }
 
 impl Source<'_> {
@@ -303,7 +311,7 @@ pub struct Draw<'a> {
     pub target: &'a DrawTarget,
     pub program: &'a Program,
     /// A value for each of the program's inputs, each named once.
-    pub inputs: &'a [(&'static str, Value<'a>)],
+    pub inputs: &'a [(&'a str, Value<'a>)],
     pub quads: &'a [Quad],
     pub blend: Blend,
     /// The rectangle the draw is cut to, in the target's pixels.

@@ -21,7 +21,7 @@ const INPUTS: [Input; 2] = [
     },
 ];
 
-fn source(inputs: &[Input]) -> Source<'_> {
+fn source<'a>(inputs: &'a [Input<'a>]) -> Source<'a> {
     Source {
         vertex: &[VERT],
         fragment: &[FRAG],
