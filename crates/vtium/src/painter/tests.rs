@@ -18,6 +18,9 @@ use crate::sync::Sync;
 use crate::term::Term;
 use crate::video::Video;
 
+#[cfg(feature = "gpu")]
+mod straight;
+
 /// A display in memory, of the size it holds, which lends its one
 /// buffer as that many frames old.
 struct Small(Arc<Mutex<Vec<u8>>>, (u32, u32), u32);

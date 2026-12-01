@@ -208,6 +208,69 @@ impl Overlay {
         self.draw_into(renderer, grid, orientation, size, target)
     }
 
+    /// The overlay as [`Overlay::draw_over`] draws it over a display of
+    /// `size`, each part upright at its place in the text's view of the
+    /// display, in the order drawn: for the GPU path, which composes it
+    /// into the upright frame and turns it with the frame, so that a
+    /// vtlook's color filters reach it as they reach the frame. An overlay
+    /// with no notice and no mark gives nothing.
+    ///
+    /// References:
+    /// - ADR-1303 D3: the composition puts the notices and the focus mark where the CPU path puts them, mapped back into upright coordinates.
+    /// - ADR-1204 D1: vtium's own messages always draw in the built-in font.
+    #[cfg(feature = "gpu")]
+    pub(super) fn upright<F: Face>(
+        &self,
+        renderer: &Renderer<F>,
+        grid: (usize, usize),
+        orientation: Orientation,
+        (width, height): (u32, u32),
+    ) -> Vec<vtium_render::Placed> {
+        if self.notice.is_none() && self.mark.is_none() {
+            return Vec::new();
+        }
+        let cell = self.mark_cell(renderer, grid);
+        let surface = Surface {
+            width,
+            height,
+            orientation,
+            depth: renderer.depth(),
+        };
+        let own = renderer.font();
+        match crate::font::own_face(own.face().cell()) {
+            Some(face) => {
+                let font = Font::new(face).with_policy(own.policy());
+                self.upright_with(&font, surface, cell)
+            }
+            None => self.upright_with(own, surface, cell),
+        }
+    }
+
+    /// The overlay's parts upright, as [`Overlay::upright`] gives them,
+    /// drawn with `font`, the focus mark in the display rectangle `cell`.
+    #[cfg(feature = "gpu")]
+    fn upright_with<F: Face>(
+        &self,
+        font: &Font<F>,
+        surface: Surface,
+        cell: Option<RenderRect>,
+    ) -> Vec<vtium_render::Placed> {
+        let OverlayColors {
+            notice: problem,
+            osd,
+        } = self.colors;
+        let boxed = if self.problem { problem } else { osd };
+        let notice = self
+            .notice
+            .as_ref()
+            .and_then(|n| n.upright(font, surface, boxed, cell));
+        let mark = self
+            .mark
+            .zip(cell)
+            .and_then(|(m, c)| m.upright(font, surface, c, osd));
+        [notice, mark].into_iter().flatten().collect()
+    }
+
     /// Draws the overlay into `target` with vtium's built-in font in the
     /// cell of `own`, the renderer's font, under `own`'s sprite policy, the
     /// focus mark in the display rectangle `cell`.
