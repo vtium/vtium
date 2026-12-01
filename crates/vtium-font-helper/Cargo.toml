@@ -68,10 +68,11 @@ png = "=0.18.1"
 # console. Its read-fonts is the version swash's skrifa already builds.
 harfrust = { version = "=0.12.0", default-features = false, features = ["std"] }
 # The glyph helper's landlock domain, which refuses file writes and
-# network access before it reads any font (ADR-1200 D15, the maintainer,
-# 2026-11-04): the Linux landlock maintainers' own binding, safe, the
-# version the image helper already builds.
-landlock = "=0.4.7"
+# network access before it reads any font, and the kernel's reasons for a
+# missing filter or domain (ADR-1200 D15, the maintainer, 2026-11-04):
+# shared with the image helper, and built on the Linux landlock
+# maintainers' own binding.
+vtium-sandbox = { path = "../vtium-sandbox" }
 # The SVG pointer file's drawing (ADR-1309 D4), run only in the font
 # helper's sandbox: resvg draws a symbol of the file through tiny-skia,
 # with its default features off, so it builds no text, no fonts and no
