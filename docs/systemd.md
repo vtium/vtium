@@ -236,7 +236,7 @@ When systemd cannot make the scope, vtium logs one line that says why. `login` t
 
 **With systemd:** systemd-udevd tags each device with `ID_SEAT` and `ID_PATH`. It announces hotplugs on the monitor socket.
 
-**Without systemd:** With eudev or another udev daemon, the same. With no udev daemon, the scan still finds the devices in sysfs. But no device carries `ID_SEAT`, so vtium takes each one as `seat0`. No device carries `ID_PATH`, so a `mode=` line naming a card matches none. No hotplug arrives. The `path`, `serial`, `card` and `connector` matches of vtium.conf's rules read udev's database too. So they match nothing then, as `udev:` does.
+**Without systemd:** With eudev or another udev daemon, the same. With no udev daemon, the scan still finds the devices in sysfs. But no device carries `ID_SEAT`, so vtium takes each one as `seat0`. No device carries `ID_PATH`, so vtium reads each card's path from sysfs as udev's `path_id` builtin would build it. A `mode=` line or a `card:` or `connector:` rule that names a card then matches it as it would under udev. No hotplug arrives. The `path` and `serial` matches of vtium.conf's rules read udev's database too, so they match nothing then, as `udev:` does.
 
 Tier 3's `sysvinit-no-udev` proves that vtium draws and reads its keyboard with the daemon stopped and its database removed before vtium starts. The boot's coldplug had run, so the device nodes and their permissions are udev's. A host that never ran udev is not tested.
 

@@ -2626,7 +2626,8 @@ fn input_reaching_a_head_by_id_or_name_alone_is_a_note() {
 }
 
 // ADR-1401 D4: with no udev daemon, each rule using a key that reads
-// udev's database is noted, naming the key
+// udev's database is noted, naming the key; `card:` and `connector:` read
+// the card's path from sysfs there, and are not noted
 #[test]
 fn without_a_udev_daemon_each_rule_needing_one_is_noted_with_its_key() {
     let text = "version = 1\n[head desk]\n[rules]\n\
@@ -2646,16 +2647,7 @@ fn without_a_udev_daemon_each_rule_needing_one_is_noted_with_its_key() {
         .iter()
         .filter(|n| n.contains("udev is not running"))
         .collect();
-    assert_eq!(
-        udev,
-        [
-            &no(4, "card"),
-            &no(5, "connector"),
-            &no(7, "path"),
-            &no(7, "serial"),
-            &no(8, "udev")
-        ]
-    );
+    assert_eq!(udev, [&no(7, "path"), &no(7, "serial"), &no(8, "udev")]);
     let (out, _) = checked("udevd", text, true);
     assert!(
         !out.notes.iter().any(|n| n.contains("udev daemon")),
@@ -4696,4 +4688,90 @@ fn a_vtium_conf_the_drawing_process_cannot_read_is_warned_of() {
     assert_eq!(unreadable(&loaded, &host, &vtium), None);
     let out = warned(&["--no-devices", f.as_str()], Some(&vtium));
     assert_eq!((out.status, out.stderr), (0, Vec::new()));
+}
+
+/// A stand-in machine under `dir` with no udev daemon, as the browser
+/// demo's guest is: a virtio-gpu card on the platform bus lighting
+/// Virtual-1, and a framebuffer no DRM driver backs, `fb`.
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn guest_machine(dir: &Path) -> Roots {
+    let sys = dir.join("sys");
+    let write = |path: &str, text: &str| {
+        let path = sys.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let link = |path: &str, target: &str| {
+        let path = sys.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(target, path).unwrap();
+    };
+    write("devices/platform/uevent", "");
+    write("devices/platform/kwvirtio.0/uevent", "");
+    link(
+        "devices/platform/kwvirtio.0/subsystem",
+        "../../../bus/platform",
+    );
+    write("devices/platform/kwvirtio.0/virtio0/uevent", "");
+    link(
+        "devices/platform/kwvirtio.0/virtio0/subsystem",
+        "../../../../bus/virtio",
+    );
+    let card = "devices/platform/kwvirtio.0/virtio0/drm/card0";
+    write(&format!("{card}/uevent"), "DEVTYPE=drm_minor\n");
+    write(&format!("{card}/dev"), "226:0\n");
+    write(&format!("{card}/card0-Virtual-1/status"), "connected\n");
+    write(&format!("{card}/card0-Virtual-1/modes"), "1024x768\n");
+    link("class/drm/card0", &format!("../../{card}"));
+    let fb = "devices/platform/kwfb.0/graphics/fb0";
+    write(&format!("{fb}/dev"), "29:0\n");
+    write(&format!("{fb}/name"), "kwfb\n");
+    link("class/graphics/fb0", &format!("../../{fb}"));
+    Roots {
+        sys,
+        udev_data: dir.join("udev"),
+    }
+}
+
+// ADR-1401 D4: with no udev daemon, `connector:` names a card by the path
+// udev's `path_id` would give it, read from sysfs, so the rule naming the
+// virtio card's Virtual-1 matches it; the framebuffer has no card path,
+// so a rule naming any card's `fb` matches nothing
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn a_connector_rule_names_a_card_without_a_udev_daemon() {
+    let (_dir, file, _) = heads_fixture(
+        "guest",
+        "version = 1\n[head demo]\n[rules]\n\
+         display connector:platform-kwvirtio.0/Virtual-1 -> demo\n\
+         display connector:*/fb -> demo\n",
+        0o644,
+    );
+    let f = file.display().to_string();
+    let host = Host {
+        conf_file: file.with_file_name("absent.conf"),
+        udev_control: file.with_file_name("no-udev"),
+        roots: guest_machine(file.parent().unwrap()),
+        frits: PathBuf::from("/nonexistent/vtium/frits"),
+        frit_trust: font::trust(),
+        systemd_root: PathBuf::from("/nonexistent/vtium/root"),
+        console_fonts: Vec::new(),
+        batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+    };
+    let out = outcome_on(&[file.to_str().unwrap()], &host);
+    let rules: Vec<&String> = out
+        .stdout
+        .iter()
+        .filter(|n| n.starts_with(&format!("{f}:4:")) || n.starts_with(&format!("{f}:5:")))
+        .collect();
+    assert_eq!(
+        rules,
+        [&format!("{f}:5: the rule matches no connected device")],
+        "{:?}",
+        out.stdout
+    );
+    let fb = format!(
+        "{f}: No rule matches display \"fb\", so it stays off. Add a `display` rule for it if a head should use it."
+    );
+    assert!(out.stdout.contains(&fb), "{:?}", out.stdout);
 }

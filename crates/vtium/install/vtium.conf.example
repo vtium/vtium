@@ -743,9 +743,10 @@
 ##
 ## `WxH[@RATE]` sets it for every display, `[CONNECTOR]WxH` for one connector,
 ## and `GPU[CONNECTOR]WxH` for one connector on one graphics card, named by
-## its udev `ID_PATH`. Write one `mode` line per display; the most specific
-## match wins. When unset, each display uses its preferred resolution. Setting
-## it turns `use-original-mode` off.
+## its udev `ID_PATH`, which vtium reads from sysfs where udev gives the card
+## none. Write one `mode` line per display; the most specific match wins. When
+## unset, each display uses its preferred resolution. Setting it turns
+## `use-original-mode` off.
 
 #no-use-original-mode
 #mode=
@@ -1182,8 +1183,9 @@ version = 1
 # connector the hub is connected to, can change after a kernel or firmware
 # update.
 #
-# path, serial, card, connector and udev read udev's database, and match
-# nothing on a system that does not run udev.
+# path, serial and udev read udev's database, and match nothing on a system
+# that does not run udev. card and connector work there too: where udev gives
+# a card no ID_PATH, vtium reads the same path from sysfs.
 #
 # To customize, add rules above the built-in ones, such as:
 #   display edid:AAA:0x0001:LARGE00001 -> desk

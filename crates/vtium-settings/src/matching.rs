@@ -22,11 +22,12 @@ pub enum Token {
     Class(Class),
     /// `edid:MAKER:PRODUCT:SERIAL`.
     Edid(Edid),
-    /// `connector:CARD/CONNECTOR`, a glob each.
+    /// `connector:CARD/CONNECTOR`, a glob each, `CARD` on the card's path
+    /// ([`Identity::card`]).
     Connector { card: String, connector: String },
     /// `connector-path:PATH`, a glob on the connector's `PATH`.
     ConnectorPath(String),
-    /// `card:GLOB`.
+    /// `card:GLOB`, on the card's path ([`Identity::card`]).
     Card(String),
     /// `udev:NAME=GLOB`.
     Udev { name: String, value: String },
@@ -174,16 +175,11 @@ impl Token {
     }
 
     /// Whether the key reads what only a udev daemon records, so it
-    /// matches nothing without one (D4).
+    /// matches nothing without one (D4). `card:` and `connector:` do not:
+    /// where udev gave a card no `ID_PATH`, vtium reads the path udev's
+    /// `path_id` would give it from sysfs.
     pub fn needs_udev(&self) -> bool {
-        matches!(
-            self,
-            Token::Path(_)
-                | Token::Serial(_)
-                | Token::Card(_)
-                | Token::Connector { .. }
-                | Token::Udev { .. }
-        )
+        matches!(self, Token::Path(_) | Token::Serial(_) | Token::Udev { .. })
     }
 
     /// Whether the token holds for `id`.

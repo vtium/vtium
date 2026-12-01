@@ -952,7 +952,7 @@ Set it in the top level, or on vtium's command line with \fB\-\-use\-original\-m
 \fBmode\fR
 A display's resolution and refresh rate.
 .IP
-\fBWxH[@RATE]\fR sets it for every display, \fB[CONNECTOR]WxH\fR for one connector, and \fBGPU[CONNECTOR]WxH\fR for one connector on one graphics card, named by its udev \fBID_PATH\fR. Write one \fBmode\fR line per display; the most specific match wins. When unset, each display uses its preferred resolution. Setting it turns \fBuse\-original\-mode\fR off.
+\fBWxH[@RATE]\fR sets it for every display, \fB[CONNECTOR]WxH\fR for one connector, and \fBGPU[CONNECTOR]WxH\fR for one connector on one graphics card, named by its udev \fBID_PATH\fR, which vtium reads from sysfs where udev gives the card none. Write one \fBmode\fR line per display; the most specific match wins. When unset, each display uses its preferred resolution. Setting it turns \fBuse\-original\-mode\fR off.
 .IP
 It takes a display mode, one to a line: a name of at most 63 bytes, and each side 1 to 65535. Default: unset.
 .IP
@@ -1459,7 +1459,7 @@ card:GLOB                     every output of a graphics card
 .PP
 A card is its udev ID_PATH (pci-0000:03:00.0), never cardN. A multi-stream connector's name, such as DP-8, can change after a replug or a resume; its PATH (mst:...) stays the same, so use connector-path there and connector only where the name is stable. The first number of the PATH, the card connector the hub is connected to, can change after a kernel or firmware update.
 .PP
-path, serial, card, connector and udev read udev's database, and match nothing on a system that does not run udev.
+path, serial and udev read udev's database, and match nothing on a system that does not run udev. card and connector work there too: where udev gives a card no ID_PATH, vtium reads the same path from sysfs.
 .PP
 To customize, add rules above the built-in ones, such as:
 .PP
