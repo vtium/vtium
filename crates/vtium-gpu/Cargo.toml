@@ -1,0 +1,33 @@
+[package]
+name = "vtium-gpu"
+description = "vtium-render's GPU path joined to vtium-platform's GL context: the adapter of the `Gl` trait, and a vtlook's spatial filters as the pipeline's chain"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The `Gl` trait, its ledger and the pipeline's pieces (ADR-1303 D7).
+vtium-render = { workspace = true, features = ["gpu"] }
+# The GL context on a render node or on llvmpipe, and its safe calls
+# (ADR-1303 D7).
+vtium-platform = { workspace = true, features = ["gpu"] }
+# The vtlook reader's types, whose spatial filters `chain` joins; only with
+# `filters` (ADR-1304 D10).
+vtium-settings = { workspace = true, optional = true, features = ["filters"] }
+
+[features]
+# `chain`, a vtlook's spatial filters as the pipeline's chain, and
+# vtium-render's pieces of a chain (ADR-1304 D10).
+filters = ["dep:vtium-settings", "vtium-render/filters"]
+# `PlatformGl::ledger`, the count of what the context holds, which the
+# console's tests read. Only [dev-dependencies] lines turn it on.
+#
+# References:
+# - ADR-1515: code that only tests name stays out of the shipped build.
+test-hooks = []
