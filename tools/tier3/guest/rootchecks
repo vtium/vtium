@@ -67,6 +67,17 @@ for vt in 8 9 10 11 12; do kbd_mode -a -C /dev/tty$vt; done
 "$P" session --check 1-root --service vtium --user root --vt 10 \
     -- "$P" control --check 1-root --device /dev/dri/card0 --device "$EV" --then release
 
+# Where a login lands when vtium's unit sets no PAMName= (ADR-1400 D3, the
+# note of 2026-11-22). The probe runs as the main process of a transient
+# service with KillMode=process and no PAMName=, as the split's seat unit
+# runs the broker. It logs tester in on a pty before and after it opens a
+# greeter session of the probe's account on VT 7 through vtium's PAM opener,
+# and once more in a scope of the login's own. Between, the drawer's
+# stand-in takes control of that session and its card.
+systemd-run --quiet --pipe --wait --collect --unit=t3-lands --property=KillMode=process \
+    "$P" lands --check lands --service vtium --user "$U" --login tester --vt 7 \
+    -- "$P" control --check lands --device /dev/dri/card0 --then exit
+
 # Check 2: seatd, with its socket open to the probe's account's group, and a
 # client of the probe's account on VT 11.
 chvt 11

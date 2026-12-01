@@ -23,6 +23,9 @@ name = "t3-probe"
 path = "src/main.rs"
 
 [dependencies]
-# the system calls and ioctls the probes measure, and dlopen for libpam,
+# the system calls and ioctls the probes measure, and dlopen for
 # libsystemd and libseat, which the guest has and a build machine may lack
 libc = "=0.2.191"
+# vtium's own PAM opener, which the broker opens the drawer's greeter
+# session with, so the checks of the session measure vtium's code
+vtium-platform = { workspace = true, features = ["pam"] }
