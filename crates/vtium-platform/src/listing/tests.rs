@@ -69,7 +69,8 @@ impl Tree {
         std::fs::write(self.root.join("udev").join(name), text).unwrap();
     }
 
-    /// A bus device at `dir` under `sys/devices`, on `subsystem`.
+    /// A bus device at `dir` under `sys/devices`, on `subsystem`, with the
+    /// `uevent` file every device in sysfs has.
     fn bus_device(&self, dir: &str, subsystem: &str) {
         let depth = dir.split('/').count().saturating_add(1);
         let up = "../".repeat(depth);
@@ -77,6 +78,7 @@ impl Tree {
             &format!("devices/{dir}/subsystem"),
             &format!("{up}bus/{subsystem}"),
         );
+        self.file(&format!("devices/{dir}/uevent"), "");
     }
 
     /// An input device `input` at `parent` with its event node `event`
@@ -607,4 +609,58 @@ fn a_framebuffer_no_drm_driver_backs_is_listed_by_its_sysfs_name() {
         [(PathBuf::from("/dev/fb0"), true)],
         "DRM-backed ones, another seat's and one with no name are left out"
     );
+}
+
+// ADR-1401 D4: with no udev database, a card takes the path udev's
+// `path_id` would give it, read from sysfs, while a framebuffer has none:
+// the browser demo's guest, a virtio-gpu card and a framebuffer of its own
+#[test]
+fn a_card_udev_never_set_up_takes_its_path_from_sysfs() {
+    let t = Tree::new("no-udev");
+    t.file("devices/platform/uevent", "");
+    t.bus_device("platform/kwvirtio.0", "platform");
+    t.bus_device("platform/kwvirtio.0/virtio0", "virtio");
+    t.card(
+        "platform/kwvirtio.0/virtio0",
+        "card0",
+        0,
+        &[("Virtual-1", "connected", "1024x768\n", 33, None)],
+    );
+    let dir = "devices/platform/kwfb.0/graphics/fb0";
+    t.file(&format!("{dir}/dev"), "29:0\n");
+    t.file(&format!("{dir}/name"), "kwfb\n");
+    t.link("class/graphics/fb0", &format!("../../{dir}"));
+    let listing = list(&t.roots(), "seat0");
+    let cards: Vec<(Option<&str>, Vec<Option<&str>>)> = listing
+        .cards
+        .iter()
+        .map(|c| {
+            let displays = c.displays.iter().map(|d| d.card.as_deref()).collect();
+            (c.id_path.as_deref(), displays)
+        })
+        .collect();
+    let path = Some("platform-kwvirtio.0");
+    assert_eq!(cards, [(path, vec![path])]);
+    let framebuffers: Vec<&Path> = listing
+        .framebuffers
+        .iter()
+        .map(|f| f.node.as_path())
+        .collect();
+    assert_eq!(framebuffers, [Path::new("/dev/fb0")]);
+}
+
+// ADR-1401 D4: udev's ID_PATH wins over the path sysfs gives
+#[test]
+fn a_card_keeps_the_id_path_udev_recorded() {
+    let t = Tree::new("udev-wins");
+    t.file("devices/platform/uevent", "");
+    t.bus_device("platform/gpu", "platform");
+    t.card("platform/gpu", "card0", 0, &[]);
+    t.udev("c226:0", &["ID_PATH=platform-gpu-as-udev-named-it"]);
+    let paths: Vec<Option<String>> = list(&t.roots(), "seat0")
+        .cards
+        .into_iter()
+        .map(|c| c.id_path)
+        .collect();
+    assert_eq!(paths, [Some("platform-gpu-as-udev-named-it".to_owned())]);
 }
