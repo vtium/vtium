@@ -51,6 +51,17 @@ scroll-pan = []
 # - ADR-1400 D4, "What the broker does": the split, and the note that
 #   builds it behind a feature.
 split = ["dep:vtium-broker-protocol"]
+# A PAM session that vtium's root process opens on a VT for another
+# account: under the privilege split in seat mode under logind, the drawing
+# process's greeter session, through the PAM file `vtium`. libpam is opened
+# at run time, never linked, so the build needs no PAM headers. Off in the
+# minspec build. A vtium that runs as one process opens no PAM session
+# itself: its unit's PAMName= opens vtium's session.
+#
+# References:
+# - ADR-1400 D4, "Seat mode under the split": the broker opens the drawing
+#   process's greeter session, and one-process vtium keeps PAMName=.
+pam = ["dep:libloading"]
 # What only tests use: the accessors and switches of the GPU context's
 # fences, the stop handle of a loop, the reply bytes a pty holds, the
 # events a keymap gives for keys and its compose table, the raise of a
@@ -85,7 +96,8 @@ glow = { version = "=0.18.0", default-features = false, optional = true }
 # only with `gpu`.
 khronos-egl = { version = "=6.0.0", default-features = false, features = ["1_5", "dynamic"], optional = true }
 # Opens libgbm.so.1 at run time for the few GBM calls `src/gpu/gbm.rs`
-# makes; khronos-egl's `dynamic` feature already builds it. Only with `gpu`.
+# makes, with `gpu`, and libpam.so.0 for the PAM calls `src/pam.rs` makes,
+# with `pam`; khronos-egl's `dynamic` feature already builds it.
 libloading = { version = "=0.8.9", optional = true }
 # libseat, through the libseat-sys binding, which finds the library through
 # pkg-config and fails the build naming it when it is missing. Its default

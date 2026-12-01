@@ -72,6 +72,10 @@
 //! - `account`, with `images` or `split`: an account's passwd entry and
 //!   groups through the name service, for the image helper's account and
 //!   the drawing process's.
+//! - `pam`, with the `pam` feature: a PAM session that vtium's root
+//!   process opens on a VT for another account, through libpam opened at
+//!   run time, as the privilege split's greeter session for the drawing
+//!   process under logind.
 //!
 //! Each bound is defined once in `src/bounds.rs` and tabulated in the
 //! crate's README.
@@ -95,6 +99,8 @@ pub mod listing;
 #[cfg(feature = "logind")]
 pub mod logind;
 mod mmap;
+#[cfg(feature = "pam")]
+pub mod pam;
 pub mod power;
 pub mod pty;
 mod queue;
@@ -106,6 +112,8 @@ pub mod seat;
 pub mod udev;
 pub mod vt;
 pub mod watch;
+#[cfg(feature = "pam")]
+mod words;
 
 pub use bounds::RELEASE_BOUND_MS;
 pub use bounds::{
