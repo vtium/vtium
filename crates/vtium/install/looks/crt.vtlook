@@ -1,0 +1,34 @@
+# crt.vtlook: a cathode-ray tube monitor.
+#
+# Draws the screen as a CRT monitor showed it. Scanlines darken every third
+# row, the glass bends the picture and darkens its corners, light glows past
+# each bright stroke, and the phosphor mask shows through, an aperture grille
+# by default. Each filter is a shader file in /usr/share/vtium/shaders.
+#
+# The curvature and the glow need the GPU path. A head drawn on the CPU path
+# skips them and logs which filters it skipped. The CPU path does not draw
+# the scanlines and the mask yet either, so there the screen shows unchanged.
+#
+# vtium ships this vtlook in /usr/share/vtium/looks. To change it, copy it to
+# /etc/vtium/looks under the same name and edit the copy: vtium reads the
+# copy instead. Remove a section to leave its filter out.
+version = 1
+
+[spatial scanlines]
+period = 3
+strength = 0.3
+
+[spatial curvature]
+horizontal = 0.031
+vertical = 0.042
+vignette = 0.25
+
+[spatial glow]
+strength = 0.3
+radius = 4
+threshold = 0.5
+
+[spatial mask]
+kind = grille
+strength = 0.3
+size = 1

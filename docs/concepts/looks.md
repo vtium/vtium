@@ -42,7 +42,7 @@ vtium applies the filters in the order of their sections, so a vtlook can grade 
 
 ## The presets and No filter
 
-vtium installs six vtlooks in `/usr/share/vtium/looks`. Three are phosphor presets, `amber`, `green` and `white`, which tint the screen like a monochrome monitor. Three are corrections for color vision deficiencies: `protanopia`, `deuteranopia` and `tritanopia`. Your own vtlooks go in `/etc/vtium/looks`, and a file there that takes a preset's name replaces the preset.
+vtium installs eleven vtlooks in `/usr/share/vtium/looks`. Three are phosphor presets, `amber`, `green` and `white`, which tint the screen like a monochrome monitor. Three are corrections for color vision deficiencies: `protanopia`, `deuteranopia` and `tritanopia`. `night` warms the screen, `dim` darkens it, and `high-contrast` spreads light and dark apart. `crt` draws the screen as a CRT monitor, with scanlines, curvature, glow and a phosphor mask, and `sharpen` sharpens edges. Both need the GPU path. Your own vtlooks go in `/etc/vtium/looks`, and a file there that takes a preset's name replaces the preset.
 
 The built-in vtlook, `default`, holds no filter and changes no pixel. vtium-config calls it No filter. A head whose look names no vtlook draws it, and so does every head whose vtlook fails. A vtlook fails on an error in its file, or when a color map it reads is missing or not active. vtium then logs why. No file can take the name `default`, so the vtlook that every failure falls back to never fails itself.
 

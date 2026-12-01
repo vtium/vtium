@@ -113,9 +113,11 @@ A spatial filter reads the pixels around each pixel, as scanlines or sharpening 
 | Filter | Parameters, with their defaults | What it will do |
 |---|---|---|
 | `scanlines` | `period`, 2 to 8, default 3; `strength`, 0 to 1, default 0.3 | Darkens the last row of every `period` rows of the picture by `strength`. |
+| `sharpen` | `amount`, 0 to 2, default 0.5 | Sharpens edges against the four nearest pixels. |
 | `mask` | `kind`, `grille`, `grille-lite`, `slot` or `shadow`, default `grille`; `strength`, 0 to 1, default 0.3; `size`, 1 to 4, default 1 | Multiplies the picture by a CRT's phosphor pattern. |
 | `curvature` | `horizontal`, 0 to 0.1, default 0.031; `vertical`, 0 to 0.1, default 0.042; `vignette`, 0 to 1, default 0.25 | Bends the picture as a CRT's glass did, and darkens its corners. |
 | `glow` | `strength`, 0 to 1, default 0.3; `radius`, 1 to 16, default 4; `threshold`, 0 to 1, default 0.5 | Spreads light from bright pixels onto their neighbors, as a CRT's phosphor glowed. |
+| `crt` | `pitch-x`, 1 to 8, default 1; `pitch-y`, 1 to 8, default 3 | Draws the picture as a CRT, with scanlines, a phosphor mask and a warp. |
 
 This vtlook tints the screen amber now, and adds scanlines once vtium builds them:
 
@@ -220,7 +222,7 @@ vtium samples the file's table at the 33 steps of its own color table. A 3D tabl
 
 ## Preset vtlooks
 
-vtium comes with six vtlooks in `/usr/share/vtium/looks`. You can name one in a look section as it is, or copy one and change it:
+vtium comes with eleven vtlooks in `/usr/share/vtium/looks`. You can name one in a look section as it is, or copy one and change it:
 
 | Preset | What it does |
 |---|---|
@@ -230,6 +232,11 @@ vtium comes with six vtlooks in `/usr/share/vtium/looks`. You can name one in a 
 | `protanopia` | Corrects the colors for a viewer with protanopia, who sees little red light. |
 | `deuteranopia` | Corrects the colors for a viewer with deuteranopia, who sees little green light. |
 | `tritanopia` | Corrects the colors for a viewer with tritanopia, who sees little blue light. |
+| `crt` | Draws the screen as a CRT monitor: scanlines, curvature, glow and an aperture grille mask, each at its defaults. vtium draws spatial filters only on the GPU path for now, so a head on the CPU path shows the screen unchanged. |
+| `night` | Warms the screen like a night light: `levels` with a white of 255,180,110. |
+| `high-contrast` | Pushes dark colors toward black and light colors toward white, with a contrast of 1.5. |
+| `dim` | Darkens the screen with `levels` and a white of 160,160,160, then lifts the middle tones with a gamma of 1.2 so dark text stays readable. |
+| `sharpen` | Sharpens edges by 0.5. It requires the GPU path, so a head on the CPU path draws the built-in vtlook instead. |
 
 Each phosphor preset leaves its `floor` at 0. To change a preset, copy it to `/etc/vtium/looks` under the same name and edit the copy. vtium then reads your copy instead of the preset. If your copy has an error, vtium reports it and the head draws the built-in vtlook, not the preset. Remove the copy and vtium reads the preset again.
 

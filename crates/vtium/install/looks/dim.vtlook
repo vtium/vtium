@@ -1,0 +1,17 @@
+# dim.vtlook: a dimmer screen.
+#
+# Darkens the whole screen, for a dark room or a display that is too bright
+# even at its lowest setting. White becomes a gray of 160,160,160, and a
+# gamma of 1.2 then lifts the middle tones, so dark text stays readable.
+#
+# vtium ships this vtlook in /usr/share/vtium/looks. To change it, copy it to
+# /etc/vtium/looks under the same name and edit the copy: vtium reads the
+# copy instead. Lower the numbers of white to dim the screen further.
+version = 1
+
+[color levels]
+black = 0,0,0
+white = 160,160,160
+
+[color gamma]
+gamma = 1.2
