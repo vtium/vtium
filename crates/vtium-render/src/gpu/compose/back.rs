@@ -27,8 +27,12 @@ use super::{COLOR, Cells, DOWN, GAP, MARKED, RECEIVES};
 /// the pools, uploaded when the pools lack it. A cell that pictures reach
 /// is taken apart into ADR-1100 D4's layers: its background as a cell, the
 /// parts of each picture over it, its text layer, the selection's tint and
-/// vtium's mark. The front end gives each in the display's pixels, and
-/// `turn` maps it into the upright frame's.
+/// vtium's mark. A cell whose pixels are all one opaque picture's, as
+/// [`covering`](crate::compose::Reached::covering) sorts it for both
+/// paths, draws nothing of its own: it queues no quad, and the picture
+/// draws each run of such cells side by side in a row as one part, as the
+/// CPU path copies the run from the picture. The front end gives each in
+/// the display's pixels, and `turn` maps it into the upright frame's.
 ///
 /// The renderer can draw a cell twice in one frame: once with its row, and
 /// again once the row below has sent it ink (ADR-1306 D5). The CPU path
@@ -49,6 +53,10 @@ pub(crate) struct GpuBack<'a, G: Gl> {
     /// The pictures meeting the cell being drawn.
     #[cfg(feature = "images")]
     meeting: Vec<usize>,
+    /// The run of cells of the row being drawn that one opaque picture
+    /// covers whole, while it grows.
+    #[cfg(feature = "images")]
+    run: Option<Run>,
     /// Where each of the frame's pictures draws, by its place in the
     /// frame's order, in the upright frame.
     #[cfg(feature = "images")]
@@ -77,6 +85,8 @@ impl<'a, G: Gl> GpuBack<'a, G> {
             #[cfg(feature = "images")]
             meeting: Vec::new(),
             #[cfg(feature = "images")]
+            run: None,
+            #[cfg(feature = "images")]
             picture_rects: Vec::new(),
             #[cfg(feature = "images")]
             text: Vec::new(),
@@ -92,6 +102,10 @@ impl<'a, G: Gl> GpuBack<'a, G> {
     /// frame drawn again whole.
     pub(crate) fn restart(&mut self) {
         self.next_row = 0;
+        #[cfg(feature = "images")]
+        {
+            self.run = None;
+        }
         self.cells.clear();
         self.bars.clear();
         #[cfg(feature = "images")]
@@ -105,43 +119,22 @@ impl<'a, G: Gl> GpuBack<'a, G> {
 
     /// Takes the cell `job` of grid row `row`, whose glyph lies at
     /// `place`, apart into its layers when pictures reach it, as the CPU
-    /// path's `pictured` composes it: no picture under a block cursor, none
-    /// that the cell's own background hides, and none hidden beneath the
-    /// last opaque picture over the whole cell. Its
-    /// text layer takes the ink it receives, as `ink` flags it. Says
-    /// whether it did.
+    /// path's `pictured` composes it: the pictures from the `top`th of
+    /// those meeting it, which [`reached`](crate::compose::reached) left in
+    /// `meeting`, less those the cell's own background hides. Its text
+    /// layer takes the ink it receives, as `ink` flags it.
     #[cfg(feature = "images")]
     fn pictured(
         &mut self,
         compose: &Composer,
         job: &Job,
         place: Option<Place>,
-        (row, ink): (usize, u32),
-    ) -> bool {
+        (row, ink, top): (usize, u32, Option<usize>),
+    ) {
         use crate::picture::Mark;
         use vtium_image::Layer;
-        if job.under.mark == Mark::Opaque {
-            return false;
-        }
         let pictures = &compose.pictures;
-        pictures.meeting(&job.r, &mut self.meeting);
-        // A cell with a background color of its own hides each picture
-        // below backgrounds. When it hides every picture that meets it, it
-        // draws through the cell program alone, as a cell with no picture
-        // does, so its text rounds as that cell's text does.
         let shows = |l: Layer| l != Layer::BelowBackground || job.under.default_bg;
-        if !self
-            .meeting
-            .iter()
-            .any(|&i| pictures.pic(i).is_some_and(|p| shows(p.layer())))
-        {
-            return false;
-        }
-        let top = self.meeting.iter().rposition(|&i| {
-            pictures
-                .pic(i)
-                .is_some_and(|p| p.opaque() && p.covers(&job.r) && shows(p.layer()))
-        });
         let (r, g) = (self.turn.up_area(job.r), self.turn.up_area(job.g));
         let bare = Job {
             underline: None,
@@ -183,7 +176,63 @@ impl<'a, G: Gl> GpuBack<'a, G> {
             let line = Job { over: None, ..*job };
             push(&mut self.marks, None, quad(&line, None, 0, 0));
         }
-        true
+    }
+
+    /// Adds the cell `job`, which the opaque picture `pic` covers whole, to
+    /// the run of the row being drawn: the run grows when the cell lies on
+    /// its lines just right of it, under the same picture; else the run
+    /// ends and the cell starts the next.
+    #[cfg(feature = "images")]
+    fn cover(&mut self, pic: usize, job: &Job) {
+        let cell = Run { pic, area: job.r };
+        self.run = match self.run.take() {
+            Some(run) if run.joins(&cell) => Some(Run {
+                area: Area {
+                    w: run.area.w.saturating_add(cell.area.w),
+                    ..run.area
+                },
+                ..run
+            }),
+            other => {
+                self.end_run(other);
+                Some(cell)
+            }
+        };
+    }
+
+    /// Gives `run`, if any, to its picture as one part, in the upright
+    /// frame.
+    #[cfg(feature = "images")]
+    fn end_run(&mut self, run: Option<Run>) {
+        let Some(run) = run else { return };
+        if self.picture_rects.len() <= run.pic {
+            self.picture_rects
+                .resize_with(run.pic.saturating_add(1), Vec::new);
+        }
+        let part = area_rect(self.turn.up_area(run.area));
+        if let (Some(part), Some(rects)) = (part, self.picture_rects.get_mut(run.pic)) {
+            rects.push(part);
+        }
+    }
+}
+
+/// Cells side by side in one row that the opaque picture `pic` covers
+/// whole, `area` on the display, which the picture draws as one part.
+#[cfg(feature = "images")]
+#[derive(Clone, Copy)]
+struct Run {
+    pic: usize,
+    area: Area,
+}
+
+#[cfg(feature = "images")]
+impl Run {
+    /// Whether `next` continues this run on the same lines.
+    fn joins(&self, next: &Run) -> bool {
+        self.pic == next.pic
+            && self.area.right() == next.area.x
+            && self.area.y == next.area.y
+            && self.area.h == next.area.h
     }
 }
 
@@ -271,9 +320,10 @@ impl<G: Gl> GpuBack<'_, G> {
     /// Removes what the frame drew in the cells of a row before it drew
     /// them again, `held` saying where the second drawing begins in each
     /// list: each quad of the first drawing, from whichever list, a part
-    /// of a picture or a tint inside those cells. Each cell is then drawn
-    /// once, with its second drawing, as the CPU path's drawing in order
-    /// leaves it.
+    /// of a picture or a tint inside those cells, or inside a run of cells
+    /// that a picture covers whole in the second drawing. Each cell is then
+    /// drawn once, with its second drawing, as the CPU path's drawing in
+    /// order leaves it.
     fn replace_earlier(&mut self, held: &Held) {
         let mut again: Vec<[i32; 4]> = Vec::new();
         let lists = [(&self.cells, &held.cells)];
@@ -294,23 +344,38 @@ impl<G: Gl> GpuBack<'_, G> {
                 );
             }
         }
-        if again.is_empty() {
+        // the runs of cells a picture covers whole push no quad, only a
+        // part of their picture, so the second drawing's parts count too
+        #[cfg(feature = "images")]
+        let runs: Vec<[i32; 4]> = self
+            .picture_rects
+            .iter()
+            .zip(held.parts.iter().chain(core::iter::repeat(&0)))
+            .flat_map(|(parts, &from)| parts.get(from..).unwrap_or_default())
+            .map(|r| [r.x, r.y, r.width, r.height].map(|v| i32::try_from(v).unwrap_or(i32::MAX)))
+            .collect();
+        #[cfg(not(feature = "images"))]
+        let runs: Vec<[i32; 4]> = Vec::new();
+        if again.is_empty() && runs.is_empty() {
             return;
         }
         again.sort_unstable();
         again.dedup();
-        let drawn_again = |dst: &[i32; 4]| again.binary_search(dst).is_ok();
+        let in_run = |r: &Rect| runs.iter().any(|&a| contains(a, r));
+        let drawn_again = |dst: &[i32; 4]| {
+            again.binary_search(dst).is_ok() || dst_rect(*dst).is_some_and(|r| in_run(&r))
+        };
         drop_earlier(&mut self.cells, &held.cells, drawn_again);
         // a bar lies inside its cell, so the cell's second drawing, which
         // pushes its bar again, replaces the bar of its first
-        let inside =
-            |dst: &[i32; 4]| dst_rect(*dst).is_some_and(|r| again.iter().any(|&a| contains(a, &r)));
-        drop_earlier(&mut self.bars, &held.bars, inside);
+        let inside = |r: &Rect| again.iter().any(|&dst| contains(dst, r)) || in_run(r);
+        drop_earlier(&mut self.bars, &held.bars, |dst| {
+            dst_rect(*dst).is_some_and(|r| inside(&r))
+        });
         #[cfg(feature = "images")]
         {
             drop_earlier(&mut self.text, &held.text, drawn_again);
             drop_earlier(&mut self.marks, &held.marks, drawn_again);
-            let inside = |r: &Rect| again.iter().any(|&dst| contains(dst, r));
             for (parts, &from) in self.picture_rects.iter_mut().zip(&held.parts) {
                 keep_unless_earlier(parts, from, |r| inside(r));
             }
@@ -461,6 +526,10 @@ impl<G: Gl> GpuBack<'_, G> {
             return;
         }
         for (j, job) in compose.jobs.iter().enumerate() {
+            if let Some((bar, color)) = job.bar_area() {
+                let q = bar_quad(self.turn.up_area(bar), color, (job.posx, row));
+                push(&mut self.bars, None, q);
+            }
             let place = match job.text {
                 Some((start, len, width, style)) => {
                     let text = compose
@@ -482,9 +551,17 @@ impl<G: Gl> GpuBack<'_, G> {
                 }
                 None => None,
             };
-            if let Some((bar, color)) = job.bar_area() {
-                let q = bar_quad(self.turn.up_area(bar), color, (job.posx, row));
-                push(&mut self.bars, None, q);
+            // a cell under an opaque picture above the text draws nothing of
+            // its own and needs no ink; its glyph is still looked up, as
+            // the CPU path looks it up, since the first glyph whose ink
+            // passes its cells is found by its lookup, and its ink may
+            // reach a cell beside the picture
+            #[cfg(feature = "images")]
+            let reached = crate::compose::reached(&compose.pictures, job, &mut self.meeting);
+            #[cfg(feature = "images")]
+            if let Some(pic) = reached.covering(true) {
+                self.cover(pic, job);
+                continue;
             }
             let (from, to) = compose.received.get(j).copied().unwrap_or_default();
             let ink = match compose.sources.get(from..to) {
@@ -500,7 +577,13 @@ impl<G: Gl> GpuBack<'_, G> {
                 _ => 0,
             };
             #[cfg(feature = "images")]
-            if self.pictured(compose, job, place, (row, ink)) {
+            if let Some(pic) = reached.covering(job.draws_text(place.is_some()) || ink != 0) {
+                self.cover(pic, job);
+                continue;
+            }
+            #[cfg(feature = "images")]
+            if let Some(top) = reached.top() {
+                self.pictured(compose, job, place, (row, ink, top));
                 continue;
             }
             let beside = self.beside(&compose.sprites, job, place);
@@ -512,6 +595,11 @@ impl<G: Gl> GpuBack<'_, G> {
                 &compose.sprites,
             );
             push(&mut self.cells, place.map(|p| (p.texture, p.color)), quad);
+        }
+        #[cfg(feature = "images")]
+        {
+            let run = self.run.take();
+            self.end_run(run);
         }
     }
 

@@ -531,8 +531,9 @@ impl Composition {
     }
 
     /// The rectangles of the upright frame `work` draws: the whole frame
-    /// when the composition draws it whole, or the border's parts it clears
-    /// and the cells it draws.
+    /// when the composition draws it whole, or the border's parts it clears,
+    /// the cells it draws and the parts of its pictures, which alone draw
+    /// the cells a picture covers whole.
     fn drawn(&self, work: &Work<'_>) -> Vec<Rect> {
         let frame = self.size.rect();
         if self.needs_whole(work.border) {
@@ -542,11 +543,12 @@ impl Composition {
             .cells
             .iter()
             .flat_map(|c| &c.quads)
-            .map(|q| dst_rect(q.dst));
+            .filter_map(|q| dst_rect(q.dst));
         work.clear
             .iter()
             .copied()
-            .chain(cells.flatten())
+            .chain(cells)
+            .chain(picture_parts(work))
             .filter_map(|r| meet(r, frame))
             .collect()
     }
@@ -981,6 +983,18 @@ impl Composition {
         }
         out
     }
+}
+
+/// The parts of the frame's pictures, where each draws.
+#[cfg(feature = "images")]
+fn picture_parts<'w>(work: &Work<'w>) -> impl Iterator<Item = Rect> + 'w {
+    work.pictures.iter().flat_map(|s| s.rects.iter().copied())
+}
+
+/// A build without `images` draws no picture.
+#[cfg(not(feature = "images"))]
+fn picture_parts(_: &Work<'_>) -> core::iter::Empty<Rect> {
+    core::iter::empty()
 }
 
 /// The pixels a frame draws over in the cells pictures reach: the pictures
