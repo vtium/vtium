@@ -29,13 +29,19 @@ The button loads the demo's own page here, and that page's Start button boots th
 
 ## What you see
 
-The page shows vtium's screen at 1024×768. Click the screen to type, and log in as `demo`, with no password. The login message lists what to try, such as the picture gallery and the looks in `vtium-config tui`. It also names scripts that switch your session to another language, including one written right to left. [vtium-demo's README](https://github.com/vtium/vtium-demo#readme) describes everything the system holds.
+The page shows vtium's screen at 1024×912. Click the screen to type, and log in as `demo`, with no password. The login message lists what to try, such as the picture gallery and the looks in `vtium-config tui`. It also names scripts that switch your session to another language, including one written right to left. [vtium-demo's README](https://github.com/vtium/vtium-demo#readme) describes everything the system holds.
 
 ## What runs underneath
 
-The demo runs on [unkernel](https://github.com/pithings/unkernel), a tool that runs Linux compiled to WebAssembly in a browser. unkernel runs programs built for 64-bit ARM, so the demo carries vtium's aarch64 build. Each vtium release gets a new demo, which the repository [vtium/vtium-demo](https://github.com/vtium/vtium-demo) builds from that release's files.
+The demo runs on [unkernel](https://github.com/pithings/unkernel), a tool that runs Linux compiled to WebAssembly in a browser. unkernel emulates a 64-bit ARM processor, so the demo carries vtium's aarch64 build. Each vtium release gets a new demo, which the repository [vtium/vtium-demo](https://github.com/vtium/vtium-demo) builds from that release's files.
 
-Inside the tab, the system starts one vtium on the display that unkernel gives the page. vtium renders on the CPU there. unkernel's kernel has no VTs, so Ctrl+Alt and a function key switch to nothing.
+Inside the tab, the system starts one vtium on the display that unkernel gives the page. Where the browser has WebGL2, vtium draws on its GPU path. Mesa in the guest sends vtium's drawing through virgl to your own GPU, and vtium draws straight into the buffer the page shows. Elsewhere vtium draws on its CPU path. unkernel's kernel has no VTs, so Ctrl+Alt and a function key switch to nothing.
+
+## Why it feels slower than a terminal in your browser
+
+A terminal written for the web, such as the one unkernel's own page shows, runs in the browser on your computer's processor and only receives the guest's text. vtium in the demo is the guest's own console. Each key you press goes into the emulated Linux, through its input device to vtium, and on to the shell and back. vtium then parses the reply, lays out the text and draws the frame. All of that runs on a processor that unkernel emulates in WebAssembly. That processor runs many times slower than the one in your computer, so a screen full of output or a moving picture takes longer than it would on real hardware.
+
+That vtium keeps up at all is the point of the demo. It is the same program that runs on a laptop's console, with the same font shaping, right-to-left text, images and GPU drawing. Here it runs on an emulated ARM computer inside a browser tab. A picture that moves, such as the Boing Ball, shows the cost most. Each frame is a new picture that the program draws, compresses and sends through the terminal, and vtium unpacks and draws it, all inside the emulated computer. On a real machine the same frames take a few milliseconds.
 
 ## The browsers that run it
 
