@@ -52,6 +52,10 @@ considered:
     said: "Apply rest, keep those heads"
     via: "the maintainer's answer on 2026-11-30 (evening) to the gap-check on reloading the configuration, as the decision log of that day records it (decision 196); on a reload that would end sessions: a head removed or renamed, or caps lowered"
     covers: [sessions]
+  - operator: aaronsb
+    said: "I agree with trigger lean you have"
+    via: in conversation, 2026-11-30, after the steering session explained that daemons reload on SIGHUP, which systemd's ExecReload sends, and that programs with a control socket pair the signal with a request that answers
+    covers: [trigger]
 observable:
   - "On a VT where vtium runs from its unit, `systemctl reload vtium@ttyN` after a change of `palette` and `font-size` in /etc/vtium/vtium.conf changes the colors and the size on every console of that VT at once; the shell in each console keeps running, and its screen and scrollback are kept"
   - "`kill -HUP` sent to vtium's main process does the same reload, in one process and under the privilege split, and vtium keeps running"
