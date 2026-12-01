@@ -22,6 +22,25 @@ pub const RELOAD_CLOSED_POLICY: &str = "vtium.conf was not reloaded: the file st
 /// The log line of a reload that applied vtium.conf.
 pub const RELOADED: &str = "vtium.conf was reloaded.";
 
+/// The log line of a reload under the privilege split whose vtium.conf
+/// the drawing process cannot read from the sealed file its root process
+/// passed, with `error`, why. Nothing changes.
+#[cfg(feature = "split")]
+pub fn reload_not_read(error: &std::io::Error) -> String {
+    format!(
+        "vtium.conf was not reloaded: vtium's drawing process cannot read the file its root process passed, so the running configuration stays: {error}"
+    )
+}
+
+/// The log line of a reload under the privilege split whose outcome the
+/// drawing process cannot send to its root process, with `error`, why.
+#[cfg(feature = "split")]
+pub fn reload_not_answered(error: &std::io::Error) -> String {
+    format!(
+        "vtium's drawing process cannot tell its root process what the reload of vtium.conf did: {error}"
+    )
+}
+
 /// The log line of a reload whose `xkb-*` keys name a keymap that does
 /// not compile.
 pub const KEYMAP_KEPT: &str = "The keyboard layout stays as it was: the xkb keys in vtium.conf name a keymap that does not compile.";

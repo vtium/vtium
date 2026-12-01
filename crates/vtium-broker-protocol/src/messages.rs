@@ -6,11 +6,12 @@
 //! References:
 //! - ADR-1400 D4, "The device protocol": the requests and orders, and the checks before the broker acts.
 
+use crate::reload::{KEY_SET_BYTES, KeySet};
 use crate::wire::{In, Out};
 use crate::{
-    ConsoleRef, DevicePath, Display, EINVAL, Errno, FONT_GLYPHS_MAX, FONT_HEIGHT_MAX,
-    FONT_WIDTH_MAX, Grid, Head, Helper, KernelFont, NAME_MAX, PATH_MAX, PowerKey, Refusal, SIZE,
-    Status, VT_MAX,
+    CONF_BYTES_MAX, ConfFile, ConsoleRef, DevicePath, Display, EINVAL, Errno, FONT_GLYPHS_MAX,
+    FONT_HEIGHT_MAX, FONT_WIDTH_MAX, Grid, Head, Helper, KernelFont, NAME_MAX, NotApplied,
+    PATH_MAX, PowerKey, Refusal, Reloaded, SIZE, Status, VT_MAX,
 };
 
 /// What the drawer asks of the broker. The drawer names each device and
@@ -53,6 +54,8 @@ pub enum Request {
     Power { key: PowerKey },
     /// The drawer runs.
     Ready,
+    /// The drawer's answer to [`Order::Reload`]: what its reload did.
+    Reloaded(Reloaded),
 }
 
 /// What the broker tells the drawer. The four kinds that answer with a
@@ -107,6 +110,10 @@ pub enum Order {
     Kept { console: ConsoleRef },
     /// The broker has named every console whose session it keeps.
     KeptEnd,
+    /// Reload vtium.conf from the bytes in the sealed memory file that
+    /// comes with the order, which the broker read and found to apply, and
+    /// answer [`Request::Reloaded`].
+    Reload(ConfFile),
 }
 
 impl Order {
@@ -115,7 +122,7 @@ impl Order {
         match self {
             Order::Device { opened, .. } | Order::Pty { opened, .. } => opened.is_ok(),
             Order::Helper { started, .. } => started.is_ok(),
-            Order::Kmsg | Order::Font(_) => true,
+            Order::Kmsg | Order::Font(_) | Order::Reload(_) => true,
             _ => false,
         }
     }
@@ -137,6 +144,7 @@ const START_HELPER: u16 = 11;
 const STOP_HELPER: u16 = 12;
 const POWER: u16 = 13;
 const READY: u16 = 14;
+const RELOADED: u16 = 15;
 
 const DEVICE: u16 = 0x101;
 const MASTER: u16 = 0x102;
@@ -153,6 +161,7 @@ const KMSG: u16 = 0x10c;
 const FONT: u16 = 0x10d;
 const KEPT: u16 = 0x10e;
 const KEPT_END: u16 = 0x10f;
+const RELOAD: u16 = 0x110;
 
 impl Request {
     /// The request's bytes.
@@ -230,6 +239,26 @@ impl Request {
                 o
             }
             Request::Ready => Out::new(READY),
+            Request::Reloaded(reloaded) => {
+                let mut o = Out::new(RELOADED);
+                match reloaded {
+                    Reloaded::Applied {
+                        next_session,
+                        restart,
+                    } => {
+                        o.u8(0);
+                        o.put(&next_session.0);
+                        o.put(&restart.0);
+                    }
+                    Reloaded::NotApplied(why) => o.u8(match why {
+                        NotApplied::Invalid => 1,
+                        NotApplied::Untrusted => 2,
+                        NotApplied::Missing => 3,
+                        NotApplied::ClosedPolicy => 4,
+                    }),
+                }
+                o
+            }
         };
         out.bytes
     }
@@ -315,6 +344,17 @@ impl Request {
                 },
             },
             READY => Request::Ready,
+            RELOADED => Request::Reloaded(match r.u8("reload's outcome")? {
+                0 => Reloaded::Applied {
+                    next_session: KeySet(r.array::<KEY_SET_BYTES>("keys that wait")?),
+                    restart: KeySet(r.array::<KEY_SET_BYTES>("keys that wait")?),
+                },
+                1 => Reloaded::NotApplied(NotApplied::Invalid),
+                2 => Reloaded::NotApplied(NotApplied::Untrusted),
+                3 => Reloaded::NotApplied(NotApplied::Missing),
+                4 => Reloaded::NotApplied(NotApplied::ClosedPolicy),
+                _ => return Err(Refusal::Field("reload's outcome")),
+            }),
             other => return Err(Refusal::Kind(other)),
         };
         r.end(request)
@@ -409,6 +449,11 @@ impl Order {
             }
             Order::Kept { console } => console_only(KEPT, console),
             Order::KeptEnd => Out::new(KEPT_END),
+            Order::Reload(conf) => {
+                let mut o = Out::new(RELOAD);
+                o.u32(conf.bytes);
+                o
+            }
         };
         out.bytes
     }
@@ -473,6 +518,10 @@ impl Order {
                 console: r.console()?,
             },
             KEPT_END => Order::KeptEnd,
+            RELOAD => match r.u32("conf bytes")? {
+                bytes @ 0..=CONF_BYTES_MAX => Order::Reload(ConfFile { bytes }),
+                _ => return Err(Refusal::Field("conf bytes")),
+            },
             other => return Err(Refusal::Kind(other)),
         };
         r.end(order)

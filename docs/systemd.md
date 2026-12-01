@@ -64,7 +64,7 @@ So a closed machine disables that getty (`systemctl disable getty@ttyN.service`)
 
 The unit has `Restart=on-failure` with systemd's defaults, and no `RestartSec=` or `StartLimit*` of its own. So systemd starts vtium again 100 ms after each failure. It allows 5 starts in a 10 s window, which opens at the first start it counts. These limits are `DefaultStartLimitIntervalSec=` and `DefaultStartLimitBurst=` in systemd-system.conf(5), and a host may change them.
 
-A SIGKILL, a panic, and an exit with status 1 are failures. Two kinds of end start nothing. One is an exit with status 0, which vtium makes on SIGTERM and SIGINT. The other is an end by SIGHUP, SIGINT, SIGTERM or SIGPIPE, which systemd counts as clean.
+A SIGKILL, a panic, and an exit with status 1 are failures. Two kinds of end start nothing. One is an exit with status 0, which vtium makes on SIGTERM and SIGINT. The other is an end by SIGINT, SIGTERM or SIGPIPE, which systemd counts as clean. SIGHUP does not end vtium: it reloads vtium.conf, as [Reloading vtium.conf](#reloading-vtiumconf) describes.
 
 Under a closed policy, a one-off failure therefore brings vtium back on its VT, while the marker keeps the getty away. A fault that recurs faster than 5 starts in 10 s trips the limit. The unit is left failed, with the result `start-limit-hit`. The fallback skips the getty, and the VT has no login. The operator then runs `systemctl reset-failed vtium@ttyN` and starts the unit, over ssh or a serial getty, or restarts the machine. Where logind starts vtium as `autovt@ttyN`, switching away from its VT and back also starts vtium again, once the 10 s have passed. A fault that recurs more slowly never trips the limit. vtium keeps restarting, and hangs up every session each time.
 
@@ -391,6 +391,24 @@ On this unit vtium runs as one process, as root, even in a build with `split`, b
 **Under elogind:** As without systemd.
 
 **Build feature:** none.
+
+### Reloading vtium.conf
+
+vtium reads vtium.conf and the batch again when its main process receives SIGHUP. It applies what it can while every session runs on, and its screens and scrollback stay. It logs each changed setting that waits for a console's next session or for a restart. A file that cannot apply, such as one with an error, changes nothing, and the log says why. See [the reload issue](https://github.com/vtium/vtium/issues/86).
+
+**Where:** the unit's `ExecReload=`. `crates/vtium/src/app/reload.rs` for vtium in one process. Under the privilege split, `crates/vtium/src/broker/reload.rs` for the root process, and `reload_from_root` in `crates/vtium/src/app/broker.rs` for the drawing process.
+
+**With systemd:** The unit has `ExecReload=/usr/bin/vtium reload --vt=%I`. So `systemctl reload vtium@ttyN` asks the vtium on that VT to reload over its control socket, and waits for its answer. The command never sends a signal, so a vtium too old to reload keeps running. The control socket and `vtium reload` are not built yet, so `systemctl reload` fails for now and changes nothing. Until then, `systemctl kill --kill-whom=main -s SIGHUP vtium@ttyN` sends the signal to vtium alone. Without `--kill-whom=main`, the login session's programs get SIGHUP too, and end.
+
+When a reload begins, vtium sends `RELOADING=1` with `MONOTONIC_USEC=` on the unit's notification socket. When it ends, applied or not, vtium sends `READY=1`. So `systemctl status` shows the unit reloading meanwhile. The unit keeps `Type=notify`.
+
+Under the privilege split, the root process is the unit's main process, so it takes SIGHUP. It reads vtium.conf once, with the same ownership check as at start, and decides whether the file applies. It then writes or removes the closed policy's marker, as [A failure falls back to getty](#a-failure-falls-back-to-getty) describes. A closed file reloaded under an open policy therefore writes the marker. The root process passes the file's bytes to the drawing process in a sealed memory file, so both processes apply the same file. The drawing process applies the rest and answers with the settings that wait. The root process logs that answer, then sends `READY=1`. The drawing process ignores SIGHUP itself.
+
+**Without systemd:** `kill -HUP` on vtium's process reloads it, as with systemd. No notification socket is set, so vtium tells nothing.
+
+**Under elogind:** As without systemd.
+
+**Build feature:** none. The root process's part needs `split`.
 
 ### Whether PID 1 takes the power-off signal
 

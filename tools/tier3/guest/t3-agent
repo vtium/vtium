@@ -144,6 +144,13 @@
 #                    logind session's name, class, seat, VT, whether
 #                    active, and leader
 #   kill-drawer KILL sends SIGKILL to vtium's drawing process on tty2
+#   reload-look      adds palette = nord to /etc/vtium/vtium.conf, then sends
+#                    SIGHUP to vtium's unit on tty2's main process alone, as
+#                    systemctl kill --kill-whom=main does, so vtium reloads
+#                    the file (t3_split.py's split-reload check); answers
+#                    the line it added and that it sent the signal
+#   unit-state       the active state and the sub-state of vtium's unit on
+#                    tty2
 #   hold-vt          adds a drop-in to vtium's unit on tty2 that keeps
 #                    systemd from restarting it, from starting its getty
 #                    fallback and from resetting the VT, so that the VT
@@ -822,6 +829,15 @@ while True:
                 done
             done
             echo "seatd $(systemctl show -P ActiveState seatd.service) $(systemctl show -P MainPID seatd.service)"
+            ;;
+        reload-look)
+            printf '\npalette = nord\n' >> /etc/vtium/vtium.conf
+            echo "conf $(tail -n1 /etc/vtium/vtium.conf)"
+            systemctl kill --kill-whom=main --signal=SIGHUP "${units[0]}" \
+                && echo "sent HUP to ${units[0]}"
+            ;;
+        unit-state)
+            echo "unit $(systemctl show -P ActiveState "${units[0]}") $(systemctl show -P SubState "${units[0]}")"
             ;;
         "kill-drawer KILL")
             pid=$(drawer_pid)

@@ -29,7 +29,7 @@ impl Out {
         out
     }
 
-    fn put(&mut self, bytes: &[u8]) {
+    pub(super) fn put(&mut self, bytes: &[u8]) {
         let end = self.at.saturating_add(bytes.len());
         if let Some(slot) = self.bytes.get_mut(self.at..end) {
             slot.copy_from_slice(bytes);
@@ -111,7 +111,10 @@ impl<'a> In<'a> {
         Ok(got)
     }
 
-    fn array<const N: usize>(&mut self, field: &'static str) -> Result<[u8; N], Refusal> {
+    pub(super) fn array<const N: usize>(
+        &mut self,
+        field: &'static str,
+    ) -> Result<[u8; N], Refusal> {
         self.take(N, field)?
             .try_into()
             .map_err(|_| Refusal::Field(field))
@@ -125,7 +128,7 @@ impl<'a> In<'a> {
         Ok(u16::from_le_bytes(self.array(field)?))
     }
 
-    fn u32(&mut self, field: &'static str) -> Result<u32, Refusal> {
+    pub(super) fn u32(&mut self, field: &'static str) -> Result<u32, Refusal> {
         Ok(u32::from_le_bytes(self.array(field)?))
     }
 

@@ -2,7 +2,7 @@
 //! implements, the devices and the VT beside the other jobs, the refusal
 //! of a request that no job serves yet, and the process jobs, which run
 //! the sessions, the helpers and the power keys, and send the orders that
-//! no request asked for.
+//! no request asked for, a reload's among them.
 //!
 //! References:
 //! - ADR-1400 D4, "What the broker does": the requests the broker serves and the orders it sends unasked.
@@ -15,7 +15,7 @@ use vtium_platform::event_loop::Loop;
 use super::outbox::Outbox;
 use super::protocol::{Errno, Order, Request};
 use super::watch::Seen;
-use super::{STOP_BOUND, devices, greeter, helpers, now, power, protocol, sessions, words};
+use super::{STOP_BOUND, devices, greeter, helpers, now, power, protocol, reload, sessions, words};
 
 /// What the broker does for each of the drawer's requests other than
 /// ready, which the broker's loop handles itself. `serve` sends its answer
@@ -166,7 +166,8 @@ impl Serve for Jobs {
             | Request::Winch { .. }
             | Request::StartHelper { .. }
             | Request::StopHelper { .. }
-            | Request::Power { .. } => self.processes.serve(request, out),
+            | Request::Power { .. }
+            | Request::Reloaded(_) => self.processes.serve(request, out),
             other => Unserved.serve(other, out),
         }
     }
@@ -183,13 +184,15 @@ impl Serve for Jobs {
 }
 
 /// The broker's process jobs: the sessions, the helpers, the power keys,
-/// and `vtium blank` and `vtium wake`, which reach the broker as signals
-/// because the broker holds the VT open.
+/// `vtium blank` and `vtium wake`, which reach the broker as signals
+/// because the broker holds the VT open, and the reload, which SIGHUP
+/// asks for because systemd signals the unit's main process.
 ///
 /// References:
 /// - ADR-1400 D4, "What the broker does": the sessions, the helpers, the
 ///   power keys, reaping, the exits reported, and `vtium blank` and
 ///   `vtium wake` passed on.
+/// - ADR-1406 D8: the root process owns the reload under the split.
 pub struct Processes {
     pub sessions: sessions::Sessions,
     pub helpers: helpers::Helpers,
@@ -201,6 +204,9 @@ pub struct Processes {
     pub(super) unasked: std::collections::VecDeque<Order>,
     /// The blanks and wakes that signals asked for since the last turn.
     pub(super) signalled: std::rc::Rc<std::cell::RefCell<Vec<vtium::blank::Order>>>,
+    /// The reloads, where the root process read vtium.conf at its start
+    /// and so can read it again.
+    pub reloads: Option<reload::Reloads>,
 }
 
 impl Processes {
@@ -215,6 +221,7 @@ impl Processes {
             power,
             unasked: std::collections::VecDeque::new(),
             signalled: std::rc::Rc::default(),
+            reloads: None,
         }
     }
 
@@ -240,12 +247,16 @@ impl Processes {
     /// Takes `SIGRTMIN+1` and `SIGRTMIN+2`, which `vtium blank` and
     /// `vtium wake` send to the process that holds the VT, through `lp`,
     /// and passes each on to the drawer as [`Order::Blank`] or
-    /// [`Order::Wake`].
-    pub fn listen(&self, lp: &Loop<Seen>) -> io::Result<()> {
+    /// [`Order::Wake`]. Takes SIGHUP too, which asks for a reload.
+    pub fn listen(&self, lp: &mut Loop<Seen>) -> io::Result<()> {
         let signalled = std::rc::Rc::clone(&self.signalled);
         vtium::blank::listen_with(&lp.handle(), move |order, _: &mut Seen| {
             signalled.borrow_mut().push(order);
-        })
+        })?;
+        if let Some(reloads) = &self.reloads {
+            reloads.listen(lp)?;
+        }
+        Ok(())
     }
 
     fn serve(&mut self, request: Request, out: &mut Outbox<'_>) -> io::Result<()> {
@@ -309,6 +320,15 @@ impl Processes {
                 self.power.run(key);
                 Ok(())
             }
+            Request::Reloaded(reloaded) => {
+                match &mut self.reloads {
+                    Some(reloads) => reloads.answered(reloaded),
+                    None => {
+                        log::debug!(target: "broker", "vtium's root process ignores an answer to a reload it did not order")
+                    }
+                }
+                Ok(())
+            }
             other => Unserved.serve(other, out),
         }
     }
@@ -339,6 +359,17 @@ impl Processes {
             if let Err(e) = out.order(order, None) {
                 log::warn!(target: "broker", "vtium's root process cannot tell its drawing process: {e}");
             }
+        }
+        // A reload begins only once the drawer's socket has room for its
+        // order, so the order never waits behind a full queue while the
+        // marker and the sessions' keys have changed already.
+        if !out.full()
+            && let Some(reloads) = &mut self.reloads
+            && let Some(reload::Began::Ordered(order, fd)) = reloads.begin(&mut self.sessions)
+            && let Err(e) = out.order(order, Some(fd))
+        {
+            log::warn!(target: "broker", "vtium's root process cannot tell its drawing process: {e}");
+            reloads.not_sent();
         }
     }
 }

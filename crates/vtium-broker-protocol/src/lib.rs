@@ -51,6 +51,8 @@ mod fields;
 mod kernel_font;
 mod link;
 mod messages;
+mod reload;
+mod sealed;
 mod wire;
 
 pub use courier::{Arrived, CALL_BOUND_MS, Courier};
@@ -58,6 +60,7 @@ pub use fields::{ConsoleRef, DevicePath, Display, Errno, Grid, Head, Helper, Pow
 pub use kernel_font::{FontFile, KernelFont};
 pub use link::{Got, Link, Refused};
 pub use messages::{Order, Request};
+pub use reload::{CONF_BYTES_MAX, ConfFile, KEYS_MAX, KeySet, NotApplied, Reloaded};
 
 /// The size of every message, in bytes.
 pub const SIZE: usize = 128;

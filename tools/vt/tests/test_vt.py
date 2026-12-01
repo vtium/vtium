@@ -451,8 +451,8 @@ def body(lines):
 
 def generated(src_lines, name, exec_path, conflicts):
     """The shipped vtium@.service's lines as units.sh changes them for
-    NAME with EXEC_PATH and each --conflicts unit: ExecStart= and OnFailure=
-    renamed for NAME, a Conflicts= and an After= line for each unit just above
+    NAME with EXEC_PATH and each --conflicts unit: ExecStart=, ExecReload= and
+    OnFailure= renamed for NAME, a Conflicts= and an After= line for each unit just above
     OnFailure=, and the shipped DefaultInstance= replaced, at the end of
     [Install], by one that names no VT, which systemctl refuses (ADR-1500 D3,
     D4)."""
@@ -464,6 +464,7 @@ def generated(src_lines, name, exec_path, conflicts):
             for c in conflicts:
                 out += [f"Conflicts={c}", f"After={c}"]
         out.append({"ExecStart=/usr/bin/vtium --vt=%I --no-switchvt": f"ExecStart={exec_path} --vt=%I --no-switchvt",
+                    "ExecReload=/usr/bin/vtium reload --vt=%I": f"ExecReload={exec_path} reload --vt=%I",
                     "OnFailure=vtium-getty@%i.service": f"OnFailure={name}-getty@%i.service"}.get(line, line))
     return out + [f"# No VT: systemctl refuses it, so enabling {name}@.service with no VT",
                   f"# named fails and links nothing. Name the VT: {name}@tty3.service.",
@@ -3115,6 +3116,8 @@ exec "$@"
         for change, why in (
                 (lambda l: "ExecStart=/usr/sbin/vtium --vt=%I" if l.startswith("ExecStart=") else l,
                  "no one ExecStart=/usr/bin/vtium line to change"),
+                (lambda l: "ExecReload=/bin/kill -HUP $MAINPID" if l.startswith("ExecReload=") else l,
+                 "no one ExecReload=/usr/bin/vtium reload line to change"),
                 (lambda l: "OnFailure=getty@%i.service" if l.startswith("OnFailure=") else l,
                  "no OnFailure=vtium-getty@%i.service line to change"),
                 (lambda l: "Alias=autovt@.service kmsconvt@.service" if l.startswith("Alias=") else l,
@@ -4774,7 +4777,8 @@ class Package(Case):
                 want = generated(src, name, exec_path, conflicts)
                 self.assertEqual(unit[-len(want):], want)
                 self.assertTrue(all(l.startswith("#") or l == "" for l in unit[:-len(want)]))
-                self.assertIn(f"#   ExecStart runs {exec_path}", unit)
+                self.assertIn(f"#   ExecStart and ExecReload run {exec_path}", unit)
+                self.assertIn(f"ExecReload={exec_path} reload --vt=%I", unit)
                 fallback_src = read(os.path.join(ROOT, "crates/vtium/install/vtium-getty@.service")).splitlines()
                 fallback = read(os.path.join(out, f"{name}-getty@.service")).splitlines()
                 # The fallback runs EXEC's vtium console fallback.

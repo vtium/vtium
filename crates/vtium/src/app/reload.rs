@@ -72,7 +72,7 @@ impl Refused {
     }
 
     /// The reason in words, as the log gives it.
-    fn said(self) -> &'static str {
+    pub fn said(self) -> &'static str {
         match self {
             Refused::Invalid => words::RELOAD_INVALID,
             Refused::Untrusted => words::RELOAD_UNTRUSTED,
@@ -207,7 +207,7 @@ impl App {
         }
         let start = crate::head::rules(&loaded.path, &loaded.file);
         let refused = match &loaded.file {
-            File::Read(_) => self.refusal(start.read(), &loaded.reports),
+            File::Read(_) => App::refusal(self.outcome.policy, start.read(), &loaded.reports),
             File::Missing => Some(Refused::Missing),
             File::Untrusted(_) | File::Inaccessible => Some(Refused::Untrusted),
         };
@@ -251,15 +251,21 @@ impl App {
     }
 
     /// Why the trusted file whose sections read as `read`, with the top
-    /// level's `reports`, does not apply while the running policy holds,
-    /// or `None` when it applies. A key vtium does not know, or one its
+    /// level's `reports`, does not apply while the policy `policy` runs,
+    /// or `None` when it applies. Under the privilege split the root
+    /// process decides by it too, before it orders the drawing process to
+    /// reload. A key vtium does not know, or one its
     /// place does not take, is reported and ignored as at a start, and a
     /// key binding by its old name is read by its new one, so neither
     /// stops the file. A value a known key cannot take does.
     ///
     /// References:
     /// - ADR-1401 D7, its note of 2026-11-23: a file with an error that drops something, and an ignored key that counts as an unknown one.
-    fn refusal(&self, read: Read, reports: &[crate::config::Report]) -> Option<Refused> {
+    pub fn refusal(
+        policy: Policy,
+        read: Read,
+        reports: &[crate::config::Report],
+    ) -> Option<Refused> {
         let top = reports.iter().any(|r| {
             matches!(r.origin, crate::config::Origin::File { .. })
                 && !matches!(
@@ -279,7 +285,7 @@ impl App {
             Read::Missing => Stated::Unset,
             Read::Untrusted | Read::Inaccessible => return Some(Refused::Untrusted),
         };
-        match (self.outcome.policy, stated) {
+        match (policy, stated) {
             (_, Stated::Unreadable) => Some(Refused::Invalid),
             (Policy::Closed, Stated::Unset | Stated::Open) => Some(Refused::ClosedPolicy),
             _ => None,

@@ -1,7 +1,8 @@
 //! What the root process reads and sets up before it starts the drawer:
 //! vtium.conf through its ownership check, the VT and its run directory,
-//! the closed policy's marker, the keeper of the pty masters, and the
-//! kernel's messages and font, which the drawer receives first.
+//! the closed policy's marker, the keeper of the pty masters, the kernel's
+//! messages and font, which the drawer receives first, and what a reload
+//! needs to read vtium.conf again.
 //!
 //! References:
 //! - ADR-1400 D4, "vtium.conf under the split": what the broker reads from vtium.conf itself.
@@ -14,7 +15,7 @@ use vtium_platform::event_loop::Loop;
 use super::protocol::Order;
 use super::serve::Processes;
 use super::watch::Seen;
-use super::{helpers, kmsg, power, protocol, sessions, store};
+use super::{helpers, kmsg, power, protocol, reload, sessions, store};
 
 /// What the root process reads and sets up for its process jobs before
 /// it starts the drawer.
@@ -29,6 +30,10 @@ use super::{helpers, kmsg, power, protocol, sessions, store};
 pub struct Begun {
     loaded: vtium::config::Loaded,
     vt: Option<u16>,
+    /// The root process's arguments and the outcome of vtium.conf's
+    /// sections, which a reload reads and decides by.
+    args: Vec<OsString>,
+    outcome: vtium_settings::Outcome,
     pub(super) env: Vec<(OsString, OsString)>,
     store: store::Store,
     /// The orders that pass the drawer its end of the kernel's messages
@@ -51,11 +56,10 @@ impl Begun {
             .or_else(|| vtium_platform::vt::Tty::find().ok().flatten());
         let vt = tty.as_deref().and_then(vtium::getty::vt_number);
         let dir = Path::new(vtium::getty::DIR);
-        let policy = vtium::head::rules(&loaded.path, &loaded.file)
+        let outcome = vtium::head::rules(&loaded.path, &loaded.file)
             .on_vt(vt)
-            .outcome
-            .policy;
-        vtium::getty::mark(dir, tty.as_deref(), policy);
+            .outcome;
+        vtium::getty::mark(dir, tty.as_deref(), outcome.policy);
         // no live trial runs yet, so no grant of an earlier vtium's stands
         vtium::trial_grant::clear_at_start(dir, tty.as_deref());
         if let Some(vt) = vt
@@ -90,6 +94,8 @@ impl Begun {
         Begun {
             loaded,
             vt,
+            args: args.to_vec(),
+            outcome,
             env,
             store: store::Store::new(keeper, kept),
             kernel,
@@ -109,7 +115,8 @@ impl Begun {
         std::mem::take(&mut self.kernel)
     }
 
-    /// The process jobs, whose processes `lp` watches.
+    /// The process jobs, whose processes `lp` watches, with the reloads
+    /// that SIGHUP asks for.
     pub fn processes(self, lp: &Loop<Seen>) -> Processes {
         let wake = |lp: &Loop<Seen>| -> sessions::Wake {
             let handle = lp.handle();
@@ -135,12 +142,29 @@ impl Begun {
         let images = None;
         let power =
             power::PowerKeys::new(config, Box::new(vtium::power::System), Some(lp.handle()));
+        let notifier = match vtium::survive::notify::Notifier::from_env(&self.env) {
+            Some(Ok(notifier)) => Some(notifier),
+            Some(Err(e)) => {
+                log::warn!(target: "broker", "{}", super::words::systemd_not_told(&e));
+                None
+            }
+            None => None,
+        };
+        let reloads = reload::Reloads::new(
+            self.args,
+            Box::new(vtium::config::read_file),
+            (std::path::PathBuf::from(vtium::getty::DIR), self.vt),
+            self.outcome,
+            notifier,
+        );
         let conf = sessions::Conf::read(&self.loaded, self.vt, self.env);
-        Processes::new(
+        let mut processes = Processes::new(
             sessions::Sessions::new(conf, Box::new(self.store), wake(lp)),
             helpers::Helpers::new(font, images, wake(lp)),
             power,
-        )
+        );
+        processes.reloads = Some(reloads);
+        processes
     }
 }
 
