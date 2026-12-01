@@ -114,11 +114,19 @@ fn requests() -> Vec<Request> {
         Request::Reloaded(Reloaded::Applied {
             next_session: every_key(),
             restart: every_key(),
+            sessions_end: SESSIONS_END_MAX,
         }),
         Request::Reloaded(Reloaded::Applied {
             next_session: KeySet::default(),
             restart: keys(&[0, 9, KEYS_MAX - 1]),
+            sessions_end: 0,
         }),
+        Request::SessionsEnd {
+            head: long_console().head,
+        },
+        Request::SessionsEnd {
+            head: Head::new("b").unwrap(),
+        },
         Request::Reloaded(Reloaded::NotApplied(NotApplied::Invalid)),
         Request::Reloaded(Reloaded::NotApplied(NotApplied::Untrusted)),
         Request::Reloaded(Reloaded::NotApplied(NotApplied::Missing)),
@@ -459,7 +467,12 @@ fn each_request_field_is_refused_out_of_range() {
     let applied = Request::Reloaded(Reloaded::Applied {
         next_session: KeySet::default(),
         restart: KeySet::default(),
+        sessions_end: 0,
     })
+    .encode();
+    let sessions_end = Request::SessionsEnd {
+        head: Head::new("b").unwrap(),
+    }
     .encode();
     let mut cases = cases;
     cases.extend([
@@ -473,7 +486,22 @@ fn each_request_field_is_refused_out_of_range() {
         ),
         // a reason carries no keys
         (with(reloaded, BODY + 1, &[1]), Refusal::Padding),
-        (with(applied, BODY + 1 + 64, &[1]), Refusal::Padding),
+        (
+            with(applied, BODY + 1 + 64, &[SESSIONS_END_MAX + 1]),
+            Refusal::Field("heads kept"),
+        ),
+        (
+            with(applied, BODY + 1 + 64, &[u8::MAX]),
+            Refusal::Field("heads kept"),
+        ),
+        (with(applied, BODY + 1 + 64 + 1, &[1]), Refusal::Padding),
+        (with(sessions_end, BODY, &[0]), Refusal::Field("head")),
+        (with(sessions_end, BODY + 1, b"/"), Refusal::Field("head")),
+        (
+            with(sessions_end, BODY, &[u8::try_from(NAME_MAX + 1).unwrap()]),
+            Refusal::Field("head"),
+        ),
+        (with(sessions_end, AFTER_HEAD, &[1]), Refusal::Padding),
     ]);
     for (bytes, refusal) in cases {
         assert_eq!(Request::decode(&bytes), Err(refusal), "{bytes:?}");
@@ -612,8 +640,8 @@ fn the_frame_around_the_fields_is_checked() {
         Err(Refusal::Kind(0))
     );
     assert_eq!(
-        Request::decode(&with(ready, 0, &[16, 0])),
-        Err(Refusal::Kind(16))
+        Request::decode(&with(ready, 0, &[17, 0])),
+        Err(Refusal::Kind(17))
     );
     assert_eq!(
         Order::decode(&with(ready, 0, &[0x11, 1])),
@@ -1041,7 +1069,7 @@ fn the_fuzz_seeds_are_accepted_messages() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 16);
+    assert_eq!(seen, 17);
 }
 
 /// The drawer takes descriptor 3 only when it is a Unix

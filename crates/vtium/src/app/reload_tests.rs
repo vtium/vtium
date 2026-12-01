@@ -782,6 +782,55 @@ fn a_removed_head_keeps_its_session_until_it_ends_then_its_display_follows_the_r
     assert!(app.heads[at(&app, "a")].pty().is_some(), "a's session runs");
 }
 
+// Under the split, the drawing process names each head the root
+// process's reload order kept for its sessions, then answers with their
+// count, so the root process's answer can carry `sessions-end=head:b`.
+#[cfg(feature = "split")]
+#[test]
+fn under_the_split_the_answer_names_a_removed_head_that_holds_a_session() {
+    use std::os::fd::AsFd;
+    use vtium_broker_protocol::Request;
+    use vtium_broker_protocol::{ConfFile, Courier, Got, Head, KeySet, Link, Order, Reloaded};
+    let dir = Scratch::new("reheads-removed-split");
+    let (mut lp, mut app) = seat_on(&dir, TWO, &[(1, "A"), (2, "B")]);
+    let (root, theirs) = Link::pair().unwrap();
+    app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+        .unwrap();
+    let removed = "version = 1\n[head a]\n[rules]\ndisplay * -> a\n";
+    conf(&dir, removed);
+    let (file, fd) = ConfFile::file(removed.as_bytes()).unwrap().unwrap();
+    root.order(&Order::Reload(file), Some(fd.as_fd())).unwrap();
+    let mut seen = Vec::new();
+    for _ in 0..1000 {
+        lp.dispatch(Some(Duration::from_millis(10)), &mut app)
+            .unwrap();
+        while let Got::Message(Ok(request)) = root.next_request().unwrap() {
+            seen.push(request);
+        }
+        if seen.iter().any(|r| matches!(r, Request::Reloaded(_))) {
+            break;
+        }
+    }
+    let answer: Vec<&Request> = seen
+        .iter()
+        .filter(|r| matches!(r, Request::Reloaded(_) | Request::SessionsEnd { .. }))
+        .collect();
+    assert_eq!(
+        answer,
+        [
+            &Request::SessionsEnd {
+                head: Head::new("b").unwrap()
+            },
+            &Request::Reloaded(Reloaded::Applied {
+                next_session: KeySet::default(),
+                restart: KeySet::default(),
+                sessions_end: 1,
+            }),
+        ]
+    );
+    assert!(app.heads[at(&app, "b")].kept_for_sessions);
+}
+
 // A reload that lowers `head-consoles-max` below the consoles a head has
 // open closes none of them, and no console opens past the new cap.
 #[test]

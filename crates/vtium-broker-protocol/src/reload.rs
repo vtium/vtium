@@ -28,6 +28,11 @@ pub const CONF_BYTES_MAX: u32 = 64 * 1024 + 1;
 /// table holds fewer keys.
 pub const KEYS_MAX: u16 = 256;
 
+/// The most heads one reload's answer names as kept for their sessions.
+/// Each such head holds a running session, and vtium runs at most 50
+/// consoles together, so a reload never keeps more heads than that.
+pub const SESSIONS_END_MAX: u8 = 64;
+
 /// How many bytes a [`KeySet`] takes in a message.
 pub(crate) const KEY_SET_BYTES: usize = KEYS_MAX as usize / 8;
 
@@ -119,10 +124,15 @@ pub enum NotApplied {
 pub enum Reloaded {
     /// The file applied. The changed keys in `next_session` wait for each
     /// console's next session, and those in `restart` for vtium's next
-    /// start.
+    /// start. `sessions_end`, at most [`SESSIONS_END_MAX`], counts the
+    /// heads the reload kept for their sessions, which wait for those
+    /// sessions to end. A head's name does not fit in this message beside
+    /// the keys, so the drawer names each such head in a
+    /// [`Request::SessionsEnd`] of its own, sent just before this answer.
     Applied {
         next_session: KeySet,
         restart: KeySet,
+        sessions_end: u8,
     },
     /// The file did not apply, and nothing changed.
     NotApplied(NotApplied),

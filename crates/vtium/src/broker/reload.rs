@@ -11,7 +11,8 @@
 //! from now on. It then passes the file's bytes to the drawing process in
 //! a sealed memory file, so both processes apply one version of the file.
 //! The drawing process applies the rest and answers with the keys that
-//! wait, which the root process logs.
+//! wait and the heads it kept for their sessions, which the root process
+//! logs.
 //!
 //! The root process also listens on the control socket, since it holds
 //! the session, and a request to reload there does the same work as
@@ -48,7 +49,7 @@ use vtium::survive::notify::Notifier;
 use vtium_platform::event_loop::{Loop, Signal};
 use vtium_settings::Outcome;
 
-use super::protocol::{ConfFile, KeySet, NotApplied, Order, Reloaded};
+use super::protocol::{ConfFile, Head, KeySet, NotApplied, Order, Reloaded, SESSIONS_END_MAX};
 use super::sessions::Sessions;
 use super::watch::Seen;
 use super::words;
@@ -59,12 +60,16 @@ pub type Read = Box<dyn FnMut(&Path) -> io::Result<Option<Vec<u8>>>>;
 
 /// What the root process holds for its reloads: whether SIGHUP or a
 /// request asked for one, whether one waits for the drawing process's
-/// answer, how it reads vtium.conf, where the closed policy's marker goes,
-/// the policy that runs, the unit's notification socket, and the control
-/// socket with the requests that wait for an answer.
+/// answer, the heads that answer names so far, how it reads vtium.conf,
+/// where the closed policy's marker goes, the policy that runs, the
+/// unit's notification socket, and the control socket with the requests
+/// that wait for an answer.
 pub struct Reloads {
     asked: Rc<Cell<bool>>,
     waiting: bool,
+    /// The heads kept for their sessions that the drawing process named
+    /// for the reload that waits, at most [`SESSIONS_END_MAX`].
+    kept: Vec<Head>,
     /// The control socket and who may use it, once the loop listens.
     control: Option<(Listener, Who)>,
     /// The requests for the next reload, and those the reload that runs
@@ -107,6 +112,7 @@ impl Reloads {
         Reloads {
             asked: Rc::default(),
             waiting: false,
+            kept: Vec::new(),
             control: None,
             asking: Vec::new(),
             answering: Vec::new(),
@@ -235,17 +241,30 @@ impl Reloads {
         Began::Ordered(Order::Reload(conf), fd)
     }
 
+    /// Takes a head the drawing process kept for its sessions, which it
+    /// names just before its answer to the reload order. A name while no
+    /// order waits for an answer is ignored, as is one past
+    /// [`SESSIONS_END_MAX`].
+    pub fn kept_head(&mut self, head: Head) {
+        if !self.waiting || self.kept.len() >= usize::from(SESSIONS_END_MAX) {
+            log::debug!(target: "broker", "vtium's root process ignores a kept head it cannot place in a reload's answer");
+            return;
+        }
+        self.kept.push(head);
+    }
+
     /// Takes the drawing process's answer to the reload order: logs what
-    /// it says, as the answer to a request would say it, and tells systemd
-    /// that the reload ended. An answer while no order waits for one is
-    /// ignored, since the drawing process is not trusted to start a
-    /// reload.
+    /// it says, as the answer to a request would say it, with the heads
+    /// the drawing process named before it, and tells systemd that the
+    /// reload ended. An answer while no order waits for one is ignored,
+    /// since the drawing process is not trusted to start a reload.
     pub fn answered(&mut self, reloaded: Reloaded) {
+        let kept = std::mem::take(&mut self.kept);
         if !std::mem::take(&mut self.waiting) {
             log::debug!(target: "broker", "vtium's root process ignores an answer to a reload it did not order");
             return;
         }
-        let line = answer(&reloaded);
+        let line = answer(&reloaded, &kept);
         match reloaded {
             Reloaded::Applied { .. } => log::info!(
                 target: "broker",
@@ -268,6 +287,7 @@ impl Reloads {
     /// tell what happened.
     pub fn not_sent(&mut self) {
         self.waiting = false;
+        self.kept.clear();
         self.answering.clear();
         self.tell_systemd("READY=1\n");
     }
@@ -302,21 +322,30 @@ fn reloading() -> String {
 }
 
 /// The answer to a reload request that the drawing process's `reloaded`
-/// gives, as vtium in one process gives it: `ok`, followed by
-/// `next-session=KEY` and `restart=KEY` for each changed key that waits,
-/// or `error not-applied` and the reason's code. A key number that vtium's
-/// key table does not hold names no key.
+/// gives, with the heads `kept` it named before, as vtium in one process
+/// gives it: `ok`, followed by `next-session=KEY` and `restart=KEY` for
+/// each changed key that waits and `sessions-end=head:NAME` for each head
+/// kept for its sessions, or `error not-applied` and the reason's code. A
+/// key number that vtium's key table does not hold names no key. The
+/// answer counts the heads it names, and only that many of `kept` are
+/// named, so a head named for another answer never reaches this one.
 ///
 /// References:
 /// - ADR-1406 D7: the answer and its codes.
-pub fn answer(reloaded: &Reloaded) -> String {
+pub fn answer(reloaded: &Reloaded, kept: &[Head]) -> String {
     vtium::control::answer(&match reloaded {
         Reloaded::Applied {
             next_session,
             restart,
+            sessions_end,
         } => Ok(names(next_session)
             .map(|k| (Waits::NextSession, k.to_owned()))
             .chain(names(restart).map(|k| (Waits::Restart, k.to_owned())))
+            .chain(
+                kept.iter()
+                    .take(usize::from(*sessions_end))
+                    .map(|h| (Waits::SessionsEnd, h.as_str().to_owned())),
+            )
             .collect()),
         Reloaded::NotApplied(why) => Err(refused(*why)),
     })
@@ -503,6 +532,7 @@ mod tests {
             Request::Reloaded(Reloaded::Applied {
                 next_session: KeySet::default(),
                 restart: KeySet::default(),
+                sessions_end: 0,
             }),
             &mut out,
         )
@@ -758,6 +788,7 @@ mod tests {
             Request::Reloaded(Reloaded::Applied {
                 next_session,
                 restart: KeySet::default(),
+                sessions_end: 0,
             }),
             &mut out,
         )
@@ -778,6 +809,64 @@ mod tests {
             answer_on(&second).as_deref(),
             Some("error not-applied invalid")
         );
+    }
+
+    // Under the split, a reload whose file removes a head that holds a
+    // session answers `sessions-end=head:NAME`: the drawing process names
+    // the head kept for its sessions before its answer, which counts it.
+    // A name the drawing process sends while no reload waits reaches no
+    // answer, and neither does a name past the count.
+    #[test]
+    fn a_reload_that_removes_a_head_holding_a_session_answers_sessions_end() {
+        let scratch = Scratch::new("control-sessions-end");
+        let two = "version = 1\n[head a]\n[head b]\n[rules]\ndisplay * -> a\n";
+        let (mut jobs, broker, drawer) = started(&scratch, two, "sleep 1000");
+        let mut lp: Loop<Seen> = Loop::new().unwrap();
+        let mut out = Outbox::new(&broker);
+        let path = control(&mut jobs, &scratch, &lp, false);
+        let head = |name: &str| Request::SessionsEnd {
+            head: Head::new(name).unwrap(),
+        };
+        jobs.serve(head("stray"), &mut out).unwrap();
+        scratch.conf("version = 1\ncluster-width = double\n[head a]\n[rules]\ndisplay * -> a\n");
+        let conn = ask(&path);
+        turn(&mut jobs, &mut lp, &mut out);
+        assert!(order(&drawer).is_some());
+        let cluster = vtium::config::KEYS
+            .iter()
+            .position(|k| k.name == "cluster-width")
+            .unwrap();
+        let mut restart = KeySet::default();
+        restart.insert(u16::try_from(cluster).unwrap());
+        jobs.serve(head("b"), &mut out).unwrap();
+        jobs.serve(head("past"), &mut out).unwrap();
+        jobs.serve(
+            Request::Reloaded(Reloaded::Applied {
+                next_session: KeySet::default(),
+                restart,
+                sessions_end: 1,
+            }),
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(
+            answer_on(&conn).as_deref(),
+            Some("ok restart=cluster-width sessions-end=head:b")
+        );
+        // the next reload's answer names no head of this one
+        let next = ask(&path);
+        turn(&mut jobs, &mut lp, &mut out);
+        assert!(order(&drawer).is_some());
+        jobs.serve(
+            Request::Reloaded(Reloaded::Applied {
+                next_session: KeySet::default(),
+                restart: KeySet::default(),
+                sessions_end: 1,
+            }),
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(answer_on(&next).as_deref(), Some("ok"));
     }
 
     // A request for a file the root process refuses gets `error
@@ -845,10 +934,14 @@ mod tests {
         let mut restart = KeySet::default();
         restart.insert(number("cluster-width"));
         restart.insert(super::super::protocol::KEYS_MAX - 1);
-        let line = answer(&Reloaded::Applied {
-            next_session,
-            restart,
-        });
+        let line = answer(
+            &Reloaded::Applied {
+                next_session,
+                restart,
+                sessions_end: 0,
+            },
+            &[],
+        );
         let mut want = vec!["ok"];
         let mut session: Vec<&str> = vec!["next-session=term", "next-session=login"];
         session.sort_by_key(|w| number(w.split_once('=').unwrap().1));
@@ -856,10 +949,14 @@ mod tests {
         want.push("restart=cluster-width");
         assert_eq!(line, want.join(" "));
         assert_eq!(
-            answer(&Reloaded::Applied {
-                next_session: KeySet::default(),
-                restart: KeySet::default()
-            }),
+            answer(
+                &Reloaded::Applied {
+                    next_session: KeySet::default(),
+                    restart: KeySet::default(),
+                    sessions_end: 0,
+                },
+                &[]
+            ),
             "ok"
         );
         for (why, code) in [
@@ -869,7 +966,7 @@ mod tests {
             (NotApplied::ClosedPolicy, "closed-policy"),
         ] {
             assert_eq!(
-                answer(&Reloaded::NotApplied(why)),
+                answer(&Reloaded::NotApplied(why), &[]),
                 format!("error not-applied {code}")
             );
         }

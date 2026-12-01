@@ -60,7 +60,9 @@ pub use fields::{ConsoleRef, DevicePath, Display, Errno, Grid, Head, Helper, Pow
 pub use kernel_font::{FontFile, KernelFont};
 pub use link::{Got, Link, Refused};
 pub use messages::{Order, Request};
-pub use reload::{CONF_BYTES_MAX, ConfFile, KEYS_MAX, KeySet, NotApplied, Reloaded};
+pub use reload::{
+    CONF_BYTES_MAX, ConfFile, KEYS_MAX, KeySet, NotApplied, Reloaded, SESSIONS_END_MAX,
+};
 
 /// The size of every message, in bytes.
 pub const SIZE: usize = 128;
