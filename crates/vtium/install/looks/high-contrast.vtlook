@@ -1,0 +1,14 @@
+# high-contrast.vtlook: stronger contrast between light and dark.
+#
+# Pushes dark colors toward black and light colors toward white, so text
+# stands out more from its background. A contrast of 1.5 moves each channel
+# half as far again from middle gray.
+#
+# vtium ships this vtlook in /usr/share/vtium/looks. To change it, copy it to
+# /etc/vtium/looks under the same name and edit the copy: vtium reads the
+# copy instead. Raise contrast, up to 2, for more.
+version = 1
+
+[color contrast]
+contrast = 1.5
+brightness = 0.0

@@ -1141,6 +1141,57 @@ mod tests {
         );
     }
 
+    // vtium's own levels filter reads two colors, black and white. A
+    // channel past 255, a color of two channels, a word in place of a
+    // color and a parameter levels does not have are each an error that
+    // names levels, the parameter and what it needs. Black above white
+    // reads, since a levels that turns a channel over is a choice, not a
+    // fault.
+    //
+    // References:
+    // - ADR-1304 D8: `levels` and its two color parameters.
+    #[test]
+    fn levels_reads_two_colors_and_names_a_bad_one() {
+        let f = "/etc/vtium/looks/night.vtlook";
+        let text = "version = 1\n[color levels]\nblack = 0,0,256\nwhite = 255,180\ngamma = 1.2\n[color gamma]\n[color levels]\nwhite = warm\n";
+        let got: Vec<String> = read_text("night", Path::new(f), text.as_bytes())
+            .err()
+            .map(|e| {
+                e.reports
+                    .iter()
+                    .map(|r| format!("{}: {r}", r.at()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(
+            got,
+            [
+                format!(
+                    "{f}:3: color filter 1 of 3, levels: checking: black = 0,0,256, needs a color r,g,b, each 0 to 255"
+                ),
+                format!(
+                    "{f}:4: color filter 1 of 3, levels: checking: white = 255,180, needs a color r,g,b, each 0 to 255"
+                ),
+                format!(
+                    "{f}:5: color filter 1 of 3, levels: checking: found gamma, needs one of black or white"
+                ),
+                format!(
+                    "{f}:7: color filter 3 of 3, levels: checking: found levels a second time, needs each filter once; the first is on line 2"
+                ),
+            ]
+        );
+        let over = "version = 1\n[color levels]\nblack = 255,255,255\nwhite = 0,0,0\n";
+        let read = read_text("over", Path::new("over.vtlook"), over.as_bytes());
+        let values = read.map(|l| l.color.first().map(|f| f.values.clone()));
+        assert_eq!(
+            values,
+            Ok(Some(vec![
+                ("black", Value::Color([255, 255, 255])),
+                ("white", Value::Color([0, 0, 0])),
+            ]))
+        );
+    }
+
     // One wrong filter fails the whole vtlook: the reader never keeps the
     // filters that read cleanly and drops only the one at fault.
     #[test]
@@ -1193,13 +1244,13 @@ mod tests {
                 ),
             ]
         );
-        // vtium's own lists hold the color filters and the planned spatial
-        // filters, so gamma and scanlines read, and sepia and glow are
-        // unknown
+        // vtium's own lists hold the color filters and the spatial filters
+        // it knows by name, so gamma and scanlines read, and sepia and
+        // bloom are unknown
         let own = read_text(
             "old",
             Path::new(f),
-            b"version = 1\n[color gamma]\n[color sepia]\n[spatial scanlines]\n[spatial glow]\n",
+            b"version = 1\n[color gamma]\n[color sepia]\n[spatial scanlines]\n[spatial bloom]\n",
         );
         let said: Vec<String> = own
             .err()
@@ -1211,8 +1262,8 @@ mod tests {
         assert_eq!(
             said,
             [
-                "color filter 2 of 2, sepia: checking: found sepia, needs gamma, contrast, tint, color-blind or cube",
-                "spatial filter 2 of 2, glow: checking: found glow, needs scanlines, sharpen, mask, curvature or crt",
+                "color filter 2 of 2, sepia: checking: found sepia, needs gamma, contrast, tint, color-blind, cube or levels",
+                "spatial filter 2 of 2, bloom: checking: found bloom, needs scanlines, sharpen, mask, curvature, glow or crt",
             ]
         );
     }

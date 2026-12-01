@@ -2,7 +2,7 @@
 
 A vtlook (a file of frame filters) chooses the filters a head applies to its picture. A frame filter changes the finished picture before the display shows it, such as a color correction or an amber tint. This page describes the file: where it lives, its syntax, its display requirements, the built-in vtlook, and the errors vtium reports.
 
-vtium has five color filters, which change the color of each pixel: `gamma`, `contrast`, `tint`, `color-blind`, and `cube`, which reads a color table from a file. Spatial filters, which read the pixels around each pixel, are planned: `scanlines`, `sharpen`, `mask`, `curvature` and `crt`. See [Planned spatial filters](#planned-spatial-filters) for what a vtlook that names one does today, and [the frame filters issue](https://github.com/vtium/vtium/issues/219) for the filters as they arrive.
+vtium has six color filters, which change the color of each pixel: `gamma`, `contrast`, `tint`, `color-blind`, `cube`, which reads a color table from a file, and `levels`. Spatial filters, which read the pixels around each pixel, are `scanlines`, `sharpen`, `mask`, `curvature`, `glow` and `crt`. See [Planned spatial filters](#planned-spatial-filters) for what a vtlook that names one does today, and [the frame filters issue](https://github.com/vtium/vtium/issues/219) for the filters as they arrive.
 
 vtium draws a vtlook only in a build with the `filters` feature. The `vtium` and `vtium-git` packages build it from 0.1.0-alpha.10 on, and the minspec builds leave it out. `vtium --version` names `filters` on its `features` line when the build has it. See [An effect that does not apply](troubleshooting.md#an-effect-that-does-not-apply) for what a build without it does.
 
@@ -50,6 +50,7 @@ A color filter changes each pixel's color using that color alone. vtium merges a
 | `tint` | `color`, `r,g,b`, default 255,176,0; `amount`, 0 to 1, default 1; `floor`, 0 to 1, default 0 | Moves each pixel toward its gray times `color`. At an amount of 1 the screen shows only shades of the color, like a single-color phosphor. `floor` lifts every gray above black to at least the floor before the color applies, so dark colors stay visible. |
 | `color-blind` | `kind`, `protanopia`, `deuteranopia` or `tritanopia`, default `deuteranopia`; `mode`, `simulate` or `correct`, default `correct`; `amount`, 0 to 1, default 1 | `simulate` shows the screen as a viewer with that color vision deficiency sees it. `correct` moves the differences such a viewer cannot see into colors they can. `amount` mixes the result with the original. |
 | `cube` | `file`, the name of a `.cube` file in `/etc/vtium/looks`, with no path and no default | Maps each color through the table in the file. See [Color tables from .cube files](#color-tables-from-cube-files). |
+| `levels` | `black`, `r,g,b`, default 0,0,0; `white`, `r,g,b`, default 255,255,255 | Maps black to `black` and white to `white`, and every color between them on a straight line, each channel on its own. A `white` below full white lowers the brightest colors without turning the screen toward one color, so the colors stay apart. |
 
 This vtlook gives the screen the look of an amber monitor with a little more contrast:
 
@@ -93,6 +94,16 @@ mode = correct
 gamma = 0.9
 ```
 
+This one warms the screen for night work. Red keeps its full strength, while green and blue lower to 180 and 110 of 255, so white becomes a warm white and black stays black:
+
+```vtlook
+# /etc/vtium/looks/warm.vtlook: a warm night light.
+version = 1
+
+[color levels]
+white = 255,180,110
+```
+
 The table holds 33 steps in each of red, green and blue, and vtium blends between them. A filter that bends hard near black, such as a gamma of 2, can be off by a few levels in the darkest tones.
 
 ## Planned spatial filters
@@ -104,7 +115,8 @@ A spatial filter reads the pixels around each pixel, as scanlines or sharpening 
 | `scanlines` | `period`, 2 to 8, default 3; `strength`, 0 to 1, default 0.3 | Darkens the last row of every `period` rows of the picture by `strength`. |
 | `sharpen` | `amount`, 0 to 2, default 0.5 | Sharpens edges against the four nearest pixels. |
 | `mask` | `kind`, `grille`, `grille-lite`, `slot` or `shadow`, default `grille`; `strength`, 0 to 1, default 0.3; `size`, 1 to 4, default 1 | Multiplies the picture by a CRT's phosphor pattern. |
-| `curvature` | none yet | Bends the picture as a CRT's glass did. |
+| `curvature` | `horizontal`, 0 to 0.1, default 0.031; `vertical`, 0 to 0.1, default 0.042; `vignette`, 0 to 1, default 0.25 | Bends the picture as a CRT's glass did, and darkens its corners. |
+| `glow` | `strength`, 0 to 1, default 0.3; `radius`, 1 to 16, default 4; `threshold`, 0 to 1, default 0.5 | Spreads light from bright pixels onto their neighbors, as a CRT's phosphor glowed. |
 | `crt` | `pitch-x`, 1 to 8, default 1; `pitch-y`, 1 to 8, default 3 | Draws the picture as a CRT, with scanlines, a phosphor mask and a warp. |
 
 This vtlook tints the screen amber now, and adds scanlines once vtium builds them:
@@ -210,7 +222,7 @@ vtium samples the file's table at the 33 steps of its own color table. A 3D tabl
 
 ## Preset vtlooks
 
-vtium comes with six vtlooks in `/usr/share/vtium/looks`. You can name one in a look section as it is, or copy one and change it:
+vtium comes with eleven vtlooks in `/usr/share/vtium/looks`. You can name one in a look section as it is, or copy one and change it:
 
 | Preset | What it does |
 |---|---|
@@ -220,6 +232,11 @@ vtium comes with six vtlooks in `/usr/share/vtium/looks`. You can name one in a 
 | `protanopia` | Corrects the colors for a viewer with protanopia, who sees little red light. |
 | `deuteranopia` | Corrects the colors for a viewer with deuteranopia, who sees little green light. |
 | `tritanopia` | Corrects the colors for a viewer with tritanopia, who sees little blue light. |
+| `crt` | Draws the screen as a CRT monitor: scanlines, curvature, glow and an aperture grille mask, each at its defaults. vtium draws spatial filters only on the GPU path for now, so a head on the CPU path shows the screen unchanged. |
+| `night` | Warms the screen like a night light: `levels` with a white of 255,180,110. |
+| `high-contrast` | Pushes dark colors toward black and light colors toward white, with a contrast of 1.5. |
+| `dim` | Darkens the screen with `levels` and a white of 160,160,160, then lifts the middle tones with a gamma of 1.2 so dark text stays readable. |
+| `sharpen` | Sharpens edges by 0.5. It requires the GPU path, so a head on the CPU path draws the built-in vtlook instead. |
 
 Each phosphor preset leaves its `floor` at 0. To change a preset, copy it to `/etc/vtium/looks` under the same name and edit the copy. vtium then reads your copy instead of the preset. If your copy has an error, vtium reports it and the head draws the built-in vtlook, not the preset. Remove the copy and vtium reads the preset again.
 
@@ -269,30 +286,40 @@ max-dpi = any
 min-fps = any       # any, refresh or 1 to 1000: the frame rate to keep
 gpu = any           # any; yes for the GPU path only; no for the CPU path only
 
-# Spatial filters are planned: vtium reads their sections and checks their
-# values, and does nothing with them yet. Once built, they run on the GPU
-# path only, before the turn.
+# Spatial filters run on the GPU path only, before the turn. Each is the
+# shader file of its name in /etc/vtium/shaders or /usr/share/vtium/shaders.
+# crt has no shader file yet, so vtium reads its section and checks its
+# values, and does nothing with it.
 
 # [spatial scanlines]
-# Planned. Darkens the last row of every period rows of the picture.
+# Darkens the last row of every period rows of the picture.
 # period = 3        # integer, 2 to 8: rows from one line to the next
 # strength = 0.3    # number, 0 to 1: how much each line darkens
 
 # [spatial sharpen]
-# Planned. Sharpens edges against the four nearest pixels.
+# Sharpens edges against the four nearest pixels.
 # amount = 0.5      # number, 0 to 2: how strongly
 
 # [spatial mask]
-# Planned. Multiplies the picture by a CRT's phosphor pattern.
+# Multiplies the picture by a CRT's phosphor pattern.
 # kind = grille     # grille, grille-lite, slot or shadow: the pattern
 # strength = 0.3    # number, 0 to 1: how much the pattern darkens
 # size = 1          # integer, 1 to 4: the pattern's scale on the panel
 
 # [spatial curvature]
-# Planned. Bends the picture as a CRT's glass did.
+# Bends the picture as a CRT's glass did.
+# horizontal = 0.031 # number, 0 to 0.1: how far the left and right sides bow
+# vertical = 0.042   # number, 0 to 0.1: how far the top and bottom bow
+# vignette = 0.25    # number, 0 to 1: how much the corners darken
+
+# [spatial glow]
+# Spreads light from bright pixels onto their neighbors.
+# strength = 0.3    # number, 0 to 1: how much light the glow adds
+# radius = 4        # integer, 1 to 16: how far the light spreads, in pixels
+# threshold = 0.5   # number, 0 to 1: how bright a pixel must be to glow
 
 # [spatial crt]
-# Planned. Draws the picture as a CRT: scanlines, a phosphor mask and a warp.
+# Draws the picture as a CRT: scanlines, a phosphor mask and a warp.
 # pitch-x = 1       # integer, 1 to 8: pixels across one beam texel
 # pitch-y = 3       # integer, 1 to 8: pixels down one beam texel
 
@@ -322,6 +349,11 @@ gpu = any           # any; yes for the GPU path only; no for the CPU path only
 # [color cube]
 # Maps each color through a table read from a .cube file.
 # file =            # file, a .cube file, no path: the color table it reads
+
+# [color levels]
+# Maps black and white to colors of its own, each channel on a line.
+# black = 0,0,0       # color, r,g,b: the color black becomes
+# white = 255,255,255 # color, r,g,b: the color white becomes
 ```
 
 ## Errors
@@ -344,7 +376,7 @@ amount = 0.5
 
 ```text
 /etc/vtium/looks/old.vtlook:2: reading: found [color sepia] before version = 1, needs version = 1 first
-/etc/vtium/looks/old.vtlook:2: color filter 1 of 1, sepia: checking: found sepia, needs gamma, contrast, tint, color-blind or cube
+/etc/vtium/looks/old.vtlook:2: color filter 1 of 1, sepia: checking: found sepia, needs gamma, contrast, tint, color-blind, cube or levels
 ```
 
 A parameter's value outside its range:

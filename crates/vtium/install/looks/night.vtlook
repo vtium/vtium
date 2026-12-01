@@ -1,0 +1,16 @@
+# night.vtlook: a warm night light.
+#
+# Warms the screen for working at night. White becomes a warm white,
+# 255,180,110: red keeps its full strength, while green and blue lower by
+# fixed shares. Every color warms the same way, so the colors stay apart and
+# black stays black.
+#
+# vtium ships this vtlook in /usr/share/vtium/looks. To change it, copy it to
+# /etc/vtium/looks under the same name and edit the copy: vtium reads the
+# copy instead. Lower the second and third numbers of white for a warmer
+# light, or raise them for a cooler one.
+version = 1
+
+[color levels]
+black = 0,0,0
+white = 255,180,110
