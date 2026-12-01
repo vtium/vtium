@@ -173,11 +173,18 @@ if [ -f "$disc"/t3-probe ]; then
 fi
 # The mode vtium runs in on the guest's VTs (ADR-1400 D3): direct, through
 # vtium@.service, unless the variant names seat mode, through
-# vtium-seat@.service, which a tree built with libseat and logind ships.
+# vtium-seat@.service, which a tree built with libseat and logind ships, or
+# seat-split, seat mode under the privilege split, through
+# vtium-seat-split@.service, which a tree built with split too ships
+# (ADR-1400 D4). vtium console enable turns seat mode on with
+# vtium-seat@.service alone, so for seat-split the enable step below links
+# the template to the split's unit in its place, as an administrator does
+# with systemctl.
 mode=direct
 [ ! -f "$disc"/mode ] || mode=$(cat "$disc"/mode)
 unit=vtium@.service
 [ "$mode" != seat ] || unit=vtium-seat@.service
+[ "$mode" != seat-split ] || unit=vtium-seat-split@.service
 # The console's log also goes to the serial console, so the harness can read
 # which video backend and text renderer drew the screens.
 mkdir -p /etc/systemd/system/$unit.d
@@ -217,9 +224,24 @@ fi
 # next, and the boot's units are already queued, so tty1 keeps its getty and
 # logind starts vtium on tty2 at the driver's switch.
 ln -sfn /usr/lib/systemd/system/getty@.service /etc/systemd/system/autovt@.service
-if ! out=$(vtium console enable --"$mode" --all 2>&1); then
-    printf 'TIER3-INSTALL-FAIL vtium console enable --%s --all: %s\n' "$mode" "$out" > /dev/ttyS0
+console_mode=${mode%-split}
+if ! out=$(vtium console enable --"$console_mode" --all 2>&1); then
+    printf 'TIER3-INSTALL-FAIL vtium console enable --%s --all: %s\n' "$console_mode" "$out" > /dev/ttyS0
     exit 1
+fi
+if [ "$mode" = seat-split ]; then
+    if [ ! -f /usr/lib/systemd/system/vtium-seat-split@.service ]; then
+        printf 'TIER3-INSTALL-FAIL the tree has no vtium-seat-split@.service\n' > /dev/ttyS0
+        exit 1
+    fi
+    ln -sfn /usr/lib/systemd/system/vtium-seat-split@.service /etc/systemd/system/autovt@.service
+    for w in /etc/systemd/system/getty.target.wants/vtium-seat@tty*.service; do
+        [ -e "$w" ] || [ -L "$w" ] || continue
+        n=${w##*/vtium-seat@}
+        rm -f "$w"
+        ln -sfn /usr/lib/systemd/system/vtium-seat-split@.service \
+            /etc/systemd/system/getty.target.wants/vtium-seat-split@"$n"
+    done
 fi
 systemctl daemon-reload
 rm -rf /usr/local/share/tier3
