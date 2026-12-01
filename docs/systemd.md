@@ -438,6 +438,18 @@ A build with `libseat` alone is for seatd. It stages neither file, and opens no 
 
 **Build feature:** `split`. It is off in minspec.
 
+### The GPU driver's shader cache
+
+**Where:** `crates/vtium/src/broker/start.rs`, which makes the folder `/var/cache/vtium/gpu` for vtium's drawing process.
+
+**With systemd:** The GPU driver compiles the shaders that vtium draws with. It keeps the compiled shaders in a cache on disk, so that the next start does not compile them again. Under the privilege split, vtium's root process makes the folder `gpu` inside `/var/cache/vtium` at each start, for the drawing process. The folder belongs to the account `vtium`, and only that account can read or write it. The root process makes `/var/cache/vtium` first where it is missing, owned by root and of mode 0755. It uses the folder only when root owns `/var/cache/vtium`, the folder is not a symbolic link, and no other account can write to it. A `gpu` that another account owns holds entries that account wrote, so the root process removes it and makes it again, empty. vtium's units set no `CacheDirectory=`, so vtium makes the folder itself. Where systemd sets `CACHE_DIRECTORY`, as it does for a unit with `CacheDirectory=`, vtium uses the first folder that the variable names in place of `/var/cache/vtium`. The root process tells the driver about the folder through the driver's own variables: `MESA_SHADER_CACHE_DIR` for Mesa and `__GL_SHADER_DISK_CACHE_PATH` for NVIDIA's driver. It sets them for the drawing process alone, and never in a session's environment. When the root process cannot make the folder, it logs why, and the drawing process runs with the driver's disk cache off. A vtium that runs as one process makes no cache folder and sets none of these variables.
+
+**Without systemd:** As with systemd. The root process makes `/var/cache/vtium` and `gpu` itself.
+
+**Under elogind:** As without systemd.
+
+**Build feature:** `split`. It is off in minspec.
+
 ## Giving vtium a VT without systemd
 
 Without systemd, `vtium console` changes nothing, and says so. The VTs that are not vtium's are the ones that your init system's configuration gives to a getty, another console, or a display manager. You give vtium a VT in the way your init system already runs a getty there. Replace the getty's entry for that VT with one that runs `vtium --vt=ttyN --no-switchvt`. Let the init system restart vtium when it exits.

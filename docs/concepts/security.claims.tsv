@@ -71,3 +71,6 @@ a restart ends no session	crates/vtium/install/vtium@.service	KillMode=process
 the holder's socket, which only root may open	crates/vtium/src/survive/hold.rs	socket_path
 vtium.enable=0 exits before vtium.conf	crates/vtium/src/kernel.rs	off_at_start
 a shared-memory object is removed by any program in the session	crates/vtium-image-helper/src/files.rs	Identity
+under the split, the root process passes every session's pty master to the drawing process	crates/vtium/src/broker/sessions.rs	Sessions::open
+under the split, the drawing process reads every keyboard, through the devices the root process opens for it	crates/vtium/src/broker/devices.rs	Devices::serve
+a panic ends the whole process, so output that crashes the drawing process stops every head on its VT	Cargo.toml	panic = "abort"
