@@ -12,6 +12,7 @@ use crate::scratch::Scratch;
 
 /// No shader folders, with the heads on the GPU path: a test's vtlook that
 /// names a planned spatial filter reads it as planned.
+#[cfg(feature = "filters")]
 const NO_SHADERS: Shading<'static> = Shading {
     folders: &[],
     gpu: true,
@@ -4181,7 +4182,6 @@ fn a_build_without_filters_warns_of_each_vtlook_named() {
             conf,
             &looks,
             &[Path::new("/nonexistent")],
-            &NO_SHADERS,
             &font::trust(),
             &palette_gate(Path::new("/nonexistent"))
         )
@@ -4197,7 +4197,6 @@ fn a_build_without_filters_warns_of_each_vtlook_named() {
             conf,
             &[],
             &[Path::new("/nonexistent")],
-            &NO_SHADERS,
             &font::trust(),
             &palette_gate(Path::new("/nonexistent"))
         )

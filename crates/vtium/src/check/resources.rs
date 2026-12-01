@@ -21,10 +21,7 @@ pub(super) const TOP_HEADS: &str = "the heads whose look names no vtlook of its 
 
 /// Where check-config looks for the shader files of a vtlook's spatial
 /// filters, and whether the heads draw on the GPU path.
-#[cfg_attr(
-    not(feature = "filters"),
-    expect(dead_code, reason = "a build without frame filters reads no vtlook")
-)]
+#[cfg(feature = "filters")]
 pub(super) struct Shading<'a> {
     /// The shader folders, in the order a start looks in them: the
     /// administrator's, then the package's.
@@ -206,7 +203,6 @@ pub(super) fn vtlook_findings(
     conf: &Path,
     looks: &[(String, String, usize)],
     _folders: &[&Path],
-    _shading: &Shading<'_>,
     _trust: &Trust,
     _gate: &vtium_settings::cullet::Gate,
 ) -> (Vec<String>, Vec<String>) {
