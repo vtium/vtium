@@ -192,6 +192,10 @@ pub struct Managers {
     /// socket and libseat may try seatd, or vtium is in a logind session of
     /// its own, logind runs, and libseat may try logind.
     pub serve: bool,
+    /// seatd serves vtium's seat: it listens on its socket, and libseat
+    /// tries it, as libseat does before logind whenever `LIBSEAT_BACKEND`
+    /// names no backend.
+    pub seatd: bool,
     /// vtium is in no logind session of its own and `LIBSEAT_BACKEND`
     /// names no backend, so vtium looks for seatd alone, as
     /// [`keep_from_logind`] pins libseat to it.
@@ -213,8 +217,16 @@ pub(crate) fn managers_from(
     let tries_logind = own_session && named.is_none_or(|n| n == "logind");
     Managers {
         serve: (tries_seatd && seatd) || (tries_logind && logind_runs),
+        seatd: tries_seatd && seatd,
         seatd_only: pin_needed(named, own_session),
     }
+}
+
+/// The socket seatd listens on, as libseat finds it: the path
+/// `SEATD_SOCK` names, or `/run/seatd.sock`.
+pub fn seatd_socket() -> PathBuf {
+    std::env::var_os("SEATD_SOCK")
+        .map_or_else(|| PathBuf::from(binding::SEATD_SOCKET), PathBuf::from)
 }
 
 /// What vtium finds about the seat managers on this machine now. It
@@ -488,6 +500,47 @@ impl LibseatVt<Libseat, Tty> {
         A: Fn(&mut D) -> Option<&mut LibseatVt<Libseat, Tty>> + Clone + 'static,
     {
         LibseatVt::start_with(lp, Libseat::default(), tty, Tries::bounds(), access)
+    }
+}
+
+/// The seat of vtium's drawing process in seat mode under the privilege
+/// split: libseat on the VT that the drawing process reaches through
+/// vtium's root process.
+#[cfg(feature = "split")]
+pub type DrawerSeat = LibseatVt<Libseat, crate::vt::BrokerTty>;
+
+#[cfg(feature = "split")]
+impl LibseatVt<Libseat, crate::vt::BrokerTty> {
+    /// Opens the seat through libseat in the loop for vtium's drawing
+    /// process, on VT `num`, which vtium's root process at the other end of
+    /// `courier` holds. The drawing process opens no tty: it reads the VT
+    /// shown from tty0's `active`, asks the root process to switch VTs,
+    /// and leaves the VT's modes to the seat manager
+    /// ([`crate::vt::BrokerTty`]). Store the VT where `access` finds it
+    /// before the loop dispatches again. Returns the VT handed back when no
+    /// seat manager answers.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "Seat mode under the split": the drawer takes its
+    ///   devices from libseat and asks the broker for VT switches.
+    pub fn start_through_broker<D, A>(
+        lp: &mut Loop<D>,
+        courier: Rc<vtium_broker_protocol::Courier>,
+        num: u16,
+        access: A,
+    ) -> io::Result<Chosen<DrawerSeat, crate::vt::BrokerTty>>
+    where
+        D: 'static,
+        A: Fn(&mut D) -> Option<&mut DrawerSeat> + Clone + 'static,
+    {
+        let tty = crate::vt::BrokerTty::new(courier);
+        LibseatVt::start_with(
+            lp,
+            Libseat::default(),
+            Some((tty, num)),
+            Tries::bounds(),
+            access,
+        )
     }
 }
 
@@ -1287,7 +1340,8 @@ impl<S: Seat, E> std::fmt::Debug for SeatInput<S, E> {
     }
 }
 
-impl LibseatVt<Libseat, Tty> {
+#[expect(private_bounds, reason = "the console is a Tty outside the crate")]
+impl<C: Console> LibseatVt<Libseat, C> {
     /// The keyboards and pointers, opened through this seat from here on.
     pub fn input(&self) -> SeatInput {
         self.input_with(Box::new(|_, fd| Ok(Evdev::new(fd))))

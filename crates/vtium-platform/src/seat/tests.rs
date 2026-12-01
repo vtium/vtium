@@ -1536,9 +1536,125 @@ fn a_seat_manager_serves_where_libseat_would_reach_one_that_runs() {
         managers_from(None, false, false, true),
         Managers {
             serve: false,
+            seatd: false,
             seatd_only: true
         }
     );
     assert!(!managers_from(seatd, false, false, false).seatd_only);
     assert!(!managers_from(None, true, false, false).seatd_only);
+}
+
+/// seatd serves vtium's seat where libseat would open it through seatd:
+/// seatd listens, and libseat tries seatd, which it does before logind
+/// whenever `LIBSEAT_BACKEND` names no backend. Where only logind would
+/// serve, seatd does not.
+#[test]
+fn seatd_serves_where_libseat_would_open_the_seat_through_it() {
+    use super::managers_from;
+    let seatd = Some(OsStr::new("seatd"));
+    let logind = Some(OsStr::new("logind"));
+    let through_seatd = |named, own, seatd_listens, logind_runs| {
+        managers_from(named, own, seatd_listens, logind_runs).seatd
+    };
+    // direct mode and seat mode alike: seatd first
+    assert!(through_seatd(None, false, true, true));
+    assert!(through_seatd(None, true, true, true));
+    assert!(through_seatd(seatd, true, true, true));
+    assert!(
+        !through_seatd(None, false, false, true),
+        "seatd does not listen"
+    );
+    assert!(
+        !through_seatd(logind, true, true, true),
+        "the backend named is logind"
+    );
+    assert!(!through_seatd(Some(OsStr::new("noop")), false, true, false));
+    // logind alone serves, and seatd does not
+    let m = managers_from(None, true, false, true);
+    assert!(m.serve && !m.seatd, "{m:?}");
+}
+
+/// The drawing process's seat under the privilege split, on VT 3 through
+/// the broker at the other end of a socket: what the seat asks of the VT
+/// goes to the broker or to nobody, since the drawing process holds no
+/// tty.
+#[cfg(feature = "split")]
+mod through_broker {
+    use std::rc::Rc;
+
+    use vtium_broker_protocol::{Courier, Got, Link, Request};
+
+    use super::{StandIn, Tries, ok, untimed};
+    use crate::event_loop::Loop;
+    use crate::seat::{Chosen, LibseatVt};
+    use crate::vt::{BrokerTty, Switch, Vt, VtEvent};
+
+    type Seated = LibseatVt<StandIn, BrokerTty>;
+
+    fn access(vt: &mut Option<Seated>) -> Option<&mut Seated> {
+        vt.as_mut()
+    }
+
+    /// Every request the broker's end of the socket holds.
+    fn requests(broker: &Link) -> Vec<Request> {
+        let mut seen = Vec::new();
+        loop {
+            match ok(broker.next_request(), "read") {
+                Got::Message(Ok(request)) => seen.push(request),
+                Got::Message(Err(refused)) => panic!("{refused:?}"),
+                Got::Nothing | Got::Closed => return seen,
+            }
+        }
+    }
+
+    fn start(
+        server: &StandIn,
+        shown: u16,
+        tries: Tries,
+    ) -> (Loop<Option<Seated>>, Option<Seated>, Link) {
+        let (broker, theirs) = ok(Link::pair(), "pair");
+        let courier = Rc::new(Courier::new(ok(Link::passed(theirs), "passed")));
+        let tty = BrokerTty::with(courier, Rc::new(move || Ok(shown)));
+        let mut lp = ok(Loop::new(), "loop");
+        let chosen = ok(
+            LibseatVt::start_with(&mut lp, server.clone(), Some((tty, 3)), tries, access),
+            "start",
+        );
+        let Chosen::Seat(vt) = chosen else {
+            panic!("no seat chosen");
+        };
+        (lp, Some(vt), broker)
+    }
+
+    /// Asked to show its VT while VT 1 is shown, the seat asks the broker
+    /// for VT 3, and nothing else crosses the socket: the seat manager's
+    /// enable, the bell, the release and the drop send the broker nothing,
+    /// since the seat manager sets the VT's modes.
+    #[test]
+    fn the_seat_asks_the_broker_for_its_vt_and_for_nothing_else() {
+        let server = StandIn::default();
+        let (mut lp, mut data, broker) = start(&server, 1, untimed(1, 1));
+        let vt = data.as_mut().unwrap_or_else(|| panic!("no VT"));
+        assert_eq!(ok(vt.activate(), "activate"), Switch::Pending);
+        assert_eq!(requests(&broker), [Request::SwitchVt { vt: 3 }]);
+        server.enable();
+        ok(
+            lp.dispatch(Some(std::time::Duration::from_millis(50)), &mut data),
+            "dispatch",
+        );
+        let vt = data.as_mut().unwrap_or_else(|| panic!("no VT"));
+        assert_eq!(vt.events().collect::<Vec<_>>(), [VtEvent::Acquired]);
+        vt.bell();
+        assert!(ok(vt.restore().map(|()| true), "restore"));
+        server.disable();
+        ok(
+            lp.dispatch(Some(std::time::Duration::from_millis(50)), &mut data),
+            "dispatch",
+        );
+        let vt = data.as_mut().unwrap_or_else(|| panic!("no VT"));
+        assert_eq!(vt.events().collect::<Vec<_>>(), [VtEvent::Release]);
+        ok(vt.acknowledge_release(), "acknowledge");
+        drop(data.take());
+        assert_eq!(requests(&broker), []);
+    }
 }

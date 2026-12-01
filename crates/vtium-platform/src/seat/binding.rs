@@ -4,7 +4,7 @@ use std::ffi::{OsString, c_char, c_int, c_uint, c_void};
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Mutex, Once, PoisonError};
 
@@ -94,7 +94,7 @@ fn listen() {
 
 /// Where seatd listens when `SEATD_SOCK` names no other socket, as libseat
 /// looks for it on Linux.
-const SEATD_SOCKET: &str = "/run/seatd.sock";
+pub(super) const SEATD_SOCKET: &str = "/run/seatd.sock";
 
 /// The directory of logind's seats, which exists while logind runs.
 const LOGIND_SEATS: &str = "/run/systemd/seats";
@@ -154,9 +154,7 @@ impl Manager for Libseat {
     /// client to a seat only when the client asks to open one, so this
     /// connection, closed at once, takes no VT.
     fn seatd_listens(&self) -> bool {
-        let path = std::env::var_os("SEATD_SOCK")
-            .map_or_else(|| PathBuf::from(SEATD_SOCKET), PathBuf::from);
-        UnixStream::connect(path).is_ok()
+        UnixStream::connect(super::seatd_socket()).is_ok()
     }
 
     fn backend_named(&self) -> Option<OsString> {

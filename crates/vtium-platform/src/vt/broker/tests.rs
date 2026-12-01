@@ -19,11 +19,11 @@ use vtium_broker_protocol::{Courier, DevicePath, Errno, Got, Order, Request};
 
 use super::holder::DEVICES_MAX;
 use super::stand_in::{CARD, FB, KEYBOARD, MOUSE, NodeCall, Remote, StandIn, seat_node};
-use super::{BrokerVt, RELEASE_BOUND};
+use super::{BrokerVt, RELEASE_BOUND, SeatHolder};
 use crate::input::fake::{self, FakeDevice, Nodes as FakeInputs};
 use crate::input::{Input, InputConfig, InputEvent, Keymap, Open, Opening, RawEvent};
 use crate::udev::{DRM_MAJOR, FB_MAJOR, INPUT_MAJOR, NodeFacts, NodeRefusal, admit};
-use crate::vt::fake::{COOKED, Call};
+use crate::vt::fake::{COOKED, Call, FakeConsole};
 use crate::vt::{DisplayMode, KbMode, Reldisp, Switching, Vt, VtEvent};
 
 const VT: u16 = 2;
@@ -889,4 +889,66 @@ fn an_input_device_waits_for_the_vt() {
     let mut open = through_broker(&vt, &remote, &nodes);
     assert!(matches!(open.open(Path::new(KEYBOARD)), Ok(Opening::Wake)));
     assert!(remote.with(|s| s.requests.is_empty()), "nothing was asked");
+}
+
+/// In seat mode the broker holds the VT only to switch it: it refuses to
+/// open a device, `EINVAL`, and to take master, does nothing for the
+/// other requests about the devices and the VT's modes, and makes no call
+/// on the VT but `VT_ACTIVATE` for a switch the drawer asks for. The seat
+/// manager sets the VT's modes.
+#[test]
+fn in_seat_mode_the_broker_refuses_devices_and_master_and_only_switches() {
+    let console = FakeConsole::new(VT, VT, KbMode::Unicode);
+    let mut holder = SeatHolder::with(console.clone(), VT);
+    assert_eq!(
+        plain(holder.serve(open(1, CARD))),
+        [(
+            Order::Device {
+                device: 1,
+                opened: Err(Errno(libc::EINVAL as u16))
+            },
+            false
+        )]
+    );
+    assert_eq!(
+        plain(holder.serve(Request::TakeMaster { device: 1 })),
+        [(
+            Order::Master {
+                device: 1,
+                taken: false
+            },
+            false
+        )]
+    );
+    for request in [
+        Request::CloseDevice { device: 1 },
+        Request::DropMaster { device: 1 },
+        Request::Released,
+        Request::RestoreVt,
+    ] {
+        assert!(holder.serve(request.clone()).is_empty(), "{request:?}");
+    }
+    assert_eq!(console.calls(), [], "no call on the VT");
+    assert!(holder.serve(Request::SwitchVt { vt: 3 }).is_empty());
+    assert_eq!(console.calls(), [Call::Activate(3)]);
+    assert!(!holder.stops_drawer());
+}
+
+/// In seat mode, input that reaches the broker's tty is dropped, and a
+/// hangup of the tty, or input that cannot be dropped, stops the drawer.
+#[test]
+fn in_seat_mode_a_hangup_of_the_vt_stops_the_drawer() {
+    let console = FakeConsole::new(VT, VT, KbMode::Unicode);
+    let mut holder = SeatHolder::with(console.clone(), VT);
+    assert!(holder.tty_ready(false, false));
+    assert!(holder.tty_ready(true, false), "input is dropped");
+    assert_eq!(console.calls(), [Call::Flush]);
+    assert!(!holder.stops_drawer());
+    assert!(!holder.tty_ready(false, true), "the hangup ends the watch");
+    assert!(holder.stops_drawer());
+    let console = FakeConsole::new(VT, VT, KbMode::Unicode);
+    console.fail(Some(Call::Flush));
+    let mut holder = SeatHolder::with(console, VT);
+    assert!(!holder.tty_ready(true, false));
+    assert!(holder.stops_drawer());
 }
