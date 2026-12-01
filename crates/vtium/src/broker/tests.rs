@@ -1251,6 +1251,9 @@ fn the_drawer_takes_the_vts_number_and_its_mode_after_its_word() {
     let mut args = words(&["drawer", "3", "seatd", "--login"]);
     assert_eq!(drawers_vt(&mut args).unwrap().unwrap(), (3, Mode::Seatd));
     assert_eq!(args, words(&["--login"]));
+    let mut args = words(&["drawer", "3", "logind"]);
+    assert_eq!(drawers_vt(&mut args).unwrap().unwrap(), (3, Mode::Logind));
+    assert!(args.is_empty());
     for bad in [
         &["drawer"][..],
         &["drawer", "x"],
@@ -1258,7 +1261,7 @@ fn the_drawer_takes_the_vts_number_and_its_mode_after_its_word() {
         &["drawer", "64", "direct"],
         &["drawer", "3"],
         &["drawer", "3", "--vt=tty3"],
-        &["drawer", "3", "logind"],
+        &["drawer", "3", "Logind"],
     ] {
         let mut args = words(bad);
         assert!(drawers_vt(&mut args).unwrap().is_err(), "{bad:?}");
