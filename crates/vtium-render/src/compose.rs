@@ -175,7 +175,7 @@ impl Job {
     /// Whether the cell's text layer draws anything: a glyph, which the
     /// cache has when `glyph` is set, an underline, a strike or an overline.
     #[cfg(feature = "images")]
-    fn draws_text(&self, glyph: bool) -> bool {
+    pub(crate) fn draws_text(&self, glyph: bool) -> bool {
         glyph || self.layered()
     }
 }
@@ -959,6 +959,108 @@ enum Pictured {
     Covered(usize),
 }
 
+/// How the frame's pictures reach a cell, before its text is known. The
+/// CPU path's `pictured` and the GPU path's back end both sort each cell
+/// by it, so the two paths agree on which cells a picture covers whole.
+#[cfg(feature = "images")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reached {
+    /// No picture shows in the cell: a block cursor covers every picture,
+    /// or the cell's own background hides each one that meets it. It
+    /// draws as a cell with no picture.
+    No,
+    /// Pictures show in the cell, from the `top`th of those meeting it,
+    /// the last opaque picture over the whole cell, which hides those
+    /// below it; from the first when no opaque picture covers the cell.
+    Layers { top: Option<usize> },
+    /// The opaque picture `pic`, the `top`th of those meeting the cell,
+    /// lies over the whole cell with no picture over it, and neither a
+    /// mark nor the selection draws over the cell. `hides_text` when the
+    /// picture lies above the text.
+    Over {
+        pic: usize,
+        top: usize,
+        hides_text: bool,
+    },
+}
+
+#[cfg(feature = "images")]
+impl Reached {
+    /// The first of the pictures meeting the cell that it draws, as
+    /// [`Reached::Layers`] says, or `None` when no picture shows in it.
+    pub(crate) fn top(self) -> Option<Option<usize>> {
+        match self {
+            Reached::No => None,
+            Reached::Layers { top } => Some(top),
+            Reached::Over { top, .. } => Some(Some(top)),
+        }
+    }
+
+    /// The opaque picture whose pixels are all the cell shows, when one
+    /// lies over it and hides its text, or the cell has no `text` to show:
+    /// no glyph, no line and no ink from its neighbours. Such a cell is
+    /// drawn by its picture alone, with the cells beside it under the same
+    /// picture.
+    pub(crate) fn covering(self, text: bool) -> Option<usize> {
+        match self {
+            Reached::Over {
+                pic, hides_text, ..
+            } if hides_text || !text => Some(pic),
+            _ => None,
+        }
+    }
+}
+
+/// Sorts `job`'s cell by the pictures that reach it, of the frame's
+/// `pictures`, leaving in `meeting` the pictures that meet the cell, in
+/// draw order. A picture below backgrounds shows only where the cell's
+/// background is the default.
+#[cfg(feature = "images")]
+pub(crate) fn reached(pictures: &Pictures, job: &Job, meeting: &mut Vec<usize>) -> Reached {
+    use vtium_image::Layer;
+    if job.under.mark == Mark::Opaque {
+        meeting.clear();
+        return Reached::No;
+    }
+    pictures.meeting(&job.r, meeting);
+    // A picture below backgrounds shows only where a cell's background is
+    // the default, so a cell with a background color of its own hides it.
+    // When every picture that meets the cell is hidden that way, the cell
+    // draws as a cell with no picture does. The picture path would give
+    // the same colors, but it composes the text over the background in two
+    // roundings instead of one, so partly covered text pixels would come
+    // out a level off from the same text on a plain cell.
+    let shows = |l: Layer| l != Layer::BelowBackground || job.under.default_bg;
+    if !meeting
+        .iter()
+        .any(|&i| pictures.pic(i).is_some_and(|p| shows(p.layer())))
+    {
+        return Reached::No;
+    }
+    // the last opaque picture over the whole cell hides what lies under it
+    let top = meeting.iter().rposition(|&i| {
+        pictures
+            .pic(i)
+            .is_some_and(|p| p.opaque() && p.covers(&job.r) && shows(p.layer()))
+    });
+    let plain = job.under.mark == Mark::None && !job.under.selected;
+    match top {
+        // an opaque picture over the whole cell with nothing drawn over
+        // it, as a sixel over blank cells is
+        Some(k) if plain && k.saturating_add(1) == meeting.len() => {
+            let pic = meeting.get(k).copied().unwrap_or(usize::MAX);
+            Reached::Over {
+                pic,
+                top: k,
+                hides_text: pictures
+                    .pic(pic)
+                    .is_some_and(|p| p.layer() == Layer::AboveText),
+            }
+        }
+        top => Reached::Layers { top },
+    }
+}
+
 /// Cells side by side under one opaque picture, whose every display line
 /// is copied from the picture at once, one copy for the whole run instead
 /// of one a cell: picture `pic` from display column `x` to `end`, its
@@ -1011,49 +1113,22 @@ fn pictured(
     out: &mut [u32],
 ) -> Pictured {
     use vtium_image::Layer;
-    if job.under.mark == Mark::Opaque {
+    let reached = reached(pictures, job, meeting);
+    let Some(top) = reached.top() else {
         return Pictured::No;
-    }
-    pictures.meeting(&job.r, meeting);
-    // A picture below backgrounds shows only where a cell's background is
-    // the default, so a cell with a background color of its own hides it.
-    // When every picture that meets the cell is hidden that way, the cell
-    // draws as a cell with no picture does. The picture path would give
-    // the same colors, but it composes the text over the background in two
-    // roundings instead of one, so partly covered text pixels would come
-    // out a level off from the same text on a plain cell.
-    let shows = |l: Layer| l != Layer::BelowBackground || job.under.default_bg;
-    if !meeting
-        .iter()
-        .any(|&i| pictures.pic(i).is_some_and(|p| shows(p.layer())))
-    {
-        return Pictured::No;
-    }
-    // the last opaque picture over the whole cell hides what lies under it;
-    // finding it needs no pixels, and only it and what lies over it are
-    // made ready, so a hidden picture is never scaled
-    let top = meeting.iter().rposition(|&i| {
-        pictures
-            .pic(i)
-            .is_some_and(|p| p.opaque() && p.covers(&job.r) && shows(p.layer()))
-    });
+    };
+    // finding the top picture needs no pixels, and only it and what lies
+    // over it are made ready, so a hidden picture is never scaled
     for &i in meeting.get(top.unwrap_or(0)..).unwrap_or_default() {
         pictures.ready(i);
     }
     let x0 = job.r.x;
-    // an opaque picture over the whole cell with nothing drawn over it, as
-    // a sixel over blank cells is: the cell is the picture's pixels
-    if let Some(k) = top.filter(|&k| k.saturating_add(1) == meeting.len()) {
-        let i = meeting.get(k).copied().unwrap_or(usize::MAX);
-        let hides_text = pictures
-            .pic(i)
-            .is_some_and(|p| p.layer() == Layer::AboveText);
-        let plain = job.under.mark == Mark::None && !job.under.selected;
-        let receives = received.is_some();
-        if plain && (hides_text || !(job.draws_text(glyph.is_some()) || receives)) {
-            return Pictured::Covered(i);
-        }
+    // the cell is the picture's pixels
+    let text = job.draws_text(glyph.is_some()) || received.is_some();
+    if let Some(i) = reached.covering(text) {
+        return Pictured::Covered(i);
     }
+    let shows = |l: Layer| l != Layer::BelowBackground || job.under.default_bg;
     for (i, (y, line)) in (y0..).zip(out.chunks_mut(w.max(1))).enumerate() {
         let Some(line) = line.get_mut(..jw) else {
             continue;

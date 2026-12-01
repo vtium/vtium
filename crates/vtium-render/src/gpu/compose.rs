@@ -16,7 +16,10 @@
 //! premultiplied over the pictures beneath, before the first picture above
 //! the text; the selection's tint; and vtium's mark, an underline cursor's
 //! line. Last of all, after every cell, the bar of a bar cursor is drawn
-//! as a quad of one color, over its cell's letter and pictures.
+//! as a quad of one color, over its cell's letter and pictures. A cell
+//! whose pixels are all one opaque picture's draws no quad of its own: the
+//! picture draws each run of such cells in a row as one part, as the CPU
+//! path copies the run from the picture.
 //!
 //! No draw reads the target it draws into, and the GPU's own blending
 //! turns its float result into a byte as the driver chooses. So each draw

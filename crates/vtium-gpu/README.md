@@ -15,6 +15,7 @@ The crate forbids unsafe code and denies the determinism lints, as vtium-render 
 | `src/adapter/tests.rs` | The adapter's tests on Mesa's llvmpipe: a draw's inputs and quads reach the program, a shader the driver refuses is a compile error with its log, and a lost context or out of memory fails every later call. |
 | `src/chain.rs` | With `filters`: `chain`, a vtlook's spatial filters as the pipeline's chain at one display's size. |
 | `src/words.rs` | What the crate says: the reason the adapter refuses a texture, and the errors of a chain. |
+| `examples/boing_bench.rs` | The Boing benchmark: a frame shaped like vtium-demo's Boing, a new opaque kitty picture each frame scaled over a grid of text, drawn on the GPU path on llvmpipe. It prints the time a frame takes, the part spent inside the GL and the renderer's own, and the draws and quads it sent. `make boing-bench` runs it. |
 
 The feature `test-hooks` adds `PlatformGl::ledger`, which the console's tests read to count what the context holds. Only a dev-dependency turns it on.
 

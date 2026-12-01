@@ -921,6 +921,16 @@ DRAW_BENCH ?=
 draw-bench: ## Time a full CPU redraw of a 240×67 screen of text, with font-ligatures off and on, and of underlined text, upright and turned (DRAW_BENCH='text equals arrows spaced underlined')
 	cargo run --release -p vtium-render --features bidi --example draw_bench -- --reps $(BENCH_REPS) $(DRAW_BENCH)
 
+# The Boing benchmark (crates/vtium-gpu/examples/boing_bench.rs): the time a
+# frame shaped like the browser demo's Boing takes on the GPU path on Mesa's
+# llvmpipe, the part of it inside the GL, the renderer's own, and the quads
+# it sent. It is no gate. BOING_BENCH='cpu' draws the same frames on the CPU
+# path, and 'blank' leaves the grid under the picture blank.
+BOING_BENCH ?=
+.PHONY: boing-bench
+boing-bench: ## Time a frame shaped like the demo's Boing on the GPU path on llvmpipe: a new opaque picture each frame over a grid of text (BOING_BENCH='gpu', 'cpu' or 'blank')
+	cargo run --release -p vtium-gpu --example boing_bench -- $(BOING_BENCH)
+
 # Tier 1 and the capability probes, against the goldens and probes in
 # tools/conformance/.
 .PHONY: conformance
