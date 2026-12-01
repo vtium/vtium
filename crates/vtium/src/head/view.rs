@@ -252,8 +252,10 @@ impl Job {
                                 drawing.renderer.forget_history();
                             }
                             Some(OnGpuFrame::Refused(why)) => refused_gpu = Some(why),
+                            Some(OnGpuFrame::Drawn(..)) | None => {}
                             // only a buffer lent as a dma-buf is imported
-                            Some(OnGpuFrame::Drawn(..) | OnGpuFrame::Unimported(_)) | None => {}
+                            #[cfg(feature = "gpu")]
+                            Some(OnGpuFrame::Unimported(_)) => {}
                         }
                         let drawn = drawing.renderer.draw(&frame, &mut target, age, &self.state);
                         (drawn.damage.to_vec(), drawn.stats)
@@ -492,6 +494,7 @@ pub enum OnGpuFrame {
     /// for this reason: the frame draws nothing, and the display takes
     /// buffers in memory, which the GPU path draws through its staging
     /// copy.
+    #[cfg(feature = "gpu")]
     Unimported(String),
 }
 
@@ -1565,6 +1568,7 @@ impl View {
         awake: bool,
         clock: &dyn Fn() -> Instant,
     ) -> Presented {
+        #[cfg(feature = "gpu")]
         let dropped = composed.dropped();
         let Composed {
             generation,
@@ -1599,6 +1603,7 @@ impl View {
                 .glyphs_changed(&std::mem::take(&mut self.arrived));
         }
         self.drawing = Some(drawing);
+        #[cfg(feature = "gpu")]
         if dropped {
             // nothing was drawn into the buffer: it goes back unused, and
             // the next frame draws whole, the overlay with it
