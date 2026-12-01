@@ -666,6 +666,22 @@ impl Head {
         !keys.is_empty()
     }
 
+    /// Whether the head has a display.
+    pub(crate) fn has_display(&self) -> bool {
+        !self.views.is_empty()
+    }
+
+    /// Stops the head for good: every console's pty closed, every display
+    /// dropped, no hang-up waiting, and no display attached since.
+    pub(crate) fn stop(&mut self) {
+        for console in self.consoles_mut() {
+            console.pty = None;
+        }
+        self.drop_views(|_| true);
+        self.hangup_due = None;
+        self.attached = Attached::NotYet;
+    }
+
     /// The line of the head's frame times and key-to-present times, once
     /// it is due at `now`.
     pub(crate) fn figures_line(&mut self, now: std::time::Instant) -> Option<String> {

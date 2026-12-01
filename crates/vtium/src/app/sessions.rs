@@ -10,9 +10,9 @@ use vtium_settings::Policy;
 
 use crate::child::{self, Display as SessionDisplay, Place};
 use crate::config::keys;
+use crate::head::Head;
 use crate::head::console::Console;
 use crate::head::session::{self, AfterExit};
-use crate::head::{Attached, Head};
 use crate::respawn;
 
 use super::devices::depth;
@@ -40,7 +40,7 @@ impl App {
             let due = self.heads.get(h).is_some_and(|head| {
                 !head.notice_only
                     && !head.started()
-                    && respawn::first_start_due(self.awake, !head.views.is_empty())
+                    && respawn::first_start_due(self.awake, head.has_display())
             });
             if !due {
                 continue;
@@ -349,12 +349,7 @@ impl App {
         self.stopped = true;
         self.focus = None;
         for head in &mut self.heads {
-            for console in head.consoles_mut() {
-                console.pty = None;
-            }
-            head.drop_views(|_| true);
-            head.hangup_due = None;
-            head.attached = Attached::NotYet;
+            head.stop();
         }
         self.guard_lit = None;
         let lit = std::mem::take(&mut self.lit);

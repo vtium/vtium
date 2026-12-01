@@ -23,6 +23,7 @@ make tier3 JOBS=3 VARIANTS="novt-closed-unmatched novt-closed-broken novt-open" 
 make tier3 VARIANTS="seat-seatd seat-logind seat-logind-survive seat-logind-two direct-logind"   # the libseat tree on seatd, on logind in seat mode and in direct mode, each login's own session, two logins on one VT, and the sessions through a restart (The seat and a kernel panic)
 make tier3 VARIANTS="seat-seatd-wait"   # the libseat tree on seatd: a vtium that waits for its VT to be shown, and one that waits while another client holds the seat (The seat and a kernel panic)
 make tier3 VARIANTS="seat-seatd-stop"   # the libseat tree on seatd: seatd stops while vtium holds the seat, and vtium exits with a failure (The seat and a kernel panic)
+make tier3 VARIANTS="split-seatd"   # the split under the guest's seatd: the drawing process takes its devices from seatd (The privilege split)
 make tier3 VARIANTS="boot-claim"     # vtium holds each VT that vtium console claims open from boot, with nobody switching VTs (The seat and a kernel panic)
 make tier3 VARIANTS="panic-sysrq kmsg-notice"   # a kernel panic and a kernel message (The seat and a kernel panic)
 make tier3 VARIANTS=apply-root   # vtium-config apply run as root: a font set installed, and a frits' directory others can write refused (Installing as root)
@@ -377,13 +378,21 @@ After the key, the driver waits for vtium's line and the kernel's trace (`t3_pow
 
 ## The privilege split
 
-A console built with `split` starts as root and runs as two processes: a root process, which ADR-1400 D4 calls the broker, and a drawing process under the account `vtium`. The default variants build with it, as the packages do. Three variants check the split itself on the minspec machine, on a tree built with split. Each runs only when named, as in `make tier3 VARIANTS="split-direct split-fallback split-survive"`.
+A console built with `split` starts as root and runs as two processes: a root process, which ADR-1400 D4 calls the broker, and a drawing process under the account `vtium`. The default variants build with it, as the packages do. Four variants check the split itself on the minspec machine, on a tree built with split. Each runs only when named, as in `make tier3 VARIANTS="split-direct split-fallback split-survive split-seatd"`.
 
 `split-direct` logs in, draws `seat-seatd`'s screens and switches VTs, judged by `2d-potato-min`'s goldens. Then its three checks (`t3_split.py`) ask the agent, which runs as root:
 
 - `drawer-status` reads the drawing process's `/proc/PID/status`. The drawing process must be the root process's child and run as the account `vtium`, with all four user ids and group ids the account's and no other group. Every capability set must be empty, `NoNewPrivs` must be 1, and `/proc/PID/status` must belong to root, which the kernel does for a process that is not dumpable.
 - `split-switch` switches to VT 1, and the agent runs `t3-probe take-master` there, which must become the card's master within 10 s. The driver then types a line on VT 1 that writes `T3-LEAKED` to the event port if it reaches vtium's session. Back on VT 2, a line typed in the session must write `T3-BACK`, no `T3-LEAKED` may have come, and vtium must draw the console again.
 - `drawer-kill` reads tty2 while vtium runs (`KD_GRAPHICS`, `K_OFF`, `VT_PROCESS`). Then the agent adds a drop-in to the unit that turns off its restart, its getty fallback and its reset of the VT, and sends SIGKILL to the drawing process. Once the unit stopped, the unit must have failed with its main process's exit status other than 0, and tty2 must be in `KD_TEXT`, `VT_AUTO` and `K_UNICODE` or `K_XLATE`. The agent then takes the drop-in away and starts vtium, which must run as two processes again.
+
+`split-seatd` runs the split under seatd, on a tree built with `libseat`, `logind` and `split`, as the packages build it. `guest/setup` starts the guest's own `seatd.service`, holds the unit to seatd's backend as for `seat-seatd`, and adds the account `vtium` to seatd's group `seat` with the sysusers file `/usr/lib/sysusers.d/vtium-seatd.conf` and its line `m vtium seat`, as vtium's Arch package does (ADR-1400 D4, "The accounts"). The drawing process then takes its cards and input devices from seatd, and the root process holds the VT only to switch it (ADR-1400 D4, "Seat mode under the split"). The variant logs in, draws `seat-seatd`'s screens and switches VTs, judged by `2d-potato-min`'s goldens, and runs `seat-seatd`'s check `seat` on the console's log. Then it runs `split-direct`'s three checks, read for seat mode, and one more:
+
+- `drawer-status` lets the drawing process keep one supplementary group, the group of seatd's socket, and requires it.
+- `seat-devices` asks the agent which device nodes each process holds open. The root process must hold none, the drawing process must hold the card and an input device, and `seatd.service` must run.
+- `drawer-kill` requires tty2 in `KD_TEXT` and `K_UNICODE` after the kill, as seatd leaves it when its client goes. seatd keeps the VT's switching in its own `VT_PROCESS`, under which the kernel still switches VTs, so `VT_PROCESS` passes as well as `VT_AUTO` (ADR-1400 D4, checks 1 and 2).
+
+In a run that builds the tree with `split`, `libseat` and `logind`, such as `make tier3 VARIANTS="split-seatd seat-seatd seat-seatd-stop split-direct"`, `seat-seatd` and `seat-seatd-stop` run on a console that would split under seatd. Their guests do not add `vtium` to seatd's group, so the root process finds that the account cannot connect to seatd's socket, logs that line, and runs vtium as one process, as those variants check.
 
 `split-fallback` is `heads-partly-open` on a tree built with split, under the open policy. Its `getty-fallback` check kills the root process, as before the split, and then the drawing process alone (the failure `drawer-kill`). After each, systemd must log a failure and start the getty fallback (ADR-1401 D9).
 

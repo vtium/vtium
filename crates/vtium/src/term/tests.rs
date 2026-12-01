@@ -94,16 +94,26 @@ fn a_snapshot_draws_a_mixed_line_in_its_drawn_order() {
     assert_eq!(selected, ".....#######........");
 }
 
-/// The files of the session side: the terminal, its snapshot, a console
-/// with its pty, and the console's pictures with the login picture.
-const SESSION_SIDE: [(&str, &str); 5] = [
-    ("term.rs", include_str!("../term.rs")),
-    ("term/snapshot.rs", include_str!("snapshot.rs")),
-    ("head/console.rs", include_str!("../head/console.rs")),
-    ("head/images.rs", include_str!("../head/images.rs")),
+/// The files of the session side, each with the drawing side's types it
+/// may name: the terminal, its snapshot, a console with its pty, and the
+/// console's pictures with the login picture, which name none; and the
+/// loop's start and end of each console's session, which reaches the
+/// consoles through the head that holds them, `Head`, and names nothing
+/// else of the drawing side.
+const SESSION_SIDE: [(&str, &str, &[&str]); 6] = [
+    ("term.rs", include_str!("../term.rs"), &[]),
+    ("term/snapshot.rs", include_str!("snapshot.rs"), &[]),
+    ("head/console.rs", include_str!("../head/console.rs"), &[]),
+    ("head/images.rs", include_str!("../head/images.rs"), &[]),
     (
         "head/images/login.rs",
         include_str!("../head/images/login.rs"),
+        &[],
+    ),
+    (
+        "app/sessions.rs",
+        include_str!("../app/sessions.rs"),
+        &["Head"],
     ),
 ];
 
@@ -161,7 +171,9 @@ fn identifiers(text: &str) -> impl Iterator<Item = &str> {
 // The session side names nothing of the drawing side: none of its files,
 // their comments included, names a type the view, the overlay, the
 // scroll or the head declares, or a path into the view, the painter, the
-// GPU path, the fonts, the renderer or a head's views. What a session
+// GPU path, the fonts, the renderer or a head's views. The loop's file
+// of sessions names the head alone, through which it reaches the
+// consoles, and asks the head whether it has a display. What a session
 // gives the drawing is the screen as a `Snapshot` and plain values, so
 // the session can later run in a process of its own.
 //
@@ -178,8 +190,8 @@ fn the_session_side_names_nothing_of_the_drawing_side() {
         assert!(types.contains(&name), "the drawing side declares {name}");
     }
     let mut named = Vec::new();
-    for (file, text) in SESSION_SIDE {
-        for word in identifiers(text).filter(|w| types.contains(w)) {
+    for (file, text, may) in SESSION_SIDE {
+        for word in identifiers(text).filter(|w| types.contains(w) && !may.contains(w)) {
             named.push(format!("{file}: {word}"));
         }
         for path in DRAWING_PATHS.iter().filter(|p| text.contains(**p)) {
