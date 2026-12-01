@@ -611,6 +611,7 @@ fn a_shipped_palette_is_active_with_no_batch_file() {
     let fresh = Batch::fresh_install(
         Path::new("/nonexistent/fonts"),
         &f.package,
+        Path::new("/nonexistent/shaders"),
         None,
         &[],
         Path::new(crate::batch::PACKAGE_POINTERS),

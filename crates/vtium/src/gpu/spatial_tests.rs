@@ -438,7 +438,7 @@ fn a_piece_the_driver_refuses_draws_the_frame_without_filters_on_llvmpipe() {
     assert!(out.chunks(4).all(|p| p == [0x20, 0x40, 0x80, 255]));
     gl.free_target(target).unwrap();
     pipeline.free(&mut gl).unwrap();
-    assert_eq!(gl.ledger.live(), (0, 0, 0));
+    assert_eq!(gl.ledger().live(), (0, 0, 0));
 }
 
 /// Each parameter reaches its piece through the adapter as the type of its

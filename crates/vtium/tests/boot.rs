@@ -7680,6 +7680,8 @@ fn a_qualifying_font(
         vconsole_conf: PathBuf::from("/dev/null"),
         cmdline: PathBuf::from("/dev/null"),
         palettes: dir.to_path_buf(),
+        #[cfg(feature = "filters")]
+        shaders: dir.join("no-shaders"),
         ..vtium_settings::batch::Places::system()
     };
     let _ = vtium::font::load_batch(

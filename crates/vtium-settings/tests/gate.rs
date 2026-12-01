@@ -112,6 +112,8 @@ fn places(root: &Path) -> Places {
         cmdline: PathBuf::from("/dev/null"),
         fonts: root.join("fonts"),
         palettes: root.join("palettes"),
+        #[cfg(feature = "filters")]
+        shaders: root.join("shaders"),
         pointers: root.join("pointers.svg"),
         console_font_folders: Vec::new(),
     }
