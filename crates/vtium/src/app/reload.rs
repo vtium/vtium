@@ -9,7 +9,9 @@
 //! one and the hidden ones, and the sessions, screens and scrollback stay.
 //! A key that waits keeps its running value where a restart alone changes
 //! it, or reaches each console at its next session, and the log names
-//! each such key with what it waits for.
+//! each such key with what it waits for. A key of the class that applies
+//! at once which a running vtium cannot change yet waits for a restart in
+//! the same way, so no changed key is left unnamed.
 //!
 //! What a program chose stays. A color it set itself keeps its value
 //! until the program resets it, and a font it switched to keeps drawing
@@ -21,8 +23,14 @@
 //! the root process owns the reload, so the drawing process takes no
 //! signal for it and reloads only when its root process orders it.
 //!
+//! A process that runs under systemd with no root process beside it tells
+//! systemd that a reload begins, with `RELOADING=1` and the monotonic
+//! clock's time, and that it ended, with `READY=1`, whether the file
+//! applied or not, so `systemctl status` shows the unit reloading
+//! meanwhile.
+//!
 //! References:
-//! - ADR-1406 D1: SIGHUP triggers a reload, between two turns of the loop.
+//! - ADR-1406 D1: SIGHUP triggers a reload, between two turns of the loop, and what systemd is told.
 //! - ADR-1406 D2: the same reader and checks as a start, which file applies, all or nothing, and the log.
 //! - ADR-1406 D3: when a changed key takes effect, by its class.
 //! - ADR-1406 D4: a changed color scheme applies at once, and a program's own colors stay.
@@ -37,6 +45,7 @@ use vtium_settings::{Policy, Read, Rest, Stated};
 
 use super::{App, physical_memory, to_usize, words};
 use crate::config::{Config, File, Problem, keys};
+use crate::survive::notify::Notifier;
 
 /// Why a reload changed nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,6 +105,28 @@ impl Waits {
 /// for, or why nothing changed.
 pub type Reloaded = Result<Vec<(Waits, &'static str)>, Refused>;
 
+/// The keys of the class that applies at once that a running vtium cannot
+/// change yet. Each waits for a restart and keeps its running value.
+/// `mouse` sends the pointers to the input rules' tail or takes them from
+/// it, so it waits for its head to place its inputs again, which today a
+/// restart alone does. The font helper's launcher reads `font-paths` at
+/// the start, and the font sources read `font-frits` there.
+///
+/// References:
+/// - ADR-1406 D3, its note of 2026-12-01: `mouse` places the inputs again, as a head rebuilt does.
+const NOT_YET_IN_PLACE: [&keys::Key; 3] = [&keys::MOUSE, &keys::FONT_PATHS, &keys::FONT_FRITS];
+
+/// What tells systemd that a reload begins: `RELOADING=1`, with the
+/// monotonic clock's time in microseconds, as sd_notify(3) asks.
+fn reloading() -> String {
+    let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    let usec = u64::try_from(now.tv_sec)
+        .unwrap_or(0)
+        .saturating_mul(1_000_000)
+        .saturating_add(u64::try_from(now.tv_nsec).unwrap_or(0) / 1_000);
+    format!("RELOADING=1\nMONOTONIC_USEC={usec}\n")
+}
+
 /// Takes SIGHUP through the loop `lp`. In one process each signal asks
 /// for a reload at the end of the next turn. Under the privilege split,
 /// with `split`, the drawing process logs the signal and does nothing
@@ -119,6 +150,27 @@ impl App {
         self.reload_due = true;
     }
 
+    /// Tells `notifier`, the unit's notification socket, when each reload
+    /// begins and ends. `main` gives it to a process with no root process
+    /// beside it. A socket that could not be opened is logged, and the
+    /// reloads tell systemd nothing.
+    pub fn set_notifier(&mut self, notifier: std::io::Result<Notifier>) {
+        match notifier {
+            Ok(notifier) => self.notifier = Some(notifier),
+            Err(e) => log::warn!("{}", words::systemd_unreachable(&e)),
+        }
+    }
+
+    /// Sends `text` to systemd's notification socket, where there is one.
+    /// A send that fails is logged, and the reload goes on.
+    fn tell_systemd(&self, text: &str) {
+        if let Some(notifier) = &self.notifier
+            && let Err(e) = notifier.send(text)
+        {
+            log::warn!("{}", words::systemd_not_told(&e));
+        }
+    }
+
     /// Runs the reload asked for, at the end of a turn.
     pub(super) fn reload_turn(&mut self, now: Instant) {
         if std::mem::take(&mut self.reload_due) {
@@ -136,7 +188,16 @@ impl App {
         self.reload_at(now)
     }
 
+    /// The reload at `now`, between the two words to systemd.
     fn reload_at(&mut self, now: Instant) -> Reloaded {
+        self.tell_systemd(&reloading());
+        let reloaded = self.apply(now);
+        self.tell_systemd("READY=1\n");
+        reloaded
+    }
+
+    /// Reads vtium.conf and the batch, and applies them where they apply.
+    fn apply(&mut self, now: Instant) -> Reloaded {
         let Some(read) = self.reread.as_mut() else {
             return Err(Refused::Missing);
         };
@@ -229,11 +290,13 @@ impl App {
     /// key that waits for a restart keeps its running value in `config`,
     /// the configuration the reload read. A key whose head is started
     /// again in place waits for a restart too, until vtium can start a
-    /// head again in place. A scrollback cap applies at once when it
-    /// rises, and when it falls, each console takes it at its next
-    /// session, so that no screen loses lines. A key the command line
-    /// sets keeps the command line's value, so its change in the file
-    /// waits for nothing.
+    /// head again in place, and so does each key of [`NOT_YET_IN_PLACE`].
+    /// A scrollback cap applies at once when it rises, and when it falls,
+    /// each console takes it at its next session, so that no screen loses
+    /// lines. A raised `sb-size-cap` waits for a restart, since a running
+    /// console's scrollback keeps the cap it was made with. A key the
+    /// command line sets keeps the command line's value, so its change in
+    /// the file waits for nothing.
     fn waiting(&self, changed: &[Change], config: &mut Config) -> Vec<(Waits, &'static str)> {
         let mut out = Vec::new();
         let mut kept: Vec<&'static keys::Key> = Vec::new();
@@ -242,14 +305,25 @@ impl App {
                 config.origin(c.key),
                 Some(crate::config::Origin::CommandLine { .. })
             );
+            let not_yet = NOT_YET_IN_PLACE.iter().any(|k| k.name == c.key.name);
             let when = match c.key.reload {
                 _ if cmdline && c.place == Place::Top => None,
+                Reload::InPlace if not_yet => {
+                    kept.push(c.key);
+                    Some(Waits::Restart)
+                }
                 Reload::InPlace => None,
                 Reload::RaisedInPlace => {
-                    let new = config.number(c.key);
-                    let old = self.config.number(c.key);
-                    (new.unwrap_or(u64::MAX) < old.unwrap_or(u64::MAX))
-                        .then_some(Waits::NextSession)
+                    let new = config.number(c.key).unwrap_or(u64::MAX);
+                    let old = self.config.number(c.key).unwrap_or(u64::MAX);
+                    if new < old {
+                        Some(Waits::NextSession)
+                    } else if new > old && c.key.name == keys::SB_SIZE_CAP.name {
+                        kept.push(c.key);
+                        Some(Waits::Restart)
+                    } else {
+                        None
+                    }
                 }
                 Reload::NextSession => Some(Waits::NextSession),
                 Reload::HeadRebuilt | Reload::Restart => {
@@ -269,7 +343,9 @@ impl App {
 
     /// Takes the keys the seat reads once from the configuration that a
     /// reload applied: the switches, the key bindings, the blank's
-    /// timeout, the on-screen display and the scrollback a console opened
+    /// timeout, the on-screen display, who shows the kernel's messages,
+    /// the keyboard's layout and repeat, the pointer's hide time,
+    /// `soft-cursor` on every display, and the scrollback a console opened
     /// from now on gets. A raised scrollback cap reaches every console at
     /// once, and a lowered one waits for each console's next session.
     /// `changed` names the keys the reload changed.
@@ -283,6 +359,10 @@ impl App {
         self.hide_while_typing = config.switch(&keys::POINTER_HIDE_WHILE_TYPING);
         self.natural_scrolling = config.switch(&keys::NATURAL_SCROLLING);
         self.osd = crate::osd::Osd::configured(config);
+        self.kernel_deferral = crate::kernel::Deferral::configured(config);
+        if let Some(kernel) = self.kernel.as_mut() {
+            kernel.set_deferral(self.kernel_deferral);
+        }
         let dpms = config
             .number(&keys::DPMS_TIMEOUT)
             .map(std::time::Duration::from_secs)
@@ -304,8 +384,21 @@ impl App {
         let raised = (lines > self.scrollback.1, bytes > self.scrollback_bytes);
         self.scrollback = (cap, lines);
         self.scrollback_bytes = bytes;
-        if changed.iter().any(|k| k.starts_with("xkb-")) {
-            self.rekey();
+        let timing = [
+            &keys::XKB_REPEAT_DELAY,
+            &keys::XKB_REPEAT_RATE,
+            &keys::POINTER_HIDE_TIMEOUT,
+        ];
+        let timed = changed.iter().any(|k| timing.iter().any(|t| t.name == *k));
+        let layout = changed
+            .iter()
+            .any(|k| k.starts_with("xkb-") && timing.iter().all(|t| t.name != *k));
+        if timed || layout {
+            self.reinput(layout);
+        }
+        let soft = self.config.switch(&keys::SOFT_CURSOR);
+        for view in self.heads.iter_mut().flat_map(|h| h.views.values_mut()) {
+            view.pointer.set_soft(soft);
         }
         for head in &mut self.heads {
             for console in head.consoles_mut() {
@@ -320,14 +413,22 @@ impl App {
         }
     }
 
-    /// Compiles the keymap the `xkb-*` keys name again, over the system's
-    /// layout as at a start, and gives it to every keyboard. A keymap that
-    /// does not compile leaves the running one.
-    fn rekey(&mut self) {
+    /// Gives the seat's input the keyboard and pointer keys again: the
+    /// repeat and the pointer's hide time, and with `layout` the keymap the
+    /// `xkb-*` keys name, compiled again over the system's layout as at a
+    /// start and given to every keyboard. A keymap that does not compile
+    /// leaves the running one.
+    fn reinput(&mut self, layout: bool) {
         let Some(input) = self.input.as_mut() else {
             return;
         };
         let start = crate::start::Start::new(&self.config, self.locale.clone());
+        let settings = start.input_settings();
+        input.set_repeat(settings.repeat_delay, settings.repeat_rate);
+        input.set_pointer_hide(settings.pointer_hide);
+        if !layout {
+            return;
+        }
         let system = vtium_platform::input::system_layout();
         match vtium_platform::input::Keymap::new(&start.keymap_settings().follow(&system)) {
             Some(keymap) => input.set_keymap(keymap),

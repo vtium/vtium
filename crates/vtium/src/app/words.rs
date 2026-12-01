@@ -1,6 +1,6 @@
 //! Words the seat logs for a reload of vtium.conf: why a reload changed
-//! nothing, each changed key that waits, and the keymap a reload could not
-//! compile.
+//! nothing, each changed key that waits, the keymap a reload could not
+//! compile, and a word to systemd that did not go out.
 
 /// The log line of a reload that changed nothing because vtium.conf has
 /// an error that drops something. The lines before it name the error.
@@ -36,4 +36,18 @@ pub fn waits_for_next_session(key: &str) -> String {
 /// takes effect only when vtium starts again.
 pub fn waits_for_restart(key: &str) -> String {
     format!("{key} changed and takes effect only when vtium starts again.")
+}
+
+/// The log line of a reload that could not tell systemd that it began or
+/// ended, with `error`, why the notification socket refused it.
+pub fn systemd_not_told(error: &std::io::Error) -> String {
+    format!("systemd was not told of the reload of vtium.conf, which goes on: {error}")
+}
+
+/// The log line at the start of a vtium whose unit names a notification
+/// socket that cannot be opened, with `error`, why.
+pub fn systemd_unreachable(error: &std::io::Error) -> String {
+    format!(
+        "systemd's notification socket cannot be opened, so systemd is not told when vtium reloads vtium.conf: {error}"
+    )
 }

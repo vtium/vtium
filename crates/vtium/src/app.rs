@@ -502,6 +502,10 @@ pub struct App {
     running_file: Vec<u8>,
     /// A reload was asked for, which the turn's end runs.
     reload_due: bool,
+    /// The unit's notification socket, which a reload tells when it begins
+    /// and ends; `None` without systemd, and in the drawing process, whose
+    /// root process tells systemd.
+    notifier: Option<crate::survive::notify::Notifier>,
     /// The glyph helper's program, opened at the start, which every helper
     /// starts from; why not, when it cannot be.
     launcher: Result<helper::Launcher, String>,
@@ -734,6 +738,7 @@ impl App {
             reread: None,
             running_file: Vec::new(),
             reload_due: false,
+            notifier: None,
             launcher: helper::Launcher::configured(&config)
                 .map(|l| l.with_locale(&locale(&inherited))),
             batch_places: (

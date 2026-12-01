@@ -398,6 +398,49 @@ fn the_repeat_settings_default_to_250_and_50_ms_and_stay_below_a_second() {
     assert_eq!(c.repeat_rate, Duration::from_millis(30));
 }
 
+/// A link that keeps the timing each repeat starts with, and arms no
+/// timer: the test calls [`Input::repeat`] itself.
+#[derive(Default)]
+struct Repeats(Rc<RefCell<Vec<(Duration, Duration)>>>);
+
+impl super::link::Link for Repeats {
+    fn watch(
+        &self,
+        _: super::DeviceId,
+        _: std::os::fd::OwnedFd,
+    ) -> Option<calloop::RegistrationToken> {
+        None
+    }
+    fn unwatch(&self, _: calloop::RegistrationToken) {}
+    fn repeat(&self, _: super::DeviceId, _: u64, delay: Duration, rate: Duration) {
+        self.0.borrow_mut().push((delay, rate));
+    }
+    fn hide(&self, _: Duration) {}
+    fn retry(&self, _: Duration) -> bool {
+        false
+    }
+}
+
+// A new repeat setting reaches the next key held, and a key that already
+// repeats keeps the timing it started with until it is released.
+#[test]
+fn a_new_repeat_setting_takes_effect_at_the_next_key_held() {
+    let (mut input, node, id) = with_keyboard();
+    let started = Rc::default();
+    input.link = Some(Box::new(Repeats(Rc::clone(&started))));
+    feed(&mut input, &node, id, &[press(KEY_A)]);
+    let (delay, rate) = (Duration::from_millis(400), Duration::from_millis(30));
+    input.set_repeat(delay, rate);
+    assert!(input.repeating(id), "the held key goes on repeating");
+    feed(&mut input, &node, id, &[release(KEY_A), press(KEY_S)]);
+    keys(&mut input);
+    let defaults = InputConfig::default();
+    assert_eq!(
+        *started.borrow(),
+        [(defaults.repeat_delay, defaults.repeat_rate), (delay, rate)]
+    );
+}
+
 #[test]
 fn keyboards_keep_their_own_modifiers() {
     let nodes = Nodes::default();
@@ -1208,6 +1251,29 @@ fn the_pointers_hide_timeout_is_configured_and_0_never_hides() {
         InputConfig::default().pointer_hide,
         Some(super::POINTER_HIDE)
     );
+}
+
+// A new hide time counts from the pointer's next frame, and none keeps the
+// pointer that shows now from hiding.
+#[test]
+fn a_new_hide_time_counts_from_the_next_frame_and_none_keeps_the_pointer() {
+    let (mut input, node, id) = with_device(fake::mouse());
+    let start = Instant::now();
+    node.borrow_mut().queue.push_back(ev(EV_SYN, 0, 0));
+    input.dispatch(id, start);
+    pointers(&mut input);
+    input.set_pointer_hide(None);
+    assert_eq!(input.hide(start + super::POINTER_HIDE), None);
+    assert!(pointers(&mut input).is_empty(), "the pointer stays");
+    let five = Duration::from_secs(5);
+    input.set_pointer_hide(Some(five));
+    let later = start + super::POINTER_HIDE * 2;
+    node.borrow_mut().queue.push_back(ev(EV_SYN, 0, 0));
+    input.dispatch(id, later);
+    pointers(&mut input);
+    assert_eq!(input.hide(later + five / 2), Some(five / 2));
+    assert_eq!(input.hide(later + five), None);
+    assert_eq!(pointers(&mut input), [PointerEvent::Hide]);
 }
 
 #[test]

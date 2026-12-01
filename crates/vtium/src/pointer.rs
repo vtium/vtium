@@ -25,7 +25,9 @@
 //! level.
 //!
 //! `soft-cursor` has the renderer draw the pointer on every display and
-//! sets no cursor plane up.
+//! sets no cursor plane up. Set by a reload while the plane shows the
+//! arrow, it hides the plane at the next draw, and the renderer draws the
+//! pointer from then on.
 //!
 //! A failed renderer set keeps the renderer the display had, and with it
 //! the arrow on its plane: an arrow made from the failed set would have no
@@ -116,9 +118,26 @@ impl Pointer {
         self.route
     }
 
+    /// Whether the renderer always draws the pointer, as `soft-cursor`
+    /// asks.
+    #[cfg(test)]
+    pub(crate) fn soft(&self) -> bool {
+        self.soft
+    }
+
     /// The renderer changed: its arrow goes to the plane at the next draw.
     pub fn reset(&mut self) {
         self.route = Route::Unset;
+    }
+
+    /// Sets `soft-cursor`, as a reload of vtium.conf changes it. A change
+    /// decides the route again at the next draw, as a new renderer does,
+    /// and the rest the pointer keeps stays.
+    pub fn set_soft(&mut self, soft: bool) {
+        if self.soft != soft {
+            self.soft = soft;
+            self.reset();
+        }
     }
 
     /// Before a draw: shows `shape`, the shape the terminal on the display
@@ -188,6 +207,8 @@ impl Pointer {
             );
         }
         if self.route == Route::Unset && tip.is_some() && self.soft {
+            // the plane may show the arrow from before soft-cursor was set
+            plane.hide(id);
             self.take(
                 &*plane,
                 id,
@@ -593,6 +614,33 @@ mod tests {
             p.reset();
         }
         assert_eq!((plane.set_ups, plane.shown), (0, None));
+    }
+
+    // `soft-cursor` set while the plane shows the arrow hides the plane at
+    // the next draw, and the renderer draws the pointer; set off again,
+    // the next draw offers the arrow to the plane.
+    #[test]
+    fn soft_cursor_set_while_the_plane_shows_the_arrow_moves_it_to_the_renderer() {
+        let r = renderer(Orientation::Normal);
+        let (mut p, mut plane) = (Pointer::default(), Fake::default());
+        let tip = Some((5, 6));
+        assert_eq!(p.before_draw(&mut plane, ID, r.arrow(), tip), None);
+        after(&mut p, &mut plane, &r, tip);
+        assert!(plane.shown.is_some(), "the plane shows the arrow");
+        p.set_soft(true);
+        assert_eq!(p.before_draw(&mut plane, ID, r.arrow(), tip), tip);
+        after(&mut p, &mut plane, &r, tip);
+        assert_eq!((p.route(), plane.shown), (Route::Software, None));
+        let set_ups = plane.set_ups;
+        p.set_soft(true);
+        assert_eq!(
+            p.route(),
+            Route::Software,
+            "the same setting keeps the route"
+        );
+        p.set_soft(false);
+        assert_eq!(p.before_draw(&mut plane, ID, r.arrow(), tip), None);
+        assert_eq!((p.route(), plane.set_ups), (Route::Hardware, set_ups + 1));
     }
 
     // A plane given up after a failed commit: the pointer goes to the
