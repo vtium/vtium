@@ -89,6 +89,7 @@ HEADER = (
 # crate's fuzz README names them.
 SEEDS = {
     ("vtium-image-helper", "jpeg"): ["tests/fixtures/jpeg"],
+    ("vtium-settings", "vtshader"): ["../vtium/install/shaders"],
 }
 
 # A status line, such as "#189087\tDONE   cov: 841 ft: 4236 corp: 1185/29Kb ...".
