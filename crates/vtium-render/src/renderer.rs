@@ -354,7 +354,11 @@ pub struct Renderer<F> {
     /// ([`Renderer::set_color_table`]).
     #[cfg(feature = "filters")]
     color: Option<crate::filter::Lookup>,
-    /// The line a run is looked up in, on its way through the color slot.
+    /// The head's spatial filters that the CPU path draws, in the look's
+    /// order, empty for none ([`Renderer::set_spatial_cpu`]).
+    #[cfg(feature = "filters")]
+    spatial_cpu: Vec<crate::filter::CpuSpatial>,
+    /// The line a run is changed in, on its way through the filter slot.
     #[cfg(feature = "filters")]
     color_line: Vec<u32>,
     /// The configured underline and strike colors through the frame being
@@ -397,6 +401,22 @@ pub struct Renderer<F> {
     /// under `partial-row = blank` or `fade`.
     #[cfg(feature = "scroll-pan")]
     strip_line: Vec<u32>,
+}
+
+/// The CPU path's spatial `filters` as the filter slot runs them on a
+/// display laid out as `layout` and turned as `config` says: each pixel's
+/// place in the upright frame comes from the display's size and its turn.
+#[cfg(feature = "filters")]
+fn spatial_slot<'a>(
+    filters: &'a [crate::filter::CpuSpatial],
+    layout: &Layout,
+    config: &Config,
+) -> crate::filter::Spatial<'a> {
+    crate::filter::Spatial {
+        filters,
+        size: (layout.width, layout.height),
+        orientation: config.orientation,
+    }
 }
 
 /// The pointer's image for cells `cell_height` tall, upright. A shape a
@@ -547,6 +567,8 @@ impl<F: Face> Renderer<F> {
             #[cfg(feature = "filters")]
             color: None,
             #[cfg(feature = "filters")]
+            spatial_cpu: Vec::new(),
+            #[cfg(feature = "filters")]
             color_line: Vec::new(),
             deco: (None, None),
             changed: Vec::new(),
@@ -586,10 +608,12 @@ impl<F: Face> Renderer<F> {
             gpu: turned.gpu.keeping_identity(self.gpu),
             ..turned
         };
-        // the look's colors do not turn with the display
+        // the look's filters do not turn with the display: the spatial
+        // ones read each pixel's place through the new turn
         #[cfg(feature = "filters")]
         let turned = Renderer {
             color: self.color,
+            spatial_cpu: self.spatial_cpu,
             ..turned
         };
         turned
@@ -664,13 +688,45 @@ impl<F: Face> Renderer<F> {
         self.color.is_some()
     }
 
-    /// `target` with the color slot in front of it: vtium's notices and the
-    /// focus mark, which reach the display's buffer beside the renderer's
-    /// frame, write through it so that the look's color filters reach them
-    /// too. With no color table it writes through unchanged.
+    /// Sets the head's spatial filters that the CPU path draws, the
+    /// package's scanlines and mask in the look's order, or none. Every
+    /// pixel the CPU path writes afterwards, the pointer's and those that
+    /// [`Renderer::colored`] writes included, runs through them before the
+    /// color table's lookup, at its place in the upright frame and on the
+    /// panel. A change of filters changes every pixel, so the next frame
+    /// draws whole, as does the first frame into each other buffer; the
+    /// filters the renderer holds already change nothing. Each filter reads
+    /// only the pixel it writes, so later frames draw only the cells that
+    /// changed. A turned renderer keeps the filters, which then read each
+    /// pixel's place through the new turn. The GPU path draws its spatial
+    /// filters in its own pipeline and never reads these.
+    ///
+    /// References:
+    /// - ADR-1304 D3, the maintainer's decision of 2026-11-30: the CPU path runs scanlines and the mask on its last write, in the look's order and before the color table's lookup, and keeps damage tracking.
+    #[cfg(feature = "filters")]
+    pub fn set_spatial_cpu(&mut self, filters: &[crate::filter::CpuSpatial]) {
+        if self.spatial_cpu != filters {
+            self.spatial_cpu = filters.to_vec();
+            self.forget_history();
+        }
+    }
+
+    /// The head's spatial filters that the CPU path draws, in the order it
+    /// runs them ([`Renderer::set_spatial_cpu`]).
+    #[cfg(feature = "filters")]
+    pub fn spatial_cpu(&self) -> &[crate::filter::CpuSpatial] {
+        &self.spatial_cpu
+    }
+
+    /// `target` with the filter slot in front of it: vtium's notices and
+    /// the focus mark, which reach the display's buffer beside the
+    /// renderer's frame, write through it so that the look's spatial
+    /// filters on the CPU path and its color filters reach them too. With
+    /// neither it writes through unchanged.
     #[cfg(feature = "filters")]
     pub fn colored<'a, T: Target + ?Sized>(&'a mut self, target: &'a mut T) -> impl Target + 'a {
-        crate::filter::Colored::new(target, self.color.as_mut(), &mut self.color_line)
+        let spatial = spatial_slot(&self.spatial_cpu, &self.layout, &self.config);
+        crate::filter::Colored::new(target, self.color.as_mut(), spatial, &mut self.color_line)
     }
 
     /// [`Renderer::colored`] beside the renderer's font and depth, which
@@ -681,8 +737,9 @@ impl<F: Face> Renderer<F> {
         &'a mut self,
         target: &'a mut T,
     ) -> (&'a Font<F>, Depth, impl Target + 'a) {
+        let spatial = spatial_slot(&self.spatial_cpu, &self.layout, &self.config);
         let colored =
-            crate::filter::Colored::new(target, self.color.as_mut(), &mut self.color_line);
+            crate::filter::Colored::new(target, self.color.as_mut(), spatial, &mut self.color_line);
         (&self.font, self.config.depth, colored)
     }
 
