@@ -166,6 +166,12 @@ impl Gpu {
         if whole {
             self.pipeline.redraw_whole();
         }
+        self.frame_in(placements, &DrawState::default());
+    }
+
+    /// One frame showing `placements` in `state`; the calls it made are
+    /// left in the stand-in.
+    fn frame_in(&mut self, placements: &[FramePlacement], state: &DrawState) {
         self.gl.clear_calls();
         let frame = self
             .screen
@@ -178,7 +184,7 @@ impl Gpu {
                 &frame,
                 &self.buffer,
                 1,
-                &DrawState::default(),
+                state,
                 &[],
             )
             .unwrap();
@@ -1197,4 +1203,199 @@ fn a_cell_whose_background_hides_the_picture_draws_as_with_no_picture() {
             differ.first()
         );
     }
+}
+
+/// The quads of the frame's draws through the program of `inputs`, of
+/// every draw.
+fn quads_of(g: &Gpu, inputs: &[&str]) -> Vec<Quad> {
+    g.draws(inputs).into_iter().flat_map(|(q, _)| q).collect()
+}
+
+/// Whether the quad lies inside the display pixels of the cells from
+/// `col`, `row`, `cols` wide and `rows` high.
+fn inside(q: &Quad, (col, row): (i32, i32), (cols, rows): (i32, i32)) -> bool {
+    let [x, y, w, h] = q.dst;
+    x >= col * 8 && y >= row * 16 && x + w <= (col + cols) * 8 && y + h <= (row + rows) * 16
+}
+
+/// A screen whose every cell holds a letter, white on a background of its
+/// own.
+fn lettered(g: &mut Gpu) {
+    let st = common::style(rgb("ffffff"), rgb("203040"));
+    for row in 0..ROWS {
+        g.screen.text(0, row, "the quick brown fox ", st);
+    }
+}
+
+// ADR-1100 D4: a cell whose pixels are all one opaque picture's, with
+// nothing drawn over it, draws nothing of its own on the GPU path, as on
+// the CPU path: under an opaque picture above the text over cells of
+// text, and under an opaque picture below the text over blank cells, the
+// frame queues no quad of the cell program and no text layer for those
+// cells, and the picture draws each row's run of cells as one part.
+// covers: image.compositor
+#[test]
+fn cells_under_an_opaque_picture_queue_no_quads_and_each_run_draws_once() {
+    for (text, z) in [(true, 1), (false, -5)] {
+        let mut g = Gpu::new();
+        if text {
+            lettered(&mut g);
+        }
+        let p = Pic {
+            z,
+            ..pic(1, (48, 48), (2, 1), (6, 3))
+        };
+        g.frame(&placements(&[p]), true);
+        let cells = quads_of(&g, &CELL_INPUTS);
+        let under: Vec<&Quad> = cells.iter().filter(|q| inside(q, (2, 1), (6, 3))).collect();
+        assert!(under.is_empty(), "text {text}: cell quads {under:?}");
+        assert_eq!(
+            cells.len(),
+            COLS * ROWS - 18,
+            "text {text}: the other cells"
+        );
+        assert!(
+            g.draws(&LAYER_INPUTS).is_empty(),
+            "text {text}: a text layer"
+        );
+        assert_eq!(g.copies_made(), 0, "text {text}: a copy of the pixels");
+        let parts: Vec<[i32; 4]> = quads_of(&g, &PICTURE_INPUTS)
+            .iter()
+            .map(|q| q.dst)
+            .collect();
+        assert_eq!(
+            parts,
+            [[16, 16, 48, 16], [16, 32, 48, 16], [16, 48, 48, 16]],
+            "text {text}"
+        );
+    }
+}
+
+// ADR-1100 D4: the cells under a picture still draw what shows of them: a
+// picture that is not opaque goes over each cell's background and text;
+// the text goes over an opaque picture below the text; and the cursor
+// draws over an opaque picture above the text, a block cursor as the
+// cell with no picture, a bar over the cell's picture and an underline
+// cursor as vtium's mark.
+// covers: image.compositor
+#[test]
+fn cells_under_a_picture_with_alpha_or_text_above_or_the_cursor_still_draw() {
+    let under = |g: &Gpu, inputs: &[&str]| {
+        quads_of(g, inputs)
+            .iter()
+            .filter(|q| inside(q, (2, 1), (6, 3)))
+            .count()
+    };
+    // a picture that is not opaque
+    let mut g = Gpu::new();
+    lettered(&mut g);
+    let glass = Pic {
+        alpha: 0x80,
+        ..pic(1, (48, 48), (2, 1), (6, 3))
+    };
+    g.frame(&placements(&[glass]), true);
+    assert_eq!(under(&g, &CELL_INPUTS), 18, "backgrounds under glass");
+    assert_eq!(under(&g, &LAYER_INPUTS), 18, "text under glass");
+    assert_eq!(under(&g, &PICTURE_OVER_INPUTS), 18, "glass over each cell");
+    // an opaque picture below the text
+    let mut g = Gpu::new();
+    lettered(&mut g);
+    let below = Pic {
+        z: -5,
+        ..pic(1, (48, 48), (2, 1), (6, 3))
+    };
+    g.frame(&placements(&[below]), true);
+    assert_eq!(under(&g, &LAYER_INPUTS), 18, "text over the picture");
+    assert_eq!(under(&g, &PICTURE_INPUTS), 18, "the picture under the text");
+    // the cursor over an opaque picture above the text
+    for shape in [
+        vtium_term::CursorShape::Block,
+        vtium_term::CursorShape::Bar,
+        vtium_term::CursorShape::Underline,
+    ] {
+        let mut g = Gpu::new();
+        lettered(&mut g);
+        g.screen.cursor.visible = true;
+        g.screen.cursor.shape = shape;
+        (g.screen.cursor.col, g.screen.cursor.row) = (4, 2);
+        let state = DrawState {
+            cursor_on: true,
+            ..DrawState::default()
+        };
+        g.frame_in(&placements(&[pic(1, (48, 48), (2, 1), (6, 3))]), &state);
+        let cursor = |q: &Quad| inside(q, (4, 2), (1, 1));
+        let cells = quads_of(&g, &CELL_INPUTS);
+        let marks = quads_of(&g, &LAYER_INPUTS);
+        let pictures = quads_of(&g, &PICTURE_INPUTS);
+        let (cell, mark, part) = (
+            cells.iter().filter(|q| cursor(q)).count(),
+            marks.iter().filter(|q| cursor(q)).count(),
+            pictures.iter().filter(|q| cursor(q)).count(),
+        );
+        let want = match shape {
+            // the block cursor's cell, with no picture
+            vtium_term::CursorShape::Block => (1, 0, 0),
+            // the background, the picture, and the bar over them
+            vtium_term::CursorShape::Bar => (2, 1, 1),
+            // the background, the picture, the text layer and the mark
+            vtium_term::CursorShape::Underline => (1, 2, 1),
+        };
+        assert_eq!((cell, mark, part), want, "{shape:?}");
+        // the cursor's row: a run each side of the cursor, and the
+        // cursor's own part of the picture where it lies over it
+        let mut row: Vec<[i32; 4]> = pictures
+            .iter()
+            .map(|q| q.dst)
+            .filter(|d| d[1] == 32)
+            .collect();
+        row.sort_unstable();
+        let own: &[[i32; 4]] = if part == 1 { &[[32, 32, 8, 16]] } else { &[] };
+        let want: Vec<[i32; 4]> = [[16, 32, 16, 16]]
+            .iter()
+            .chain(own)
+            .chain(&[[40, 32, 24, 16]])
+            .copied()
+            .collect();
+        assert_eq!(row, want, "{shape:?}");
+        // the cells beside the cursor are still the picture's alone
+        assert_eq!(
+            cells.iter().filter(|q| inside(q, (2, 1), (6, 3))).count(),
+            cell,
+            "{shape:?}"
+        );
+    }
+}
+
+// ADR-1303 D3: the pointer's arrow is drawn again over every pixel a
+// frame draws, and the pixels a picture alone draws count: when the
+// picture under the arrow changes, the arrow is drawn over it again.
+#[test]
+fn the_arrow_is_drawn_again_over_a_picture_that_changes_under_it() {
+    let mut g = Gpu::new();
+    lettered(&mut g);
+    let state = DrawState {
+        pointer: Some((40, 40)),
+        ..DrawState::default()
+    };
+    g.frame_in(&placements(&[pic(1, (48, 48), (2, 1), (6, 3))]), &state);
+    assert!(
+        !g.draws(&ARROW_INPUTS).is_empty(),
+        "the first frame's arrow"
+    );
+    // another picture in the same cells: its own pixels, drawn at
+    // another size
+    g.frame_in(&placements(&[pic(2, (96, 96), (2, 1), (6, 3))]), &state);
+    assert!(
+        !quads_of(&g, &PICTURE_INPUTS).is_empty(),
+        "the new picture is drawn"
+    );
+    assert!(
+        quads_of(&g, &CELL_INPUTS).is_empty(),
+        "a cell outside the picture is drawn: {:?}",
+        quads_of(&g, &CELL_INPUTS)
+    );
+    assert!(
+        !g.draws(&ARROW_INPUTS).is_empty(),
+        "the arrow over the new picture"
+    );
 }
