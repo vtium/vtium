@@ -332,7 +332,10 @@ impl Gl for PlatformGl {
                     Resolved::Volume(t, f) => platform::Uniform::Volume(t, filter(f)),
                     Resolved::Float(v) => platform::Uniform::Float(v),
                     Resolved::Vec2(v) => platform::Uniform::Vec2(v),
+                    Resolved::Vec3(v) => platform::Uniform::Vec3(v),
                     Resolved::Vec4(v) => platform::Uniform::Vec4(v),
+                    Resolved::Int(v) => platform::Uniform::Int(v),
+                    Resolved::Bool(v) => platform::Uniform::Bool(v),
                     Resolved::IVec4(v) => platform::Uniform::IVec4(v),
                     Resolved::UVec4(v) => platform::Uniform::UVec4(v),
                 };
@@ -449,7 +452,8 @@ mod tests {
     /// vtium-render builds is compiled: present's, with each color and
     /// spatial step joined in. A step added to `Color` or `Spatial` is
     /// added here. The spatial step is joined with a chain of one piece
-    /// that takes a parameter of each kind, and with a chain of two.
+    /// that takes a parameter of each kind, with a chain of two pieces in
+    /// one pass, and with a chain of three passes.
     fn configs() -> Vec<Config> {
         let colors = [
             Color::None,
@@ -462,6 +466,8 @@ mod tests {
             Spatial::Chain(spatial_tests::every_kind()),
             #[cfg(feature = "filters")]
             Spatial::Chain(spatial_tests::two_pieces()),
+            #[cfg(feature = "filters")]
+            Spatial::Chain(spatial_tests::three_passes()),
         ];
         colors
             .iter()

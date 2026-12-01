@@ -197,6 +197,15 @@ const SPATIAL_READS: Bound = bound! {
 };
 
 #[cfg(any(test, all(feature = "gpu", feature = "filters")))]
+const SPATIAL_FRAMES_ROW: Bound = bound! {
+    name: "SPATIAL_FRAMES",
+    value: 2,
+    what: "Intermediate frames a display holds while a vtlook's spatial filters run in more than one pass, each RGBA8, the size of the upright frame and tiled as it is: 7.9 MiB at 1920×1080 and 31.6 MiB at 3840×2160, outside the glyph and picture budgets, in a build with `gpu` and `filters`",
+    past: "A chain of three passes or more writes the two in turn, each pass reading the frame the pass before it drew",
+    cite: "ADR-1304 D3: a chain of two passes needs one intermediate frame, a longer chain two, and vtium makes them only while such a chain is in force",
+};
+
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
 const COMPILE_LOG: Bound = bound! {
     name: "COMPILE_LOG_MAX",
     value: 4096,
@@ -234,7 +243,7 @@ const OVERSCAN: Bound = bound! {
 
 /// Every bound, in the README table's order.
 #[cfg(test)]
-pub(crate) const BOUNDS: [Bound; 22] = [
+pub(crate) const BOUNDS: [Bound; 23] = [
     POOL_BYTES,
     ROW_SCRATCH,
     TIMER_SAMPLES,
@@ -253,6 +262,7 @@ pub(crate) const BOUNDS: [Bound; 22] = [
     COLOR_TABLE,
     SPATIAL_REACH,
     SPATIAL_READS,
+    SPATIAL_FRAMES_ROW,
     COMPILE_LOG,
     TWINS,
     COPY_LOG,
@@ -280,6 +290,11 @@ pub const SPATIAL_REACH_MAX: u32 = SPATIAL_REACH.value as u32;
 #[cfg(all(feature = "gpu", feature = "filters"))]
 #[expect(clippy::cast_possible_truncation, reason = "the bound is 25")]
 pub const SPATIAL_READS_MAX: u32 = SPATIAL_READS.value as u32;
+
+/// Intermediate frames a display holds for a chain of spatial filters in
+/// several passes.
+#[cfg(all(feature = "gpu", feature = "filters"))]
+pub(crate) const SPATIAL_FRAMES: usize = SPATIAL_FRAMES_ROW.value;
 
 /// Bytes of a driver's compile log that a log line carries.
 #[cfg(all(feature = "gpu", feature = "filters"))]

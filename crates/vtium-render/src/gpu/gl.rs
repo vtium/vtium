@@ -197,7 +197,10 @@ pub enum InputKind {
     Volume,
     Float,
     Vec2,
+    Vec3,
     Vec4,
+    Int,
+    Bool,
     IVec4,
     UVec4,
 }
@@ -257,7 +260,10 @@ pub enum Value<'a> {
     Volume(&'a Texture, Filter),
     Float(f32),
     Vec2([f32; 2]),
+    Vec3([f32; 3]),
     Vec4([f32; 4]),
+    Int(i32),
+    Bool(bool),
     IVec4([i32; 4]),
     UVec4([u32; 4]),
 }
@@ -270,7 +276,10 @@ impl Value<'_> {
             Value::Volume(..) => InputKind::Volume,
             Value::Float(_) => InputKind::Float,
             Value::Vec2(_) => InputKind::Vec2,
+            Value::Vec3(_) => InputKind::Vec3,
             Value::Vec4(_) => InputKind::Vec4,
+            Value::Int(_) => InputKind::Int,
+            Value::Bool(_) => InputKind::Bool,
             Value::IVec4(_) => InputKind::IVec4,
             Value::UVec4(_) => InputKind::UVec4,
         }
