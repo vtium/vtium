@@ -21,12 +21,9 @@
 //! in every tile, and never a seam.
 //!
 //! Each parameter reaches its piece as a uniform named `<filter>_<param>`,
-//! with `-` written `_`, and the bare name reads it as its kind's GLSL
-//! type: a number as a `float`, an integer and a choice's place in its
+//! with `-` written `_`, of its kind's GLSL type, which the bare name
+//! reads: a number as a `float`, an integer and a choice's place in its
 //! list as an `int`, on/off as a `bool`, a color as a `vec3` from 0 to 1.
-//! The uniform behind an integer, a choice or on/off is an `ivec4` and the
-//! one behind a color a `vec4`, of which the bare name reads the first
-//! one or three components, because the GL adapter sets those types.
 //!
 //! References:
 //! - ADR-1304 D1: a parameter reaches its piece as the uniform `<filter>_<param>`, which the ledger checks.
@@ -63,19 +60,19 @@ impl Param {
     fn kind(self) -> InputKind {
         match self {
             Param::Number(_) => InputKind::Float,
-            Param::Color(_) => InputKind::Vec4,
-            Param::Integer(_) | Param::Choice(_) | Param::Switch(_) => InputKind::IVec4,
+            Param::Integer(_) | Param::Choice(_) => InputKind::Int,
+            Param::Switch(_) => InputKind::Bool,
+            Param::Color(_) => InputKind::Vec3,
         }
     }
 
-    /// The uniform's GLSL type, and how the bare name reads the uniform
-    /// `u`.
-    fn glsl(self, u: &str) -> (&'static str, String) {
+    /// The uniform's GLSL type.
+    fn glsl(self) -> &'static str {
         match self {
-            Param::Number(_) => ("float", format!("({u})")),
-            Param::Color(_) => ("vec4", format!("({u}.rgb)")),
-            Param::Integer(_) | Param::Choice(_) => ("ivec4", format!("({u}.x)")),
-            Param::Switch(_) => ("ivec4", format!("({u}.x != 0)")),
+            Param::Number(_) => "float",
+            Param::Integer(_) | Param::Choice(_) => "int",
+            Param::Switch(_) => "bool",
+            Param::Color(_) => "vec3",
         }
     }
 
@@ -83,13 +80,10 @@ impl Param {
     fn value(self) -> Value<'static> {
         match self {
             Param::Number(v) => Value::Float(v),
-            Param::Integer(v) => Value::IVec4([v, 0, 0, 0]),
-            Param::Choice(v) => Value::IVec4([i32::try_from(v).unwrap_or(i32::MAX), 0, 0, 0]),
-            Param::Switch(v) => Value::IVec4([i32::from(v), 0, 0, 0]),
-            Param::Color(c) => {
-                let [r, g, b] = c.map(|v| f32::from(v) / 255.0);
-                Value::Vec4([r, g, b, 1.0])
-            }
+            Param::Integer(v) => Value::Int(v),
+            Param::Choice(v) => Value::Int(i32::try_from(v).unwrap_or(i32::MAX)),
+            Param::Switch(v) => Value::Bool(v),
+            Param::Color(c) => Value::Vec3(c.map(|v| f32::from(v) / 255.0)),
         }
     }
 }
@@ -318,9 +312,8 @@ fn join(pieces: &[Piece]) -> String {
         let _ = writeln!(out, "// spatial filter {}, {}", k.saturating_add(1), p.name);
         for (param, v) in &p.params {
             let u = p.uniform(param);
-            let (ty, read) = v.glsl(&u);
-            let _ = writeln!(out, "uniform {ty} {u};");
-            let _ = writeln!(out, "#define {} {read}", glsl_name(param));
+            let _ = writeln!(out, "uniform {} {u};", v.glsl());
+            let _ = writeln!(out, "#define {} {u}", glsl_name(param));
         }
         let _ = writeln!(out, "vec2 spatial_at_{n};");
         let _ = writeln!(out, "#define apply {n}_apply");
@@ -436,21 +429,23 @@ mod tests {
             inputs,
             [
                 ("crt_mask_strength", InputKind::Float),
-                ("crt_mask_pitch_x", InputKind::IVec4),
-                ("crt_mask_kind", InputKind::IVec4),
-                ("crt_mask_lit", InputKind::IVec4),
-                ("crt_mask_tint", InputKind::Vec4),
+                ("crt_mask_pitch_x", InputKind::Int),
+                ("crt_mask_kind", InputKind::Int),
+                ("crt_mask_lit", InputKind::Bool),
+                ("crt_mask_tint", InputKind::Vec3),
             ]
         );
         let glsl = c.glsl();
         for line in [
             "uniform float crt_mask_strength;",
-            "#define strength (crt_mask_strength)",
-            "uniform ivec4 crt_mask_pitch_x;",
-            "#define pitch_x (crt_mask_pitch_x.x)",
-            "#define lit (crt_mask_lit.x != 0)",
-            "uniform vec4 crt_mask_tint;",
-            "#define tint (crt_mask_tint.rgb)",
+            "#define strength crt_mask_strength",
+            "uniform int crt_mask_pitch_x;",
+            "#define pitch_x crt_mask_pitch_x",
+            "uniform int crt_mask_kind;",
+            "uniform bool crt_mask_lit;",
+            "#define lit crt_mask_lit",
+            "uniform vec3 crt_mask_tint;",
+            "#define tint crt_mask_tint",
             "#define apply crt_mask_apply",
             "#undef strength",
             "#undef apply",
@@ -458,9 +453,10 @@ mod tests {
             assert!(glsl.lines().any(|l| l == line), "{line} in\n{glsl}");
         }
         let values: Vec<String> = c.values().map(|(n, v)| format!("{n} {v:?}")).collect();
-        assert_eq!(values[1], "crt_mask_pitch_x IVec4([3, 0, 0, 0])");
-        assert_eq!(values[3], "crt_mask_lit IVec4([1, 0, 0, 0])");
-        assert_eq!(values[4], "crt_mask_tint Vec4([1.0, 0.0, 0.2, 1.0])");
+        assert_eq!(values[1], "crt_mask_pitch_x Int(3)");
+        assert_eq!(values[2], "crt_mask_kind Int(2)");
+        assert_eq!(values[3], "crt_mask_lit Bool(true)");
+        assert_eq!(values[4], "crt_mask_tint Vec3([1.0, 0.0, 0.2])");
     }
 
     #[test]

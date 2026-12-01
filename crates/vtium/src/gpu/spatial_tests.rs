@@ -412,3 +412,18 @@ fn a_piece_the_driver_refuses_draws_the_frame_without_filters_on_llvmpipe() {
     pipeline.free(&mut gl).unwrap();
     assert_eq!(gl.ledger.live(), (0, 0, 0));
 }
+
+/// Each parameter reaches its piece through the adapter as the type of its
+/// kind, and with the value the vtlook set: a piece that reads a number,
+/// an integer, a choice, on/off and a color draws the frame unchanged only
+/// when every one holds what was set, and magenta otherwise.
+#[test]
+fn each_parameter_reaches_its_piece_as_its_kinds_type_on_llvmpipe() {
+    let size = Size::new(64, 40);
+    let out = presented(Spatial::Chain(every_kind()), size, Orientation::Normal);
+    assert!(
+        out.chunks(4).all(|p| p == [0x20, 0x40, 0x80, 255]),
+        "{:?}",
+        &out[..8]
+    );
+}

@@ -129,10 +129,10 @@ fn a_chain_joins_present_after_the_prelude_with_each_parameter_an_input() {
     assert!(text.ends_with(MAIN));
     for line in [
         "uniform float mask_strength;",
-        "uniform ivec4 mask_size;",
-        "uniform ivec4 mask_kind;",
-        "uniform ivec4 mask_lit;",
-        "uniform vec4 mask_tint;",
+        "uniform int mask_size;",
+        "uniform int mask_kind;",
+        "uniform bool mask_lit;",
+        "uniform vec3 mask_tint;",
         "uniform float sharpen_amount;",
     ] {
         assert!(text.lines().any(|l| l == line), "{line}");
@@ -159,15 +159,7 @@ fn a_chain_joins_present_after_the_prelude_with_each_parameter_an_input() {
             "sharpen_amount",
         ]
     );
-    assert_eq!(
-        ivec4,
-        &[
-            ("spatial_tile", [0, 0, 64, 32]),
-            ("mask_size", [2, 0, 0, 0]),
-            ("mask_kind", [1, 0, 0, 0]),
-            ("mask_lit", [0, 0, 0, 0]),
-        ]
-    );
+    assert_eq!(ivec4, &[("spatial_tile", [0, 0, 64, 32])]);
     p.free(&mut gl).unwrap();
     gl.free_target(buffer).unwrap();
     assert_eq!(gl.live(), (0, 0, 0));

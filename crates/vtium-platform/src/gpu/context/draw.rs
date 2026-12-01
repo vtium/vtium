@@ -71,7 +71,11 @@ pub enum Uniform {
     Volume(u32, Filter),
     Float(f32),
     Vec2([f32; 2]),
+    Vec3([f32; 3]),
     Vec4([f32; 4]),
+    Int(i32),
+    /// A `bool`, which GL sets as an integer, 1 for true.
+    Bool(bool),
     IVec4([i32; 4]),
     UVec4([u32; 4]),
 }
@@ -239,6 +243,9 @@ impl Context {
                     }
                     Uniform::Float(v) => gl.uniform_1_f32(at, v),
                     Uniform::Vec2([a, b]) => gl.uniform_2_f32(at, a, b),
+                    Uniform::Vec3([a, b, c]) => gl.uniform_3_f32(at, a, b, c),
+                    Uniform::Int(v) => gl.uniform_1_i32(at, v),
+                    Uniform::Bool(v) => gl.uniform_1_i32(at, i32::from(v)),
                     Uniform::Vec4([a, b, c, d]) => gl.uniform_4_f32(at, a, b, c, d),
                     Uniform::IVec4([a, b, c, d]) => gl.uniform_4_i32(at, a, b, c, d),
                     Uniform::UVec4([a, b, c, d]) => gl.uniform_4_u32(at, a, b, c, d),

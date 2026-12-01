@@ -62,7 +62,10 @@ pub enum Resolved {
     Volume(u32, Filter),
     Float(f32),
     Vec2([f32; 2]),
+    Vec3([f32; 3]),
     Vec4([f32; 4]),
+    Int(i32),
+    Bool(bool),
     IVec4([i32; 4]),
     UVec4([u32; 4]),
 }
@@ -596,7 +599,10 @@ impl Ledger {
             }
             Value::Float(v) => Resolved::Float(v),
             Value::Vec2(v) => Resolved::Vec2(v),
+            Value::Vec3(v) => Resolved::Vec3(v),
             Value::Vec4(v) => Resolved::Vec4(v),
+            Value::Int(v) => Resolved::Int(v),
+            Value::Bool(v) => Resolved::Bool(v),
             Value::IVec4(v) => Resolved::IVec4(v),
             Value::UVec4(v) => Resolved::UVec4(v),
         })
@@ -625,7 +631,10 @@ fn glsl_types(kind: InputKind) -> &'static [&'static str] {
         InputKind::Volume => &["sampler3D"],
         InputKind::Float => &["float"],
         InputKind::Vec2 => &["vec2"],
+        InputKind::Vec3 => &["vec3"],
         InputKind::Vec4 => &["vec4"],
+        InputKind::Int => &["int"],
+        InputKind::Bool => &["bool"],
         InputKind::IVec4 => &["ivec4"],
         InputKind::UVec4 => &["uvec4"],
     }
