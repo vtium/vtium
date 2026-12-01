@@ -98,12 +98,18 @@ pub enum GpuSource {
     RenderNode(PathBuf),
     /// Mesa's llvmpipe with no device: the tests' GPU.
     Software,
-    /// Mesa's llvmpipe, which a test watches and makes fail.
+    /// Mesa's llvmpipe, which a test watches and makes fail. Only tests
+    /// name it, so the shipped build leaves it out.
+    ///
+    /// References:
+    /// - ADR-1515: code that only tests name stays out of the shipped build.
+    #[cfg(any(test, feature = "test-hooks"))]
     Test(std::sync::Arc<TestGpu>),
 }
 
 /// What a test sees of, and does to, a head's GPU path on
 /// [`GpuSource::Test`].
+#[cfg(any(test, feature = "test-hooks"))]
 #[derive(Debug, Default)]
 pub struct TestGpu {
     /// The faults the GPU raises, one a frame, in order: the tests of what
@@ -152,6 +158,7 @@ pub struct TestGpu {
 }
 
 /// A failure a test makes the GPU raise in a frame.
+#[cfg(any(test, feature = "test-hooks"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
     /// A GL error other than out of memory.
@@ -165,6 +172,7 @@ pub enum Fault {
 
 /// A failure a test makes a display's set-up on the GPU path meet
 /// (ADR-1303 D9).
+#[cfg(any(test, feature = "test-hooks"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetUpFault {
     /// The display is past the GPU's limits.

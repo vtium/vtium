@@ -102,18 +102,25 @@ pub fn of(sys: &Path, device: &Path) -> Option<String> {
     if !anchored {
         return None;
     }
-    parts.reverse();
-    Some(parts.join("-"))
+    let mut path = String::new();
+    for part in parts.iter().rev() {
+        if !path.is_empty() {
+            path.push('-');
+        }
+        path.push_str(part);
+    }
+    Some(path)
 }
 
 /// The nearest device above `at` and below `top`: the nearest directory
 /// that holds a `uevent` file.
 fn parent(top: &Path, at: &Path) -> Option<PathBuf> {
-    let mut up = at.to_path_buf();
-    while up.pop() && up.starts_with(top) && up != top {
-        if up.join("uevent").exists() {
-            return Some(up);
+    let mut up = at.parent();
+    while let Some(dir) = up.filter(|dir| dir.starts_with(top) && *dir != top) {
+        if dir.join("uevent").exists() {
+            return Some(dir.to_path_buf());
         }
+        up = dir.parent();
     }
     None
 }
