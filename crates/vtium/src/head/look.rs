@@ -1547,4 +1547,55 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    // A fresh install lists the shaders the package ships, so a head whose
+    // look names the crt preset reads it with every one of its shaders, and
+    // a display on the GPU path gets the chain of all four.
+    //
+    // References:
+    // - ADR-1304 D15: a shader draws only while the batch lists it.
+    #[cfg(all(feature = "filters", feature = "gpu"))]
+    #[test]
+    fn a_head_with_the_crt_preset_on_a_fresh_install_gets_its_chain() {
+        use std::os::unix::fs::PermissionsExt;
+        use vtium_render::gpu::Spatial;
+        use vtium_settings::batch::{Batch, Entry};
+        let install = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("install");
+        let dir = shader_folder("fresh-crt");
+        let (looks, shaders) = (dir.join("looks"), dir.join("shaders"));
+        for folder in [&looks, &shaders] {
+            std::fs::create_dir_all(folder).unwrap_or_default();
+            let _ = std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755));
+        }
+        let crt = std::fs::read_to_string(install.join("looks/crt.vtlook")).unwrap_or_default();
+        write_0644(&looks.join("crt.vtlook"), &crt);
+        for entry in std::fs::read_dir(install.join("shaders"))
+            .into_iter()
+            .flatten()
+        {
+            let path = entry.map(|e| e.path()).unwrap_or_default();
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            if let Some(name) = path.file_name() {
+                write_0644(&shaders.join(name), &text);
+            }
+        }
+        let none = std::path::Path::new("/nonexistent/vtium-look-fresh-crt");
+        let fresh = Batch::fresh_install(none, none, &shaders, None, &[], none);
+        let active: Vec<std::path::PathBuf> = fresh
+            .entries()
+            .iter()
+            .map(|Entry::Path(p)| p.clone())
+            .collect();
+        let (chosen, said) =
+            read_test_vtlook("console", "crt", (&[&looks], &[&shaders]), &dir, &active);
+        assert_eq!(said, None);
+        let filters = ["scanlines", "curvature", "glow", "mask"];
+        assert_eq!(spatial_names(&chosen), filters);
+        let pieces: Vec<String> = match chosen.chain_at(1280, 800) {
+            Ok(Spatial::Chain(c)) => c.pieces().iter().map(|p| p.name().to_owned()).collect(),
+            _ => Vec::new(),
+        };
+        assert_eq!(pieces, filters, "crt's chain at 1280x800");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

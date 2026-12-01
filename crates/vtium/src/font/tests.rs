@@ -2339,6 +2339,7 @@ fn each_login_judges_by_the_mount_table_read_again() {
         vconsole_conf: PathBuf::from("/dev/null"),
         cmdline: PathBuf::from("/dev/null"),
         palettes: dir.to_path_buf(),
+        shaders: std::path::PathBuf::from("/nonexistent/vtium-test-shaders"),
         ..batch::Places::system()
     };
     let trust = Trust::owner(me).below(&dir);
@@ -2374,6 +2375,7 @@ fn a_batch_past_the_error_bound_logs_the_count_of_the_rest() {
         vconsole_conf: PathBuf::from("/dev/null"),
         cmdline: PathBuf::from("/dev/null"),
         palettes: dir.to_path_buf(),
+        shaders: std::path::PathBuf::from("/nonexistent/vtium-test-shaders"),
         ..batch::Places::system()
     };
     let trust = Trust::owner(me).below(&dir);

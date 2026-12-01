@@ -37,6 +37,7 @@
 //! - ADR-1205 D4: the batch, its file, the fresh-install list, the note of 2026-11-18 on a missing file, and the note of 2026-11-19 on where the console font is found and on a batch file vtium cannot use.
 //! - ADR-1205 D4, as amended on 2026-11-27: the packages' lists, the folder in /etc that turns one off, and the `-` line that turns one path off.
 //! - ADR-1205 D10: the palettes the package ships are active from the first start.
+//! - ADR-1304 D15: a shader draws only while the batch lists it; the shaders the package ships are active from the first start, as its palettes are, so the presets that name them draw as shipped.
 //! - ADR-1401 D10: the owner and mode check the batch file passes, as vtium.conf does.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -566,9 +567,11 @@ impl Batch {
     /// The list of a fresh install: the font files the package ships in
     /// `fonts` ([`FRESH_FONTS`]), the console font `console_font` that
     /// vconsole.conf's `FONT=` names, every file in `palettes`, the folder
-    /// of the palettes the package ships, and the package's pointer file
-    /// `pointers`, normally [`PACKAGE_POINTERS`]. The built-in font is
-    /// always active besides.
+    /// of the palettes the package ships, every file in `shaders`, the
+    /// folder of the shaders the package ships, and the package's pointer
+    /// file `pointers`, normally [`PACKAGE_POINTERS`]. The built-in font is
+    /// always active besides. The presets the package ships name its
+    /// shaders, so they draw as shipped from the first start.
     ///
     /// vconsole.conf names the console font by an absolute path or by
     /// kbd's name, such as `ter-v16n`. vtium looks for a font by kbd's
@@ -581,6 +584,7 @@ impl Batch {
     pub fn fresh_install(
         fonts: &Path,
         palettes: &Path,
+        shaders: &Path,
         console_font: Option<&str>,
         console_font_folders: &[&Path],
         pointers: &Path,
@@ -593,19 +597,9 @@ impl Batch {
             console_fonts(font, console_font_folders, &mut entries);
         }
         entries.push(Entry::Path(pointers.to_path_buf()));
-        // a plain loop, where an iterator chain over read_dir costs the
-        // console a kilobyte of Flatten code
-        let mut shipped: Vec<PathBuf> = Vec::new();
-        if let Ok(list) = std::fs::read_dir(palettes) {
-            for entry in list {
-                let Ok(entry) = entry else { continue };
-                if entry.file_type().is_ok_and(|t| t.is_file()) {
-                    shipped.push(entry.path());
-                }
-            }
+        for folder in [palettes, shaders] {
+            shipped(folder, &mut entries);
         }
-        shipped.sort();
-        entries.extend(shipped.into_iter().map(Entry::Path));
         Batch::of(entries, Source::Fresh)
     }
 
@@ -696,11 +690,30 @@ fn suffixed(stem: &Path, listed: bool, out: &mut Vec<Entry>) {
     }
 }
 
+/// Each regular file in `folder`, a folder of files the package ships, in
+/// the order of their names, added to `entries`. Nothing when vtium cannot
+/// read the folder.
+fn shipped(folder: &Path, entries: &mut Vec<Entry>) {
+    // a plain loop, where an iterator chain over read_dir costs the
+    // console a kilobyte of Flatten code
+    let mut files: Vec<PathBuf> = Vec::new();
+    if let Ok(list) = std::fs::read_dir(folder) {
+        for entry in list {
+            let Ok(entry) = entry else { continue };
+            if entry.file_type().is_ok_and(|t| t.is_file()) {
+                files.push(entry.path());
+            }
+        }
+    }
+    files.sort();
+    entries.extend(files.into_iter().map(Entry::Path));
+}
+
 /// Where vtium reads what builds the batch: the batch file, vconsole.conf
 /// and the kernel command line that name the console font, the folders
-/// kbd keeps console fonts in, the folder of the package's fonts and
-/// palettes, and the package's pointer file. [`Places::system`] gives this
-/// machine's.
+/// kbd keeps console fonts in, the folders of the package's fonts,
+/// palettes and shaders, and the package's pointer file.
+/// [`Places::system`] gives this machine's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Places {
     pub file: PathBuf,
@@ -708,14 +721,15 @@ pub struct Places {
     pub cmdline: PathBuf,
     pub fonts: PathBuf,
     pub palettes: PathBuf,
+    pub shaders: PathBuf,
     pub pointers: PathBuf,
     pub console_font_folders: Vec<PathBuf>,
 }
 
 impl Places {
     /// This machine's: [`BATCH_FILE`], `/etc/vconsole.conf`,
-    /// `/proc/cmdline`, [`PACKAGE_FONTS`], the package's palettes,
-    /// [`PACKAGE_POINTERS`] and [`CONSOLE_FONT_FOLDERS`].
+    /// `/proc/cmdline`, [`PACKAGE_FONTS`], the package's palettes and
+    /// shaders, [`PACKAGE_POINTERS`] and [`CONSOLE_FONT_FOLDERS`].
     pub fn system() -> Places {
         Places {
             file: PathBuf::from(BATCH_FILE),
@@ -723,6 +737,7 @@ impl Places {
             cmdline: PathBuf::from("/proc/cmdline"),
             fonts: PathBuf::from(PACKAGE_FONTS),
             palettes: PathBuf::from(crate::palette::PACKAGE_PALETTES),
+            shaders: PathBuf::from(crate::vtlook::PACKAGE_SHADERS),
             pointers: PathBuf::from(PACKAGE_POINTERS),
             console_font_folders: CONSOLE_FONT_FOLDERS.iter().map(PathBuf::from).collect(),
         }
@@ -780,6 +795,7 @@ impl Batch {
         Batch::fresh_install(
             &places.fonts,
             &places.palettes,
+            &places.shaders,
             named.font.as_deref(),
             &folders,
             &places.pointers,

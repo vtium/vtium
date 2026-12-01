@@ -59,8 +59,9 @@ impl Drop for Scratch {
 
 /// A machine's places for the batch under `dir`: the batch file
 /// `etc/batch.conf`, root's lists in `etc/batch.d`, the packages' lists in
-/// `share/batch.d` beside the package's font folder `share/fonts`, and no
-/// console font. The folders it names do not exist until a test writes
+/// `share/batch.d` beside the package's font folder `share/fonts`, the
+/// package's palettes and shaders in `share/palettes` and `share/shaders`,
+/// and no console font. The folders it names do not exist until a test writes
 /// into them with [`file`].
 pub fn batch_places(dir: &Path) -> vtium_settings::batch::Places {
     vtium_settings::batch::Places {
@@ -69,6 +70,7 @@ pub fn batch_places(dir: &Path) -> vtium_settings::batch::Places {
         cmdline: PathBuf::from("/dev/null"),
         fonts: dir.join("share/fonts"),
         palettes: dir.join("share/palettes"),
+        shaders: dir.join("share/shaders"),
         ..vtium_settings::batch::Places::system()
     }
 }

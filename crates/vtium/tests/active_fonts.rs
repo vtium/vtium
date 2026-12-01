@@ -136,6 +136,7 @@ fn the_list_of_a_fresh_install_draws_the_default_set() {
     let fresh = Batch::fresh_install(
         &fonts,
         &d.join("no-palettes"),
+        &d.join("no-shaders"),
         None,
         &[],
         Path::new(vtium_settings::batch::PACKAGE_POINTERS),

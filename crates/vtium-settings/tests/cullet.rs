@@ -900,7 +900,7 @@ fn the_batch_file_is_read_under_vtium_confs_check_and_its_bound() {
 }
 
 #[test]
-fn the_fresh_install_list_holds_the_shipped_fonts_the_console_font_and_the_shipped_palettes() {
+fn the_fresh_install_list_holds_the_shipped_fonts_the_console_font_the_palettes_and_the_shaders() {
     let dir = fixture("fresh");
     let palettes = dir.join("palettes");
     mkdir(&palettes, 0o755);
@@ -908,6 +908,12 @@ fn the_fresh_install_list_holds_the_shipped_fonts_the_console_font_and_the_shipp
         write(&palettes.join(name), b"palette = 0=#000000\n", 0o644);
     }
     mkdir(&palettes.join("folder"), 0o755);
+    let shaders = dir.join("shaders");
+    mkdir(&shaders, 0o755);
+    for name in ["scanlines.vtshader", "glow.vtshader"] {
+        write(&shaders.join(name), b"// a shader\n", 0o644);
+    }
+    mkdir(&shaders.join("folder"), 0o755);
     let fonts = Path::new("/usr/share/vtium/fonts");
     // kbd's folders, and a folder of the same name elsewhere
     let share = dir.join("usr/share/kbd/consolefonts");
@@ -936,6 +942,7 @@ fn the_fresh_install_list_holds_the_shipped_fonts_the_console_font_and_the_shipp
     let batch = Batch::fresh_install(
         fonts,
         &palettes,
+        &shaders,
         Some("ter-v16n"),
         &kbd,
         Path::new(PACKAGE_POINTERS),
@@ -946,6 +953,9 @@ fn the_fresh_install_list_holds_the_shipped_fonts_the_console_font_and_the_shipp
     assert!(batch.holds(&palettes.join("Kiln")));
     assert!(batch.holds(&palettes.join("Dracula")));
     assert!(!batch.holds(&palettes.join("folder")));
+    assert!(batch.holds(&shaders.join("scanlines.vtshader")));
+    assert!(batch.holds(&shaders.join("glow.vtshader")));
+    assert!(!batch.holds(&shaders.join("folder")));
     assert!(batch.holds(&share.join("ter-v16n.psf.gz")));
     assert!(batch.holds(&lib.join("ter-v16n.psfu")));
     assert!(!batch.holds(&share.join("ter-v32n.psf.gz")));
@@ -959,7 +969,7 @@ fn the_fresh_install_list_holds_the_shipped_fonts_the_console_font_and_the_shipp
     assert!(!batch.holds(Path::new("/usr/share/vtium/fonts/other.ttf")));
     // the console font resolves to the files found, with every suffix and
     // compression kbd's setfont tries, then come the package's pointer
-    // file and the palettes, sorted by name
+    // file, the palettes and the shaders, each folder's sorted by name
     assert_eq!(
         &batch.entries()[FRESH_FONTS.len()..],
         [
@@ -971,7 +981,9 @@ fn the_fresh_install_list_holds_the_shipped_fonts_the_console_font_and_the_shipp
             Entry::Path(old.join("ter-v16n.cp.bz2")),
             Entry::Path(PACKAGE_POINTERS.into()),
             Entry::Path(palettes.join("Dracula")),
-            Entry::Path(palettes.join("Kiln"))
+            Entry::Path(palettes.join("Kiln")),
+            Entry::Path(shaders.join("glow.vtshader")),
+            Entry::Path(shaders.join("scanlines.vtshader"))
         ]
     );
     // a name that is not one plain file name names no file
@@ -979,6 +991,7 @@ fn the_fresh_install_list_holds_the_shipped_fonts_the_console_font_and_the_shipp
         assert_eq!(
             Batch::fresh_install(
                 fonts,
+                &dir.join("none"),
                 &dir.join("none"),
                 Some(odd),
                 &kbd,
@@ -995,6 +1008,7 @@ fn the_fresh_install_list_holds_the_shipped_fonts_the_console_font_and_the_shipp
     let by_path = Batch::fresh_install(
         fonts,
         &dir.join("none"),
+        &dir.join("none"),
         Some("/usr/share/kbd/consolefonts/x.psf"),
         &kbd,
         Path::new(PACKAGE_POINTERS),
@@ -1004,6 +1018,7 @@ fn the_fresh_install_list_holds_the_shipped_fonts_the_console_font_and_the_shipp
     assert_eq!(
         Batch::fresh_install(
             fonts,
+            &dir.join("none"),
             &dir.join("none"),
             None,
             &kbd,
@@ -1018,6 +1033,7 @@ fn the_fresh_install_list_holds_the_shipped_fonts_the_console_font_and_the_shipp
     let bare = lib.join("ter-v16n");
     let by_bare = Batch::fresh_install(
         fonts,
+        &dir.join("none"),
         &dir.join("none"),
         Some(bare.to_str().expect("UTF-8")),
         &kbd,
@@ -1449,4 +1465,41 @@ fn the_disk_that_holds_the_root_filesystem_is_exempt_from_the_removable_rules() 
             disk: "/dev/sda".into()
         })
     );
+}
+
+// A fresh install lists every shader file the package ships, the ones in
+// crates/vtium/install/shaders that the install tree copies to
+// /usr/share/vtium/shaders, so the presets that name them draw as shipped.
+#[test]
+fn the_fresh_install_list_holds_every_shader_the_package_ships() {
+    // the batch takes no path with `..`
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../vtium/install/shaders")
+        .canonicalize()
+        .expect("the package's shader folder");
+    let none = Path::new("/nonexistent/vtium-fresh-shaders");
+    let batch = Batch::fresh_install(none, none, &shipped, None, &[], none);
+    let mut files: Vec<String> = std::fs::read_dir(&shipped)
+        .expect("the package's shader folder")
+        .map(|e| {
+            e.expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    files.sort();
+    assert_eq!(
+        files,
+        [
+            "curvature.vtshader",
+            "glow.vtshader",
+            "mask.vtshader",
+            "scanlines.vtshader",
+            "sharpen.vtshader"
+        ]
+    );
+    for file in &files {
+        assert!(batch.holds(&shipped.join(file)), "{file}");
+    }
 }
