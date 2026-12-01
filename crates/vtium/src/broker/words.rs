@@ -125,6 +125,6 @@ pub fn systemd_not_told(why: &std::io::Error) -> String {
 /// socket, with `why`.
 pub fn control_unwatched(why: &std::io::Error) -> String {
     format!(
-        "vtium's root process cannot watch its control socket, so vtium reload and systemctl reload cannot reach it, and SIGHUP still reloads it: {why}"
+        "vtium's root process cannot watch its control socket, so vtium reload cannot reach it, and SIGHUP still reloads it: {why}"
     )
 }

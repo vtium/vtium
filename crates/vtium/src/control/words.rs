@@ -123,6 +123,6 @@ pub fn no_answer(vt: u16, seconds: u64) -> String {
 /// `path`, for `why`.
 pub fn not_listening(path: &str, why: &std::io::Error) -> String {
     format!(
-        "vtium cannot listen on its control socket {path}: {why}. vtium reload and systemctl reload cannot reach this vtium, and SIGHUP still reloads it."
+        "vtium cannot listen on its control socket {path}: {why}. vtium reload cannot reach this vtium, and SIGHUP still reloads it."
     )
 }

@@ -29,7 +29,7 @@
 //!
 //! References:
 //! - ADR-1401 D12: the control socket, who may use it, and answers that are codes.
-//! - ADR-1406 D1: the request `reload` and `vtium reload --vt N`, which `systemctl reload` runs.
+//! - ADR-1406 D1: the request `reload` and `vtium reload --vt N`; the unit carries no `ExecReload=` (see ADR-1406 D1's note of 2026-12-01).
 //! - ADR-1406 D7: who may ask for a reload, and the answer's codes.
 //! - ADR-1406 D8: which process listens under the privilege split.
 

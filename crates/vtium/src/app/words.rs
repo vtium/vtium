@@ -76,6 +76,6 @@ pub fn systemd_unreachable(error: &std::io::Error) -> String {
 /// control socket, with `error`, why.
 pub fn control_unwatched(error: &std::io::Error) -> String {
     format!(
-        "vtium cannot watch its control socket, so vtium reload and systemctl reload cannot reach it, and SIGHUP still reloads it: {error}"
+        "vtium cannot watch its control socket, so vtium reload cannot reach it, and SIGHUP still reloads it: {error}"
     )
 }
