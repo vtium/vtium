@@ -1,22 +1,22 @@
 //! The declarations of the spatial filters vtium knows by name:
-//! `scanlines`, `sharpen`, `mask`, `curvature`, `glow` and `crt`. The
-//! vtlook reader checks a section that names one against its declaration
-//! here whenever it reads without the shader folders, as vtium-config and
-//! the template do, so such a reader knows every spatial filter the
-//! package ships. When the reader has the folders, a filter's shader file
-//! gives its declaration from its header instead, and the parameters here
-//! match those headers. `crt`, the port of Lottes's CRT shader, has no
-//! shader file yet, so a vtlook that names it reads, and vtium draws the
-//! rest of the vtlook without it.
+//! `scanlines`, `sharpen`, `mask`, `curvature`, `glow` and `crt`. A reader
+//! that has no shader folders, as the template, the docs' tests and the
+//! fuzz target read, checks a section that names one against its
+//! declaration here. A reader with the folders takes a filter's
+//! declaration from its shader file's header, and the parameters here
+//! match those headers, which a test of vtium-settings holds them to.
 //!
-//! Each declaration takes its parameters from the record's table of the
-//! first filters. `crt` declares only the two pitches the table names,
-//! since the rest of its parameters are its port's to state.
+//! `crt`, the port of Lottes's CRT shader, has no shader file, so its
+//! declaration here is the only one vtium has: a vtlook that names it
+//! reads, and vtium draws the rest of the vtlook without it. `crt`
+//! declares only the two pitches the record's table names, since the rest
+//! of its parameters are its port's to state. Each other declaration takes
+//! its parameters from the record's table of the first filters.
 //!
 //! References:
-//! - ADR-1304 D8: the spatial filters, their parameters, ranges and defaults; `crt` stays planned, and `curvature` and `glow` gain parameters by its note of 2026-11-30.
+//! - ADR-1304 D8: the spatial filters, their parameters, ranges and defaults; `crt` has no shader file, and `curvature` and `glow` gain parameters by its note of 2026-11-30.
 //! - ADR-1304 D14: the help lines of scanlines and sharpen in the template.
-//! - ADR-1304 D3, its note of 2026-11-28: a planned filter reads in a vtlook and does nothing until its slice builds it.
+//! - ADR-1304 D3, its note of 2026-11-28: a filter with no shader file reads in a vtlook and does nothing.
 
 use super::{Declaration, Fixed, Given, Kind, Layer, Param};
 
@@ -178,32 +178,32 @@ const CRT: Declaration = Declaration {
 
 /// The spatial filters vtium knows by name, in the order a template lists
 /// them.
-pub const PLANNED: &[&Declaration] = &[&SCANLINES, &SHARPEN, &MASK, &CURVATURE, &GLOW, &CRT];
+pub const SPATIAL: &[&Declaration] = &[&SCANLINES, &SHARPEN, &MASK, &CURVATURE, &GLOW, &CRT];
 
-/// The planned filter named `name`.
-pub fn planned(name: &str) -> Option<&'static Declaration> {
-    PLANNED.iter().copied().find(|d| d.name == name)
+/// The declaration of the spatial filter vtium knows by the name `name`.
+pub fn spatial(name: &str) -> Option<&'static Declaration> {
+    SPATIAL.iter().copied().find(|d| d.name == name)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    // Every planned declaration is well formed and in the spatial layer,
-    // and the list holds the filters the record names, in its order.
+    // Every declaration is well formed and in the spatial layer, and the
+    // list holds the filters the record names, in its order.
     #[test]
-    fn each_planned_declaration_is_well_formed() {
-        for d in PLANNED {
+    fn each_spatial_declaration_is_well_formed() {
+        for d in SPATIAL {
             assert_eq!(super::super::fault(d), None);
             assert_eq!(d.layer, Layer::Spatial, "{}", d.name);
         }
-        let names: Vec<&str> = PLANNED.iter().map(|d| d.name).collect();
+        let names: Vec<&str> = SPATIAL.iter().map(|d| d.name).collect();
         assert_eq!(
             names,
             ["scanlines", "sharpen", "mask", "curvature", "glow", "crt"]
         );
-        assert_eq!(planned("mask").map(|d| d.params.len()), Some(3));
-        assert_eq!(planned("gamma"), None);
+        assert_eq!(spatial("mask").map(|d| d.params.len()), Some(3));
+        assert_eq!(spatial("gamma"), None);
     }
 
     // The defaults are the record's: scanlines every 3 rows at 0.3,
@@ -213,7 +213,7 @@ mod tests {
     #[test]
     fn the_defaults_are_the_record_s() {
         let defaults = |name: &str| -> Vec<Option<Given>> {
-            planned(name)
+            spatial(name)
                 .map(|d| d.params.iter().map(|p| p.default).collect())
                 .unwrap_or_default()
         };

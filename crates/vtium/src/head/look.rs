@@ -366,115 +366,25 @@ pub(crate) fn drawn_on_cpu(look: &vtlook::Vtlook, package: &std::path::Path) -> 
 #[cfg(all(feature = "filters", feature = "gpu"))]
 impl Chosen {
     /// The chain of spatial filters a display on the GPU path draws with,
-    /// built at the size of its upright frame, `width` by `height`: each
-    /// filter's shader with the values the vtlook sets and its reach worked
-    /// out at that size. `Spatial::None` for a vtlook with no spatial
-    /// filter, and for the built-in vtlook. A reach the shader's expression
-    /// cannot give at that size, and a chain whose reach or reads pass a
-    /// cap, are errors of the vtlook's checking stage, which `Err` reports
-    /// as the vtlook reader reports its errors.
+    /// built at the size of its upright frame, `width` by `height`, as
+    /// vtium-gpu's `chain` builds it. `Spatial::None` for the built-in
+    /// vtlook. A chain vtium cannot build at that size is an error of the
+    /// vtlook's checking stage, which `Err` reports as the vtlook reader
+    /// reports its errors.
     ///
     /// References:
-    /// - ADR-1304 D3: the reach is worked out for each display when vtium sets that display's pipeline up, and the caps of 25 reads a pass and 256 pixels of reach.
+    /// - ADR-1304 D3: the reach is worked out for each display when vtium sets that display's pipeline up.
     /// - ADR-1304 D6: a chain past a cap at the size of one of the head's displays is an error of the checking stage.
     pub(crate) fn chain_at(
         &self,
         width: u32,
         height: u32,
     ) -> Result<vtium_render::gpu::Spatial, vtlook::Failure> {
-        use vtium_render::gpu::{Chain, Piece, Spatial};
-        let Some(look) = self.vtlook.as_ref().filter(|l| !l.spatial.is_empty()) else {
-            return Ok(Spatial::None);
-        };
-        let of = look.spatial.len();
-        let fails =
-            |line: Option<usize>, part: Option<vtlook::Part>, message: String| vtlook::Failure {
-                reports: vec![vtlook::Report {
-                    vtlook: look.name.clone(),
-                    file: look.file.clone(),
-                    line,
-                    part,
-                    stage: vtlook::Stage::Checking,
-                    message,
-                }],
-                more: 0,
-            };
-        let mut pieces = Vec::with_capacity(of);
-        for (i, filter) in look.spatial.iter().enumerate() {
-            let part = Some(vtlook::Part::Filter {
-                layer: vtium_render::filter::Layer::Spatial,
-                name: filter.declaration.name.to_owned(),
-                place: i.saturating_add(1),
-                of,
-            });
-            let Some(shader) = &filter.shader else {
-                continue;
-            };
-            let values: Vec<(&str, vtlook::Value)> = filter
-                .values
-                .iter()
-                .map(|(name, value)| (*name, value.clone()))
-                .collect();
-            let Some(reach) = shader.reach.pixels(&values, width, height) else {
-                return Err(fails(
-                    Some(filter.line),
-                    part,
-                    format!(
-                        "found a reach vtium cannot work out at {width}x{height}, needs a whole number of pixels from 0"
-                    ),
-                ));
-            };
-            let params = filter
-                .values
-                .iter()
-                .filter_map(|(name, value)| {
-                    Some(((*name).to_owned(), param(filter.declaration, name, value)?))
-                })
-                .collect();
-            let piece = Piece::new(
-                filter.declaration.name,
-                std::sync::Arc::from(shader.source.as_str()),
-                reach,
-                shader.reads,
-                params,
-            )
-            .map_err(|e| fails(Some(filter.line), part, e.to_string()))?;
-            pieces.push(piece);
+        match &self.vtlook {
+            Some(look) => vtium_gpu::chain(look, width, height),
+            None => Ok(vtium_render::gpu::Spatial::None),
         }
-        if pieces.is_empty() {
-            return Ok(Spatial::None);
-        }
-        Chain::new(pieces)
-            .map(Spatial::Chain)
-            .map_err(|e| fails(None, None, format!("at {width}x{height}: {e}")))
     }
-}
-
-/// The value a shader's piece reads for parameter `name` of the filter
-/// `declaration` declares, set to `value`: a number as a float, a choice as
-/// its word's place in the declared list. `None` for a file, which no
-/// spatial filter takes.
-#[cfg(all(feature = "filters", feature = "gpu"))]
-fn param(
-    declaration: &vtium_render::filter::Declaration,
-    name: &str,
-    value: &vtlook::Value,
-) -> Option<vtium_render::gpu::Param> {
-    use vtium_render::filter::{Fixed, Kind};
-    use vtium_render::gpu::Param;
-    Some(match value {
-        vtlook::Value::Number(n) => Param::Number(n.0 as f32 / Fixed::ONE as f32),
-        vtlook::Value::Integer(n) => Param::Integer(i32::try_from(*n).ok()?),
-        vtlook::Value::Color(c) => Param::Color(*c),
-        vtlook::Value::Switch(b) => Param::Switch(*b),
-        vtlook::Value::Choice(word) => {
-            let Kind::Choice(words) = &declaration.param(name)?.kind else {
-                return None;
-            };
-            Param::Choice(u32::try_from(words.iter().position(|w| w == word)?).ok()?)
-        }
-        vtlook::Value::File(_) => return None,
-    })
 }
 
 /// Display `display` as a log line names it: its connector, its mode and
@@ -1635,6 +1545,57 @@ mod tests {
                 .ends_with("head console draws the built-in vtlook instead")),
             "{line:?}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // A fresh install lists the shaders the package ships, so a head whose
+    // look names the crt preset reads it with every one of its shaders, and
+    // a display on the GPU path gets the chain of all four.
+    //
+    // References:
+    // - ADR-1304 D15: a shader draws only while the batch lists it.
+    #[cfg(all(feature = "filters", feature = "gpu"))]
+    #[test]
+    fn a_head_with_the_crt_preset_on_a_fresh_install_gets_its_chain() {
+        use std::os::unix::fs::PermissionsExt;
+        use vtium_render::gpu::Spatial;
+        use vtium_settings::batch::{Batch, Entry};
+        let install = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("install");
+        let dir = shader_folder("fresh-crt");
+        let (looks, shaders) = (dir.join("looks"), dir.join("shaders"));
+        for folder in [&looks, &shaders] {
+            std::fs::create_dir_all(folder).unwrap_or_default();
+            let _ = std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755));
+        }
+        let crt = std::fs::read_to_string(install.join("looks/crt.vtlook")).unwrap_or_default();
+        write_0644(&looks.join("crt.vtlook"), &crt);
+        for entry in std::fs::read_dir(install.join("shaders"))
+            .into_iter()
+            .flatten()
+        {
+            let path = entry.map(|e| e.path()).unwrap_or_default();
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            if let Some(name) = path.file_name() {
+                write_0644(&shaders.join(name), &text);
+            }
+        }
+        let none = std::path::Path::new("/nonexistent/vtium-look-fresh-crt");
+        let fresh = Batch::fresh_install(none, none, &shaders, None, &[], none);
+        let active: Vec<std::path::PathBuf> = fresh
+            .entries()
+            .iter()
+            .map(|Entry::Path(p)| p.clone())
+            .collect();
+        let (chosen, said) =
+            read_test_vtlook("console", "crt", (&[&looks], &[&shaders]), &dir, &active);
+        assert_eq!(said, None);
+        let filters = ["scanlines", "curvature", "glow", "mask"];
+        assert_eq!(spatial_names(&chosen), filters);
+        let pieces: Vec<String> = match chosen.chain_at(1280, 800) {
+            Ok(Spatial::Chain(c)) => c.pieces().iter().map(|p| p.name().to_owned()).collect(),
+            _ => Vec::new(),
+        };
+        assert_eq!(pieces, filters, "crt's chain at 1280x800");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

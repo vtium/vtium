@@ -342,8 +342,8 @@ fn the_spatial_declarations_match_the_packaged_shader_files() {
             Err(faults) => panic!("{name}: {faults:?}"),
         };
         let header = shader.declaration();
-        let Some(known) = vtium_render::filter::planned(&name) else {
-            panic!("{name}: no declaration in vtium_render::filter::PLANNED");
+        let Some(known) = vtium_render::filter::spatial(&name) else {
+            panic!("{name}: no declaration in vtium_render::filter::SPATIAL");
         };
         let params = |d: &Declaration| -> Vec<(&'static str, Kind, Option<Given>)> {
             d.params
@@ -354,7 +354,7 @@ fn the_spatial_declarations_match_the_packaged_shader_files() {
         assert_eq!(params(header), params(known), "{name}");
         named.push(name);
     }
-    let unfiled: Vec<&str> = vtium_render::filter::PLANNED
+    let unfiled: Vec<&str> = vtium_render::filter::SPATIAL
         .iter()
         .map(|d| d.name)
         .filter(|n| !named.iter().any(|m| m == n))

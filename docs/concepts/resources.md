@@ -11,10 +11,10 @@ A resource is a file that vtium draws from but that holds no settings. vtium has
 | font | a bitmap or outline font file that a frit (a font set file) names | `/usr/share/fonts`, `/usr/local/share/fonts`, vtium's own `/usr/share/vtium/fonts`, and kbd's console-font folders | [Active fonts](../fonts.md#active-fonts) |
 | color scheme | a palette file, `NAME.palette`, which sets the 16 ANSI colors and the default colors | `/usr/share/vtium/palettes` and `/etc/vtium/palettes` | [Color schemes](../palettes.md) |
 | color map | a `.cube` file, a color table that a vtlook's `cube` filter reads | `/etc/vtium/looks` | [Color tables from .cube files](../looks.md#color-tables-from-cube-files) |
-| shader | a `.vtshader` file for the spatial filters, such as scanlines | `/usr/share/vtium/shaders` and `/etc/vtium/shaders` | [the frame filters issue](https://github.com/vtium/vtium/issues/219) |
+| shader | a `.vtshader` file for the spatial filters, such as scanlines | `/usr/share/vtium/shaders` and `/etc/vtium/shaders` | [Spatial filters](../looks.md#spatial-filters) |
 | pointer theme | vtium's own pointer pictures, or a desktop cursor theme's folder | `/usr/share/vtium/pointers.svg`, `/usr/share/icons` and `/usr/local/share/icons` | the `pointer-theme` key in [Configuration keys](../config.md#keyboard-and-mouse) |
 
-vtium can already list and activate shaders, but the spatial filters that read them are not built yet.
+A vtlook's spatial filters draw only from active shaders, so a shader of your own in `/etc/vtium/shaders` draws once you activate it.
 
 vtium.conf, the frits and the vtlooks are not resources. They are settings, and vtium reads them under the check that [Security](security.md#a-configuration-only-root-can-change) describes for vtium.conf.
 
@@ -44,9 +44,10 @@ The package installs no `batch.conf`. While the file does not exist, vtium uses 
 - the font files that vtium installs in `/usr/share/vtium/fonts`: Terminus in nine sizes from 12 to 32 pixels, regular and bold, GNU Unifont, and Cullet Mono's regular and bold faces;
 - the console font that `FONT=` names in `/etc/vconsole.conf`, found in kbd's console-font folders;
 - every color scheme in `/usr/share/vtium/palettes`;
+- every shader in `/usr/share/vtium/shaders`;
 - vtium's pointer pictures, `/usr/share/vtium/pointers.svg`.
 
-So the default font set, `terminus`, and the color schemes vtium installs work with no setup. The list holds no color map, no shader and no other font, though the packages' lists can add fonts to it. `vtium check-config` notes that the file is missing.
+So the default font set, `terminus`, the color schemes vtium installs, and the preset vtlooks that use its shaders, such as `crt`, work with no setup. The list holds no color map and no other font, though the packages' lists can add fonts to it. `vtium check-config` notes that the file is missing.
 
 vtium also uses the list of a fresh install when `batch.conf` fails the owner check that vtium.conf passes, holds more than 64 KiB, or cannot be read. A list that someone other than root could have written says nothing about what root chose. `vtium check-config` names the file and says why vtium ignores it.
 

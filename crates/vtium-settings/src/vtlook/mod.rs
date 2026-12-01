@@ -66,8 +66,7 @@ pub use report::{Failure, Part, Report, Stage, log_line, planned_line, planned_n
 pub use requires::{Depth, Fps, Gpu, Requires, Size};
 #[cfg(feature = "filters")]
 pub use shader::{
-    PACKAGE_SHADERS, ParamDefault, ParamKind, Reach, SHADER_SUFFIX, SHADERS, Shader, ShaderParam,
-    Shaders, read_shader,
+    ParamDefault, ParamKind, Reach, SHADER_SUFFIX, Shader, ShaderParam, Shaders, read_shader,
 };
 #[cfg(feature = "filters")]
 pub use table::{table, table_with};
@@ -96,6 +95,23 @@ pub const LOOKS: &str = match option_env!("VTIUM_LOOKS") {
 pub const PACKAGE_LOOKS: &str = match option_env!("VTIUM_PACKAGE_LOOKS") {
     Some(dir) => dir,
     None => "/usr/share/vtium/looks",
+};
+
+/// The administrator's shader folder, which vtium looks in first: set at
+/// build time with `VTIUM_SHADERS`, as the vtlooks' folder is set with
+/// `VTIUM_LOOKS`.
+pub const SHADERS: &str = match option_env!("VTIUM_SHADERS") {
+    Some(dir) => dir,
+    None => "/etc/vtium/shaders",
+};
+
+/// The package's shader folder, which holds the shaders vtium ships and
+/// which vtium looks in after [`SHADERS`]: set at build time with
+/// `VTIUM_PACKAGE_SHADERS`. A fresh install activates every file in it,
+/// so the presets that name its shaders draw as shipped.
+pub const PACKAGE_SHADERS: &str = match option_env!("VTIUM_PACKAGE_SHADERS") {
+    Some(dir) => dir,
+    None => "/usr/share/vtium/shaders",
 };
 
 /// The folders vtium reads vtlooks from, in the order it looks in them:

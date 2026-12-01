@@ -34,7 +34,7 @@ pub enum Missing {
     /// `helper-sandbox=off` turns the filters off.
     Off = 1,
     /// This build has no table of call numbers for the machine's
-    /// architecture ([`BUILT`]).
+    /// architecture.
     NoTable = 2,
     /// The kernel is 3.8 or later and was built without seccomp: its
     /// status has no `Seccomp:` line.
@@ -111,7 +111,11 @@ pub fn running_kernel_lacks_filters() -> Option<Missing> {
 }
 
 /// Whether this build has a table of call numbers, and so builds the
-/// helper's filters.
+/// helper's filters: what the tests of the filters ask before they run.
+///
+/// References:
+/// - ADR-1515: code that only tests name stays out of the shipped build.
+#[cfg(any(test, feature = "test-hooks"))]
 pub const BUILT: bool = cfg!(all(
     target_endian = "little",
     any(

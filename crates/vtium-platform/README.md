@@ -413,7 +413,7 @@ No tier yet proves the wait for a CRTC's next vblank on a real CRTC, nor its eve
 
 ## The GPU path
 
-The `gpu` feature adds the GPU path's platform half (ADR-1303 D7, D8). The minspec and default builds compile none of it and link no GL library. vtium-render draws through its `Gl` trait, vtium-platform holds the context, and the binary joins the two with an adapter (`crates/vtium/src/gpu.rs`), so this crate builds without vtium-render. `cargo test -p vtium-platform --features gpu` runs its tests.
+The `gpu` feature adds the GPU path's platform half (ADR-1303 D7, D8). The minspec and default builds compile none of it and link no GL library. vtium-render draws through its `Gl` trait, vtium-platform holds the context, and vtium-gpu joins the two with an adapter, so this crate builds without vtium-render. `cargo test -p vtium-platform --features gpu` runs its tests.
 
 `Context` is a GL context and the calls vtium's renderer needs of it, each a safe method. It needs OpenGL ES 3.0 or later, with `highp` floats and integers in fragment shaders. It makes its context with no surface, current on the thread that made it. It is not `Send`, so it stays on that thread. Every method makes its own context current first. A call therefore never reaches another context that the thread made current since.
 

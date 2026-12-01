@@ -420,7 +420,7 @@ impl HeadGpu {
             test.kept
                 .store(self.displays.len(), std::sync::atomic::Ordering::SeqCst);
             if let Ok(mut live) = test.live.lock() {
-                *live = self.gl.live();
+                *live = self.gl.ledger().live();
             }
         }
     }

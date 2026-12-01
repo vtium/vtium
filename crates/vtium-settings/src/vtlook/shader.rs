@@ -46,7 +46,7 @@
 //! reader found there and needs. Each is an error of the checking stage.
 //!
 //! vtium looks a shader up in two folders, the administrator's,
-//! [`SHADERS`], and then the package's, [`PACKAGE_SHADERS`], and reads
+//! [`SHADERS`](super::SHADERS), and then the package's, [`PACKAGE_SHADERS`](super::PACKAGE_SHADERS), and reads
 //! one only when it is active: the batch lists it, and it passes the trust
 //! rule every resource passes, which [`crate::cullet`] checks on the
 //! descriptor vtium then reads from. A file the batch does not list is no
@@ -77,22 +77,6 @@ use super::requires::{KEYS, Requires, list, needs as requires_needs};
 use crate::bounds::{ERRORS_MAX, SHADER_FILE_MAX};
 use crate::cullet::Gate;
 use crate::split::BOM;
-
-/// The administrator's shader folder, which vtium looks in first: set at
-/// build time with `VTIUM_SHADERS`, as the vtlooks' folder is set with
-/// `VTIUM_LOOKS`.
-pub const SHADERS: &str = match option_env!("VTIUM_SHADERS") {
-    Some(dir) => dir,
-    None => "/etc/vtium/shaders",
-};
-
-/// The package's shader folder, which holds the shaders vtium ships and
-/// which vtium looks in after [`SHADERS`]: set at build time with
-/// `VTIUM_PACKAGE_SHADERS`.
-pub const PACKAGE_SHADERS: &str = match option_env!("VTIUM_PACKAGE_SHADERS") {
-    Some(dir) => dir,
-    None => "/usr/share/vtium/shaders",
-};
 
 /// The suffix of a shader file's name in vtium's own format.
 pub const SHADER_SUFFIX: &str = ".vtshader";
@@ -1551,7 +1535,7 @@ fn param(p: &ShaderParam) -> Param {
 /// Where vtium looks for the shader files a vtlook names, and the gate a
 /// shader file passes before vtium reads it: the folders, in the order
 /// vtium looks in them, and the gate every resource passes, the batch and
-/// the trust rule. vtium passes [`SHADERS`] and [`PACKAGE_SHADERS`], and
+/// the trust rule. vtium passes [`SHADERS`](super::SHADERS) and [`PACKAGE_SHADERS`](super::PACKAGE_SHADERS), and
 /// the gate it read at the last login. A test passes fixtures of its own.
 #[derive(Clone, Copy, Debug)]
 pub struct Shaders<'a> {
