@@ -105,6 +105,12 @@ fn main() -> ExitCode {
     // the broker for the rest of the run.
     #[cfg(feature = "split")]
     let mut args = args;
+    // The worker that opens and leads the drawer's greeter session under
+    // logind, which the broker starts and which runs nothing else.
+    #[cfg(feature = "split")]
+    if let Some(status) = broker::greeter::worker(&args) {
+        return ExitCode::from(status);
+    }
     #[cfg(feature = "split")]
     let drawer = if broker::SPLIT {
         match broker::drawer(&mut args) {
@@ -307,18 +313,23 @@ fn drawer_vt(
             let (courier, vt) = vtium::app::broker::through_broker(link, vt);
             Ok((courier, Box::new(vt)))
         }
-        broker::start::Mode::Seatd => seatd_vt(lp, link, vt),
+        broker::start::Mode::Seatd => seat_vt(lp, link, vt, "seatd"),
+        broker::start::Mode::Logind => seat_vt(lp, link, vt, "logind"),
     }
 }
 
-/// The drawing process's seat from seatd on VT `vt`, with its courier to
-/// the root process at the other end of `link`. A drawing process that
-/// seatd does not answer cannot take its seat, so it stops.
+/// The drawing process's seat from `manager`, seatd or logind, on VT `vt`,
+/// with its courier to the root process at the other end of `link`. The
+/// root process held libseat to that manager through `LIBSEAT_BACKEND`,
+/// and under logind named the drawing process's greeter session through
+/// `XDG_SESSION_ID`. A drawing process that its seat manager does not
+/// answer cannot take its seat, so it stops.
 #[cfg(all(feature = "split", feature = "libseat"))]
-fn seatd_vt(
+fn seat_vt(
     lp: &mut Loop<App>,
     link: vtium_broker_protocol::Link,
     vt: u16,
+    manager: &str,
 ) -> io::Result<(Rc<vtium_broker_protocol::Courier>, Box<dyn SeatVt>)> {
     use vtium_platform::seat::{Chosen, DrawerSeat};
     let courier = Rc::new(vtium_broker_protocol::Courier::new(link));
@@ -328,19 +339,20 @@ fn seatd_vt(
         })?;
     match started {
         Chosen::Seat(seat) => Ok((courier, Box::new(seat))),
-        Chosen::Kernel(_) => Err(io::Error::other(broker::words::NO_SEATD)),
+        Chosen::Kernel(_) => Err(io::Error::other(broker::words::no_seat_manager(manager))),
     }
 }
 
-/// A build without libseat cannot take a seat from seatd, and its root
-/// process never splits in seat mode, since it cannot find seatd.
+/// A build without libseat cannot take a seat from a seat manager, and its
+/// root process never splits in seat mode, since it finds none.
 #[cfg(all(feature = "split", not(feature = "libseat")))]
-fn seatd_vt(
+fn seat_vt(
     _lp: &mut Loop<App>,
     _link: vtium_broker_protocol::Link,
     _vt: u16,
+    manager: &str,
 ) -> io::Result<(Rc<vtium_broker_protocol::Courier>, Box<dyn SeatVt>)> {
-    Err(io::Error::other(broker::words::NO_SEATD))
+    Err(io::Error::other(broker::words::no_seat_manager(manager)))
 }
 
 /// The exit status of a run that returned `status`, its error logged.

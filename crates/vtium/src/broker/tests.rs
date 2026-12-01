@@ -970,6 +970,8 @@ struct Stand {
     seat_manager: bool,
     seatd: bool,
     seatd_only: bool,
+    /// The split's seat unit, which names logind outside any session.
+    logind: bool,
     /// The drawer's account may connect to seatd's socket.
     reaches_seatd: bool,
 }
@@ -983,6 +985,7 @@ impl Stand {
             seat_manager: false,
             seatd: false,
             seatd_only: false,
+            logind: false,
             reaches_seatd: false,
         }
     }
@@ -1001,6 +1004,7 @@ impl Facts for Stand {
             served: self.seat_manager,
             seatd: self.seatd,
             seatd_only: self.seatd_only,
+            logind: self.logind,
         }
     }
     fn reaches_seatd(&self, account: &Account) -> bool {
@@ -1055,11 +1059,12 @@ fn seatd_only_is_logged_once_and_only_when_vtium_splits() {
     );
 }
 
-/// Where logind serves the seat, vtium runs as one process, as root,
-/// with the account or without it, and logs one line that says why.
-/// Without root it logs nothing, as always.
+/// In a logind session of its own, as on `vtium-seat@.service`, vtium
+/// runs as one process, as root, with the account or without it, and
+/// logs one line that names the split's seat unit. Without root it logs
+/// nothing, as always.
 #[test]
-fn under_logind_vtium_runs_as_one_process() {
+fn in_a_logind_session_of_its_own_vtium_runs_as_one_process() {
     for account in [Some(account()), None] {
         let seated = Stand {
             seat_manager: true,
@@ -1068,13 +1073,48 @@ fn under_logind_vtium_runs_as_one_process() {
         let Plan::Seat(line) = plan(&seated) else {
             panic!("one process under logind: {:?}", plan(&seated));
         };
-        assert!(line.contains("logind"), "{line}");
+        assert!(line.contains("logind session"), "{line}");
+        assert!(line.contains("vtium-seat-split@.service"), "{line}");
         assert!(!line.contains('\n'), "{line}");
     }
     let user = Stand {
         root: false,
         seat_manager: true,
         ..Stand::root(None)
+    };
+    assert_eq!(plan(&user), Plan::OneProcess(None));
+}
+
+/// On the split's seat unit, which names logind and opens no session,
+/// vtium splits in seat mode, and the drawer takes its devices from
+/// logind. Without the account it runs as one process with the account's
+/// line; without root it runs as one process and says nothing.
+#[test]
+fn on_the_split_seat_unit_vtium_splits_under_logind() {
+    let unit = Stand {
+        logind: true,
+        ..Stand::root(Some(account()))
+    };
+    assert_eq!(
+        plan(&unit),
+        Plan::Split {
+            account: account(),
+            mode: Mode::Logind,
+            seatd_only: false
+        }
+    );
+    let missing = Stand {
+        account: None,
+        ..unit
+    };
+    let Plan::OneProcess(Some(line)) = plan(&missing) else {
+        panic!("one process with a line: {:?}", plan(&missing));
+    };
+    assert!(line.contains("account vtium does not exist"), "{line}");
+    let user = Stand {
+        root: false,
+        logind: true,
+        ..Stand::root(Some(account()))
     };
     assert_eq!(plan(&user), Plan::OneProcess(None));
 }

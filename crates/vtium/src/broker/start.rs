@@ -53,6 +53,10 @@ pub enum Mode {
     /// seatd serves the drawer's devices and the VT's switch signals
     /// through libseat, and the broker switches VTs when the drawer asks.
     Seatd,
+    /// logind serves them, through the greeter session that the broker
+    /// opens for the drawer's account, and the broker switches VTs when
+    /// the drawer asks.
+    Logind,
 }
 
 impl Mode {
@@ -61,14 +65,25 @@ impl Mode {
         match self {
             Mode::Direct => "direct",
             Mode::Seatd => "seatd",
+            Mode::Logind => "logind",
         }
     }
 
     /// The mode whose word is `word`.
     pub fn from_word(word: &std::ffi::OsStr) -> Option<Mode> {
-        [Mode::Direct, Mode::Seatd]
+        [Mode::Direct, Mode::Seatd, Mode::Logind]
             .into_iter()
             .find(|m| word == m.word())
+    }
+
+    /// The seat manager that serves the drawer's devices, by its name, in
+    /// seat mode.
+    pub fn manager(self) -> Option<&'static str> {
+        match self {
+            Mode::Direct => None,
+            Mode::Seatd => Some("seatd"),
+            Mode::Logind => Some("logind"),
+        }
     }
 }
 
@@ -426,6 +441,30 @@ impl Program {
         }
     }
 
+    /// Holds a drawer that takes its seat from logind to logind's backend
+    /// of libseat, `LIBSEAT_BACKEND=logind`, and gives it the variables of
+    /// `session`, the environment of the greeter session that the broker
+    /// opened for it: libseat takes the session named by
+    /// `XDG_SESSION_ID`, so the drawer takes control of its own session
+    /// and of no other. Of `session`, only the `XDG_` variables pass, those
+    /// that `pam_systemd` sets.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "Seat mode under the split": under logind the drawer
+    ///   takes `XDG_SESSION_ID` from its greeter session's environment.
+    pub fn logind(&mut self, session: &[(OsString, OsString)]) {
+        self.env.retain(|(k, _)| {
+            k != "LIBSEAT_BACKEND" && k != "SEATD_SOCK" && !k.as_bytes().starts_with(b"XDG_")
+        });
+        self.env.push(("LIBSEAT_BACKEND".into(), "logind".into()));
+        self.env.extend(
+            session
+                .iter()
+                .filter(|(k, _)| k.as_bytes().starts_with(b"XDG_"))
+                .cloned(),
+        );
+    }
+
     /// Gives the drawer the interval of systemd's watchdog, which watches
     /// the broker, under [`vtium::survive::notify::DRAWER_WATCHDOG`], so
     /// the drawer's loop tells the broker at half of it that it turns.
@@ -512,7 +551,11 @@ mod tests {
     /// `/proc/self/exe`.
     #[test]
     fn the_drawer_runs_vtiums_own_binary_with_the_brokers_arguments() {
-        for (mode, word) in [(Mode::Direct, "direct"), (Mode::Seatd, "seatd")] {
+        for (mode, word) in [
+            (Mode::Direct, "direct"),
+            (Mode::Seatd, "seatd"),
+            (Mode::Logind, "logind"),
+        ] {
             let program = Program::vtium("vtium".into(), 3, mode, &["--vt=tty3".into()]);
             assert_eq!(program.path, PathBuf::from("/proc/self/exe"));
             assert_eq!(
@@ -526,7 +569,7 @@ mod tests {
             );
             assert_eq!(Mode::from_word(std::ffi::OsStr::new(word)), Some(mode));
         }
-        for bad in ["", "logind", "Seatd", "--vt=tty3"] {
+        for bad in ["", "Logind", "Seatd", "--vt=tty3"] {
             assert_eq!(Mode::from_word(std::ffi::OsStr::new(bad)), None, "{bad}");
         }
     }
@@ -555,6 +598,44 @@ mod tests {
         let value = |name: &str| env.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
         assert_eq!(value("LIBSEAT_BACKEND"), None);
         assert_eq!(value("SEATD_SOCK"), None);
+    }
+
+    /// A drawer that takes its seat from logind is held to logind's
+    /// backend of libseat and gets its greeter session's `XDG_` variables,
+    /// `XDG_SESSION_ID` among them, and none of the session's other
+    /// variables. A seatd socket that the broker's environment names does
+    /// not reach it.
+    #[test]
+    fn a_drawer_under_logind_takes_its_greeter_sessions_variables() {
+        let mut broker = ROOT_SHELL.to_vec();
+        broker.extend([
+            ("SEATD_SOCK", "/run/other-seatd.sock"),
+            ("LIBSEAT_BACKEND", "seatd"),
+            ("XDG_SESSION_ID", "c1"),
+        ]);
+        let session = os_env(&[
+            ("XDG_SESSION_ID", "c4"),
+            ("XDG_SEAT", "seat0"),
+            ("XDG_VTNR", "3"),
+            ("XDG_SESSION_CLASS", "greeter"),
+            ("XDG_RUNTIME_DIR", "/run/user/969"),
+            ("LANG", "C"),
+            ("MAIL", "/var/mail/vtium"),
+        ]);
+        let mut program = Program::vtium("vtium".into(), 3, Mode::Logind, &[]);
+        program.as_account("vtium", Path::new("/"), None, &os_env(&broker));
+        program.logind(&session);
+        let env = seen(&program, &broker);
+        let value = |name: &str| env.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
+        assert_eq!(value("LIBSEAT_BACKEND"), Some("logind"));
+        assert_eq!(value("XDG_SESSION_ID"), Some("c4"));
+        assert_eq!(value("XDG_SEAT"), Some("seat0"));
+        assert_eq!(value("XDG_VTNR"), Some("3"));
+        assert_eq!(value("XDG_SESSION_CLASS"), Some("greeter"));
+        assert_eq!(value("XDG_RUNTIME_DIR"), Some("/run/user/969"));
+        assert_eq!(value("SEATD_SOCK"), None);
+        assert_eq!(value("MAIL"), None);
+        assert_eq!(value("LANG"), Some("en_US.UTF-8"), "the broker's locale");
     }
 
     /// The user running the tests, as the drawer's account.
