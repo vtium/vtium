@@ -111,7 +111,34 @@ fn requests() -> Vec<Request> {
             key: PowerKey::Suspend,
         },
         Request::Ready,
+        Request::Reloaded(Reloaded::Applied {
+            next_session: every_key(),
+            restart: every_key(),
+        }),
+        Request::Reloaded(Reloaded::Applied {
+            next_session: KeySet::default(),
+            restart: keys(&[0, 9, KEYS_MAX - 1]),
+        }),
+        Request::Reloaded(Reloaded::NotApplied(NotApplied::Invalid)),
+        Request::Reloaded(Reloaded::NotApplied(NotApplied::Untrusted)),
+        Request::Reloaded(Reloaded::NotApplied(NotApplied::Missing)),
+        Request::Reloaded(Reloaded::NotApplied(NotApplied::ClosedPolicy)),
     ]
+}
+
+/// The set of the key numbers `numbers`.
+fn keys(numbers: &[u16]) -> KeySet {
+    let mut set = KeySet::default();
+    for &n in numbers {
+        assert!(set.insert(n), "{n}");
+    }
+    set
+}
+
+/// The set of every key number a set holds.
+fn every_key() -> KeySet {
+    let all: Vec<u16> = (0..KEYS_MAX).collect();
+    keys(&all)
 }
 
 /// Every order, at its largest.
@@ -193,6 +220,10 @@ fn orders() -> Vec<Order> {
             },
         },
         Order::KeptEnd,
+        Order::Reload(ConfFile {
+            bytes: CONF_BYTES_MAX,
+        }),
+        Order::Reload(ConfFile { bytes: 0 }),
     ]
 }
 
@@ -424,6 +455,26 @@ fn each_request_field_is_refused_out_of_range() {
             Refusal::Field("power key"),
         ),
     ];
+    let reloaded = Request::Reloaded(Reloaded::NotApplied(NotApplied::Missing)).encode();
+    let applied = Request::Reloaded(Reloaded::Applied {
+        next_session: KeySet::default(),
+        restart: KeySet::default(),
+    })
+    .encode();
+    let mut cases = cases;
+    cases.extend([
+        (
+            with(reloaded, BODY, &[5]),
+            Refusal::Field("reload's outcome"),
+        ),
+        (
+            with(reloaded, BODY, &[u8::MAX]),
+            Refusal::Field("reload's outcome"),
+        ),
+        // a reason carries no keys
+        (with(reloaded, BODY + 1, &[1]), Refusal::Padding),
+        (with(applied, BODY + 1 + 64, &[1]), Refusal::Padding),
+    ]);
     for (bytes, refusal) in cases {
         assert_eq!(Request::decode(&bytes), Err(refusal), "{bytes:?}");
     }
@@ -525,6 +576,19 @@ fn each_order_field_is_refused_out_of_range() {
         (with(kept, AFTER_HEAD + 8, &[1]), Refusal::Padding),
         (with(Order::KeptEnd.encode(), BODY, &[1]), Refusal::Padding),
     ];
+    let reload = Order::Reload(ConfFile { bytes: 1 }).encode();
+    let mut cases = cases;
+    cases.extend([
+        (
+            with(reload, BODY, &(CONF_BYTES_MAX + 1).to_le_bytes()),
+            Refusal::Field("conf bytes"),
+        ),
+        (
+            with(reload, BODY, &u32::MAX.to_le_bytes()),
+            Refusal::Field("conf bytes"),
+        ),
+        (with(reload, BODY + 4, &[1]), Refusal::Padding),
+    ]);
     for (bytes, refusal) in cases {
         assert_eq!(Order::decode(&bytes), Err(refusal), "{bytes:?}");
     }
@@ -548,12 +612,12 @@ fn the_frame_around_the_fields_is_checked() {
         Err(Refusal::Kind(0))
     );
     assert_eq!(
-        Request::decode(&with(ready, 0, &[15, 0])),
-        Err(Refusal::Kind(15))
+        Request::decode(&with(ready, 0, &[16, 0])),
+        Err(Refusal::Kind(16))
     );
     assert_eq!(
-        Order::decode(&with(ready, 0, &[0x10, 1])),
-        Err(Refusal::Kind(0x110))
+        Order::decode(&with(ready, 0, &[0x11, 1])),
+        Err(Refusal::Kind(0x111))
     );
     assert_eq!(
         Request::decode(&with(ready, 2, &[1])),
@@ -838,7 +902,7 @@ fn the_kernels_log_and_font_come_with_a_descriptor() {
     if let Order::Font(f) = &font {
         assert_eq!(f.bytes(), 16 * 256 + 3 * 4);
     }
-    for order in [Order::Kmsg, font] {
+    for order in [Order::Kmsg, font, Order::Reload(ConfFile { bytes: 1 })] {
         assert!(order.carries_descriptor(), "{order:?}");
         assert!(
             broker.order(&order, None).is_err(),
@@ -906,6 +970,63 @@ fn the_kernels_font_goes_through_a_sealed_file() {
     assert!(KernelFont::file(8, 16, &many, &[]).unwrap().is_none());
 }
 
+/// vtium.conf goes through its sealed file whole, empty or at the
+/// order's bound, and a file that is not sealed, or does not hold the
+/// bytes the order names, is refused. A vtium.conf past the bound gets no
+/// file.
+#[test]
+fn vtium_conf_goes_through_a_sealed_file() {
+    let text = b"palette = solarized\n[head left]\nmode = 1920x1080\n".to_vec();
+    let (conf, file) = ConfFile::file(&text).unwrap().unwrap();
+    assert_eq!(
+        conf,
+        ConfFile {
+            bytes: u32::try_from(text.len()).unwrap()
+        }
+    );
+    assert_eq!(conf.read(&file).unwrap(), text);
+    assert!(
+        rustix::io::write(&file, b"x").is_err(),
+        "the file takes writes"
+    );
+    let shorter = ConfFile {
+        bytes: conf.bytes - 1,
+    };
+    assert!(
+        shorter.read(&file).is_err(),
+        "a file of another size is taken"
+    );
+    let open = rustix::fs::memfd_create("open", rustix::fs::MemfdFlags::CLOEXEC).unwrap();
+    rustix::io::write(&open, &text).unwrap();
+    assert!(
+        conf.read(&open).is_err(),
+        "a file that is not sealed is taken"
+    );
+    let (empty, file) = ConfFile::file(&[]).unwrap().unwrap();
+    assert_eq!(empty.read(&file).unwrap(), Vec::<u8>::new());
+    let most = vec![b'#'; usize::try_from(CONF_BYTES_MAX).unwrap()];
+    let (full, file) = ConfFile::file(&most).unwrap().unwrap();
+    assert_eq!(full.read(&file).unwrap(), most);
+    let past = vec![b'#'; usize::try_from(CONF_BYTES_MAX).unwrap() + 1];
+    assert!(ConfFile::file(&past).unwrap().is_none());
+}
+
+/// A set of keys holds the numbers below [`KEYS_MAX`] put in it, and
+/// takes none at or past the bound.
+#[test]
+fn a_set_of_keys_holds_the_numbers_below_its_bound() {
+    let mut set = KeySet::default();
+    assert!(set.is_empty());
+    for n in [0, 7, 8, 143, KEYS_MAX - 1] {
+        assert!(set.insert(n));
+    }
+    assert!(!set.insert(KEYS_MAX));
+    assert!(!set.insert(u16::MAX));
+    assert!(!set.is_empty());
+    assert_eq!(set.iter().collect::<Vec<_>>(), [0, 7, 8, 143, KEYS_MAX - 1]);
+    assert!(set.contains(143) && !set.contains(142) && !set.contains(KEYS_MAX));
+}
+
 /// Each seed of the fuzz target is a message one reader accepts, so a
 /// run starts from whole messages of every layout the seeds cover.
 #[test]
@@ -920,7 +1041,7 @@ fn the_fuzz_seeds_are_accepted_messages() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 13);
+    assert_eq!(seen, 16);
 }
 
 /// The drawer takes descriptor 3 only when it is a Unix
