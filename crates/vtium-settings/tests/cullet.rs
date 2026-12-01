@@ -953,8 +953,10 @@ fn the_fresh_install_list_holds_the_shipped_fonts_the_console_font_the_palettes_
     assert!(batch.holds(&palettes.join("Kiln")));
     assert!(batch.holds(&palettes.join("Dracula")));
     assert!(!batch.holds(&palettes.join("folder")));
-    assert!(batch.holds(&shaders.join("scanlines.vtshader")));
-    assert!(batch.holds(&shaders.join("glow.vtshader")));
+    // a build without frame filters reads no shader, and lists none
+    let filters = cfg!(feature = "filters");
+    assert_eq!(batch.holds(&shaders.join("scanlines.vtshader")), filters);
+    assert_eq!(batch.holds(&shaders.join("glow.vtshader")), filters);
     assert!(!batch.holds(&shaders.join("folder")));
     assert!(batch.holds(&share.join("ter-v16n.psf.gz")));
     assert!(batch.holds(&lib.join("ter-v16n.psfu")));
@@ -970,22 +972,22 @@ fn the_fresh_install_list_holds_the_shipped_fonts_the_console_font_the_palettes_
     // the console font resolves to the files found, with every suffix and
     // compression kbd's setfont tries, then come the package's pointer
     // file, the palettes and the shaders, each folder's sorted by name
-    assert_eq!(
-        &batch.entries()[FRESH_FONTS.len()..],
-        [
-            Entry::Path(share.join("ter-v16n.psf.gz")),
-            Entry::Path(lib.join("ter-v16n.psfu")),
-            Entry::Path(lib.join("ter-v16n.psf.zst")),
-            Entry::Path(lib.join("ter-v16n.fnt.xz")),
-            Entry::Path(old.join("ter-v16n")),
-            Entry::Path(old.join("ter-v16n.cp.bz2")),
-            Entry::Path(PACKAGE_POINTERS.into()),
-            Entry::Path(palettes.join("Dracula")),
-            Entry::Path(palettes.join("Kiln")),
-            Entry::Path(shaders.join("glow.vtshader")),
-            Entry::Path(shaders.join("scanlines.vtshader"))
-        ]
-    );
+    let mut listed = vec![
+        Entry::Path(share.join("ter-v16n.psf.gz")),
+        Entry::Path(lib.join("ter-v16n.psfu")),
+        Entry::Path(lib.join("ter-v16n.psf.zst")),
+        Entry::Path(lib.join("ter-v16n.fnt.xz")),
+        Entry::Path(old.join("ter-v16n")),
+        Entry::Path(old.join("ter-v16n.cp.bz2")),
+        Entry::Path(PACKAGE_POINTERS.into()),
+        Entry::Path(palettes.join("Dracula")),
+        Entry::Path(palettes.join("Kiln")),
+    ];
+    if filters {
+        listed.push(Entry::Path(shaders.join("glow.vtshader")));
+        listed.push(Entry::Path(shaders.join("scanlines.vtshader")));
+    }
+    assert_eq!(&batch.entries()[FRESH_FONTS.len()..], listed);
     // a name that is not one plain file name names no file
     for odd in ["../consolefonts/ter-v16n", "STICK/ter-v16n", ".."] {
         assert_eq!(
@@ -1470,6 +1472,7 @@ fn the_disk_that_holds_the_root_filesystem_is_exempt_from_the_removable_rules() 
 // A fresh install lists every shader file the package ships, the ones in
 // crates/vtium/install/shaders that the install tree copies to
 // /usr/share/vtium/shaders, so the presets that name them draw as shipped.
+// A build without frame filters reads no shader, and lists none.
 #[test]
 fn the_fresh_install_list_holds_every_shader_the_package_ships() {
     // the batch takes no path with `..`
@@ -1500,6 +1503,10 @@ fn the_fresh_install_list_holds_every_shader_the_package_ships() {
         ]
     );
     for file in &files {
-        assert!(batch.holds(&shipped.join(file)), "{file}");
+        assert_eq!(
+            batch.holds(&shipped.join(file)),
+            cfg!(feature = "filters"),
+            "{file}"
+        );
     }
 }
