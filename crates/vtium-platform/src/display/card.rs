@@ -364,12 +364,24 @@ impl Kms for Card {
 
     /// Every plane is made over the buffer's one handle: a GBM buffer
     /// object is one buffer on the card, and its planes are places in it.
-    /// The modifier goes with the framebuffer where the driver named one.
+    /// The modifier goes with the framebuffer where the driver named one
+    /// and the card takes modifiers (`fb_modifier`); a card that takes
+    /// none, as virtio-gpu, refuses a framebuffer that names one.
     #[cfg(feature = "gpu")]
     fn add_scanout_fb(&self, scanout: &Scanout, format: u32) -> io::Result<u32> {
-        use super::MODIFIER_INVALID;
         let (width, height) = scanout.dma_buf.size();
-        let modifier = scanout.dma_buf.modifier();
+        let takes = self
+            .cap(drm_ffi::DRM_CAP_ADDFB2_MODIFIERS)
+            .is_ok_and(|v| v != 0);
+        let modifier = fb_modifier(scanout.dma_buf.modifier(), takes).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::Unsupported,
+                format!(
+                    "the card takes no layout modifier, and the buffer's layout is {:#x}",
+                    scanout.dma_buf.modifier()
+                ),
+            )
+        })?;
         let (mut handles, mut pitches, mut offsets, mut modifiers) =
             ([0u32; 4], [0u32; 4], [0u32; 4], [0u64; 4]);
         for (i, (_, offset, stride)) in scanout.dma_buf.planes().enumerate().take(4) {
@@ -382,16 +394,12 @@ impl Kms for Card {
                 break;
             };
             (*h, *p, *o) = (scanout.handle, stride, offset);
-            *m = if modifier == MODIFIER_INVALID {
-                0
-            } else {
-                modifier
-            };
+            *m = modifier.unwrap_or(0);
         }
-        let flags = if modifier == MODIFIER_INVALID {
-            0
-        } else {
+        let flags = if modifier.is_some() {
             drm_ffi::DRM_MODE_FB_MODIFIERS
+        } else {
+            0
         };
         self.noted(|| -> io::Result<u32> {
             let info = drm_ffi::mode::add_fb2(
@@ -604,6 +612,25 @@ fn crtc_events(mut bytes: &[u8], events: &mut Vec<CrtcEvent>) {
     }
 }
 
+/// The layout modifier a framebuffer names for a buffer whose driver gave
+/// `modifier`, on a card that `takes` modifiers (`DRM_CAP_ADDFB2_MODIFIERS`):
+/// `Some(Some(m))` names `m` with `DRM_MODE_FB_MODIFIERS`, and `Some(None)`
+/// names none, so the card takes its implicit layout. A buffer whose driver
+/// named no modifier names none. On a card that takes no modifiers, a
+/// linear buffer names none, since such a card scans out the linear layout,
+/// and a buffer of any other layout cannot be shown: `None`.
+#[cfg(feature = "gpu")]
+fn fb_modifier(modifier: u64, takes: bool) -> Option<Option<u64>> {
+    /// `DRM_FORMAT_MOD_LINEAR`, the layout of rows one after another.
+    const LINEAR: u64 = 0;
+    match modifier {
+        super::MODIFIER_INVALID => Some(None),
+        m if takes => Some(Some(m)),
+        LINEAR => Some(None),
+        _ => None,
+    }
+}
+
 /// The least and greatest value of a property whose GETPROPERTY gave
 /// `flags` and `count` values, the first two of them in `values`: a range
 /// property (`DRM_MODE_PROP_RANGE`) has exactly two. `None` for any other
@@ -624,6 +651,24 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
+
+    // A framebuffer names a buffer's layout modifier only on a card that
+    // takes modifiers: virtio-gpu takes none and refuses AddFB2 with
+    // DRM_MODE_FB_MODIFIERS, though Mesa names its buffers linear there,
+    // so a linear buffer names none, and a tiled one cannot be shown.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_framebuffer_names_a_modifier_only_on_a_card_that_takes_them() {
+        use crate::display::MODIFIER_INVALID;
+        // I915_FORMAT_MOD_X_TILED
+        let tiled = 0x0100_0000_0000_0001;
+        assert_eq!(fb_modifier(MODIFIER_INVALID, true), Some(None));
+        assert_eq!(fb_modifier(MODIFIER_INVALID, false), Some(None));
+        assert_eq!(fb_modifier(0, true), Some(Some(0)));
+        assert_eq!(fb_modifier(tiled, true), Some(Some(tiled)));
+        assert_eq!(fb_modifier(0, false), Some(None), "linear, implicitly");
+        assert_eq!(fb_modifier(tiled, false), None, "no layout it can name");
+    }
 
     /// A stand-in for the kernel's GETRESOURCES: the card holds `crtcs`
     /// and, at each call, the next list of `connectors` (the last one
