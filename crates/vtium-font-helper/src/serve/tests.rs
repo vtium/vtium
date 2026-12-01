@@ -6,7 +6,6 @@ use crate::frit::{Cover, Hinting};
 use crate::outline::{OutlineRequest, rasterise};
 use crate::scratch::Scratch;
 use crate::sources::{Host, SourceError};
-use landlock::LandlockStatus;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
@@ -4207,24 +4206,29 @@ fn the_sandbox_off_installs_no_filter_and_enters_no_domain() {
     assert!(!created, "a file created inside the sandbox");
 }
 
-// Why the landlock domain is not in force, from the landlock query's
-// answer and the kernel's release: ENOSYS before 5.13 is a kernel
-// older than landlock, and from 5.13 one built without it; EOPNOTSUPP
-// is landlock left off at boot.
+// Each reason on the kernel's side that vtium-sandbox finds, for a
+// missing landlock domain or a missing seccomp filter, keeps its own
+// number in the sandbox frame, and the report carries both reasons.
+// vtium-sandbox's own tests read each reason from the kernel's answers.
 //
 // References:
 // - ADR-1200 D15, "Nothing on screen, and the log says why": the
-//   landlock reasons.
+//   reasons and their numbers.
 #[test]
-fn the_missing_domain_reads_as_its_kernels_reason() {
-    let not_built = LandlockStatus::NotImplemented;
-    assert_eq!(no_domain(not_built, Some((5, 12))), NoDomain::TooOld);
-    assert_eq!(no_domain(not_built, Some((4, 19))), NoDomain::TooOld);
-    assert_eq!(no_domain(not_built, Some((5, 13))), NoDomain::NotBuilt);
-    assert_eq!(no_domain(not_built, Some((6, 7))), NoDomain::NotBuilt);
-    let off = LandlockStatus::NotEnabled;
-    assert_eq!(no_domain(off, Some((6, 7))), NoDomain::NotEnabled);
-    assert_eq!(no_domain(off, None), NoDomain::NotEnabled);
+fn the_kernels_reasons_keep_their_numbers_in_the_report() {
+    use vtium_sandbox::{MissingFilters, MissingLandlock};
+    assert_eq!(NoDomain::from(MissingLandlock::TooOld), NoDomain::TooOld);
+    assert_eq!(
+        NoDomain::from(MissingLandlock::NotBuilt),
+        NoDomain::NotBuilt
+    );
+    assert_eq!(
+        NoDomain::from(MissingLandlock::NotEnabled),
+        NoDomain::NotEnabled
+    );
+    assert_eq!(Missing::from(MissingFilters::NotBuilt), Missing::NoSeccomp);
+    assert_eq!(Missing::from(MissingFilters::NoFilters), Missing::NoFilters);
+    assert_eq!(Missing::from(MissingFilters::TooOld), Missing::TooOld);
     // the report carries both reasons above the parts
     let report = Sandboxed {
         parts: SANDBOX_SOCKETS | SANDBOX_FALLBACK,

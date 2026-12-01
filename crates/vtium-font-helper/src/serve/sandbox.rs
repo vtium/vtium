@@ -5,10 +5,6 @@
 use std::io;
 use std::time::Duration;
 
-use landlock::{
-    ABI, Access, AccessFs, AccessNet, CompatLevel, Compatible, LandlockStatus, Ruleset,
-    RulesetAttr, RulesetStatus, Scope,
-};
 use rustix::process::{Resource, Rlimit, setrlimit};
 
 use crate::child::PARSER_MEMORY;
@@ -122,11 +118,6 @@ pub(super) fn refuse_root(status: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The newest landlock version this build knows; the helper's domain
-/// handles every write right and every network right of the kernel's
-/// version up to it.
-const LANDLOCK_NEWEST: ABI = ABI::V9;
-
 /// Why the helper's landlock domain is not in force, as bits 16 to 23
 /// of its [`FRAME_SANDBOX`] number it; 0 there means the domain is in
 /// force.
@@ -150,17 +141,15 @@ pub enum NoDomain {
     NotEnabled = 4,
 }
 
-/// Why a kernel whose landlock query answered `status` gives the helper
-/// no domain, by its release. `ENOSYS` means either a kernel older than
-/// landlock or one built without it, and the release tells the two
-/// apart. A kernel that answers with a version enforces the domain, so
-/// the helper meets that status here only if a later kernel refuses the
-/// domain all the same; it is reported as one without landlock.
-pub fn no_domain(status: LandlockStatus, release: Option<(u32, u32)>) -> NoDomain {
-    match status {
-        LandlockStatus::NotEnabled => NoDomain::NotEnabled,
-        _ if release.is_some_and(|r| r < (5, 13)) => NoDomain::TooOld,
-        _ => NoDomain::NotBuilt,
+impl From<vtium_sandbox::MissingLandlock> for NoDomain {
+    /// The sandbox frame's number for a reason on the kernel's side that
+    /// the domain is not in force, as vtium-sandbox finds it.
+    fn from(missing: vtium_sandbox::MissingLandlock) -> Self {
+        match missing {
+            vtium_sandbox::MissingLandlock::TooOld => Self::TooOld,
+            vtium_sandbox::MissingLandlock::NotBuilt => Self::NotBuilt,
+            vtium_sandbox::MissingLandlock::NotEnabled => Self::NotEnabled,
+        }
     }
 }
 
@@ -180,16 +169,9 @@ pub fn no_domain(status: LandlockStatus, release: Option<(u32, u32)>) -> NoDomai
 /// - ADR-1200 D15: the domain and what it refuses (the maintainer,
 ///   2026-11-04), and the reasons the log gives for a missing one.
 pub(super) fn lock_out() -> Result<Option<NoDomain>, String> {
-    let status = Ruleset::default()
-        .set_compatibility(CompatLevel::BestEffort)
-        .handle_access(AccessFs::from_write(LANDLOCK_NEWEST))
-        .and_then(|r| r.handle_access(AccessNet::from_all(LANDLOCK_NEWEST)))
-        .and_then(|r| r.scope(Scope::from_all(LANDLOCK_NEWEST)))
-        .and_then(|r| r.create())
-        .and_then(|r| r.restrict_self())
+    let refused = vtium_sandbox::enter(vtium_sandbox::Handled::Writes)
         .map_err(|e| format!("the helper cannot enter its landlock domain: {e}"))?;
-    Ok((status.ruleset == RulesetStatus::NotEnforced)
-        .then(|| no_domain(status.landlock, crate::seccomp::kernel_release())))
+    Ok(refused.map(|refused| NoDomain::from(refused.why(vtium_sandbox::kernel_release()))))
 }
 
 /// Installs the helper's socket filter on the calling thread and the
@@ -222,8 +204,8 @@ pub(super) fn refuse_sockets() -> Result<Option<Missing>, String> {
             .map_err(|e| format!("the helper cannot build its socket filter: {e}"))?;
         match crate::seccomp::install(&filter) {
             Ok(()) => Ok(None),
-            Err(e) => crate::seccomp::running_kernel_lacks_filters()
-                .map(Some)
+            Err(e) => vtium_sandbox::running_kernel_lacks_filters()
+                .map(|missing| Some(Missing::from(missing)))
                 .ok_or_else(|| format!("the helper cannot install its socket filter: {e}")),
         }
     }

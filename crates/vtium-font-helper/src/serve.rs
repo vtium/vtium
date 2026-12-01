@@ -268,7 +268,7 @@ pub use engine::{
     DrawsNothing, Engine, Found, LeftOut, MadeSet, OwnCell, Paths, Step, default_fit,
     outline_version, steps,
 };
-pub use sandbox::{NoDomain, SHED_VAR, command, no_domain};
+pub use sandbox::{NoDomain, SHED_VAR, command};
 #[cfg(any(test, feature = "test-hooks"))]
 pub use wire::leave_out_request;
 pub use wire::{
