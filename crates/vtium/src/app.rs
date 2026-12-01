@@ -502,6 +502,12 @@ pub struct App {
     running_file: Vec<u8>,
     /// A reload was asked for, which the turn's end runs.
     reload_due: bool,
+    /// The control socket and who may use it, where vtium listens on one:
+    /// in one process as root on a VT.
+    control: Option<(crate::control::Listener, crate::control::Who)>,
+    /// The requests to reload that the control socket took, which the
+    /// reload at the turn's end answers.
+    asking: Vec<crate::control::Asked>,
     /// The unit's notification socket, which a reload tells when it begins
     /// and ends; `None` without systemd, and in the drawing process, whose
     /// root process tells systemd.
@@ -738,6 +744,8 @@ impl App {
             reread: None,
             running_file: Vec::new(),
             reload_due: false,
+            control: None,
+            asking: Vec::new(),
             notifier: None,
             launcher: helper::Launcher::configured(&config)
                 .map(|l| l.with_locale(&locale(&inherited))),

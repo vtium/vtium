@@ -145,6 +145,7 @@ fn main() -> ExitCode {
     };
     if let Some(status) = vtium::config_tool::subcommand(&args)
         .or_else(|| vtium::blank::subcommand(&args))
+        .or_else(|| vtium::control::subcommand(&args))
         .or_else(|| vtium::console::subcommand(&args, splits_here))
         .or_else(|| vtium::survive::hold::subcommand(&args))
     {
@@ -282,6 +283,7 @@ fn main() -> ExitCode {
                 keeper,
                 kept,
                 console: None,
+                control: None,
                 open: Box::new(|lp| {
                     #[cfg(feature = "libseat")]
                     if let Ok(vt) = seat(lp, None)? {
@@ -435,6 +437,14 @@ fn run_kernel(
     path: &Path,
 ) -> io::Result<i32> {
     let console = kernel_font(path);
+    // As root on a VT, vtium listens on its control socket, which it binds
+    // before its loop, so a stale socket is replaced before anyone asks.
+    //
+    // References:
+    // - ADR-1406 D1: the control socket's `reload`, which `vtium reload` sends.
+    // - ADR-1406 D8: in one process, vtium itself listens.
+    let control = vtium::getty::vt_number(path)
+        .and_then(|vt| vtium::control::bind_for(Path::new(vtium::getty::DIR), vt));
     let path = path.to_owned();
     // The VT opens once the loop blocks its signals: `vtium blank` finds a
     // vtium by its open VT, and its signal at the default disposition
@@ -458,6 +468,7 @@ fn run_kernel(
         kept,
         console,
         open,
+        control,
     };
     run(config, reread, start, heads, env, role)
 }
@@ -514,12 +525,14 @@ type Kept = (vtium::survive::Keeper, Vec<(String, OwnedFd)>);
 )]
 enum Role {
     /// vtium in one process, on the VT `open` gives, with the kernel's
-    /// font read at start and the keeper of its sessions.
+    /// font read at start, the keeper of its sessions, and its control
+    /// socket where it has one.
     One {
         keeper: vtium::survive::Keeper,
         kept: Vec<(String, OwnedFd)>,
         console: Option<ConsoleFont>,
         open: Open,
+        control: Option<OwnedFd>,
     },
     /// The drawing process under the privilege split, on VT `vt`, which
     /// its root process at the other end of `link` holds, reaching its
@@ -572,18 +585,19 @@ fn run(
     // process.
     #[cfg(feature = "split")]
     let mut courier = None;
-    let (vt, kept, console) = match role {
+    let (vt, kept, console, control) = match role {
         Role::One {
             keeper,
             kept,
             console,
             open,
+            control,
         } => {
             vtium::blank::listen(&lp.handle())?;
             // systemd starts the display manager only once vtium holds its
             // VT (ADR-1500 D7, "Ready before the display manager").
             let vt = vtium::survive::notify::opened(&env, || open(&mut lp))?;
-            (vt, (keeper, kept), console)
+            (vt, (keeper, kept), console, control)
         }
         // The root process sends `vtium blank`, the kernel's messages and
         // its font as orders, so the drawing process listens for none of
@@ -592,7 +606,7 @@ fn run(
         Role::Drawer { link, vt, mode } => {
             let (to_root, vt) = drawer_vt(&mut lp, link, vt, mode)?;
             courier = Some(to_root);
-            (vt, Kept::default(), None)
+            (vt, Kept::default(), None, None)
         }
     };
     #[cfg(feature = "split")]
@@ -631,6 +645,9 @@ fn run(
     }
     if let Some(font) = console {
         app.set_console_font(font);
+    }
+    if let Some(socket) = control {
+        app.listen_control(socket);
     }
     app.set_config_reader(reread);
     app.set_heads(heads);

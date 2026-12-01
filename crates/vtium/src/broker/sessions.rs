@@ -566,6 +566,15 @@ impl Sessions {
         self.open.get(console).map(|r| r.master.as_fd())
     }
 
+    /// The numbers of the open sessions' ptys, `/dev/pts/N`, whose users
+    /// may use the control socket.
+    pub fn ptys(&self) -> Vec<u32> {
+        self.open
+            .values()
+            .filter_map(|r| vtium::control::pts_number(r.master.as_fd()))
+            .collect()
+    }
+
     /// The process id of the program the root process started for
     /// `console`'s session, while it runs; `None` for a kept session.
     pub fn child(&self, console: &ConsoleRef) -> Option<u32> {

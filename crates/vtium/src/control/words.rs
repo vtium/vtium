@@ -1,0 +1,120 @@
+//! Words of the control socket: what `vtium reload` prints, its usage and
+//! the answer of the vtium it asked, said in sentences, and the log lines
+//! of a console that cannot listen on its control socket.
+
+/// `vtium reload`'s usage, which `vtium reload --help` and vtium(8) show.
+pub const USAGE: &str = "Usage: vtium reload --vt N\nAsks the vtium on VT N to read vtium.conf and the batch again and apply them without ending a session, waits until it has, and prints its answer. It exits 0 when the file applied and 1 otherwise. Run it as root, as the user vtium runs as, or as a user logged in on one of that vtium's consoles. It sends no signal, so it never ends a vtium that cannot reload. systemctl reload vtium@ttyN runs it.\n";
+
+/// The first line of the answer `ok`: the vtium on VT `vt` applied
+/// vtium.conf.
+pub fn reloaded(vt: u16) -> String {
+    format!("The vtium on VT {vt} reloaded vtium.conf.")
+}
+
+/// A line under [`reloaded`] for the changed key `key`, which each
+/// console takes when its next session starts.
+pub fn waits_for_next_session(key: &str) -> String {
+    format!("The change to {key} takes effect at each console's next session.")
+}
+
+/// A line under [`reloaded`] for the changed key `key`, which keeps its
+/// running value until vtium restarts.
+pub fn waits_for_restart(key: &str) -> String {
+    format!("The change to {key} takes effect when vtium restarts.")
+}
+
+/// A line under [`reloaded`] for the head `head`, which keeps running as
+/// it was configured while its sessions last.
+pub fn waits_for_sessions_end(head: &str) -> String {
+    format!("The head {head} keeps its running configuration until its last session ends.")
+}
+
+/// A line under [`reloaded`] for an item of the answer, `item`, that this
+/// vtium does not know, shown as the console sent it.
+pub fn also_said(item: &str) -> String {
+    format!("The console also answered {item}.")
+}
+
+/// The answer `error not-allowed`: the vtium on VT `vt` takes no request
+/// from this user.
+pub fn not_allowed(vt: u16) -> String {
+    format!(
+        "The vtium on VT {vt} refused to reload for this user. It takes the request from root, from the user it runs as, and from a user logged in on one of its consoles."
+    )
+}
+
+/// The answer `error not-applied invalid`.
+pub fn invalid(vt: u16) -> String {
+    format!(
+        "The vtium on VT {vt} did not reload, because vtium.conf has an error that drops part of it. It keeps its running configuration. vtium check-config names the error."
+    )
+}
+
+/// The answer `error not-applied untrusted`.
+pub fn untrusted(vt: u16) -> String {
+    format!(
+        "The vtium on VT {vt} did not reload, because it cannot read vtium.conf or does not trust it. It keeps its running configuration. vtium check-config says why."
+    )
+}
+
+/// The answer `error not-applied missing`.
+pub fn missing(vt: u16) -> String {
+    format!(
+        "The vtium on VT {vt} did not reload, because there is no vtium.conf. It keeps its running configuration."
+    )
+}
+
+/// The answer `error not-applied closed-policy`.
+pub fn closed_policy(vt: u16) -> String {
+    format!(
+        "The vtium on VT {vt} did not reload, because vtium.conf states an open policy while a closed one runs. Only a restart of vtium moves from closed to open."
+    )
+}
+
+/// The answer `error trial-running`.
+pub fn trial_running(vt: u16) -> String {
+    format!(
+        "The vtium on VT {vt} did not reload, because a trial of a configuration runs. Ask again once the trial ends."
+    )
+}
+
+/// The answer `error unknown-request`: the console does not know the
+/// request `reload`.
+pub fn unknown_request(vt: u16) -> String {
+    format!("The vtium on VT {vt} does not know the request to reload.")
+}
+
+/// An answer this vtium cannot say in words, `answer`, shown as the
+/// console sent it.
+pub fn answered(vt: u16, answer: &str) -> String {
+    format!("The vtium on VT {vt} answered: {answer}")
+}
+
+/// No vtium listens on VT `vt`'s control socket at `path`.
+pub fn no_socket(vt: u16, path: &str) -> String {
+    format!(
+        "No vtium on VT {vt} answers at {path}, so vtium.conf was not reloaded. Either no vtium runs on VT {vt}, or it is a vtium that cannot reload, which a restart of vtium makes apply vtium.conf."
+    )
+}
+
+/// `vtium reload` cannot reach VT `vt`'s control socket at `path`, for
+/// `why`.
+pub fn unreachable(vt: u16, path: &str, why: &std::io::Error) -> String {
+    format!("vtium reload cannot reach the vtium on VT {vt} at {path}: {why}")
+}
+
+/// The vtium on VT `vt` closed the connection, or kept it past `seconds`,
+/// without an answer.
+pub fn no_answer(vt: u16, seconds: u64) -> String {
+    format!(
+        "The vtium on VT {vt} gave no answer within {seconds} s, so vtium reload cannot say whether vtium.conf was reloaded. vtium's log says what it did."
+    )
+}
+
+/// The log line of a console that cannot listen on its control socket at
+/// `path`, for `why`.
+pub fn not_listening(path: &str, why: &std::io::Error) -> String {
+    format!(
+        "vtium cannot listen on its control socket {path}: {why}. vtium reload and systemctl reload cannot reach this vtium, and SIGHUP still reloads it."
+    )
+}

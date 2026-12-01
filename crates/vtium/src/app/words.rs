@@ -1,6 +1,7 @@
 //! Words the seat logs for a reload of vtium.conf: why a reload changed
 //! nothing, each changed key that waits, the keymap a reload could not
-//! compile, and a word to systemd that did not go out.
+//! compile, a word to systemd that did not go out, and a control socket
+//! the loop cannot watch.
 
 /// The log line of a reload that changed nothing because vtium.conf has
 /// an error that drops something. The lines before it name the error.
@@ -68,5 +69,13 @@ pub fn systemd_not_told(error: &std::io::Error) -> String {
 pub fn systemd_unreachable(error: &std::io::Error) -> String {
     format!(
         "systemd's notification socket cannot be opened, so systemd is not told when vtium reloads vtium.conf: {error}"
+    )
+}
+
+/// The log line at the start of a vtium whose loop cannot watch its
+/// control socket, with `error`, why.
+pub fn control_unwatched(error: &std::io::Error) -> String {
+    format!(
+        "vtium cannot watch its control socket, so vtium reload and systemctl reload cannot reach it, and SIGHUP still reloads it: {error}"
     )
 }

@@ -112,7 +112,7 @@ pub enum Parsed {
 }
 
 /// The highest VT number the kernel has (`MAX_NR_CONSOLES`).
-const LAST_VT: u16 = 63;
+pub(crate) const LAST_VT: u16 = 63;
 
 /// The subcommand `args` names, its words parsed: `None` when the first
 /// word is neither `blank` nor `wake`. `--vt N` or `--vt=N` names the VT,
@@ -150,7 +150,7 @@ fn parse_options(order: Order, args: &[OsString]) -> Result<Parsed, String> {
 }
 
 /// `N` or `ttyN`, for N from 1 to [`LAST_VT`].
-fn vt_number(value: &str) -> Option<u16> {
+pub(crate) fn vt_number(value: &str) -> Option<u16> {
     let digits = value.strip_prefix("tty").unwrap_or(value);
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;

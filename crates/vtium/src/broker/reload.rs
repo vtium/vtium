@@ -13,14 +13,21 @@
 //! The drawing process applies the rest and answers with the keys that
 //! wait, which the root process logs.
 //!
+//! The root process also listens on the control socket, since it holds
+//! the session, and a request to reload there does the same work as
+//! SIGHUP. Each request gets the answer of the reload it asked for, once
+//! the drawing process has answered, or at once when the root process
+//! refuses the file.
+//!
 //! systemd learns that a reload began, with `RELOADING=1`, and that it
 //! ended, with `READY=1`, once the drawing process has answered or the
 //! root process has refused the file. One reload runs at a time. SIGHUP
-//! while the drawing process applies a reload asks for one more, which
-//! begins once the answer has come, and several signals ask for one.
+//! or a request while the drawing process applies a reload asks for one
+//! more, which begins once the answer has come, and several signals and
+//! requests ask for one, which answers each of those requests.
 //!
 //! References:
-//! - ADR-1406 D1: SIGHUP triggers a reload, one at a time, and what systemd is told.
+//! - ADR-1406 D1: SIGHUP and the control socket's `reload` trigger a reload, one at a time, and what systemd is told.
 //! - ADR-1406 D2: which file applies, the closed marker, and the log.
 //! - ADR-1406 D7: the answer's codes, which the log carries for a reload a signal started.
 //! - ADR-1406 D8: the root process reads, decides, marks and orders, and the drawing process applies.
@@ -34,8 +41,9 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use vtium::app::App;
-use vtium::app::reload::Refused;
+use vtium::app::reload::{Refused, Waits};
 use vtium::config::File;
+use vtium::control::{Asked, Listener, Who};
 use vtium::survive::notify::Notifier;
 use vtium_platform::event_loop::{Loop, Signal};
 use vtium_settings::Outcome;
@@ -49,13 +57,20 @@ use super::words;
 /// its ownership check.
 pub type Read = Box<dyn FnMut(&Path) -> io::Result<Option<Vec<u8>>>>;
 
-/// What the root process holds for its reloads: whether SIGHUP asked for
-/// one, whether one waits for the drawing process's answer, how it reads
-/// vtium.conf, where the closed policy's marker goes, the policy that
-/// runs, and the unit's notification socket.
+/// What the root process holds for its reloads: whether SIGHUP or a
+/// request asked for one, whether one waits for the drawing process's
+/// answer, how it reads vtium.conf, where the closed policy's marker goes,
+/// the policy that runs, the unit's notification socket, and the control
+/// socket with the requests that wait for an answer.
 pub struct Reloads {
     asked: Rc<Cell<bool>>,
     waiting: bool,
+    /// The control socket and who may use it, once the loop listens.
+    control: Option<(Listener, Who)>,
+    /// The requests for the next reload, and those the reload that runs
+    /// answers.
+    asking: Vec<Asked>,
+    answering: Vec<Asked>,
     args: Vec<OsString>,
     read: Read,
     /// The folder of the marker, and the VT it marks: `None` without a
@@ -92,6 +107,9 @@ impl Reloads {
         Reloads {
             asked: Rc::default(),
             waiting: false,
+            control: None,
+            asking: Vec::new(),
+            answering: Vec::new(),
             args,
             read,
             dir,
@@ -103,9 +121,41 @@ impl Reloads {
 
     /// Takes SIGHUP through `lp`, each signal asking for a reload, so the
     /// signal no longer ends the root process and, with it, every session.
-    pub fn listen(&self, lp: &mut Loop<Seen>) -> io::Result<()> {
+    /// Listens on the VT's control socket too, which it binds in the VT's
+    /// run directory. A socket that cannot be bound or watched is logged,
+    /// and SIGHUP still reloads.
+    pub fn listen(&mut self, lp: &mut Loop<Seen>) -> io::Result<()> {
         let asked = Rc::clone(&self.asked);
-        lp.on_signal(Signal::SIGHUP, move |_: &mut Seen| asked.set(true))
+        lp.on_signal(Signal::SIGHUP, move |_: &mut Seen| asked.set(true))?;
+        if let Some(socket) = self
+            .vt
+            .and_then(|vt| vtium::control::bind_for(&self.dir, vt))
+        {
+            self.listen_control(socket, Who::here(), lp);
+        }
+        Ok(())
+    }
+
+    /// Listens on the control socket `socket` through `lp`, for requests
+    /// from whoever `who` allows.
+    pub(super) fn listen_control(&mut self, socket: OwnedFd, who: Who, lp: &Loop<Seen>) {
+        match Listener::watch(socket, &lp.handle()) {
+            Ok(listener) => self.control = Some((listener, who)),
+            Err(e) => log::warn!(target: "broker", "{}", words::control_unwatched(&e)),
+        }
+    }
+
+    /// Takes the requests to reload that came on the control socket, from
+    /// whoever may ask while `sessions` run, and asks for a reload that
+    /// answers them.
+    pub fn take_requests(&mut self, sessions: &Sessions) {
+        if let Some((listener, who)) = &self.control {
+            let asked = listener.reloads(who, &sessions.ptys());
+            if !asked.is_empty() {
+                self.asked.set(true);
+                self.asking.extend(asked);
+            }
+        }
     }
 
     /// Asks for a reload, as SIGHUP does.
@@ -130,12 +180,14 @@ impl Reloads {
             return None;
         }
         self.asked.set(false);
+        self.answering = std::mem::take(&mut self.asking);
         self.tell_systemd(&reloading());
         let began = self.read_and_decide(sessions);
         match &began {
             Began::Ordered(..) => self.waiting = true,
             Began::Refused(why) => {
                 log::warn!(target: "broker", "{}", why.said());
+                self.answer(&vtium::control::answer(&Err(*why)));
                 self.tell_systemd("READY=1\n");
             }
         }
@@ -193,27 +245,38 @@ impl Reloads {
             log::debug!(target: "broker", "vtium's root process ignores an answer to a reload it did not order");
             return;
         }
+        let line = answer(&reloaded);
         match reloaded {
             Reloaded::Applied { .. } => log::info!(
                 target: "broker",
-                "vtium reloaded vtium.conf; its answer is: {}",
-                answer(&reloaded)
+                "vtium reloaded vtium.conf; its answer is: {line}"
             ),
             Reloaded::NotApplied(_) => log::warn!(
                 target: "broker",
                 "{}",
-                words::drawer_not_applied(&answer(&reloaded))
+                words::drawer_not_applied(&line)
             ),
         }
+        self.answer(&line);
         self.tell_systemd("READY=1\n");
     }
 
     /// The order of the reload that began could not be sent, so no
-    /// answer comes: the reload ends here, and the next SIGHUP begins
-    /// another.
+    /// answer comes: the reload ends here, and the next SIGHUP or request
+    /// begins another. The requests it would have answered get no answer,
+    /// and their connections close, so `vtium reload` says that it cannot
+    /// tell what happened.
     pub fn not_sent(&mut self) {
         self.waiting = false;
+        self.answering.clear();
         self.tell_systemd("READY=1\n");
+    }
+
+    /// Sends `line` to each request the reload that ran answers.
+    fn answer(&mut self, line: &str) {
+        for asked in std::mem::take(&mut self.answering) {
+            asked.answer(line);
+        }
     }
 
     /// Sends `text` to systemd's notification socket, where there is one.
@@ -238,7 +301,8 @@ fn reloading() -> String {
     format!("RELOADING=1\nMONOTONIC_USEC={usec}\n")
 }
 
-/// The answer to a reload request that `reloaded` gives: `ok`, followed by
+/// The answer to a reload request that the drawing process's `reloaded`
+/// gives, as vtium in one process gives it: `ok`, followed by
 /// `next-session=KEY` and `restart=KEY` for each changed key that waits,
 /// or `error not-applied` and the reason's code. A key number that vtium's
 /// key table does not hold names no key.
@@ -246,21 +310,16 @@ fn reloading() -> String {
 /// References:
 /// - ADR-1406 D7: the answer and its codes.
 pub fn answer(reloaded: &Reloaded) -> String {
-    match reloaded {
+    vtium::control::answer(&match reloaded {
         Reloaded::Applied {
             next_session,
             restart,
-        } => {
-            let mut line = String::from("ok");
-            for (when, keys) in [("next-session", next_session), ("restart", restart)] {
-                for name in names(keys) {
-                    line.push_str(&format!(" {when}={name}"));
-                }
-            }
-            line
-        }
-        Reloaded::NotApplied(why) => format!("error not-applied {}", code(*why)),
-    }
+        } => Ok(names(next_session)
+            .map(|k| (Waits::NextSession, k))
+            .chain(names(restart).map(|k| (Waits::Restart, k)))
+            .collect()),
+        Reloaded::NotApplied(why) => Err(refused(*why)),
+    })
 }
 
 /// The names of the keys in `keys`, by their place in vtium's key table.
@@ -269,13 +328,14 @@ fn names(keys: &KeySet) -> impl Iterator<Item = &'static str> + '_ {
         .filter_map(|n| vtium::config::KEYS.get(usize::from(n)).map(|k| k.name))
 }
 
-/// The code of the reason `why`, as the answer gives it.
-fn code(why: NotApplied) -> &'static str {
+/// The reason `why` that the drawing process gave, as vtium in one
+/// process gives it.
+fn refused(why: NotApplied) -> Refused {
     match why {
-        NotApplied::Invalid => Refused::Invalid.code(),
-        NotApplied::Untrusted => Refused::Untrusted.code(),
-        NotApplied::Missing => Refused::Missing.code(),
-        NotApplied::ClosedPolicy => Refused::ClosedPolicy.code(),
+        NotApplied::Invalid => Refused::Invalid,
+        NotApplied::Untrusted => Refused::Untrusted,
+        NotApplied::Missing => Refused::Missing,
+        NotApplied::ClosedPolicy => Refused::ClosedPolicy,
     }
 }
 
@@ -294,6 +354,8 @@ mod tests {
     //! vtium.conf without the ownership check, as `check-config` does.
 
     use std::os::unix::fs::PermissionsExt;
+
+    use vtium::control::Who;
 
     use super::super::outbox::Outbox;
     use super::super::protocol::{Display, Got, Link, Request};
@@ -608,6 +670,152 @@ mod tests {
         for id in [1, 2] {
             sessions.close(&console("left", id));
         }
+    }
+
+    /// The root process's reloads in `jobs` listen on a control socket in
+    /// `scratch` through `lp`, taking requests from the test's user, or
+    /// with `refused`, from no one but root.
+    fn control(jobs: &mut Jobs, scratch: &Scratch, lp: &Loop<Seen>, refused: bool) -> PathBuf {
+        let path = scratch.0.join("control");
+        let me = rustix::process::geteuid().as_raw();
+        let who = Who::with(
+            if refused { me.wrapping_add(1) } else { me },
+            Path::new("/nonexistent"),
+        );
+        reloads(jobs).listen_control(vtium::control::bind_at(&path).unwrap(), who, lp);
+        path
+    }
+
+    /// A connection to the control socket at `path` that has sent
+    /// `reload`.
+    fn ask(path: &Path) -> OwnedFd {
+        use rustix::net::{AddressFamily, SendFlags, SocketAddrUnix, SocketType};
+        let conn = rustix::net::socket(AddressFamily::UNIX, SocketType::SEQPACKET, None).unwrap();
+        rustix::net::connect(&conn, &SocketAddrUnix::new(path).unwrap()).unwrap();
+        rustix::net::send(&conn, b"reload", SendFlags::empty()).unwrap();
+        conn
+    }
+
+    /// The answer waiting on `conn`, `None` while none has come.
+    fn answer_on(conn: &OwnedFd) -> Option<String> {
+        let mut bytes = [0_u8; 256];
+        match rustix::net::recv(conn, &mut bytes, rustix::net::RecvFlags::DONTWAIT) {
+            Ok((got, _)) => Some(String::from_utf8_lossy(&bytes[..got]).into_owned()),
+            Err(rustix::io::Errno::AGAIN) => None,
+            Err(e) => panic!("{e}"),
+        }
+    }
+
+    /// Turns the root process's loop until the control socket's pending
+    /// connections are taken, then its jobs once.
+    fn turn(jobs: &mut Jobs, lp: &mut Loop<Seen>, out: &mut Outbox<'_>) {
+        lp.dispatch(Some(std::time::Duration::ZERO), &mut Seen::default())
+            .unwrap();
+        jobs.tick(out);
+    }
+
+    // A request on the control socket makes the root process read
+    // vtium.conf and order the drawing process to reload, as SIGHUP does.
+    // The request is answered once the drawing process has answered, with
+    // `ok` and the keys that wait. A request that comes while that reload
+    // runs waits for the next one and gets its answer.
+    #[test]
+    fn a_request_on_the_control_socket_is_answered_once_the_drawing_process_has_reloaded() {
+        let scratch = Scratch::new("control");
+        let (mut jobs, broker, drawer) = started(&scratch, "", "sleep 1000");
+        let mut lp: Loop<Seen> = Loop::new().unwrap();
+        let mut out = Outbox::new(&broker);
+        let path = control(&mut jobs, &scratch, &lp, false);
+        scratch.conf("term = vtium\n");
+        let first = ask(&path);
+        turn(&mut jobs, &mut lp, &mut out);
+        assert_eq!(
+            order(&drawer).as_deref(),
+            Some(b"term = vtium\n".as_slice())
+        );
+        assert_eq!(
+            answer_on(&first),
+            None,
+            "an answer before the drawing process's"
+        );
+        let second = ask(&path);
+        turn(&mut jobs, &mut lp, &mut out);
+        assert_eq!(order(&drawer), None, "a second reload while one runs");
+        let term = vtium::config::KEYS
+            .iter()
+            .position(|k| k.name == "term")
+            .unwrap();
+        let mut next_session = KeySet::default();
+        next_session.insert(u16::try_from(term).unwrap());
+        jobs.serve(
+            Request::Reloaded(Reloaded::Applied {
+                next_session,
+                restart: KeySet::default(),
+            }),
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(answer_on(&first).as_deref(), Some("ok next-session=term"));
+        assert_eq!(answer_on(&second), None, "the first reload's answer");
+        jobs.tick(&mut out);
+        assert!(
+            order(&drawer).is_some(),
+            "the reload the second request asked for"
+        );
+        jobs.serve(
+            Request::Reloaded(Reloaded::NotApplied(NotApplied::Invalid)),
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(
+            answer_on(&second).as_deref(),
+            Some("error not-applied invalid")
+        );
+    }
+
+    // A request for a file the root process refuses gets `error
+    // not-applied` and the reason at once, with no order to the drawing
+    // process.
+    #[test]
+    fn a_request_for_a_file_that_does_not_apply_is_answered_at_once() {
+        let scratch = Scratch::new("control-invalid");
+        let (mut jobs, broker, drawer) = started(&scratch, "", "sleep 1000");
+        let mut lp: Loop<Seen> = Loop::new().unwrap();
+        let mut out = Outbox::new(&broker);
+        let path = control(&mut jobs, &scratch, &lp, false);
+        scratch.conf("bell = maybe\n");
+        let conn = ask(&path);
+        turn(&mut jobs, &mut lp, &mut out);
+        assert_eq!(order(&drawer), None);
+        assert_eq!(
+            answer_on(&conn).as_deref(),
+            Some("error not-applied invalid")
+        );
+    }
+
+    // A request from a user the root process refuses gets `error
+    // not-allowed`, and the root process neither reads vtium.conf nor
+    // orders a reload. The test's user is that user unless it is root.
+    #[test]
+    fn a_refused_user_gets_not_allowed_and_no_reload_is_ordered() {
+        if rustix::process::geteuid().is_root() {
+            eprintln!("the test runs as root, whom vtium always takes, so it refuses no one");
+            return;
+        }
+        let scratch = Scratch::new("control-refused");
+        let (mut jobs, broker, drawer) = started(&scratch, "", "sleep 1000");
+        let mut lp: Loop<Seen> = Loop::new().unwrap();
+        let mut out = Outbox::new(&broker);
+        let path = control(&mut jobs, &scratch, &lp, true);
+        scratch.conf(&heads("closed"));
+        let conn = ask(&path);
+        turn(&mut jobs, &mut lp, &mut out);
+        assert_eq!(order(&drawer), None, "a refused user's reload");
+        assert!(
+            !scratch.marker().exists(),
+            "a refused user's file marked the VT"
+        );
+        assert_eq!(answer_on(&conn).as_deref(), Some("error not-allowed"));
     }
 
     // The answer a reload's outcome gives, as the log carries it: `ok`

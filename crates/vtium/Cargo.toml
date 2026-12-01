@@ -114,7 +114,10 @@ log = "0.4"
 # The broker (`src/broker/`) adds the capability, credential and
 # no-new-privileges calls of the drawer's setup ("thread"), and the poll of
 # its stand-in drawers in tests ("event").
-rustix = { version = "=1.1.6", default-features = false, features = ["std", "event", "fs", "net", "process", "thread", "time"] }
+#
+# The control socket reads each console's pty number ("pty"), to know a
+# user logged in on one of the consoles (ADR-1406 D7).
+rustix = { version = "=1.1.6", default-features = false, features = ["std", "event", "fs", "net", "process", "pty", "thread", "time"] }
 # The drawer's setup between fork and exec: dup2, prctl's bounding set,
 # getresuid and getresgid, and the account lookup; vtium-platform already
 # builds the same version.
