@@ -376,8 +376,9 @@ VARIANTS["split-seatd"] = dict(SEAT, seat="seatd", seat_group=True,
                                        "drawer-kill"],
                                agent=True, probe=True)
 # split-logind runs the split under logind, on the same tree as split-seatd,
-# on seat mode's second unit, vtium-seat-split@.service, which guest/setup
-# links in place of vtium-seat@.service ("mode" seat-split). vtium's root
+# on seat mode's second unit, vtium-seat-split@.service, which vtium console
+# enable --seat --all chooses on that tree and guest/setup checks it chose
+# ("mode" seat-split). vtium's root
 # process has a worker open a logind greeter session of the account vtium
 # on tty2, whose drawing process takes its devices from that session. Its
 # checks are seat's, the session's (greeter-session), split-direct's three

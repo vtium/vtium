@@ -4066,8 +4066,10 @@ class DevicesTest(unittest.TestCase):
         # systemd package has it, then gives vtium every VT as a user does,
         # with vtium console enable --direct --all, or --seat --all for a
         # variant in seat mode or seat-split, and fails the install when
-        # that fails. For seat-split it then links the template and each
-        # VT's link to the split's seat unit. No vtium unit is named for
+        # that fails. vtium console chooses the split's seat unit on a tree
+        # built with split, so for seat-split setup checks that the template
+        # names that unit, and for seat it links the template and each VT's
+        # link back to vtium-seat@.service. No vtium unit is named for
         # kmscon.
         with open(os.path.join(t3_common.GUEST, "setup")) as f:
             setup = f.read()
@@ -4080,9 +4082,15 @@ class DevicesTest(unittest.TestCase):
         self.assertIn("if ! out=$(" + enable + " 2>&1); then\n"
                       "    printf 'TIER3-INSTALL-FAIL vtium console enable --%s --all: %s\\n' "
                       "\"$console_mode\" \"$out\" > /dev/ttyS0\n    exit 1\nfi\n", setup)
-        split = ("ln -sfn /usr/lib/systemd/system/vtium-seat-split@.service "
-                 "/etc/systemd/system/autovt@.service\n")
-        self.assertLess(setup.index(enable), setup.index(split))
+        chose = ('if [ "$(readlink /etc/systemd/system/autovt@.service)" != '
+                 '/usr/lib/systemd/system/vtium-seat-split@.service ]; then\n')
+        self.assertLess(setup.index(enable), setup.index(chose))
+        back = ("ln -sfn /usr/lib/systemd/system/vtium-seat@.service "
+                "/etc/systemd/system/autovt@.service\n")
+        self.assertLess(setup.index(enable), setup.index(back))
+        self.assertIn('if [ "$mode" = seat ] && '
+                      '[ -f /usr/lib/systemd/system/vtium-seat-split@.service ]; then\n', setup)
+        self.assertNotIn("ln -sfn /usr/lib/systemd/system/vtium-seat-split@.service", setup)
         self.assertIn('[ "$mode" != seat-split ] || unit=vtium-seat-split@.service\n', setup)
         self.assertLess(setup.index("tar -xpf"), setup.index(enable))
         self.assertIn("mode=direct\n", setup)
@@ -8742,6 +8750,28 @@ class SplitTest(unittest.TestCase):
                 (g[:2], "no root process, worker or drawing process")):
             with self.subTest(why):
                 self.assertIn(why, t3_split.judge_greeter(t3_split.parse_greeter(lines)) or "")
+
+    def test_the_line_back_on_vt_2_is_typed_once_after_the_input_is_open(self):
+        class Vm:
+            def __init__(self):
+                self.calls = []
+
+            def wait_serial(self, marker, timeout, since=0):
+                self.calls.append(("serial", marker, since))
+
+            def type(self, text):
+                self.calls.append(("type", text))
+
+            def wait_event(self, marker, timeout):
+                self.calls.append(("event", marker))
+
+        vm = Vm()
+        t3_split.type_back(vm, 1234)
+        self.assertEqual(vm.calls, [
+            ("serial", t3_split.INPUT_OPEN, 1234),
+            ("type", "echo T3-BACK > /dev/ttyS1\n"),
+            ("event", "T3-BACK"),
+        ])
 
     def test_the_logind_variants(self):
         v = t3_scenario.VARIANTS["split-logind"]

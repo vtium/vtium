@@ -176,10 +176,12 @@ fi
 # vtium-seat@.service, which a tree built with libseat and logind ships, or
 # seat-split, seat mode under the privilege split, through
 # vtium-seat-split@.service, which a tree built with split too ships
-# (ADR-1400 D4). vtium console enable turns seat mode on with
-# vtium-seat@.service alone, so for seat-split the enable step below links
-# the template to the split's unit in its place, as an administrator does
-# with systemctl.
+# (ADR-1400 D4). vtium console enable --seat turns on the split's unit where
+# vtium can split, as on this guest with a tree built with split, and
+# vtium-seat@.service elsewhere. So for seat-split the enable step below
+# checks that it chose the split's unit, and for seat on a tree built with
+# split it links the template and the VTs back to vtium-seat@.service, as an
+# administrator who wants vtium as one process does with systemctl.
 mode=direct
 [ ! -f "$disc"/mode ] || mode=$(cat "$disc"/mode)
 unit=vtium@.service
@@ -234,18 +236,25 @@ if [ "$mode" = seat-split ]; then
         printf 'TIER3-INSTALL-FAIL the tree has no vtium-seat-split@.service\n' > /dev/ttyS0
         exit 1
     fi
-    ln -sfn /usr/lib/systemd/system/vtium-seat-split@.service /etc/systemd/system/autovt@.service
-    # Each other link the enable step made to vtium-seat@.service: a VT's
-    # own autovt@ttyN.service, which keeps its name, and each VT's want,
-    # which takes the split unit's name.
-    find /etc/systemd/system -type l -lname '*vtium-seat@.service' | while read -r w; do
+    if [ "$(readlink /etc/systemd/system/autovt@.service)" != /usr/lib/systemd/system/vtium-seat-split@.service ]; then
+        printf 'TIER3-INSTALL-FAIL vtium console enable --seat --all did not choose vtium-seat-split@.service: autovt@.service links to %s\n' \
+            "$(readlink /etc/systemd/system/autovt@.service)" > /dev/ttyS0
+        exit 1
+    fi
+fi
+if [ "$mode" = seat ] && [ -f /usr/lib/systemd/system/vtium-seat-split@.service ]; then
+    ln -sfn /usr/lib/systemd/system/vtium-seat@.service /etc/systemd/system/autovt@.service
+    # Each other link the enable step made to vtium-seat-split@.service: a
+    # VT's own autovt@ttyN.service, which keeps its name, and each VT's
+    # want, which takes the name of vtium-seat@.service.
+    find /etc/systemd/system -type l -lname '*vtium-seat-split@.service' | while read -r w; do
         case ${w##*/} in
-        vtium-seat@*)
+        vtium-seat-split@*)
             rm -f "$w"
-            ln -sfn /usr/lib/systemd/system/vtium-seat-split@.service \
-                "${w%/*}/vtium-seat-split@${w##*/vtium-seat@}"
+            ln -sfn /usr/lib/systemd/system/vtium-seat@.service \
+                "${w%/*}/vtium-seat@${w##*/vtium-seat-split@}"
             ;;
-        *) ln -sfn /usr/lib/systemd/system/vtium-seat-split@.service "$w" ;;
+        *) ln -sfn /usr/lib/systemd/system/vtium-seat@.service "$w" ;;
         esac
     done
 fi

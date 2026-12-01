@@ -14,8 +14,12 @@ which runs as root, about the two processes:
 - split-switch switches to VT 1. A graphical program run as root, t3-probe
   take-master, must then become the card's master, so vtium has let the
   card go. A line typed on VT 1 must not reach the session on vtium's
-  console, so vtium no longer reads the keyboard. Back on VT 2, a line typed
-  in the session must reach it, and vtium must draw the console again.
+  console, so vtium no longer reads the keyboard. Back on VT 2, once the
+  drawing process logs that its input is open again, a line typed in the
+  session must reach it, and vtium must draw the console again. A key typed
+  before that line is lost, as with any compositor on a seat manager
+  (ADR-1400 D4, the note of 2026-12-01), so the check waits for it and
+  types once.
 - drawer-kill holds the unit so that systemd neither restarts it nor resets
   the VT, sends SIGKILL to the drawing process, and reads the VT once the
   unit stopped: the root process must have put the VT back in text mode,
@@ -110,6 +114,10 @@ KEYBOARD_BACK = ("K_UNICODE", "K_XLATE")
 # reaches vtium's session, and the one it types back on VT 2.
 LEAKED = "T3-LEAKED"
 BACK = "T3-BACK"
+# The line vtium's drawing process logs once a wake-up has opened its input
+# devices, after vtium's VT is shown again (vtium-platform's input.rs,
+# OPEN_LINE).
+INPUT_OPEN = "the input is awake, and its devices are open"
 
 
 def parse_drawer(lines):
@@ -278,12 +286,12 @@ def check_switch(v, vm, work, caps, errors, log):
         if why:
             raise RuntimeError(why)
         vm.type("echo %s > /dev/ttyS1\n" % LEAKED)
+        since = t3_heads.serial_size(vm)
         switch = t3_heads.parse_switch(vm.ask("chvt 2"))
         why = t3_heads.judge_switch(first, switch, 2)
         if why:
             raise RuntimeError(why)
-        vm.type("echo %s > /dev/ttyS1\n" % BACK)
-        vm.wait_event(BACK, timeout=30)
+        type_back(vm, since)
         with open(vm.events, errors="replace") as f:
             if LEAKED in f.read():
                 raise RuntimeError("the line typed on VT 1 reached vtium's session")
@@ -293,6 +301,18 @@ def check_switch(v, vm, work, caps, errors, log):
         errors[SWITCH] = str(e)
         return
     caps[SWITCH] = path
+
+
+def type_back(vm, since):
+    """Types split-switch's line back on VT 2 once, after the drawing
+    process logged from byte `since` of the console log on that its input is
+    open again (INPUT_OPEN), and waits for the session to report it. A key
+    typed before that line reaches no process, since the seat manager has
+    not yet handed the keyboard back (ADR-1400 D4, the note of
+    2026-12-01)."""
+    vm.wait_serial(INPUT_OPEN, timeout=30, since=since)
+    vm.type("echo %s > /dev/ttyS1\n" % BACK)
+    vm.wait_event(BACK, timeout=30)
 
 
 def check_kill(v, vm, work, caps, errors, log):
