@@ -966,8 +966,26 @@ fn fake_drawer() {
 struct Stand {
     root: bool,
     account: Option<Account>,
+    /// A seat manager serves the seat: logind, or seatd with `seatd`.
     seat_manager: bool,
+    seatd: bool,
     seatd_only: bool,
+    /// The drawer's account may connect to seatd's socket.
+    reaches_seatd: bool,
+}
+
+impl Stand {
+    /// Root, with the account, on a machine without a seat manager.
+    fn root(account: Option<Account>) -> Stand {
+        Stand {
+            root: true,
+            account,
+            seat_manager: false,
+            seatd: false,
+            seatd_only: false,
+            reaches_seatd: false,
+        }
+    }
 }
 
 impl Facts for Stand {
@@ -981,8 +999,21 @@ impl Facts for Stand {
     fn seat(&self) -> Seat {
         Seat {
             served: self.seat_manager,
+            seatd: self.seatd,
             seatd_only: self.seatd_only,
         }
+    }
+    fn reaches_seatd(&self, account: &Account) -> bool {
+        assert_eq!(Some(account), self.account.as_ref());
+        self.reaches_seatd
+    }
+}
+
+fn account() -> Account {
+    Account {
+        uid: 970,
+        gid: 970,
+        groups: Some(vec![970, 952]),
     }
 }
 
@@ -992,11 +1023,6 @@ impl Facts for Stand {
 #[cfg(feature = "libseat")]
 #[test]
 fn seatd_only_is_logged_once_and_only_when_vtium_splits() {
-    let account = Account {
-        uid: 970,
-        gid: 970,
-        groups: Some(vec![970]),
-    };
     let seatd_lines = |lines: &[String]| {
         lines
             .iter()
@@ -1005,10 +1031,8 @@ fn seatd_only_is_logged_once_and_only_when_vtium_splits() {
     };
     logged();
     let splits = Stand {
-        root: true,
-        account: Some(account),
-        seat_manager: false,
         seatd_only: true,
+        ..Stand::root(Some(account()))
     };
     assert!(decide(&splits).is_some());
     assert_eq!(seatd_lines(&logged()), 1, "the split logs the line once");
@@ -1031,75 +1055,124 @@ fn seatd_only_is_logged_once_and_only_when_vtium_splits() {
     );
 }
 
-/// Where a seat manager serves the seat, vtium runs as one process, as
-/// root, with the account or without it, and logs one line that says
-/// why. Without root it logs nothing, as always.
+/// Where logind serves the seat, vtium runs as one process, as root,
+/// with the account or without it, and logs one line that says why.
+/// Without root it logs nothing, as always.
 #[test]
-fn under_a_seat_manager_vtium_runs_as_one_process() {
-    let account = Account {
-        uid: 970,
-        gid: 970,
-        groups: Some(vec![970]),
-    };
-    for account in [Some(account), None] {
+fn under_logind_vtium_runs_as_one_process() {
+    for account in [Some(account()), None] {
         let seated = Stand {
-            root: true,
-            account,
             seat_manager: true,
-            seatd_only: false,
+            ..Stand::root(account)
         };
         let Plan::Seat(line) = plan(&seated) else {
-            panic!("one process for the seat manager: {:?}", plan(&seated));
+            panic!("one process under logind: {:?}", plan(&seated));
         };
-        assert!(line.contains("seat manager"), "{line}");
+        assert!(line.contains("logind"), "{line}");
         assert!(!line.contains('\n'), "{line}");
     }
     let user = Stand {
         root: false,
-        account: None,
         seat_manager: true,
-        seatd_only: false,
+        ..Stand::root(None)
     };
     assert_eq!(plan(&user), Plan::OneProcess(None));
+}
+
+/// Where seatd serves the seat, vtium splits in seat mode, and the
+/// drawer takes its devices from seatd, when the drawer's account may
+/// connect to seatd's socket. When it may not, vtium runs as one
+/// process, as root, and logs one line that names the account and what
+/// to do. Without the account it runs as one process as always.
+#[test]
+fn under_seatd_vtium_splits_in_seat_mode() {
+    let seatd = Stand {
+        seat_manager: true,
+        seatd: true,
+        reaches_seatd: true,
+        ..Stand::root(Some(account()))
+    };
+    assert_eq!(
+        plan(&seatd),
+        Plan::Split {
+            account: account(),
+            mode: Mode::Seatd,
+            seatd_only: false
+        }
+    );
+    let refused = Stand {
+        reaches_seatd: false,
+        ..seatd
+    };
+    let Plan::OneProcess(Some(line)) = plan(&refused) else {
+        panic!("one process with a line: {:?}", plan(&refused));
+    };
+    assert!(
+        line.contains("vtium cannot connect to seatd's socket"),
+        "{line}"
+    );
+    assert!(line.contains("group"), "{line}");
+    assert!(!line.contains('\n'), "{line}");
+    let missing = Stand {
+        account: None,
+        ..refused
+    };
+    let Plan::OneProcess(Some(line)) = plan(&missing) else {
+        panic!("one process with a line");
+    };
+    assert!(line.contains("account vtium does not exist"), "{line}");
+}
+
+/// A Unix socket's file lets an account connect when the bits of the
+/// account's class give write: the owner's for its owner, the group's for
+/// a member of its group, through the account's own group or a
+/// supplementary one, and the others' for everyone else. seatd's socket
+/// is root's, of group seat and mode 0660.
+#[test]
+fn an_account_connects_to_a_socket_its_class_may_write() {
+    let a = account();
+    assert!(may_connect(0o140660, 0, 952, &a), "a member of seat");
+    assert!(!may_connect(0o140660, 0, 953, &a), "not a member");
+    assert!(may_connect(0o140666, 0, 953, &a), "anyone may write");
+    assert!(may_connect(0o140660, 0, 970, &a), "the account's own group");
+    assert!(
+        !may_connect(0o140606, 0, 952, &a),
+        "the group may not write"
+    );
+    assert!(may_connect(0o140200, 970, 0, &a), "its owner");
+    assert!(
+        !may_connect(0o140066, 970, 952, &a),
+        "the owner's bits decide for the owner"
+    );
+    let no_groups = Account {
+        groups: None,
+        ..account()
+    };
+    assert!(!may_connect(0o140660, 0, 952, &no_groups));
 }
 
 /// vtium splits only as root with the account `vtium`. Without root
 /// it runs as one process and logs nothing; as root without the
 /// account it runs as one process and logs one line naming the
-/// account.
+/// account. Without a seat manager the broker holds the VT and the
+/// devices.
 #[test]
 fn vtium_splits_only_as_root_with_the_account() {
-    let account = Account {
-        uid: 970,
-        gid: 970,
-        groups: Some(vec![970]),
-    };
-    let split = Stand {
-        root: true,
-        account: Some(account.clone()),
-        seat_manager: false,
-        seatd_only: false,
-    };
+    let split = Stand::root(Some(account()));
     assert_eq!(
         plan(&split),
         Plan::Split {
-            account: account.clone(),
+            account: account(),
+            mode: Mode::Direct,
             seatd_only: false
         }
     );
     let user = Stand {
         root: false,
-        account: Some(account),
-        seat_manager: false,
-        seatd_only: false,
+        ..Stand::root(Some(account()))
     };
     assert_eq!(plan(&user), Plan::OneProcess(None));
-    let missing = Stand {
-        root: true,
-        account: None,
-        seat_manager: false,
-        seatd_only: false,
-    };
+    let missing = Stand::root(None);
     let Plan::OneProcess(Some(line)) = plan(&missing) else {
         panic!("one process with a line");
     };
@@ -1126,20 +1199,26 @@ fn only_the_drawers_word_makes_a_drawer() {
     assert_eq!(args, [OsString::from("--vt=tty3")]);
 }
 
-/// The drawer takes the VT's number that follows its word, and the
-/// broker's own arguments stay; a number that is missing or is no
-/// VT's is an error.
+/// The drawer takes the VT's number and its mode that follow its word,
+/// and the broker's own arguments stay; a number that is missing or is
+/// no VT's, and a mode that is missing or unknown, are errors.
 #[test]
-fn the_drawer_takes_the_vts_number_after_its_word() {
+fn the_drawer_takes_the_vts_number_and_its_mode_after_its_word() {
     let words = |w: &[&str]| -> Vec<OsString> { w.iter().map(OsString::from).collect() };
-    let mut args = words(&["drawer", "3", "--vt=tty3"]);
-    assert_eq!(drawers_vt(&mut args).unwrap().unwrap(), 3);
+    let mut args = words(&["drawer", "3", "direct", "--vt=tty3"]);
+    assert_eq!(drawers_vt(&mut args).unwrap().unwrap(), (3, Mode::Direct));
     assert_eq!(args, words(&["--vt=tty3"]));
+    let mut args = words(&["drawer", "3", "seatd", "--login"]);
+    assert_eq!(drawers_vt(&mut args).unwrap().unwrap(), (3, Mode::Seatd));
+    assert_eq!(args, words(&["--login"]));
     for bad in [
         &["drawer"][..],
         &["drawer", "x"],
-        &["drawer", "0"],
-        &["drawer", "64"],
+        &["drawer", "0", "direct"],
+        &["drawer", "64", "direct"],
+        &["drawer", "3"],
+        &["drawer", "3", "--vt=tty3"],
+        &["drawer", "3", "logind"],
     ] {
         let mut args = words(bad);
         assert!(drawers_vt(&mut args).unwrap().is_err(), "{bad:?}");

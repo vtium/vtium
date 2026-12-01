@@ -362,6 +362,19 @@ VARIANTS["hand-over"] = dict(SEAT, tree_features=[], checks=["hand-over"], agent
 VARIANTS["split-direct"] = dict(SEAT, tree_features=["split"],
                                 checks=["drawer-status", "split-switch", "drawer-kill"],
                                 agent=True, probe=True)
+# split-seatd runs the split under the guest's own seatd, on a tree built as
+# the packages build it, with libseat, logind and split. Its drawing process
+# takes its cards and input devices from seatd's own unit, seatd.service,
+# through seatd's group, which setup adds the account vtium to as vtium's
+# Arch package does ("seat_group"). Its checks are seat's, which reads the
+# console's log for the seat, and split-direct's read for seat mode, with
+# seat-devices, which finds that the root process holds no device
+# (t3_split.CHECKS).
+VARIANTS["split-seatd"] = dict(SEAT, seat="seatd", seat_group=True,
+                               tree_features=["libseat", "logind", "split"],
+                               checks=["seat", "drawer-status", "seat-devices", "split-switch",
+                                       "drawer-kill"],
+                               agent=True, probe=True)
 SEAT_VARIANTS = ["seat-seatd", "seat-logind", "direct-logind", "seat-seatd-wait",
                  "seat-seatd-stop", "panic-sysrq", "kmsg-notice"]
 
@@ -1133,6 +1146,8 @@ def build_disc(variant, work, impl):
     if "mode" in VARIANTS[variant]:
         with open(os.path.join(disc, "mode"), "w") as f:
             f.write(VARIANTS[variant]["mode"])
+    if VARIANTS[variant].get("seat_group"):
+        open(os.path.join(disc, "seat-group"), "w").close()
     if VARIANTS[variant].get("soft_reboot"):
         open(os.path.join(disc, "soft-reboot"), "w").close()
     if VARIANTS[variant].get("agent"):

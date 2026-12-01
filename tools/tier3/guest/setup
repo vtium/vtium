@@ -71,12 +71,25 @@ fi
 # privilege split, from which systemd-sysusers makes the account vtium, which
 # vtium's drawing process runs as, and vtium-session, as a package's install
 # hook runs it (ADR-1400 D4, "The accounts"). The report line gives both
-# accounts' ids.
+# accounts' ids, and the groups of vtium.
+#
+# A variant whose drawing process takes its seat from seatd (t3_split.py)
+# also adds the account vtium to seatd's group, seat, as vtium's Arch package
+# does, with the same sysusers file and line. The drawing process reaches
+# seatd's socket only through that group; without it, vtium runs as one
+# process.
 split=none
 if [ -f /usr/lib/sysusers.d/vtium-split.conf ]; then
     if ! out=$(systemd-sysusers /usr/lib/sysusers.d/vtium-split.conf 2>&1); then
         printf 'TIER3-INSTALL-FAIL systemd-sysusers: %s\n' "$out" > /dev/ttyS0
         exit 1
+    fi
+    if [ -f "$disc"/seat-group ]; then
+        printf 'm vtium seat\n' > /usr/lib/sysusers.d/vtium-seatd.conf
+        if ! out=$(systemd-sysusers /usr/lib/sysusers.d/vtium-seatd.conf 2>&1); then
+            printf 'TIER3-INSTALL-FAIL systemd-sysusers: %s\n' "$out" > /dev/ttyS0
+            exit 1
+        fi
     fi
     split="account vtium uid $(id -u vtium) gid $(id -g vtium) groups $(id -G vtium | tr ' ' ',')"
     split="$split, account vtium-session uid $(id -u vtium-session) gid $(id -g vtium-session)"

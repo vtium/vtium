@@ -8626,11 +8626,75 @@ class SplitTest(unittest.TestCase):
         self.assertEqual(t3_evaluate.GOLDENS_OF["split-direct"], "2d-potato-min")
         self.assertEqual(t3_evaluate.GOLDENS_OF["split-fallback"], "heads-partly-open")
 
+    def test_under_seatd_the_drawing_process_keeps_seatds_group(self):
+        # The guest's seatd socket has group 952, and the drawing process
+        # keeps it beside its own.
+        seated = [line.replace("Groups: 969", "Groups: 969 952") for line in self.DRAWER]
+        seated.append("seatd-socket 952")
+        self.assertIsNone(t3_split.judge_drawer(t3_split.parse_drawer(seated), seatd=True))
+        self.assertIn("supplementary groups",
+                      t3_split.judge_drawer(t3_split.parse_drawer(seated)) or "")
+        self.assertIn("not in the group 952", t3_split.judge_drawer(
+            t3_split.parse_drawer(self.DRAWER + ["seatd-socket 952"]), seatd=True) or "")
+        self.assertIn("no socket of seatd", t3_split.judge_drawer(
+            t3_split.parse_drawer(seated[:-1]), seatd=True) or "")
+        other = [line.replace("Groups: 969", "Groups: 969 952 5") for line in seated]
+        self.assertIn("supplementary groups", t3_split.judge_drawer(
+            t3_split.parse_drawer(other), seatd=True) or "")
+
+    def test_under_seatd_the_vt_after_the_kill_is_seatds(self):
+        unit = "unit failed exit-code status 1 1"
+        back = "ROOTCHECK vt tty2: owner=0:5 perm=0620 kd=KD_TEXT kb=K_UNICODE " \
+               "switch=VT_PROCESS relsig=10 acqsig=12 shown=tty2"
+        self.assertIsNone(t3_split.judge_vt_after(t3_split.parse_vt([unit, back]), seatd=True))
+        self.assertIsNone(t3_split.judge_vt_after(
+            t3_split.parse_vt([unit, back.replace("VT_PROCESS", "VT_AUTO")]), seatd=True))
+        for lines, why in (
+                ([unit, back.replace("K_UNICODE", "K_XLATE")], "not the K_UNICODE"),
+                ([unit, back.replace("KD_TEXT", "KD_GRAPHICS")], "not KD_TEXT"),
+                (["unit failed signal status 2 9", back], "must exit with a failure")):
+            with self.subTest(lines):
+                self.assertIn(why, t3_split.judge_vt_after(t3_split.parse_vt(lines),
+                                                           seatd=True) or "")
+
+    def test_under_seatd_only_the_drawing_process_holds_devices(self):
+        answer = ["drawer /dev/dri/card0", "drawer /dev/input/event0", "drawer /dev/input/event3",
+                  "seatd active 412"]
+        self.assertIsNone(t3_split.judge_devices(t3_split.parse_devices(answer)))
+        for lines, why in (
+                (answer + ["root /dev/dri/card0"], "root process holds /dev/dri/card0"),
+                (answer[1:], "no card"),
+                (answer[:1] + answer[3:], "no input device"),
+                (answer[:3] + ["seatd inactive 0"], "does not run"),
+                (answer[:3], "does not run")):
+            with self.subTest(lines):
+                self.assertIn(why, t3_split.judge_devices(t3_split.parse_devices(lines)) or "")
+
+    def test_the_seatd_variant(self):
+        v = t3_scenario.VARIANTS["split-seatd"]
+        self.assertTrue(v["agent"] and v["probe"] and v["seat_group"])
+        self.assertEqual(v["seat"], "seatd")
+        self.assertNotIn("mode", v)
+        self.assertEqual(v["tree_features"], ["libseat", "logind", "split"])
+        self.assertEqual(v["checks"], ["seat", t3_split.STATUS, t3_split.DEVICES,
+                                       t3_split.SWITCH, t3_split.KILL])
+        for check in v["checks"]:
+            self.assertIn(check, t3_scenario.CHECK_RUNS)
+        self.assertEqual(t3_evaluate.describe(t3_split.DEVICES),
+                         (t3_split.CHECKS[t3_split.DEVICES], None))
+        self.assertEqual(t3_evaluate.GOLDENS_OF["split-seatd"], "2d-potato-min")
+        self.assertTrue(t3_split.seatd(v))
+        self.assertFalse(t3_split.seatd(t3_scenario.VARIANTS["split-direct"]))
+        with open(os.path.join(t3_common.GUEST, "setup")) as f:
+            setup = f.read()
+        self.assertIn('if [ -f "$disc"/seat-group ]; then', setup)
+        self.assertIn("printf 'm vtium seat\\n' > /usr/lib/sysusers.d/vtium-seatd.conf", setup)
+
     def test_the_agent_answers_the_split_requests(self):
         with open(os.path.join(t3_common.GUEST, "t3-agent")) as f:
             agent = f.read()
         for request in ("drawer)", '"kill-drawer KILL")', "hold-vt)", "vt-after)", "vt-now)",
-                        "unhold-vt)", "take-master)"):
+                        "unhold-vt)", "take-master)", "seat-devices)"):
             self.assertIn("\n        %s" % request, agent)
         self.assertIn("Restart=no\\nTTYReset=no\\nTTYVHangup=no\\nTTYVTDisallocate=no", agent)
 

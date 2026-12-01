@@ -258,11 +258,7 @@ impl<C: Console, N: Nodes> Holder<C, N> {
                     self.let_go(&mut out, now);
                 }
             }
-            Request::SwitchVt { vt } => {
-                if let Err(e) = self.vt.switch_to(u16::from(vt)) {
-                    log::warn!(target: "broker", "vtium cannot switch to VT {vt} for its drawing process: {e}");
-                }
-            }
+            Request::SwitchVt { vt } => switched(vt, self.vt.switch_to(u16::from(vt)).map(drop)),
             Request::RestoreVt => {
                 if self.vt.is_active()
                     && let Err(e) = self.vt.restore()
@@ -541,6 +537,150 @@ impl<C: Console, N: Nodes> Holder<C, N> {
         for (id, held) in &devices {
             self.let_go_of(*id, held);
         }
+    }
+}
+
+/// Logs a switch to VT `vt` for the drawer that failed.
+fn switched(vt: u8, done: io::Result<()>) {
+    if let Err(e) = done {
+        log::warn!(target: "broker", "vtium cannot switch to VT {vt} for its drawing process: {e}");
+    }
+}
+
+/// The broker's VT in seat mode, where a seat manager serves the drawer's
+/// devices. The broker opens the VT's tty only to switch VTs when the
+/// drawer asks and to see the VT hang up:
+///
+/// - It makes no `VT_SETMODE`, `KDSETMODE` or `KDSKBMODE` call. The seat
+///   manager takes the VT's switching, sets graphics mode and turns the
+///   keyboard off when it gives the drawer the seat, and sets text mode
+///   and `K_UNICODE` when the drawer lets the seat go or ends.
+/// - It opens no device and holds no DRM master, so it refuses a request
+///   to open a device, `EINVAL`, and a request to take master. The other
+///   requests about the devices and the VT's modes do nothing.
+/// - [`Request::SwitchVt`] makes `VT_ACTIVATE`.
+/// - A hangup of the tty stops the drawer, as in direct mode. Any input
+///   that reaches the tty is dropped, since the keys come from the input
+///   devices.
+///
+/// References:
+/// - ADR-1400 D4, "What the broker does": in seat mode the seat manager
+///   serves the cards, the input devices and the switch signals, and the
+///   broker makes `VT_ACTIVATE` when the drawer asks.
+/// - ADR-1400 D4, "Seat mode under the split": the broker refuses a
+///   request to open a device or to take master.
+/// - ADR-1400 D4, "When the drawer dies": in seat mode the seat manager
+///   restores the VT, and `K_UNICODE` is accepted.
+#[expect(private_bounds, reason = "the console is a Tty outside the crate")]
+pub struct SeatHolder<C: Console = Tty> {
+    console: C,
+    num: u16,
+    hung_up: bool,
+}
+
+impl<C: Console> std::fmt::Debug for SeatHolder<C> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SeatHolder")
+            .field("vt", &self.num)
+            .field("hung_up", &self.hung_up)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SeatHolder<Tty> {
+    /// Holds VT `num` through `tty` in the broker's loop, which watches
+    /// the tty for a hangup. It makes no call that changes the VT.
+    pub fn start<D: 'static>(
+        lp: &mut Loop<D>,
+        tty: Tty,
+        num: u16,
+    ) -> io::Result<Rc<RefCell<SeatHolder>>> {
+        let watched = tty
+            .watch()
+            .unwrap_or_else(|| Err(io::Error::from(io::ErrorKind::Unsupported)))?;
+        let holder = Rc::new(RefCell::new(SeatHolder::with(tty, num)));
+        let found = Rc::downgrade(&holder);
+        lp.handle()
+            .insert_source(
+                calloop::generic::Generic::new(
+                    watched,
+                    calloop::Interest::READ,
+                    calloop::Mode::Level,
+                ),
+                move |readiness, _, _: &mut D| {
+                    let keep = found.upgrade().is_some_and(|holder| {
+                        holder
+                            .borrow_mut()
+                            .tty_ready(readiness.readable, readiness.error)
+                    });
+                    Ok(if keep {
+                        calloop::PostAction::Continue
+                    } else {
+                        calloop::PostAction::Remove
+                    })
+                },
+            )
+            .map_err(|e| io::Error::from(e.error))?;
+        Ok(holder)
+    }
+}
+
+#[expect(private_bounds, reason = "the console is a Tty outside the crate")]
+impl<C: Console> SeatHolder<C> {
+    /// The holder of VT `num` through `console`.
+    pub(crate) fn with(console: C, num: u16) -> SeatHolder<C> {
+        SeatHolder {
+            console,
+            num,
+            hung_up: false,
+        }
+    }
+
+    /// Serves one of the drawer's requests that [`Holder::serves`] names,
+    /// and returns the answers.
+    pub fn serve(&mut self, request: Request) -> Orders {
+        let refused = || Err(Errno(u16::try_from(libc::EINVAL).unwrap_or(ERRNO_MAX)));
+        match request {
+            Request::OpenDevice { device, .. } => vec![(
+                Order::Device {
+                    device,
+                    opened: refused(),
+                },
+                None,
+            )],
+            Request::TakeMaster { device } => vec![(
+                Order::Master {
+                    device,
+                    taken: false,
+                },
+                None,
+            )],
+            Request::SwitchVt { vt } => {
+                switched(vt, self.console.activate(u16::from(vt)));
+                Vec::new()
+            }
+            other => {
+                log::debug!(target: "broker", "in seat mode the VT's holder does nothing for {other:?}");
+                Vec::new()
+            }
+        }
+    }
+
+    /// The tty is readable, or reports an error, which is its hangup, as
+    /// is input that cannot be dropped. Returns whether to keep watching
+    /// it.
+    pub(crate) fn tty_ready(&mut self, readable: bool, error: bool) -> bool {
+        if !error && (!readable || self.console.flush_input().is_ok()) {
+            return true;
+        }
+        log::debug!(target: "broker", "hangup on VT {}", self.num);
+        self.hung_up = true;
+        false
+    }
+
+    /// Whether the VT hung up, so the drawer must stop.
+    pub fn stops_drawer(&self) -> bool {
+        self.hung_up
     }
 }
 
