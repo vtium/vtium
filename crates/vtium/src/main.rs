@@ -1,3 +1,7 @@
+// vtium's binary, the broker of the privilege split included, holds no
+// unsafe code: the calls that need it live in vtium-platform
+// (docs/architecture.md).
+#![forbid(unsafe_code)]
 //! vtium: a terminal for the Linux virtual console.
 //!
 //! Start-up first reads the kernel command line: with `vtium.enable=0` on
