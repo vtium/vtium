@@ -1925,7 +1925,6 @@ version = "0.1.0-alpha.13"
 dependencies = [
  "bzip2",
  "harfrust",
- "landlock",
  "libc",
  "lzma-rust2",
  "miniz_oxide",
@@ -1941,6 +1940,7 @@ dependencies = [
  "vtium-font-helper",
  "vtium-platform",
  "vtium-render",
+ "vtium-sandbox",
  "vtium-settings",
  "vtium-term",
  "vtium-testfont",
@@ -1970,7 +1970,6 @@ name = "vtium-image-helper"
 version = "0.1.0-alpha.13"
 dependencies = [
  "gif",
- "landlock",
  "libc",
  "miniz_oxide",
  "png",
@@ -1978,6 +1977,7 @@ dependencies = [
  "seccompiler",
  "vtium-image",
  "vtium-platform",
+ "vtium-sandbox",
  "vtium-testscript",
  "zune-jpeg",
 ]
@@ -2038,6 +2038,14 @@ dependencies = [
  "vtium-image",
  "vtium-render",
  "vtium-term",
+]
+
+[[package]]
+name = "vtium-sandbox"
+version = "0.1.0-alpha.13"
+dependencies = [
+ "landlock",
+ "rustix",
 ]
 
 [[package]]

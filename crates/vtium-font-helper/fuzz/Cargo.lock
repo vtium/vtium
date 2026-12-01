@@ -868,7 +868,6 @@ version = "0.1.0-alpha.13"
 dependencies = [
  "bzip2",
  "harfrust",
- "landlock",
  "libc",
  "lzma-rust2",
  "miniz_oxide 0.8.9",
@@ -883,6 +882,7 @@ dependencies = [
  "vtium-font",
  "vtium-platform",
  "vtium-render",
+ "vtium-sandbox",
  "vtium-settings",
  "vtium-term",
 ]
@@ -921,6 +921,14 @@ version = "0.1.0-alpha.13"
 dependencies = [
  "vtium-font",
  "vtium-term",
+]
+
+[[package]]
+name = "vtium-sandbox"
+version = "0.1.0-alpha.13"
+dependencies = [
+ "landlock",
+ "rustix",
 ]
 
 [[package]]

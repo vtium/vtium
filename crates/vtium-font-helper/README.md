@@ -32,7 +32,7 @@ Fonts, frits and the files they name are untrusted input. Every decoder lives he
 | `src/serve/bitmap.rs` | The placement of a bitmap font's glyphs in a text band's cells: scaled, styled, and made smaller for a superscript or a subscript. |
 | `src/serve/pointer.rs` | The pointer pictures that the helper draws for a pointer ask. |
 | `src/main.rs`, `src/serve/args.rs`, `src/serve/words.rs` | The helper's own program: its command line, read before anything else runs, and the words it says when that command line is wrong. |
-| `src/serve/sandbox.rs` | The helper's sandbox: its limits, the descriptors it closes at start, its refusal to run as root, its landlock domain and its seccomp filters. |
+| `src/serve/sandbox.rs` | The helper's sandbox: its limits, the descriptors it closes at start, its refusal to run as root, its landlock domain and its seccomp filters. The kernel probes and the landlock domain's builder come from vtium-sandbox, which the image helper shares, and this file and `src/seccomp.rs` give the sandbox frame's number for each reason the kernel gives. |
 | `src/onscreen.rs` | Text that comes from a source vtium does not control, such as a file's path or a reason the helper gave, made safe to print to a terminal: each control character, and each character that turns text around or hides it, becomes U+FFFD. |
 | `src/needs.rs` | The helper's match of each font it finds against what the frit says the source needs: `check=`, `version=` and `sha256=`. |
 | `src/lib.rs` | The crate's modules and its lints. |

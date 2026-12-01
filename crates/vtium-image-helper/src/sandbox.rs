@@ -17,114 +17,40 @@
 //! only, so on 32-bit ARM the helper installs none and runs with landlock
 //! and the rest of its sandbox, which its hello tells vtium.
 
-use landlock::{
-    ABI, Access, AccessFs, AccessNet, CompatLevel, Compatible, LandlockStatus, RestrictSelf,
-    Ruleset, RulesetAttr, RulesetStatus, Scope,
-};
-
-/// The newest landlock version this build knows; a worker's domain handles
-/// every filesystem right of the kernel's version up to it.
-const LANDLOCK_NEWEST: ABI = ABI::V9;
-
 /// Why the helper's seccomp filter is not in force, and why its workers
 /// enter no landlock domain: the reasons its hello carries, which the wire
 /// both ends link numbers.
 pub use vtium_image::decode::wire::{NoLandlock, NoSeccomp};
 
-/// The major and minor version of a kernel release as `uname` gives it,
-/// such as `6.7.0-arch1-1`; `None` when the text does not start with two
-/// numbers joined by a dot.
-pub fn release(text: &str) -> Option<(u32, u32)> {
-    let mut parts = text.splitn(3, ['.', '-', '+']);
-    let major = parts.next()?.parse().ok()?;
-    let minor: String = parts
-        .next()?
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect();
-    Some((major, minor.parse().ok()?))
-}
+/// The landlock version the kernel offers, 0 for none.
+pub use vtium_sandbox::landlock_version;
 
-/// The running kernel's release, from `uname`.
-pub fn kernel_release() -> Option<(u32, u32)> {
-    release(&rustix::system::uname().release().to_string_lossy())
-}
-
-/// Why a kernel offers no seccomp filters at all, from its status text
-/// (`/proc/self/status`) and its release; `None` when it offers the
-/// filters or the helper cannot tell that it does not. The helper asks
-/// only once its filter has failed to install, and with `None` it exits
-/// as on any refusal. The kernel writes the `Seccomp:` line from Linux 3.8
-/// when it is built with seccomp, and the `Seccomp_filters:` line from 5.9
-/// when it is built with seccomp filters, so a missing line proves a
-/// missing feature only on a release that writes it.
-///
-/// References:
-/// - ADR-1200 D15, "A kernel without seccomp filters runs the helpers
-///   without them, at the default too": which kernels count as lacking
-///   the filters.
-pub fn kernel_lacks_filters(status: &str, release: Option<(u32, u32)>) -> Option<NoSeccomp> {
-    let line = |name: &str| status.lines().any(|l| l.starts_with(name));
-    let release = release?;
-    if !line("Seccomp:") {
-        Some(if release >= (3, 8) {
-            NoSeccomp::NotBuilt
-        } else {
-            NoSeccomp::TooOld
-        })
-    } else if !line("Seccomp_filters:") && release >= (5, 9) {
-        Some(NoSeccomp::NoFilters)
-    } else {
-        None
+/// The hello's number for a reason on the kernel's side that the helper's
+/// filter is not in force.
+fn no_seccomp(missing: vtium_sandbox::MissingFilters) -> NoSeccomp {
+    match missing {
+        vtium_sandbox::MissingFilters::NotBuilt => NoSeccomp::NotBuilt,
+        vtium_sandbox::MissingFilters::NoFilters => NoSeccomp::NoFilters,
+        vtium_sandbox::MissingFilters::TooOld => NoSeccomp::TooOld,
     }
 }
 
-/// Why a kernel whose landlock query answered `status` gives the workers
-/// no domain, by its release: `ENOSYS` before 5.13 is a kernel older than
-/// landlock, and from 5.13 one built without it.
-pub fn no_landlock(status: LandlockStatus, release: Option<(u32, u32)>) -> NoLandlock {
-    match status {
-        LandlockStatus::NotEnabled => NoLandlock::NotEnabled,
-        _ if release.is_some_and(|r| r < (5, 13)) => NoLandlock::TooOld,
-        _ => NoLandlock::NotBuilt,
+/// The hello's number for a reason on the kernel's side that the workers
+/// enter no landlock domain.
+fn no_landlock(missing: vtium_sandbox::MissingLandlock) -> NoLandlock {
+    match missing {
+        vtium_sandbox::MissingLandlock::TooOld => NoLandlock::TooOld,
+        vtium_sandbox::MissingLandlock::NotBuilt => NoLandlock::NotBuilt,
+        vtium_sandbox::MissingLandlock::NotEnabled => NoLandlock::NotEnabled,
     }
 }
 
 /// Why the running kernel offers no landlock: its answer to landlock's
-/// version query, which the `landlock` crate reads without entering a
-/// domain, and its release.
+/// version query, which is read without entering a domain, and its
+/// release. The helper asks before its filter is in force, since the
+/// release comes from `uname`, a call the filter leaves out.
 pub fn kernel_lacks_landlock() -> NoLandlock {
-    let status = RestrictSelf::default()
-        .no_new_privs(false)
-        .apply()
-        .map_or(LandlockStatus::NotImplemented, |s| s.landlock);
-    no_landlock(status, kernel_release())
-}
-
-/// The landlock version the kernel offers, 0 for none, found by making
-/// rulesets of each version, newest first, without entering any.
-pub fn landlock_version() -> u32 {
-    const VERSIONS: [(ABI, u32); 9] = [
-        (ABI::V9, 9),
-        (ABI::V8, 8),
-        (ABI::V7, 7),
-        (ABI::V6, 6),
-        (ABI::V5, 5),
-        (ABI::V4, 4),
-        (ABI::V3, 3),
-        (ABI::V2, 2),
-        (ABI::V1, 1),
-    ];
-    VERSIONS
-        .into_iter()
-        .find(|&(abi, _)| {
-            Ruleset::default()
-                .set_compatibility(CompatLevel::HardRequirement)
-                .handle_access(AccessFs::from_all(abi))
-                .and_then(|r| r.create())
-                .is_ok()
-        })
-        .map_or(0, |(_, n)| n)
+    no_landlock(vtium_sandbox::kernel_lacks_landlock())
 }
 
 /// Enters a landlock domain that handles every filesystem right the
@@ -136,15 +62,9 @@ pub fn landlock_version() -> u32 {
 /// socket made outside it. Returns whether the domain is in force; a
 /// kernel without landlock leaves it out, and the worker goes on.
 pub fn lock_in() -> Result<bool, String> {
-    let status = Ruleset::default()
-        .set_compatibility(CompatLevel::BestEffort)
-        .handle_access(AccessFs::from_all(LANDLOCK_NEWEST))
-        .and_then(|r| r.handle_access(AccessNet::from_all(LANDLOCK_NEWEST)))
-        .and_then(|r| r.scope(Scope::from_all(LANDLOCK_NEWEST)))
-        .and_then(|r| r.create())
-        .and_then(|r| r.restrict_self())
-        .map_err(|e| format!("the worker cannot enter its landlock domain: {e}"))?;
-    Ok(status.ruleset != RulesetStatus::NotEnforced)
+    vtium_sandbox::enter(vtium_sandbox::Handled::All)
+        .map(|refused| refused.is_none())
+        .map_err(|e| format!("the worker cannot enter its landlock domain: {e}"))
 }
 
 /// Proof that the calling worker has locked itself in, which only [`lock`]
@@ -614,10 +534,8 @@ pub fn install_helper_filter() -> Result<Option<NoSeccomp>, String> {
         let program = filter::helper()?;
         match filter::install(&program) {
             Ok(()) => Ok(None),
-            Err(why) => std::fs::read_to_string("/proc/self/status")
-                .ok()
-                .and_then(|status| kernel_lacks_filters(&status, kernel_release()))
-                .map(Some)
+            Err(why) => vtium_sandbox::running_kernel_lacks_filters()
+                .map(|missing| Some(no_seccomp(missing)))
                 .ok_or(why),
         }
     }
@@ -762,7 +680,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn both_filters_compile_and_the_landlock_version_is_read() {
+    fn the_filters_compile() {
         #[cfg(any(
             target_arch = "x86_64",
             target_arch = "aarch64",
@@ -774,68 +692,26 @@ mod tests {
             assert!(!filter::worker(false).unwrap().is_empty());
             assert!(!filter::no_open().unwrap().is_empty());
         }
-        // the build machine's kernel has landlock; a kernel without it reads 0
-        assert!(landlock_version() <= 9);
     }
 
-    const WITH_FILTERS: &str = "Name:\tvtium-image\nSeccomp:\t0\nSeccomp_filters:\t0\n";
-    const SECCOMP_ONLY: &str = "Name:\tvtium-image\nSeccomp:\t0\n";
-    const NO_SECCOMP: &str = "Name:\tvtium-image\nNoNewPrivs:\t1\n";
-
-    // Each reason a filter can be missing on the kernel's side, from a
-    // stand-in status and release, and a kernel that offers the filters,
-    // which leaves the helper to exit when its filter fails.
-    //
-    // References:
-    // - ADR-1200 D15, "Nothing on screen, and the log says why": reasons
-    //   3, 4 and 5, and a release before 5.9 that counts as offering them.
-    #[test]
-    fn the_kernel_lacks_the_filters_only_when_its_status_and_release_show_it() {
-        assert_eq!(release("6.7.0-arch1-1"), Some((6, 7)));
-        assert_eq!(release("3.8-rc1"), Some((3, 8)));
-        assert_eq!(release("6.12+deb13-amd64"), Some((6, 12)));
-        assert_eq!(release("unknown"), None);
-        let lacks = kernel_lacks_filters;
-        assert_eq!(lacks(NO_SECCOMP, Some((6, 7))), Some(NoSeccomp::NotBuilt));
-        assert_eq!(lacks(NO_SECCOMP, Some((3, 8))), Some(NoSeccomp::NotBuilt));
-        assert_eq!(lacks(NO_SECCOMP, Some((3, 7))), Some(NoSeccomp::TooOld));
-        assert_eq!(
-            lacks(SECCOMP_ONLY, Some((5, 9))),
-            Some(NoSeccomp::NoFilters)
-        );
-        assert_eq!(
-            lacks(SECCOMP_ONLY, Some((6, 1))),
-            Some(NoSeccomp::NoFilters)
-        );
-        // before 5.9 nothing tells a lack of filters from a refusal
-        assert_eq!(lacks(SECCOMP_ONLY, Some((5, 8))), None);
-        assert_eq!(lacks(SECCOMP_ONLY, Some((4, 19))), None);
-        // a kernel that offers the filters refused them: the helper exits
-        assert_eq!(lacks(WITH_FILTERS, Some((6, 7))), None);
-        assert_eq!(lacks(WITH_FILTERS, Some((5, 9))), None);
-        // a release the helper cannot read tells it nothing
-        assert_eq!(lacks(NO_SECCOMP, None), None);
-        assert_eq!(lacks(SECCOMP_ONLY, None), None);
-        // a line that only starts like the one the check reads is not it
-        assert_eq!(
-            lacks("Seccomp_filters_x:\t1\n", Some((6, 7))),
-            Some(NoSeccomp::NotBuilt)
-        );
-    }
-
-    // Why the workers enter no landlock domain, from the version query's
-    // answer and the release.
+    // Each reason on the kernel's side that vtium-sandbox finds keeps its
+    // own number in the hello, so vtium logs the reason the kernel gave.
     //
     // References:
     // - ADR-1200 D15, "Nothing on screen, and the log says why": the
-    //   landlock reasons.
+    //   reasons and their numbers.
     #[test]
-    fn the_missing_landlock_reads_as_its_kernels_reason() {
-        let enosys = LandlockStatus::NotImplemented;
-        assert_eq!(no_landlock(enosys, Some((5, 12))), NoLandlock::TooOld);
-        assert_eq!(no_landlock(enosys, Some((5, 13))), NoLandlock::NotBuilt);
-        let off = LandlockStatus::NotEnabled;
-        assert_eq!(no_landlock(off, Some((6, 7))), NoLandlock::NotEnabled);
+    fn the_kernels_reasons_keep_their_numbers_in_the_hello() {
+        use vtium_sandbox::{MissingFilters, MissingLandlock};
+        assert_eq!(no_seccomp(MissingFilters::NotBuilt), NoSeccomp::NotBuilt);
+        assert_eq!(no_seccomp(MissingFilters::NoFilters), NoSeccomp::NoFilters);
+        assert_eq!(no_seccomp(MissingFilters::TooOld), NoSeccomp::TooOld);
+        assert_eq!(no_landlock(MissingLandlock::TooOld), NoLandlock::TooOld);
+        assert_eq!(no_landlock(MissingLandlock::NotBuilt), NoLandlock::NotBuilt);
+        assert_eq!(
+            no_landlock(MissingLandlock::NotEnabled),
+            NoLandlock::NotEnabled
+        );
     }
 
     // Under helper-sandbox=off, or where the helper's own filter is not in

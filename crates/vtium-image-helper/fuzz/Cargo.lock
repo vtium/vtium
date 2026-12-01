@@ -317,13 +317,13 @@ name = "vtium-image-helper"
 version = "0.1.0-alpha.13"
 dependencies = [
  "gif",
- "landlock",
  "libc",
  "miniz_oxide 0.8.9",
  "png",
  "rustix",
  "seccompiler",
  "vtium-image",
+ "vtium-sandbox",
  "zune-jpeg",
 ]
 
@@ -339,6 +339,14 @@ dependencies = [
 [[package]]
 name = "vtium-parse"
 version = "0.1.0-alpha.13"
+
+[[package]]
+name = "vtium-sandbox"
+version = "0.1.0-alpha.13"
+dependencies = [
+ "landlock",
+ "rustix",
+]
 
 [[package]]
 name = "weezl"

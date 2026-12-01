@@ -31,6 +31,7 @@ vtium-config (binary)   the configuration tool and the glyph helper: the drafts,
 │   ├── vtium-font
 │   ├── vtium-platform
 │   ├── vtium-render     the pointer's bounds (constants only)
+│   ├── vtium-sandbox    the kernel probes and the landlock domain the helpers share (rustix and landlock only)
 │   ├── vtium-settings
 │   └── vtium-term       the terminal's cluster width rule
 ├── vtium-config-widgets   the TUI's toolkit: its Backend, its rows of styled text, its colors, the shared list and the decoder of keys and replies
@@ -53,7 +54,8 @@ vtium-config (binary)   the configuration tool and the glyph helper: the drafts,
 └── vtium-term       the terminal's cluster width rule and its palettes
 
 vtium-image-helper (binary, `vtium-image`)   the sandboxed program that reads and decodes pictures (feature `images`)
-└── vtium-image
+├── vtium-image
+└── vtium-sandbox
 
 vtium-clipboard (binary, `vticlip`)   copies text to the console's clipboard from the command line
 └── vtium-term       the clipboard's size bound
