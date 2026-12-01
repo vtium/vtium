@@ -182,6 +182,8 @@ Four kinds of file are exempt:
 
   > Edited 2026-11-27: shaping/data.rs and cover.rs move into vtium-font-helper with the font modules (D4), and tools/cover-tables writes cover.rs at its new path. tui/contract_text.rs stayed in vtium-config. The list named the first and the fourth as `crates/vtium-config/src/shaping/data.rs` and `crates/vtium-config/src/cover.rs`.
 - **Test files.** The files under a crate's `tests/`, each `tests.rs`, and test-only stand-ins such as vtium-platform's `display/fake.rs`. A reader takes one test at a time, and each test stands alone. A test file moves with its module and splits only when a card that changes it finds a natural cut. Each file under `tests/` is a test binary of its own, so splitting one adds a link step to every test run.
+
+  > Note 2026-11-30: vtium-platform's `display/fake.rs` was split into the modules of `display/fake/` with no change to the file's code, as an exception to this rule, at the maintainer's word: "While we have the rule I think having a fake bothers me more and I lean towards landing it now" (`considered`, 2026-11-30). The rule stands for every other test file and stand-in.
 - **A hand-written table.** vtium-settings' `keys.rs` holds the key table: a constant for each of its 140 keys, and the list `KEYS`. vtium's example configuration, its man pages and vtium-config's help come from it. One table in one file lets a reader see every key in order.
 - **One function that cannot be cut.** A function whose body is one match over its cases, or one long sequence of steps, stays whole, because cutting it would change its code. It goes into a module of its own, so the module around it still keeps to the aim. The font helper's `Engine::glyphs`, about 630 lines, is one.
 
