@@ -477,6 +477,12 @@ pub struct LibseatVt<M: Manager = Libseat, C: Console = Tty> {
     /// vtium's drawing process under the privilege split.
     #[cfg(feature = "split")]
     seat_keeps_master: bool,
+    /// A switch key asks the VT's console, which asks vtium's root process,
+    /// to show the other VT, in place of asking the seat manager for its
+    /// session: logind refuses that to a session of an account without
+    /// root. vtium's drawing process under the privilege split.
+    #[cfg(feature = "split")]
+    switch_through_console: bool,
 }
 
 impl<M: Manager, C: Console> std::fmt::Debug for LibseatVt<M, C> {
@@ -571,6 +577,7 @@ impl<M: Manager + 'static> LibseatVt<M, crate::vt::BrokerTty> {
         Ok(match chosen {
             Chosen::Seat(mut vt) => {
                 vt.seat_keeps_master = true;
+                vt.switch_through_console = true;
                 Chosen::Seat(vt)
             }
             kernel @ Chosen::Kernel(_) => kernel,
@@ -795,6 +802,8 @@ impl<M: Manager + 'static, C: Console + 'static> LibseatVt<M, C> {
             shown_watched: None,
             #[cfg(feature = "split")]
             seat_keeps_master: false,
+            #[cfg(feature = "split")]
+            switch_through_console: false,
         };
         match vt.conn {
             Conn::Open => vt.opened(),
@@ -1217,13 +1226,28 @@ impl<M: Manager, C: Console> Vt for LibseatVt<M, C> {
 
     /// Ctrl+Alt+F1 to F12 and the XF86Switch_VT keys ask the seat manager
     /// for that session while the seat is vtium's; this VT's own key is
-    /// taken and does nothing.
+    /// taken and does nothing. vtium's drawing process under the split asks
+    /// vtium's root process to show that VT instead.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "Seat mode under the split": the broker makes
+    ///   `VT_ACTIVATE` when the drawer asks.
     fn key(&mut self, key: &KeyEvent) -> bool {
         let Some(target) = switch_target(key) else {
             return false;
         };
         if self.state != State::Active {
             return false;
+        }
+        #[cfg(feature = "split")]
+        if self.switch_through_console && Some(target) != self.number() {
+            log::debug!(target: "seat", "asking for VT {target} on a key");
+            if let Some((console, _)) = &self.tty
+                && let Err(e) = console.activate(target)
+            {
+                log::warn!(target: "seat", "cannot switch to VT {target}: {e}");
+            }
+            return true;
         }
         if Some(target) != self.number() {
             log::debug!(target: "seat", "switching to session {target} on a key");

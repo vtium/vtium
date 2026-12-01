@@ -1584,7 +1584,7 @@ mod through_broker {
 
     use vtium_broker_protocol::{Courier, Got, Link, Request};
 
-    use super::{StandIn, Tries, ok, untimed};
+    use super::{Mods, StandIn, Tries, key, keysyms, ok, untimed};
     use crate::event_loop::Loop;
     use crate::seat::{Chosen, LibseatVt};
     use crate::vt::{BrokerTty, Switch, Vt, VtEvent};
@@ -1664,6 +1664,27 @@ mod through_broker {
         ok(vt.acknowledge_release(), "acknowledge");
         drop(data.take());
         assert_eq!(requests(&broker), []);
+    }
+
+    /// A switch key asks the broker to show that VT, and asks the seat
+    /// manager for no session, since logind refuses a switch to a session
+    /// of an account without root.
+    #[test]
+    fn a_switch_key_asks_the_broker_and_not_the_seat_manager() {
+        let server = StandIn::default();
+        let (mut lp, mut data, broker) = start(&server, 3, untimed(1, 1));
+        server.enable();
+        ok(
+            lp.dispatch(Some(std::time::Duration::from_millis(50)), &mut data),
+            "dispatch",
+        );
+        let vt = data.as_mut().unwrap_or_else(|| panic!("no VT"));
+        let _ = requests(&broker);
+        let ctrl_alt = Mods::CTRL.union(Mods::ALT);
+        assert!(vt.key(&key(ctrl_alt, keysyms::KEY_F2)));
+        assert!(vt.key(&key(ctrl_alt, keysyms::KEY_F3)), "its own key");
+        assert_eq!(requests(&broker), [Request::SwitchVt { vt: 2 }]);
+        assert_eq!(server.0.borrow().switches, []);
     }
 }
 
