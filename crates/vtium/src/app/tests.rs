@@ -674,6 +674,14 @@ fn a_head_that_leaves_the_gpu_path_drops_a_vtlook_that_requires_it() {
 /// test's shader files active, the vtlook's text being `text`.
 #[cfg(all(feature = "filters", feature = "gpu"))]
 fn spatial_look(app: &mut App, dir: &Path, name: &str, text: &str) {
+    spatial_look_with(app, dir, name, text, &crate::head::look::TEST_SHADERS);
+}
+
+/// Gives head `a` of `app` the vtlook `name`, read from `dir` with
+/// `shaders` active, each a file's name and its text, the vtlook's text
+/// being `text`. `dir` is the package's shader folder.
+#[cfg(feature = "filters")]
+fn spatial_look_with(app: &mut App, dir: &Path, name: &str, text: &str, shaders: &[(&str, &str)]) {
     use std::os::unix::fs::PermissionsExt;
     let write = |file: &Path, text: &str| {
         std::fs::write(file, text).unwrap();
@@ -681,7 +689,7 @@ fn spatial_look(app: &mut App, dir: &Path, name: &str, text: &str) {
     };
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     let mut active = Vec::new();
-    for (file, shader) in crate::head::look::TEST_SHADERS {
+    for (file, shader) in shaders {
         write(&dir.join(file), shader);
         active.push(dir.join(file));
     }
@@ -863,6 +871,251 @@ fn a_display_on_the_gpu_path_draws_through_its_chain() {
         corner(&mut app),
         plain.iter().map(|v| 255 - v).collect::<Vec<u8>>()
     );
+}
+
+/// The display's pixels, as its buffer holds them.
+#[cfg(feature = "filters")]
+fn pixels(app: &mut App) -> Vec<u8> {
+    still(app).pixels.lock().unwrap().clone()
+}
+
+/// The vtlook of the test's CRT on the CPU path: scanlines at half on
+/// every third row, then a slot mask whose gaps keep 0.6, from the
+/// package's own shaders.
+#[cfg(feature = "filters")]
+const CPU_CRT: &str = "version = 1\n[spatial scanlines]\nstrength = 0.5\n[spatial mask]\nkind = slot\nstrength = 0.4\n";
+
+// A head that draws on the CPU path from its start, with `hwaccel` off,
+// draws its vtlook's scanlines and mask: across the border's top left,
+// row 2 is a scanline, rows 1 and 3 are alike, since neither is a
+// scanline and the slot mask breaks its stripes on rows 0 and 4, and the
+// mask's columns differ from one to the next.
+//
+// References:
+// - ADR-1304 D3, the maintainer's decision of 2026-11-30: scanlines and the mask on the CPU path.
+#[cfg(feature = "filters")]
+#[test]
+fn a_head_on_the_cpu_path_draws_the_package_s_scanlines_and_mask() {
+    let t = Instant::now();
+    let dir = Scratch::new("app-cpu-crt");
+    let (mut lp, mut app) = seat_with(&["--font-size=16"], Some(ONE_HEAD), no_fonts());
+    spatial_look_with(
+        &mut app,
+        &dir,
+        "crt",
+        CPU_CRT,
+        &crate::head::look::PACKAGED_SHADERS,
+    );
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    shown_at(&mut app, t);
+    settle(&mut lp, &mut app, t);
+    let frame = pixels(&mut app);
+    let width = frame.len() / 160;
+    let px = |x: usize, y: usize| frame.get(y * width + x * 4..).and_then(|p| p.get(..3));
+    assert_eq!(px(0, 1), px(0, 3), "no scanline");
+    assert_ne!(px(0, 1), px(0, 2), "a scanline");
+    assert_ne!(px(0, 1), px(1, 1), "the mask's columns");
+}
+
+// A head whose vtlook holds the package's scanlines and mask hands them
+// to its display's renderer on the CPU path, in the vtlook's order, and
+// on the GPU path hands the renderer none, since the pipeline draws them
+// there. When the GPU path ends the renderer takes them, and so does
+// the new renderer a zoom makes.
+//
+// References:
+// - ADR-1304 D3, the maintainer's decision of 2026-11-30: scanlines and the mask on the CPU path, curvature and glow on the GPU path alone.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+#[test]
+fn a_display_s_renderer_takes_scanlines_and_the_mask_on_the_cpu_path_alone() {
+    use crate::painter::{Fault, GpuSource, TestGpu};
+    use vtium_render::filter::{CpuSpatial, MaskKind};
+    let t = Instant::now();
+    let dir = crate::scratch::Scratch::new("app-cpu-spatial");
+    let (mut lp, mut app) = seat_with(&["--font-size=16", "--hwaccel"], Some(ONE_HEAD), no_fonts());
+    let gpu = std::sync::Arc::new(TestGpu::default());
+    app.set_gpu_source(GpuSource::Test(std::sync::Arc::clone(&gpu)));
+    spatial_look_with(
+        &mut app,
+        &dir,
+        "crt",
+        CPU_CRT,
+        &crate::head::look::PACKAGED_SHADERS,
+    );
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    shown_at(&mut app, t);
+    settle(&mut lp, &mut app, t);
+    let held = |app: &App| -> Vec<Option<Vec<CpuSpatial>>> {
+        app.heads
+            .iter()
+            .flat_map(|h| h.views.values())
+            .map(crate::head::view::View::renderer_spatial_cpu)
+            .collect()
+    };
+    assert!(gpu.drawn.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    assert_eq!(held(&app), [Some(Vec::new())], "none on the GPU path");
+    gpu.faults.lock().unwrap().push_back(Fault::ContextLost);
+    app.heads.first_mut().unwrap().draw_now = true;
+    app.turn(t);
+    settle(&mut lp, &mut app, t);
+    let crt = vec![
+        CpuSpatial::Scanlines {
+            period: 3,
+            strength: 0.5,
+        },
+        CpuSpatial::Mask {
+            kind: MaskKind::Slot,
+            strength: 0.4,
+            size: 1,
+        },
+    ];
+    assert_eq!(held(&app), [Some(crt.clone())], "the CPU path's renderer");
+    // a zoom draws with a new renderer, which takes them too
+    app.zoom(0, Zoom::In);
+    app.heads.first_mut().unwrap().draw_now = true;
+    app.turn(t);
+    settle(&mut lp, &mut app, t);
+    assert_eq!(held(&app), [Some(crt)], "the zoomed renderer");
+}
+
+/// The display's frame drawn on the GPU path, on Mesa's llvmpipe, then
+/// the same frame drawn on the CPU path once the GPU path ends, under the
+/// vtlook `text` from the package's own shaders, with the head turned a
+/// quarter when `turned` says so. Each frame is the display's buffer.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+fn on_both_paths(text: &str, turned: bool) -> (Vec<u8>, Vec<u8>) {
+    use crate::painter::{Fault, GpuSource, TestGpu};
+    let t = Instant::now();
+    let dir = crate::scratch::Scratch::new("app-cpu-agrees");
+    let (mut lp, mut app) = seat_with(&["--font-size=16", "--hwaccel"], Some(ONE_HEAD), no_fonts());
+    let gpu = std::sync::Arc::new(TestGpu::default());
+    app.set_gpu_source(GpuSource::Test(std::sync::Arc::clone(&gpu)));
+    spatial_look_with(
+        &mut app,
+        &dir,
+        "crt",
+        text,
+        &crate::head::look::PACKAGED_SHADERS,
+    );
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    shown_at(&mut app, t);
+    // text in colors on colors, so the frame holds more than the border
+    app.term_mut().unwrap().parse(
+        b"\x1b[41;97m vtium \x1b[42;30m CRT \x1b[0m\r\n\x1b[48;2;200;150;100;38;2;20;60;250m scanlines and mask \x1b[0m\r\n\x1b[1;95mlevels\x1b[0m",
+        &mut |_| {},
+    );
+    settle(&mut lp, &mut app, t);
+    assert!(gpu.drawn.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    if turned {
+        app.input_event(
+            InputEvent::Key(KeyEvent {
+                keycode: 0,
+                ascii: 0,
+                unshifted: 0,
+                shifted: 0,
+                base: None,
+                mods: InputMods::LOGO,
+                keysyms: vec![0x3d],
+                codepoints: vec![None],
+                repeat: false,
+            }),
+            t,
+        );
+        app.heads.first_mut().unwrap().draw_now = true;
+        app.turn(t);
+        settle(&mut lp, &mut app, t);
+    }
+    let path = |app: &App| {
+        app.heads
+            .first()
+            .and_then(|h| h.painter.as_ref())
+            .map(Painter::path)
+    };
+    assert_eq!(path(&app), Some(crate::painter::Path::Gpu));
+    let on_gpu = pixels(&mut app);
+    gpu.faults.lock().unwrap().push_back(Fault::ContextLost);
+    app.heads.first_mut().unwrap().draw_now = true;
+    app.turn(t);
+    settle(&mut lp, &mut app, t);
+    assert_eq!(path(&app), Some(crate::painter::Path::Cpu));
+    (on_gpu, pixels(&mut app))
+}
+
+// One small frame drawn on the GPU path, on Mesa's llvmpipe through the
+// package's scanlines.vtshader and mask.vtshader, and the same frame
+// drawn on the CPU path through vtium-render's versions of them, agree
+// to within one level in each channel of each pixel: under each of the
+// mask's four layouts, upright and turned a quarter.
+//
+// One level is the most the two can differ by. Both read each channel as
+// its byte over 255, multiply it by each filter's factors in 32-bit
+// floats, and round once to a byte. The GPU's shader compiler may order
+// or fuse those multiplies otherwise, which moves the product by a unit
+// in its last place, and a product that lies that close to a half level
+// rounds to the next level on one path and not on the other. Neither
+// path adds anything else between the frame and the rounding, so no
+// larger difference has a cause. On the first vtlook's upright frame, about
+// 150 of the 204,800 bytes differ by that one level.
+//
+// References:
+// - ADR-1304 D3, the maintainer's decision of 2026-11-30: the CPU path's versions of scanlines and the mask follow the packaged shaders.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+#[test]
+fn the_cpu_path_s_scanlines_and_mask_agree_with_the_gpu_path_s() {
+    let looks = [
+        CPU_CRT.to_owned(),
+        "version = 1\n[spatial mask]\nkind = shadow\nstrength = 0.7\n[spatial scanlines]\nperiod = 2\n".to_owned(),
+        "version = 1\n[spatial scanlines]\nperiod = 4\nstrength = 0.2\n[spatial mask]\nkind = grille-lite\nsize = 2\n".to_owned(),
+        "version = 1\n[spatial mask]\nkind = grille\nstrength = 0.55\n".to_owned(),
+    ];
+    for text in &looks {
+        let mut upright = Vec::new();
+        for turned in [false, true] {
+            let (on_gpu, on_cpu) = on_both_paths(text, turned);
+            if turned {
+                assert_ne!(on_cpu, upright, "{text:?}: the turned frame");
+            }
+            assert_eq!(on_gpu.len(), on_cpu.len());
+            let apart: Vec<(usize, u8, u8)> = on_gpu
+                .iter()
+                .zip(&on_cpu)
+                .enumerate()
+                .filter(|(_, (g, c))| g.abs_diff(**c) > 1)
+                .map(|(i, (g, c))| (i, *g, *c))
+                .take(8)
+                .collect();
+            assert_eq!(
+                apart,
+                [],
+                "{text:?}, turned {turned}: bytes more than a level apart: (byte, GPU, CPU)"
+            );
+            // the five colors of the text and the border, each at the
+            // mask's and the scanlines' levels
+            let mut levels = on_cpu.clone();
+            levels.sort_unstable();
+            levels.dedup();
+            assert!(levels.len() > 12, "{text:?}: {} levels", levels.len());
+            upright = on_cpu;
+        }
+    }
+    // across the border's top left, upright, row 2 is a scanline and the
+    // mask's columns differ from one to the next
+    let (on_gpu, on_cpu) = on_both_paths(CPU_CRT, false);
+    let width = on_cpu.len() / 160;
+    for frame in [&on_gpu, &on_cpu] {
+        let px = |x: usize, y: usize| frame.get(y * width + x * 4..).and_then(|p| p.get(..3));
+        assert_ne!(px(0, 1), px(0, 2), "a scanline");
+        assert_ne!(px(0, 1), px(1, 1), "the mask's columns");
+    }
 }
 
 // A vtlook whose chain reaches past the cap at a display's size is an

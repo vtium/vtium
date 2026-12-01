@@ -25,6 +25,13 @@
 //!   Each underline leaves out the pixels near its glyphs' ink, and on the
 //!   magnified lines near the ink of the whole magnified character.
 //!
+//! - `crt`: the `text` screen through the CPU path's frame filters, in a
+//!   build with the filters feature: plain, through scanlines and a slot
+//!   mask, through a color table alone, and through all three, upright and
+//!   turned a quarter to the right. Each pixel of the screen passes the
+//!   filters, so the difference from the plain redraw, over the screen's
+//!   2,058,240 pixels, is the filters' cost per pixel.
+//!
 //! Each benchmark of text and ligatures runs with `font-ligatures` off and
 //! on. `underlined` runs with them off, on a display upright and on one
 //! turned a quarter to the right, where every underline runs down a
@@ -34,9 +41,10 @@
 //! with the bidi feature finds ligature runs, so without it both lines of
 //! a benchmark draw the same cells.
 //!
-//! Run it with `cargo run --release -p vtium-render --features bidi
+//! Run it with `cargo run --release -p vtium-render --features bidi,filters
 //! --example draw_bench -- [NAME ...] [--reps N]`. With no name it runs
-//! every benchmark, 30 repetitions each.
+//! every benchmark, 30 repetitions each. Without the filters feature `crt`
+//! draws its plain lines alone.
 
 #![allow(
     clippy::unwrap_used,
@@ -194,10 +202,58 @@ fn screen(name: &str) -> Terminal {
     t
 }
 
+/// The frame filters a benchmark draws through on the CPU path.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Look {
+    Plain,
+    /// Scanlines, then a slot mask.
+    #[cfg(feature = "filters")]
+    Crt,
+    /// An amber tint's color table.
+    #[cfg(feature = "filters")]
+    Table,
+    /// Scanlines, a slot mask and the amber table.
+    #[cfg(feature = "filters")]
+    CrtTable,
+}
+
+/// Hands `r` the frame filters of `look`.
+#[cfg(feature = "filters")]
+fn set_look<F: Face>(r: &mut Renderer<F>, look: Look) {
+    use vtium_render::filter::{CpuSpatial, Fixed, Given, Map, Table, color};
+    let crt = [
+        CpuSpatial::new("scanlines", &[]).unwrap(),
+        CpuSpatial::new("mask", &[("kind", Given::Choice("slot"))]).unwrap(),
+    ];
+    let amber = || {
+        let tint = color("tint").unwrap();
+        let map = Map::new(
+            tint,
+            &[Given::Color([255, 176, 0]), Given::Number(Fixed::of(1, 0))],
+        )
+        .unwrap();
+        Table::build(&[map]).unwrap()
+    };
+    let (spatial, table): (&[CpuSpatial], _) = match look {
+        Look::Plain => (&[], None),
+        Look::Crt => (&crt, None),
+        Look::Table => (&[], Some(amber())),
+        Look::CrtTable => (&crt, Some(amber())),
+    };
+    r.set_spatial_cpu(spatial);
+    r.set_color_table(table.as_ref()).unwrap();
+}
+
 /// The milliseconds each of `reps` full redraws of `t` takes, on a
-/// display turned by `orientation`, sorted, and how many ligature pieces
-/// the renderer asked the font for.
-fn time(t: &Terminal, ligatures: bool, orientation: Orientation, reps: usize) -> (Vec<f64>, usize) {
+/// display turned by `orientation` and through the filters of `look`,
+/// sorted, and how many ligature pieces the renderer asked the font for.
+fn time(
+    t: &Terminal,
+    ligatures: bool,
+    orientation: Orientation,
+    look: Look,
+    reps: usize,
+) -> (Vec<f64>, usize) {
     let config = Config {
         ligatures,
         orientation,
@@ -210,6 +266,10 @@ fn time(t: &Terminal, ligatures: bool, orientation: Orientation, reps: usize) ->
     let font = Font::new(Ligatures(Unifont::new(CELL_H), Rc::clone(&pieces)));
     let mut r = Renderer::new(font, w, h, config);
     assert_eq!(r.grid_size(), (COLS, ROWS), "the display holds the grid");
+    #[cfg(feature = "filters")]
+    set_look(&mut r, look);
+    #[cfg(not(feature = "filters"))]
+    let Look::Plain = look;
     let mut canvas = Canvas::new(w, h, 0);
     let frame = t.screen().frame(t.palette(), Age::NEVER);
     let state = DrawState {
@@ -247,24 +307,36 @@ fn main() {
         if cfg!(feature = "bidi") { "on" } else { "off" }
     );
     println!("benchmark   variant         reps  ms/frame (median, min-max)");
-    for name in ["text", "equals", "arrows", "spaced", "underlined"] {
+    for name in ["text", "equals", "arrows", "spaced", "underlined", "crt"] {
         if !names.is_empty() && !names.iter().any(|n| n == name) {
             continue;
         }
-        let t = screen(name);
-        let variants: &[(bool, Orientation, &str)] = if name == "underlined" {
-            &[
-                (false, Orientation::Normal, "upright"),
-                (false, Orientation::Right, "turned right"),
-            ]
-        } else {
-            &[
-                (false, Orientation::Normal, "ligatures off"),
-                (true, Orientation::Normal, "ligatures on"),
-            ]
+        let t = screen(if name == "crt" { "text" } else { name });
+        let (normal, right) = (Orientation::Normal, Orientation::Right);
+        let variants: Vec<(bool, Orientation, Look, &str)> = match name {
+            "underlined" => vec![
+                (false, normal, Look::Plain, "upright"),
+                (false, right, Look::Plain, "turned right"),
+            ],
+            "crt" => vec![
+                (false, normal, Look::Plain, "plain"),
+                #[cfg(feature = "filters")]
+                (false, normal, Look::Crt, "scan+mask"),
+                #[cfg(feature = "filters")]
+                (false, normal, Look::Table, "table"),
+                #[cfg(feature = "filters")]
+                (false, normal, Look::CrtTable, "scan+mask+tbl"),
+                (false, right, Look::Plain, "plain right"),
+                #[cfg(feature = "filters")]
+                (false, right, Look::Crt, "s+m right"),
+            ],
+            _ => vec![
+                (false, normal, Look::Plain, "ligatures off"),
+                (true, normal, Look::Plain, "ligatures on"),
+            ],
         };
-        for &(ligatures, orientation, label) in variants {
-            let (times, pieces) = time(&t, ligatures, orientation, reps);
+        for (ligatures, orientation, look, label) in variants {
+            let (times, pieces) = time(&t, ligatures, orientation, look, reps);
             let joins = cfg!(feature = "bidi") && ligatures && name == "spaced";
             assert_eq!(pieces > 0, joins, "{name}: ligature pieces drawn");
             let (lo, mid, hi) = (times[0], times[times.len() / 2], times[times.len() - 1]);
