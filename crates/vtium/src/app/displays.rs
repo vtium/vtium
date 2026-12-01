@@ -408,8 +408,9 @@ impl App {
     /// passes a cap at that size, or whose reach the size leaves no whole
     /// number, is an error of the vtlook: vtium logs it, and the whole head
     /// draws the built-in vtlook until its vtlook is chosen again. On the
-    /// CPU path vtium logs once for the head the spatial filters that path
-    /// does not draw. vtium runs
+    /// CPU path the view takes the package's scanlines and mask among the
+    /// vtlook's spatial filters, and vtium logs once for the head the
+    /// spatial filters that path does not draw. vtium runs
     /// the check when the display joins the head, at each modeset that may
     /// change the display's size, refresh or depth, and each time the head
     /// moves between the GPU path and the CPU path. A display that stops
@@ -513,19 +514,27 @@ impl App {
         {
             log::info!(target: "look", "{said}");
         }
-        // The CPU path's spatial step starts here: head.vtlook.cpu_filters()
-        // gives the package's scanlines and mask, which the renderer takes
-        // beside the color table once vtium-render draws them.
+        // the CPU path draws the package's scanlines and mask
+        let spatial_cpu = match !display.gpu && meets {
+            true => head.vtlook.cpu_spatial(),
+            false => Vec::new(),
+        };
         let Some(view) = head.views.get_mut(key) else {
             return;
         };
         view.set_colors(table);
+        let moved = view.set_spatial_cpu(spatial_cpu);
         #[cfg(feature = "gpu")]
         view.set_spatial(spatial);
         if view.set_unmet(line.clone()).is_some()
             && let Some(said) = line.or(again)
         {
             log::info!(target: "look", "{said}");
+        }
+        // a head that just moved to the CPU path drew its last frame
+        // without the filters, and may have nothing to draw for a while
+        if moved {
+            head.draw_now = true;
         }
     }
 

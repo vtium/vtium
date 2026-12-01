@@ -540,7 +540,12 @@ pub struct View {
     /// `None` for the built-in vtlook ([`View::set_colors`]).
     #[cfg(feature = "filters")]
     colors: Option<Arc<vtium_render::filter::Table>>,
-    /// The drawing's renderer holds `colors` already.
+    /// The spatial filters of the head's vtlook that this display draws
+    /// on the CPU path, in the vtlook's order, empty for none
+    /// ([`View::set_spatial_cpu`]).
+    #[cfg(feature = "filters")]
+    spatial_cpu: Vec<vtium_render::filter::CpuSpatial>,
+    /// The drawing's renderer holds `colors` and `spatial_cpu` already.
     #[cfg(feature = "filters")]
     colors_held: bool,
     /// The chain of the head's spatial filters that this display draws
@@ -614,6 +619,8 @@ impl View {
             #[cfg(feature = "filters")]
             colors: None,
             #[cfg(feature = "filters")]
+            spatial_cpu: Vec::new(),
+            #[cfg(feature = "filters")]
             colors_held: true,
             #[cfg(all(feature = "filters", feature = "gpu"))]
             spatial: Arc::default(),
@@ -666,7 +673,7 @@ impl View {
         self.overlay_sent = None;
         #[cfg(feature = "filters")]
         {
-            self.colors_held = self.colors.is_none();
+            self.colors_held = self.colors.is_none() && self.spatial_cpu.is_empty();
         }
         self.drop_kept();
     }
@@ -813,6 +820,32 @@ impl View {
         }
     }
 
+    /// Draws on the CPU path with `filters`, the head's spatial filters
+    /// that the CPU path draws, in the vtlook's order, or with none. The
+    /// renderer takes them at the next draw with the color table, and each
+    /// renderer a zoom, turn or font change makes takes them as well. The
+    /// filters the view draws with already change nothing. Returns whether
+    /// the filters changed, so that the display draws a frame with them.
+    ///
+    /// References:
+    /// - ADR-1304 D3, the maintainer's decision of 2026-11-30: the CPU path draws the package's scanlines and mask, in the vtlook's order.
+    #[cfg(feature = "filters")]
+    pub fn set_spatial_cpu(&mut self, filters: Vec<vtium_render::filter::CpuSpatial>) -> bool {
+        let changed = self.spatial_cpu != filters;
+        if changed {
+            self.spatial_cpu = filters;
+            self.colors_held = false;
+        }
+        changed
+    }
+
+    /// The spatial filters the drawing's renderer draws on the CPU path,
+    /// for the tests.
+    #[cfg(all(test, feature = "filters", feature = "gpu"))]
+    pub(crate) fn renderer_spatial_cpu(&self) -> Option<Vec<vtium_render::filter::CpuSpatial>> {
+        Some(self.drawing.as_ref()?.renderer.spatial_cpu().to_vec())
+    }
+
     /// The chain of spatial filters this display draws with, for the
     /// tests.
     #[cfg(all(test, feature = "filters", feature = "gpu"))]
@@ -836,9 +869,10 @@ impl View {
         self.colors.as_ref()
     }
 
-    /// Hands the drawing's renderer the display's color table, and the
-    /// drawing the display's chain of spatial filters, when it does not
-    /// hold them yet. A renderer that cannot take the table for want of
+    /// Hands the drawing's renderer the display's color table and its
+    /// spatial filters for the CPU path, and the drawing the display's
+    /// chain of spatial filters for the GPU path, when it does not hold
+    /// them yet. A renderer that cannot take the table for want of
     /// memory keeps the table it had, and vtium logs why, naming the
     /// display by its connector on `video`.
     #[cfg(feature = "filters")]
@@ -854,6 +888,7 @@ impl View {
         if !Arc::ptr_eq(&drawing.spatial, &self.spatial) {
             drawing.spatial = Arc::clone(&self.spatial);
         }
+        drawing.renderer.set_spatial_cpu(&self.spatial_cpu);
         if let Err(e) = drawing.renderer.set_color_table(self.colors.as_deref()) {
             log::warn!(
                 target: "look",
