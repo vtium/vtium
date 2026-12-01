@@ -27,15 +27,16 @@ An effect changes the finished picture, after vtium has drawn the text. It reach
 
 ## A vtlook is a chain of filters
 
-A vtlook (a file of frame filters) chooses the effects for a head. It is a file, `NAME.vtlook`, and each of its sections names one frame filter, a step that changes the finished frame. vtium has five color filters, which change each pixel's color from that color alone:
+A vtlook (a file of frame filters) chooses the effects for a head. It is a file, `NAME.vtlook`, and each of its sections names one frame filter, a step that changes the finished frame. vtium has six color filters, which change each pixel's color from that color alone:
 
 - `gamma` lightens or darkens the middle tones.
 - `contrast` spreads the tones apart or pulls them together, and shifts their brightness.
 - `tint` turns the screen toward one color, like a single-color phosphor. Its `floor` lifts the dark colors above black, so dark blue text stays visible under amber.
 - `color-blind` shows the screen as a viewer with a color vision deficiency sees it, or corrects the colors for that viewer.
 - `cube` maps each color through a color map, a `.cube` file that a color grading or calibration tool saves.
+- `levels` maps black and white to colors of its own, so it can warm the screen for night work or dim it.
 
-vtium applies the filters in the order of their sections, so a vtlook can grade the colors warm and then tint them amber. A vtlook can also hold a `[requires]` section, which names the displays it suits, such as those of 24-bit color. A display that does not meet the requirements draws without the effect, and the head's other displays keep it. Spatial filters, which read the pixels around each pixel, such as scanlines, are not built yet. A vtlook can already name one, and vtium reads it and does nothing with it until the filter is built. See [Planned spatial filters](../looks.md#planned-spatial-filters), and [the frame filters issue](https://github.com/vtium/vtium/issues/219) for the filters as they arrive.
+vtium applies the filters in the order of their sections, so a vtlook can grade the colors warm and then tint them amber. A vtlook can also hold a `[requires]` section, which names the displays it suits, such as those of 24-bit color. A display that does not meet the requirements draws without the effect, and the head's other displays keep it. Spatial filters read the pixels around each pixel, as scanlines, curvature and glow do. vtium draws them on the GPU path, each from a shader file of its name. A vtlook can also name `crt`, which has no shader file yet: vtium reads its section and does nothing with it. See [Planned spatial filters](../looks.md#planned-spatial-filters), and [the frame filters issue](https://github.com/vtium/vtium/issues/219) for the filters as they arrive.
 
 [Vtlook files](../looks.md) gives the syntax, each filter's parameters, the requirements and the errors.
 

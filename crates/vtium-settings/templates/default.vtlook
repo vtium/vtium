@@ -17,30 +17,40 @@ max-dpi = any
 min-fps = any       # any, refresh or 1 to 1000: the frame rate to keep
 gpu = any           # any; yes for the GPU path only; no for the CPU path only
 
-# Spatial filters are planned: vtium reads their sections and checks their
-# values, and does nothing with them yet. Once built, they run on the GPU
-# path only, before the turn.
+# Spatial filters run on the GPU path only, before the turn. Each is the
+# shader file of its name in /etc/vtium/shaders or /usr/share/vtium/shaders.
+# crt has no shader file yet, so vtium reads its section and checks its
+# values, and does nothing with it.
 
 # [spatial scanlines]
-# Planned. Darkens the last row of every period rows of the picture.
+# Darkens the last row of every period rows of the picture.
 # period = 3        # integer, 2 to 8: rows from one line to the next
 # strength = 0.3    # number, 0 to 1: how much each line darkens
 
 # [spatial sharpen]
-# Planned. Sharpens edges against the four nearest pixels.
+# Sharpens edges against the four nearest pixels.
 # amount = 0.5      # number, 0 to 2: how strongly
 
 # [spatial mask]
-# Planned. Multiplies the picture by a CRT's phosphor pattern.
+# Multiplies the picture by a CRT's phosphor pattern.
 # kind = grille     # grille, grille-lite, slot or shadow: the pattern
 # strength = 0.3    # number, 0 to 1: how much the pattern darkens
 # size = 1          # integer, 1 to 4: the pattern's scale on the panel
 
 # [spatial curvature]
-# Planned. Bends the picture as a CRT's glass did.
+# Bends the picture as a CRT's glass did.
+# horizontal = 0.031 # number, 0 to 0.1: how far the left and right sides bow
+# vertical = 0.042   # number, 0 to 0.1: how far the top and bottom bow
+# vignette = 0.25    # number, 0 to 1: how much the corners darken
+
+# [spatial glow]
+# Spreads light from bright pixels onto their neighbors.
+# strength = 0.3    # number, 0 to 1: how much light the glow adds
+# radius = 4        # integer, 1 to 16: how far the light spreads, in pixels
+# threshold = 0.5   # number, 0 to 1: how bright a pixel must be to glow
 
 # [spatial crt]
-# Planned. Draws the picture as a CRT: scanlines, a phosphor mask and a warp.
+# Draws the picture as a CRT: scanlines, a phosphor mask and a warp.
 # pitch-x = 1       # integer, 1 to 8: pixels across one beam texel
 # pitch-y = 3       # integer, 1 to 8: pixels down one beam texel
 
@@ -70,3 +80,8 @@ gpu = any           # any; yes for the GPU path only; no for the CPU path only
 # [color cube]
 # Maps each color through a table read from a .cube file.
 # file =            # file, a .cube file, no path: the color table it reads
+
+# [color levels]
+# Maps black and white to colors of its own, each channel on a line.
+# black = 0,0,0       # color, r,g,b: the color black becomes
+# white = 255,255,255 # color, r,g,b: the color white becomes

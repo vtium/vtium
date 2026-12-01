@@ -1,0 +1,10 @@
+
+version = 1
+[requires]
+gpu = yes
+[color levels]
+white = 160,160,160
+[color gamma]
+gamma = 1.2
+[spatial sharpen]
+amount = 0.5

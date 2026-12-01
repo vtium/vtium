@@ -1,19 +1,20 @@
-//! The declarations of the planned spatial filters: `scanlines`,
-//! `sharpen`, `mask`, `curvature` and `crt`. vtium draws none of them
-//! yet. A vtlook may still name one, and the vtlook reader checks its
-//! section against the declaration here, so a vtlook written today keeps
-//! its meaning once the filter is built. vtium then draws the vtlook
-//! without the planned filters.
+//! The declarations of the spatial filters vtium knows by name:
+//! `scanlines`, `sharpen`, `mask`, `curvature`, `glow` and `crt`. The
+//! vtlook reader checks a section that names one against its declaration
+//! here whenever it reads without the shader folders, as vtium-config and
+//! the template do, so such a reader knows every spatial filter the
+//! package ships. When the reader has the folders, a filter's shader file
+//! gives its declaration from its header instead, and the parameters here
+//! match those headers. `crt`, the port of Lottes's CRT shader, has no
+//! shader file yet, so a vtlook that names it reads, and vtium draws the
+//! rest of the vtlook without it.
 //!
 //! Each declaration takes its parameters from the record's table of the
 //! first filters. `crt` declares only the two pitches the table names,
-//! since the rest of its parameters are its port's to state. `curvature`
-//! has no parameter, since the record names none. When the spatial layer
-//! arrives, each filter's declaration comes from the header of its shader
-//! file, and this list goes away.
+//! since the rest of its parameters are its port's to state.
 //!
 //! References:
-//! - ADR-1304 D8: the spatial filters, their parameters, ranges and defaults, and curvature after them.
+//! - ADR-1304 D8: the spatial filters, their parameters, ranges and defaults; `crt` stays planned, and `curvature` and `glow` gain parameters by its note of 2026-11-30.
 //! - ADR-1304 D14: the help lines of scanlines and sharpen in the template.
 //! - ADR-1304 D3, its note of 2026-11-28: a planned filter reads in a vtlook and does nothing until its slice builds it.
 
@@ -92,7 +93,67 @@ const CURVATURE: Declaration = Declaration {
     name: "curvature",
     layer: Layer::Spatial,
     help: "Bends the picture as a CRT's glass did.",
-    params: &[],
+    params: &[
+        Param {
+            name: "horizontal",
+            kind: Kind::Number {
+                min: Fixed::of(0, 0),
+                max: Fixed::of(0, 1000),
+            },
+            default: Some(Given::Number(Fixed::of(0, 310))),
+            help: "how far the left and right sides bow",
+        },
+        Param {
+            name: "vertical",
+            kind: Kind::Number {
+                min: Fixed::of(0, 0),
+                max: Fixed::of(0, 1000),
+            },
+            default: Some(Given::Number(Fixed::of(0, 420))),
+            help: "how far the top and bottom bow",
+        },
+        Param {
+            name: "vignette",
+            kind: Kind::Number {
+                min: Fixed::of(0, 0),
+                max: Fixed::of(1, 0),
+            },
+            default: Some(Given::Number(Fixed::of(0, 2500))),
+            help: "how much the corners darken",
+        },
+    ],
+};
+
+const GLOW: Declaration = Declaration {
+    name: "glow",
+    layer: Layer::Spatial,
+    help: "Spreads light from bright pixels onto their neighbors.",
+    params: &[
+        Param {
+            name: "strength",
+            kind: Kind::Number {
+                min: Fixed::of(0, 0),
+                max: Fixed::of(1, 0),
+            },
+            default: Some(Given::Number(Fixed::of(0, 3000))),
+            help: "how much light the glow adds",
+        },
+        Param {
+            name: "radius",
+            kind: Kind::Integer { min: 1, max: 16 },
+            default: Some(Given::Integer(4)),
+            help: "how far the light spreads, in pixels",
+        },
+        Param {
+            name: "threshold",
+            kind: Kind::Number {
+                min: Fixed::of(0, 0),
+                max: Fixed::of(1, 0),
+            },
+            default: Some(Given::Number(Fixed::of(0, 5000))),
+            help: "how bright a pixel must be to glow",
+        },
+    ],
 };
 
 const CRT: Declaration = Declaration {
@@ -115,8 +176,9 @@ const CRT: Declaration = Declaration {
     ],
 };
 
-/// The planned spatial filters, in the order a template lists them.
-pub const PLANNED: &[&Declaration] = &[&SCANLINES, &SHARPEN, &MASK, &CURVATURE, &CRT];
+/// The spatial filters vtium knows by name, in the order a template lists
+/// them.
+pub const PLANNED: &[&Declaration] = &[&SCANLINES, &SHARPEN, &MASK, &CURVATURE, &GLOW, &CRT];
 
 /// The planned filter named `name`.
 pub fn planned(name: &str) -> Option<&'static Declaration> {
@@ -136,13 +198,18 @@ mod tests {
             assert_eq!(d.layer, Layer::Spatial, "{}", d.name);
         }
         let names: Vec<&str> = PLANNED.iter().map(|d| d.name).collect();
-        assert_eq!(names, ["scanlines", "sharpen", "mask", "curvature", "crt"]);
+        assert_eq!(
+            names,
+            ["scanlines", "sharpen", "mask", "curvature", "glow", "crt"]
+        );
         assert_eq!(planned("mask").map(|d| d.params.len()), Some(3));
         assert_eq!(planned("gamma"), None);
     }
 
     // The defaults are the record's: scanlines every 3 rows at 0.3,
-    // sharpen at 0.5, an aperture grille at 0.3, and crt's 1 by 3 pitch.
+    // sharpen at 0.5, an aperture grille at 0.3, curvature's bow and
+    // vignette, a glow of 0.3 over 4 pixels above half, and crt's 1 by 3
+    // pitch.
     #[test]
     fn the_defaults_are_the_record_s() {
         let defaults = |name: &str| -> Vec<Option<Given>> {
@@ -169,7 +236,22 @@ mod tests {
                 Some(Given::Integer(1))
             ]
         );
-        assert_eq!(defaults("curvature"), []);
+        assert_eq!(
+            defaults("curvature"),
+            [
+                Some(Given::Number(Fixed::of(0, 310))),
+                Some(Given::Number(Fixed::of(0, 420))),
+                Some(Given::Number(Fixed::of(0, 2500)))
+            ]
+        );
+        assert_eq!(
+            defaults("glow"),
+            [
+                Some(Given::Number(Fixed::of(0, 3000))),
+                Some(Given::Integer(4)),
+                Some(Given::Number(Fixed::of(0, 5000)))
+            ]
+        );
         assert_eq!(
             defaults("crt"),
             [Some(Given::Integer(1)), Some(Given::Integer(3))]

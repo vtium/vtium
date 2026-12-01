@@ -1,0 +1,8 @@
+
+version = 1
+[color levels]
+black = 0,0,256
+white = 255,180
+gamma = 1.2
+[color levels]
+white = warm

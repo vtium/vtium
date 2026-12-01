@@ -1,5 +1,5 @@
 //! Frame filters: the declarations of the color filters vtium builds in,
-//! and of the spatial filters it plans.
+//! and of the spatial filters it knows by name.
 //!
 //! A frame filter is a step that changes the finished frame before the
 //! display shows it. A color filter maps each pixel's color to a new color
@@ -14,23 +14,26 @@
 //! parameter is described in one place only.
 //!
 //! [`COLOR`] is the one list of the color filters: `gamma`, `contrast`,
-//! `tint`, `color-blind` and `cube`. Each has a module of its own, which
-//! holds its declaration beside its function. A [`Map`] is one color filter
+//! `tint`, `color-blind`, `cube` and `levels`. Each has a module of its
+//! own, which holds its declaration beside its function. A [`Map`] is one
+//! color filter
 //! with its parameters set, and [`Table`] merges a look's maps into one
 //! color table, which the CPU path reads through a [`Lookup`] and the GPU
 //! path uploads as a texture. `cube` takes its function from a `.cube`
 //! file: vtium-settings reads the file into a [`Cube`], and [`Map::cube`]
 //! makes the filter from it.
 //!
-//! [`PLANNED`] is the list of the spatial filters vtium plans and does not
-//! draw yet: `scanlines`, `sharpen`, `mask`, `curvature` and `crt`. A
-//! vtlook may name one, and the reader checks its section against its
-//! declaration, but nothing draws it.
+//! [`PLANNED`] declares the spatial filters vtium knows by name:
+//! `scanlines`, `sharpen`, `mask`, `curvature`, `glow` and `crt`. A reader
+//! without the shader folders checks a section that names one against its
+//! declaration here, and draws nothing for it. With the folders, each
+//! filter but `crt` is a shader file whose header gives the same
+//! parameters.
 //!
 //! References:
 //! - ADR-1304 D1: a filter's declaration and the kinds a parameter takes.
 //! - ADR-1304 D2: the color layer's contract, and the one table it merges into.
-//! - ADR-1304 D8: the first color filters.
+//! - ADR-1304 D8: the first color filters, `levels` among them.
 //! - ADR-1304 D9: the `cube` filter, a color table from a file.
 //! - ADR-1304 D10: the color filters live here, behind the `filters` feature.
 //! - ADR-1304 D3, its note of 2026-11-28: a planned filter reads in a vtlook and does nothing until its slice builds it.
@@ -41,6 +44,7 @@ mod color_blind;
 mod contrast;
 mod cube;
 mod gamma;
+mod levels;
 mod math;
 mod planned;
 mod slot;
@@ -186,6 +190,7 @@ pub const COLOR: &[&Declaration] = &[
     &tint::DECLARATION,
     &color_blind::DECLARATION,
     &cube::DECLARATION,
+    &levels::DECLARATION,
 ];
 
 /// One color filter with its parameters set: the function from one color to
@@ -203,6 +208,7 @@ enum Step {
     Tint(tint::Tint),
     ColorBlind(color_blind::ColorBlind),
     Cube(Arc<Cube>),
+    Levels(levels::Levels),
 }
 
 impl Map {
@@ -228,6 +234,7 @@ impl Map {
             "contrast" => Step::Contrast(contrast::Contrast::of(values)?),
             "tint" => Step::Tint(tint::Tint::of(values)?),
             "color-blind" => Step::ColorBlind(color_blind::ColorBlind::of(values)?),
+            "levels" => Step::Levels(levels::Levels::of(values)?),
             _ => return None,
         };
         Some(Map(step))
@@ -254,6 +261,7 @@ impl Map {
             Step::Tint(f) => f.apply(c),
             Step::ColorBlind(f) => f.apply(c),
             Step::Cube(f) => f.apply(c),
+            Step::Levels(f) => f.apply(c),
         }
     }
 }
@@ -336,7 +344,10 @@ mod tests {
             assert_eq!(Map::defaults(d).is_some(), d.name != "cube", "{}", d.name);
         }
         let names: Vec<&str> = COLOR.iter().map(|d| d.name).collect();
-        assert_eq!(names, ["gamma", "contrast", "tint", "color-blind", "cube"]);
+        assert_eq!(
+            names,
+            ["gamma", "contrast", "tint", "color-blind", "cube", "levels"]
+        );
         const GOOD: Declaration = Declaration {
             name: "gamma",
             layer: Layer::Color,

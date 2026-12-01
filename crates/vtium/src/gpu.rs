@@ -722,12 +722,14 @@ void main() {
     /// A vtlook's color table on llvmpipe: present's color step lands each
     /// channel within one level of the CPU path's lookup, over cells of
     /// many colors, the border and the pointer, for an amber tint with
-    /// contrast and for simulated deuteranopia. The share of pixels off by
+    /// contrast, for simulated deuteranopia, and for the night and dim
+    /// presets' levels, dim's with its gamma. The share of pixels off by
     /// one level is printed for the report. Taking the table away draws as
     /// a renderer that never had one, byte for byte.
     ///
     /// References:
     /// - ADR-1304 D2: the GPU path's tolerance of one level against the CPU path.
+    /// - ADR-1304 D4, its note of 2026-11-30: the night and dim presets' settings.
     #[cfg(feature = "filters")]
     #[test]
     fn a_color_table_on_llvmpipe_lands_within_one_level_of_the_cpu_path() {
@@ -764,6 +766,17 @@ void main() {
                 Given::Number(Fixed::of(1, 0)),
             ],
         )]);
+        let night = table(&[(
+            "levels",
+            &[Given::Color([0, 0, 0]), Given::Color([255, 180, 110])],
+        )]);
+        let dim = table(&[
+            (
+                "levels",
+                &[Given::Color([0, 0, 0]), Given::Color([160, 160, 160])],
+            ),
+            ("gamma", &[Given::Number(Fixed::of(1, 2000))]),
+        ]);
         // 16 by 4 cells of 8x16 inside a border, each cell its own color
         let size = Size::new(132, 67);
         let mut term = Terminal::new(16, 4, 0);
@@ -786,7 +799,12 @@ void main() {
             pointer: Some((13, 7)),
             ..DrawState::default()
         };
-        for (name, table) in [("amber", &amber), ("deuteranopia", &deuteranopia)] {
+        for (name, table) in [
+            ("amber", &amber),
+            ("deuteranopia", &deuteranopia),
+            ("night", &night),
+            ("dim", &dim),
+        ] {
             let mut cpu = Renderer::new(font(), size.width, size.height, RenderConfig::default());
             let mut gpu = Renderer::new(font(), size.width, size.height, RenderConfig::default());
             cpu.set_color_table(Some(table)).unwrap();

@@ -310,7 +310,7 @@ mod tests {
     // on x86 and on ARM, where CI's arm-native job runs this test.
     #[test]
     fn each_filter_s_table_is_pinned_to_its_bytes() {
-        let cases: [(&str, Map, u64); 8] = [
+        let cases: [(&str, Map, u64); 10] = [
             (
                 "gamma, default",
                 map("gamma", &[n(1, 0)]),
@@ -361,6 +361,22 @@ mod tests {
                 ),
                 0x5723704575332e55,
             ),
+            (
+                "levels, default",
+                map(
+                    "levels",
+                    &[Given::Color([0, 0, 0]), Given::Color([255, 255, 255])],
+                ),
+                0xe8d2e82df62d5eeb,
+            ),
+            (
+                "levels 20,10,0 to 255,180,110",
+                map(
+                    "levels",
+                    &[Given::Color([20, 10, 0]), Given::Color([255, 180, 110])],
+                ),
+                0xa6c404a6066f478e,
+            ),
         ];
         let got: Vec<(&str, u64)> = cases
             .iter()
@@ -371,11 +387,12 @@ mod tests {
     }
 
     // Each filter's defaults make a map, but cube's, whose file has no
-    // default, and gamma and contrast at their defaults change no color.
+    // default, and gamma, contrast and levels at their defaults change no
+    // color.
     #[test]
-    fn gamma_and_contrast_at_their_defaults_are_the_identity() {
+    fn gamma_contrast_and_levels_at_their_defaults_are_the_identity() {
         let identity = table(&[]);
-        for name in ["gamma", "contrast"] {
+        for name in ["gamma", "contrast", "levels"] {
             let d = color(name).unwrap_or_else(|| panic!("{name}"));
             let m = Map::defaults(d).unwrap_or_else(|| panic!("{name}"));
             assert_eq!(table(&[m]), identity, "{name}");
