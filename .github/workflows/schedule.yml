@@ -102,6 +102,10 @@ jobs:
           key: cargo-fuzz-${{ env.CARGO_FUZZ_VERSION }}-${{ env.FUZZ_NIGHTLY }}
       - if: steps.cargo-fuzz.outputs.cache-hit != 'true'
         run: cargo install --locked cargo-fuzz --version "$CARGO_FUZZ_VERSION"
+      # The libraries vtium-platform links, which some fuzz targets reach
+      # through their crate (vtium-font-helper's through libudev), as
+      # ci.yml's check job installs them.
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libxkbcommon-dev libsystemd-dev libseat-dev
       # The corpora the last run kept. Each run saves under a key of its
       # own, and the next restores the newest.
       - uses: actions/cache/restore@v4
