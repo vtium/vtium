@@ -388,19 +388,25 @@ struct Machine {
     fake: Fake,
     /// Whether the vtium under test is built with `libseat` and `logind`.
     seat_build: bool,
+    /// Whether the vtium under test can split here ([`Host::split`]).
+    split: bool,
 }
 
 /// Makes `name@.service` in `dir` with the units' one generator,
 /// `tools/vt/units.sh`, as `make install` does, and for `vtium` seat mode's
-/// `vtium-seat@.service` too, as `make install` does for a build with
-/// `libseat` and `logind`.
+/// two units, `vtium-seat@.service` and `vtium-seat-split@.service`, too, as
+/// `make install` does for a build with `libseat`, `logind` and `split`.
 fn generate(name: &str, exec: &str, dir: &Path) {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/vt/units.sh");
     let status = Command::new("bash")
         .arg(script)
         .args(["--name", name, "--exec", exec, "--by", "the console tests"])
         .args(["--conflicts", "kmsconvt@%i.service"])
-        .args((name == VTIUM).then_some("--seat"))
+        .args(if name == VTIUM {
+            &["--seat", "--split"][..]
+        } else {
+            &[]
+        })
         .arg(dir)
         .stdout(Stdio::null())
         .status()
@@ -448,6 +454,7 @@ impl Machine {
                 starts: false,
             },
             seat_build: true,
+            split: false,
         }
     }
 
@@ -489,6 +496,7 @@ impl Machine {
             root: self.fake.root.clone(),
             root_user,
             seat_build: self.seat_build,
+            split: self.split,
             systemd: &mut self.fake,
         };
         let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -694,7 +702,11 @@ fn enable_and_disable_need_root_and_say_how_without_sudo() {
 #[test]
 fn without_the_packaged_unit_nothing_changes() {
     let mut m = Machine::gettys("not-installed");
-    for unit in ["vtium@.service", "vtium-seat@.service"] {
+    for unit in [
+        "vtium@.service",
+        "vtium-seat@.service",
+        "vtium-seat-split@.service",
+    ] {
         std::fs::remove_file(m.root().join("usr/lib/systemd/system").join(unit)).unwrap();
     }
     for verb in [
@@ -1439,7 +1451,9 @@ fn a_masked_template_is_refused_before_anything_is_written() {
     let (status, out, _) = m.console(&["status"]);
     assert_eq!(status, 0);
     assert!(!out.contains("masked"), "{out}");
-    std::fs::remove_file(m.root().join("usr/lib/systemd/system/vtium-seat@.service")).unwrap();
+    for unit in ["vtium-seat@.service", "vtium-seat-split@.service"] {
+        std::fs::remove_file(m.root().join("usr/lib/systemd/system").join(unit)).unwrap();
+    }
     let (_, out, _) = m.console(&["status"]);
     assert!(out.starts_with("vtium@.service is masked"), "{out}");
 }
@@ -2471,12 +2485,15 @@ fn the_shipped_fallback_unit_runs_vtium_console_fallback() {
     assert!(unit.contains("ConditionPathExists=!/run/vtium/%i.closed"));
 }
 
-/// Whether any VT has both modes' units enabled at boot.
+/// The VTs where more than one unit of vtium's is enabled at boot.
 fn both_modes(m: &Machine) -> Vec<u16> {
     (1..=LAST_VT)
         .filter(|n| {
-            m.wanted(&format!("vtium@tty{n}.service"))
-                && m.wanted(&format!("vtium-seat@tty{n}.service"))
+            VTIUMS
+                .iter()
+                .filter(|p| m.wanted(&format!("{p}@tty{n}.service")))
+                .count()
+                > 1
         })
         .collect()
 }
@@ -2929,6 +2946,40 @@ fn the_fallback_passes_by_vtium_in_seat_mode() {
         "vtium-seat@tty3.service",
         &[
             ("Id", "vtium-seat@tty3.service"),
+            ("ActiveState", "failed"),
+            ("UnitFileState", "enabled"),
+            ("Job", ""),
+        ],
+    );
+    let (status, out, err) = m.console(&["fallback", "3"]);
+    assert_eq!((status, err.as_str()), (0, ""), "{out}");
+    assert!(
+        m.fake
+            .calls
+            .iter()
+            .any(|c| c == "--no-block start getty@tty3.service"),
+        "{:?}",
+        m.fake.calls
+    );
+}
+
+/// The split's seat unit is vtium's own too, so a failed vtium there
+/// does not hold the getty back (ADR-1400 D4, "Seat mode under the
+/// split").
+#[test]
+fn the_fallback_passes_by_vtium_on_the_split_seat_unit() {
+    let mut m = Machine::new("fallback-seat-split");
+    m.fake.shows(
+        "getty@tty3.service",
+        &[
+            ("Conflicts", ""),
+            ("ConflictedBy", "vtium-seat-split@tty3.service"),
+        ],
+    );
+    m.fake.shows(
+        "vtium-seat-split@tty3.service",
+        &[
+            ("Id", "vtium-seat-split@tty3.service"),
             ("ActiveState", "failed"),
             ("UnitFileState", "enabled"),
             ("Job", ""),
@@ -3606,4 +3657,223 @@ fn the_mode_to_enable_is_the_one_the_enabled_vts_share_else_direct() {
     assert_eq!(mode(&m), Some(Mode::Seat), "every one in seat mode");
     m.link("getty.target.wants/vtium@tty4.service", "vtium");
     assert_eq!(mode(&m), Some(Mode::Direct), "the modes mix");
+}
+
+/// Where vtium can split, `enable --seat N` turns on the split's seat
+/// unit, with the VT's own link, and `disable N` takes it back as it takes
+/// back `vtium-seat@` (ADR-1400 D4, "Seat mode under the split").
+#[test]
+fn enable_seat_n_turns_on_the_split_unit_where_vtium_can_split() {
+    let mut m = Machine::gettys("split-n");
+    m.split = true;
+    let start = m.snapshot();
+    let (status, out, err) = m.console(&["enable", "--seat", "3"]);
+    assert_eq!((status, err.as_str()), (0, ""), "{out}");
+    assert!(m.wanted("vtium-seat-split@tty3.service"));
+    assert!(!m.wanted("vtium-seat@tty3.service") && !m.wanted("getty@tty3.service"));
+    assert_eq!(m.links("autovt@tty3.service"), to("vtium-seat-split"));
+    assert!(
+        out.contains(
+            "vtium is enabled in seat mode, split into a root process and a drawing process, on VT 3."
+        ),
+        "{out}"
+    );
+    assert!(
+        out.contains("systemctl start vtium-seat-split@tty3.service"),
+        "{out}"
+    );
+    let (status, out, _) = m.console(&["enable", "--seat", "3"]);
+    assert_eq!(status, 0);
+    assert!(
+        out.contains("vtium is already enabled in seat mode, split into a root process and a drawing process, on VT 3."),
+        "{out}"
+    );
+    // status names the unit, and reads it as vtium's, in seat mode.
+    let (_, out, _) = m.console(&["status"]);
+    let rows = status_table(&out);
+    assert_eq!(
+        rows[2][1], "vtium-seat-split@tty3, getty to restore",
+        "{out}"
+    );
+    assert_eq!(rows[2][2], "vtium-seat-split@tty3", "{out}");
+    assert_eq!(
+        enabled_vts(m.root()),
+        Some(Enabled {
+            vts: BTreeSet::from([3]),
+            mode: Mode::Seat
+        })
+    );
+    // vtium runs there now: the split's unit is vtium's, not another
+    // console that holds the VT.
+    m.fake.running = vec!["vtium-seat-split@tty3.service".into()];
+    assert_eq!(running_vts(&mut m.fake), Ok(BTreeSet::from([3])));
+    let (status, out, err) = m.console(&["enable", "--seat", "3"]);
+    assert_eq!((status, err.as_str()), (0, ""), "{out}");
+    assert!(out.contains("already enabled"), "{out}");
+    let (status, out, err) = m.console(&["disable", "3"]);
+    assert_eq!((status, err.as_str()), (0, ""), "{out}");
+    assert!(
+        out.contains("systemctl stop vtium-seat-split@tty3.service"),
+        "{out}"
+    );
+    assert_eq!(m.snapshot(), start);
+}
+
+/// Where vtium cannot split, or where the split's unit is masked, `enable
+/// --seat N` turns on `vtium-seat@`, as before the split.
+#[test]
+fn enable_seat_n_turns_on_the_one_process_unit_where_vtium_cannot_split() {
+    for (split, mask) in [(false, false), (true, true)] {
+        let mut m = Machine::gettys(&format!("split-none-{split}"));
+        m.split = split;
+        if mask {
+            symlink(MASK, m.root().join(ETC).join("vtium-seat-split@.service")).unwrap();
+        }
+        let (status, out, err) = m.console(&["enable", "--seat", "3"]);
+        assert_eq!((status, err.as_str()), (0, ""), "{split}: {out}");
+        assert!(m.wanted("vtium-seat@tty3.service"), "{split}");
+        assert!(!m.wanted("vtium-seat-split@tty3.service"), "{split}");
+        assert_eq!(m.links("autovt@tty3.service"), to("vtium-seat"), "{split}");
+        assert!(
+            out.contains("vtium is enabled in seat mode on VT 3."),
+            "{split}: {out}"
+        );
+    }
+}
+
+/// `enable --seat --all` where vtium can split links the template to the
+/// split's unit, and `disable --all` puts the machine back.
+#[test]
+fn enable_seat_all_links_the_template_to_the_split_unit_where_vtium_can_split() {
+    let mut m = Machine::gettys("split-all");
+    m.split = true;
+    let start = m.snapshot();
+    let (status, out, err) = m.console(&["enable", "--seat", "--all"]);
+    assert_eq!((status, err.as_str()), (0, ""), "{out}");
+    assert_eq!(m.links(TEMPLATE), to("vtium-seat-split"));
+    assert!(m.wanted("vtium-seat-split@tty1.service"));
+    assert_eq!(m.links("autovt@tty1.service"), to("vtium-seat-split"));
+    assert!(
+        (1..=LAST_VT).all(|n| !m.wanted(&format!("vtium-seat@tty{n}.service"))),
+        "{out}"
+    );
+    assert!(
+        out.contains("vtium is enabled in seat mode, split into a root process and a drawing process, on every VT"),
+        "{out}"
+    );
+    let (_, out, _) = m.console(&["status"]);
+    assert!(
+        out.starts_with("On a VT with no link of its own, logind starts vtium in seat mode, split into a root process and a drawing process: autovt@.service links to vtium-seat-split@.service."),
+        "{out}"
+    );
+    let (status, out, _) = m.console(&["enable", "--seat", "--all"]);
+    assert_eq!(status, 0);
+    assert!(out.contains("already enabled"), "{out}");
+    let (status, out, err) = m.console(&["disable", "--all"]);
+    assert_eq!((status, err.as_str()), (0, ""), "{out}");
+    assert_eq!(m.snapshot(), start);
+}
+
+/// A VT on seat mode's one-process unit moves to the split's unit once
+/// vtium can split, and back once it cannot, one unit enabled at a time;
+/// `enable --all` moves the template and every VT the same way.
+#[test]
+fn a_vt_moves_between_seat_modes_two_units() {
+    let mut m = Machine::gettys("split-move");
+    assert_eq!(m.console(&["enable", "--seat", "--all"]).0, 0);
+    assert_eq!(m.console(&["enable", "--seat", "8"]).0, 0);
+    assert!(m.wanted("vtium-seat@tty8.service"));
+    m.split = true;
+    m.fake.calls.clear();
+    let (status, out, err) = m.console(&["enable", "--seat", "8"]);
+    assert_eq!((status, err.as_str()), (0, ""), "{out}");
+    assert!(
+        out.contains("VT 8 moves to vtium-seat-split@tty8.service, on which vtium splits into a root process and a drawing process: vtium-seat@tty8.service is disabled there."),
+        "{out}"
+    );
+    assert_eq!(
+        m.changes(),
+        [
+            "enable vtium-seat-split@tty8.service",
+            "disable vtium-seat@tty8.service",
+            "daemon-reload"
+        ]
+    );
+    assert_eq!(m.links("autovt@tty8.service"), to("vtium-seat-split"));
+    let (status, out, err) = m.console(&["enable", "--seat", "--all"]);
+    assert_eq!((status, err.as_str()), (0, ""), "{out}");
+    assert!(!out.contains("already enabled"), "{out}");
+    assert!(
+        out.contains("VT 1 moves to vtium-seat-split@tty1.service"),
+        "{out}"
+    );
+    assert_eq!(m.links(TEMPLATE), to("vtium-seat-split"));
+    assert_eq!(both_modes(&m), Vec::<u16>::new());
+    for n in [1, 8] {
+        assert!(m.wanted(&format!("vtium-seat-split@tty{n}.service")), "{n}");
+    }
+    // And back, where vtium can no longer split.
+    m.split = false;
+    let (status, out, err) = m.console(&["enable", "--seat", "8"]);
+    assert_eq!((status, err.as_str()), (0, ""), "{out}");
+    assert!(
+        out.contains("VT 8 moves to vtium-seat@tty8.service, on which vtium runs as one process: vtium-seat-split@tty8.service is disabled there."),
+        "{out}"
+    );
+    assert_eq!(m.links("autovt@tty8.service"), to("vtium-seat"));
+    // Direct mode moves a VT off the split's unit as off vtium-seat@.
+    let (status, out, err) = m.console(&["enable", "--direct", "1"]);
+    assert_eq!((status, err.as_str()), (0, ""), "{out}");
+    assert!(
+        out.contains("VT 1 moves from seat mode to direct mode"),
+        "{out}"
+    );
+    assert!(m.wanted("vtium@tty1.service") && !m.wanted("vtium-seat-split@tty1.service"));
+    assert_eq!(both_modes(&m), Vec::<u16>::new());
+}
+
+/// A move to the split's unit on logind's reserved VT waits while vtium
+/// runs there on `vtium-seat@`, as a move between the modes does.
+#[test]
+fn a_move_to_the_split_unit_on_loginds_reserved_vt_waits_while_vtium_runs_there() {
+    let mut m = Machine::gettys("split-reserved");
+    assert_eq!(m.console(&["enable", "--seat", "--all"]).0, 0);
+    assert_eq!(m.console(&["enable", "--seat", "6"]).0, 0);
+    m.fake.running = vec!["vtium-seat@tty6.service".to_owned()];
+    m.split = true;
+    let before = m.snapshot();
+    for words in [
+        &["enable", "--seat", "--all"][..],
+        &["enable", "--seat", "6"],
+    ] {
+        let (status, out, err) = m.console(words);
+        assert_eq!(status, 1, "{words:?}: {out}");
+        assert!(
+            err.contains("vtium runs in seat mode on VT 6 (vtium-seat@tty6.service)"),
+            "{err}"
+        );
+        assert!(
+            err.contains("would start vtium in seat mode, split into a root process and a drawing process, there"),
+            "{err}"
+        );
+    }
+    assert_eq!(m.snapshot(), before);
+}
+
+/// A VT where seat mode's two units are both enabled, as by hand, is not
+/// done: `enable --seat N` disables the unit not asked for.
+#[test]
+fn enable_seat_n_disables_seat_modes_other_unit_left_enabled_beside_it() {
+    let mut m = Machine::gettys("split-both");
+    m.split = true;
+    assert_eq!(m.console(&["enable", "--seat", "3"]).0, 0);
+    m.link("getty.target.wants/vtium-seat@tty3.service", "vtium-seat");
+    assert_eq!(both_modes(&m), [3]);
+    m.fake.calls.clear();
+    let (status, out, err) = m.console(&["enable", "--seat", "3"]);
+    assert_eq!((status, err.as_str()), (0, ""), "{out}");
+    assert!(!out.contains("already enabled"), "{out}");
+    assert_eq!(m.changes(), ["disable vtium-seat@tty3.service"]);
+    assert_eq!(both_modes(&m), Vec::<u16>::new());
+    assert!(m.wanted("vtium-seat-split@tty3.service"));
 }

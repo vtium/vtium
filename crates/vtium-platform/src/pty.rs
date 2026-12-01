@@ -795,6 +795,24 @@ pub fn open_session(command: Command, size: Size, erase: Erase) -> io::Result<Se
     open(command, size, erase, None::<fn(u32)>)
 }
 
+/// [`open_session`], with the child held between its fork and its exec
+/// until `before_exec` has run with the child's process id, as
+/// [`Pty::spawn_gated`] holds it. vtium's root process uses it in seat
+/// mode under logind to move each session's child into a systemd scope of
+/// its own before the child runs `login`.
+///
+/// References:
+/// - ADR-1400 D4, "Seat mode under the split": the broker makes each
+///   login's scope.
+pub fn open_session_gated(
+    command: Command,
+    size: Size,
+    erase: Erase,
+    before_exec: impl FnOnce(u32),
+) -> io::Result<Session> {
+    open(command, size, erase, Some(before_exec))
+}
+
 fn open(
     mut command: Command,
     size: Size,

@@ -74,6 +74,9 @@
 //! - `account`, with `images` or `split`: an account's passwd entry and
 //!   groups through the name service, for the image helper's account and
 //!   the drawing process's.
+//! - `landlock`, with the `split` feature: the landlock ABI the running
+//!   kernel supports, which decides whether it meets vtium's floor for the
+//!   privilege split.
 //! - `pam`, with the `pam` feature: a PAM session that vtium's root
 //!   process opens on a VT for another account, through libpam opened at
 //!   run time, as the privilege split's greeter session for the drawing
@@ -97,6 +100,8 @@ pub mod gpu;
 pub mod image_helper;
 pub mod input;
 mod ioctl;
+#[cfg(feature = "split")]
+pub mod landlock;
 pub mod listing;
 #[cfg(feature = "logind")]
 pub mod logind;

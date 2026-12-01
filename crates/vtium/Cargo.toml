@@ -80,7 +80,11 @@ smooth-scroll = ["vtium-term/rows-beyond"]
 # - ADR-1400 D4: the split, and its note that builds it behind a feature.
 # - ADR-1200 D19: the minspec build's size budget, which the split's code
 #   would not fit.
-split = ["dep:vtium-broker-protocol", "vtium-platform/split"]
+# - ADR-1400 D4, "Seat mode under the split": under logind the root process
+#   opens the drawing process's greeter session through vtium-platform's
+#   PAM opener, `pam`, which it calls only in a build with `libseat` and
+#   `logind` as well.
+split = ["dep:vtium-broker-protocol", "vtium-platform/split", "vtium-platform/pam"]
 
 [dependencies]
 vtium-term.workspace = true

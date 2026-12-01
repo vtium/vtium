@@ -4,7 +4,8 @@
 //!
 //! References:
 //! - ADR-1400 D4, "When vtium runs as one process": the three cases, and the seat managers.
-//! - ADR-1400 D4, "Seat mode under the split": the split under seatd.
+//! - ADR-1400 D4, "Seat mode under the split": the split under seatd and
+//!   under logind, and the two seat units.
 
 use std::ffi::OsString;
 
@@ -36,7 +37,17 @@ pub struct Seat {
     /// vtium looks for seatd alone, being in no logind session of its own
     /// with no libseat backend named.
     pub seatd_only: bool,
+    /// logind runs, `LIBSEAT_BACKEND` names logind, and vtium is in no
+    /// logind session of its own: vtium runs on the split's seat unit,
+    /// `vtium-seat-split@.service`, whose broker opens the drawer's
+    /// greeter session. Only a build with `libseat` and `logind` finds it.
+    pub logind: bool,
 }
+
+/// The directory where logind keeps its seats while it runs, which
+/// sd-login's `sd_get_seats` lists.
+#[cfg(feature = "libseat")]
+const LOGIND_SEATS: &str = "/run/systemd/seats";
 
 /// The running system.
 struct System;
@@ -53,10 +64,18 @@ impl Facts for System {
     #[cfg(feature = "libseat")]
     fn seat(&self) -> Seat {
         let managers = vtium_platform::seat::managers();
+        // With logind named, libseat's logind backend serves vtium only in
+        // a session of its own, so a logind that runs while nothing serves
+        // vtium means vtium is in none.
+        let logind = cfg!(feature = "logind")
+            && std::env::var_os("LIBSEAT_BACKEND").is_some_and(|b| b == "logind")
+            && !managers.serve
+            && std::path::Path::new(LOGIND_SEATS).is_dir();
         Seat {
             served: managers.serve,
             seatd: managers.seatd,
             seatd_only: managers.seatd_only,
+            logind,
         }
     }
 
@@ -105,7 +124,8 @@ pub fn may_connect(mode: u32, uid: u32, gid: u32, account: &Account) -> bool {
 pub enum Plan {
     /// vtium runs as one process, and logs the line, if any.
     OneProcess(Option<String>),
-    /// vtium runs as one process because logind serves its seat, and logs
+    /// vtium runs as one process because it is in a logind session of its
+    /// own, which serves its seat, as on `vtium-seat@.service`, and logs
     /// the line.
     Seat(String),
     /// vtium starts a broker and a drawer that runs as the account, and
@@ -119,37 +139,46 @@ pub enum Plan {
 }
 
 /// vtium splits only when it runs as root and the account `vtium` exists,
-/// and logind does not serve its seat. A vtium started without root has
-/// no privilege to drop, so it runs as one process and says nothing. A
-/// vtium that would take its seat from logind runs as one process and
-/// logs one line that says why, since the drawer does not yet take its
-/// devices from logind. A vtium started as root without the account also
+/// and it is in no logind session of its own. A vtium started without
+/// root has no privilege to drop, so it runs as one process and says
+/// nothing. A vtium in a logind session of its own, which
+/// `vtium-seat@.service` opens with `PAMName=`, takes its seat from that
+/// session and runs as one process, and logs one line that names the
+/// split's seat unit. A vtium started as root without the account also
 /// runs as one process, and logs one line that names the account.
 ///
-/// Where seatd serves the seat, the drawer takes its devices from seatd,
-/// [`Mode::Seatd`], which it reaches through the group of seatd's socket.
-/// So a vtium whose drawer's account may not connect to that socket runs
-/// as one process, and logs one line that says so. Everywhere else the
-/// broker holds the VT and the devices, [`Mode::Direct`].
+/// On the split's seat unit, `vtium-seat-split@.service`, which names
+/// logind as libseat's backend and opens no session, the drawer takes its
+/// devices from logind, [`Mode::Logind`], through a greeter session that
+/// the broker has opened for it. Where seatd serves the seat, the drawer
+/// takes its devices from seatd, [`Mode::Seatd`], which it reaches
+/// through the group of seatd's socket. So a vtium whose drawer's account
+/// may not connect to that socket runs as one process, and logs one line
+/// that says so. Everywhere else the broker holds the VT and the devices,
+/// [`Mode::Direct`].
 ///
 /// References:
-/// - ADR-1400 D4, "When vtium runs as one process": the three cases, and
-///   the seat managers until the second slice.
-/// - ADR-1400 D4, "Seat mode under the split": the drawer under seatd,
-///   and seatd's group.
+/// - ADR-1400 D4, "When vtium runs as one process": the three cases.
+/// - ADR-1400 D4, "Seat mode under the split": the two seat units, the
+///   drawer under logind and under seatd, and seatd's group.
 pub fn plan(facts: &dyn Facts) -> Plan {
     if !facts.root() {
         return Plan::OneProcess(None);
     }
     let seat = facts.seat();
     if seat.served && !seat.seatd {
-        return Plan::Seat(
-            "logind serves vtium's seat, so vtium runs as one process, as root: its privilege split does not work with logind yet.".to_owned(),
-        );
+        return Plan::Seat(words::ONE_PROCESS_SEAT_UNIT.to_owned());
     }
     let Some(account) = facts.account(ACCOUNT) else {
         return Plan::OneProcess(Some(words::no_account(ACCOUNT)));
     };
+    if seat.logind {
+        return Plan::Split {
+            account,
+            mode: Mode::Logind,
+            seatd_only: false,
+        };
+    }
     if seat.seatd {
         if !facts.reaches_seatd(&account) {
             return Plan::OneProcess(Some(words::seatd_unreachable(ACCOUNT)));

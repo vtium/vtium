@@ -1054,6 +1054,48 @@ fn a_keyboard_the_seat_manager_is_not_ready_for_is_retried_from_the_loop() {
     );
 }
 
+/// A wake-up whose keyboard the seat manager is not ready for logs its
+/// line only once the retry timer opened the keyboard, so tier 3, which
+/// types after the line, never types into a keyboard that is not open yet.
+// covers: platform.libseat
+#[test]
+fn the_wake_ups_line_waits_for_a_keyboard_the_seat_manager_is_not_ready_for() {
+    let server = StandIn::new();
+    server
+        .0
+        .borrow_mut()
+        .device_answers
+        .insert(PathBuf::from(KEYBOARD), [Errno::BUSY].into());
+    let (mut lp, mut data) = start(&server, None, tries(50, 20));
+    run_until(&mut lp, &mut data, |d, _| vt(d).is_active());
+    let (mut input, _node) = keyboard_input(&mut data, true);
+    input.insert(&lp.handle(), |d: &mut Data| d.input.as_mut());
+    let id = input
+        .add(Path::new(KEYBOARD))
+        .unwrap_or_else(|| panic!("the keyboard is kept asleep"));
+    let opened = || {
+        logs::at_least(log::Level::Info)
+            .into_iter()
+            .filter(|l| l.starts_with(crate::input::OPEN_LINE))
+            .collect::<Vec<_>>()
+    };
+    logs::capture();
+    input.wake_up();
+    assert!(input.waiting(id));
+    assert_eq!(opened(), Vec::<String>::new(), "the keyboard waits");
+    data.input = Some(input);
+    run_until(&mut lp, &mut data, |d, _| {
+        d.input.as_ref().is_some_and(|i| !i.waiting(id))
+    });
+    assert_eq!(
+        opened(),
+        [format!(
+            "{} (keyboards: 1, devices: 1)",
+            crate::input::OPEN_LINE
+        )]
+    );
+}
+
 /// A keyboard the seat manager keeps refusing is dropped after its tries,
 /// as one that cannot be opened directly is.
 #[test]
@@ -1584,7 +1626,7 @@ mod through_broker {
 
     use vtium_broker_protocol::{Courier, Got, Link, Request};
 
-    use super::{StandIn, Tries, ok, untimed};
+    use super::{Mods, StandIn, Tries, key, keysyms, ok, untimed};
     use crate::event_loop::Loop;
     use crate::seat::{Chosen, LibseatVt};
     use crate::vt::{BrokerTty, Switch, Vt, VtEvent};
@@ -1664,6 +1706,27 @@ mod through_broker {
         ok(vt.acknowledge_release(), "acknowledge");
         drop(data.take());
         assert_eq!(requests(&broker), []);
+    }
+
+    /// A switch key asks the broker to show that VT, and asks the seat
+    /// manager for no session, since logind refuses a switch to a session
+    /// of an account without root.
+    #[test]
+    fn a_switch_key_asks_the_broker_and_not_the_seat_manager() {
+        let server = StandIn::default();
+        let (mut lp, mut data, broker) = start(&server, 3, untimed(1, 1));
+        server.enable();
+        ok(
+            lp.dispatch(Some(std::time::Duration::from_millis(50)), &mut data),
+            "dispatch",
+        );
+        let vt = data.as_mut().unwrap_or_else(|| panic!("no VT"));
+        let _ = requests(&broker);
+        let ctrl_alt = Mods::CTRL.union(Mods::ALT);
+        assert!(vt.key(&key(ctrl_alt, keysyms::KEY_F2)));
+        assert!(vt.key(&key(ctrl_alt, keysyms::KEY_F3)), "its own key");
+        assert_eq!(requests(&broker), [Request::SwitchVt { vt: 2 }]);
+        assert_eq!(server.0.borrow().switches, []);
     }
 }
 
