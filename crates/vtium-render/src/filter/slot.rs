@@ -19,7 +19,7 @@
 //! - ADR-1304 D3, the maintainer's decision of 2026-11-30: the CPU path runs scanlines and the mask on its last write, in the vtlook's order and before the table's lookup.
 
 use super::Lookup;
-use super::spatial::{self, CpuSpatial};
+use super::spatial::{self, Chain};
 use crate::target::{Orientation, Target};
 
 /// The spatial filters a slot runs, and where its pixels lie: the
@@ -27,7 +27,7 @@ use crate::target::{Orientation, Target};
 /// the upright frame.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Spatial<'a> {
-    pub(crate) filters: &'a [CpuSpatial],
+    pub(crate) filters: &'a Chain,
     pub(crate) size: (u32, u32),
     pub(crate) orientation: Orientation,
 }
@@ -71,7 +71,7 @@ impl<T: Target + ?Sized> Target for Colored<'_, T> {
             let mut px = x;
             for p in self.line.iter_mut() {
                 let upright = spatial::upright(turn, size, px, y);
-                *p = spatial::run(filters, *p, upright, (px, y));
+                *p = filters.run(*p, upright, (px, y));
                 px = px.saturating_add(1);
             }
         }

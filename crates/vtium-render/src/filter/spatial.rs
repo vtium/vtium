@@ -107,58 +107,158 @@ impl CpuSpatial {
     /// The color `c`, each channel from 0 to 1, of the pixel at `upright`
     /// in the upright frame and at `panel` on the panel, after this filter.
     pub fn apply(&self, c: [f32; 3], upright: (u32, u32), panel: (u32, u32)) -> [f32; 3] {
+        let m = self.factors(self.state(upright, panel));
+        [c[0] * m[0], c[1] * m[1], c[2] * m[2]]
+    }
+
+    /// How many states [`CpuSpatial::state`] gives: a scanline row or
+    /// another, and for the mask the channel lit, or none.
+    fn states(&self) -> u32 {
+        match self {
+            CpuSpatial::Scanlines { .. } => 2,
+            CpuSpatial::Mask { .. } => 4,
+        }
+    }
+
+    /// What the filter does at the pixel at `upright` in the upright frame
+    /// and at `panel` on the panel. Scanlines gives 1 on the last row of
+    /// each period, else 0. The mask gives the channel it lights there, 0
+    /// for red to 2 for blue, or 3 where it lights none, as the slot mask
+    /// does where its stripes break.
+    fn state(&self, upright: (u32, u32), panel: (u32, u32)) -> u32 {
         match *self {
-            CpuSpatial::Scanlines { period, strength } => {
-                let row = upright.1;
-                let last = row.checked_rem(period) == Some(period.saturating_sub(1));
-                if last {
-                    c.map(|x| x * (1.0 - strength))
-                } else {
-                    c
+            CpuSpatial::Scanlines { period, .. } => {
+                let last = upright.1.checked_rem(period) == Some(period.saturating_sub(1));
+                u32::from(last)
+            }
+            CpuSpatial::Mask { kind, size, .. } => {
+                let (x, y) = (
+                    panel.0.checked_div(size).unwrap_or(panel.0),
+                    panel.1.checked_div(size).unwrap_or(panel.1),
+                );
+                match kind {
+                    MaskKind::Grille | MaskKind::GrilleLite => x % 3,
+                    MaskKind::Slot => {
+                        let shift = ((x / 3) % 2).wrapping_mul(2);
+                        if y.wrapping_add(shift) % 4 != 0 {
+                            x % 3
+                        } else {
+                            3
+                        }
+                    }
+                    MaskKind::Shadow => x.wrapping_add(y.wrapping_mul(2)) % 3,
                 }
             }
-            CpuSpatial::Mask {
-                kind,
-                strength,
-                size,
-            } => {
-                let m = mask(kind, strength, size, panel);
-                [c[0] * m[0], c[1] * m[1], c[2] * m[2]]
+        }
+    }
+
+    /// The factor each channel is multiplied by in `state`, as the
+    /// filter's shader works it out.
+    fn factors(&self, state: u32) -> [f32; 3] {
+        match *self {
+            CpuSpatial::Scanlines { strength, .. } => match state {
+                0 => [1.0; 3],
+                _ => [1.0 - strength; 3],
+            },
+            CpuSpatial::Mask { kind, strength, .. } => {
+                let mut m = [1.0 - strength; 3];
+                if let Some(c) = usize::try_from(state).ok().and_then(|i| m.get_mut(i)) {
+                    *c = 1.0;
+                }
+                if kind == MaskKind::GrilleLite {
+                    // GLSL's mix(m, vec3(1.0), 0.5)
+                    m = m.map(|v| v * 0.5 + 0.5);
+                }
+                m
             }
         }
     }
 }
 
-/// The mask's factor for each channel at the panel's pixel `panel`, as
-/// `mask.vtshader` works it out.
-fn mask(kind: MaskKind, strength: f32, size: u32, panel: (u32, u32)) -> [f32; 3] {
-    let (x, y) = (
-        panel.0.checked_div(size).unwrap_or(panel.0),
-        panel.1.checked_div(size).unwrap_or(panel.1),
-    );
-    let mut m = [1.0 - strength; 3];
-    let lit = |m: &mut [f32; 3], channel: u32| {
-        if let Some(c) = usize::try_from(channel).ok().and_then(|i| m.get_mut(i)) {
-            *c = 1.0;
+/// A chain of the CPU path's spatial filters made ready to run: for each
+/// combination of the filters' states, and each channel, the 8-bit level
+/// each 8-bit level becomes. Each entry is worked out as the GPU path
+/// works a pixel out, the channel as a 32-bit float from 0 to 1 through
+/// each filter's factor in turn and one rounding at the end, so a pixel
+/// costs a few integer steps and three lookups. The chain is at most a
+/// scanlines and a mask, which a vtlook names once each, so it holds 8
+/// combinations at most, 6 KiB.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Chain {
+    filters: Vec<CpuSpatial>,
+    /// The combinations' tables, the first filter's state counting
+    /// fastest.
+    tables: Vec<[[u8; 256]; 3]>,
+}
+
+impl Chain {
+    /// The chain of `filters`, in their order.
+    pub(crate) fn new(filters: &[CpuSpatial]) -> Chain {
+        let combinations = filters
+            .iter()
+            .try_fold(1u32, |n, f| n.checked_mul(f.states()))
+            .unwrap_or(0);
+        let tables = (0..combinations)
+            .map(|mut k| {
+                let factors: Vec<[f32; 3]> = filters
+                    .iter()
+                    .map(|f| {
+                        let state = k.checked_rem(f.states()).unwrap_or(0);
+                        k = k.checked_div(f.states()).unwrap_or(0);
+                        f.factors(state)
+                    })
+                    .collect();
+                let mut table = [[0u8; 256]; 3];
+                for (channel, levels) in table.iter_mut().enumerate() {
+                    for (v, out) in (0u8..=255).zip(levels.iter_mut()) {
+                        let mut x = f32::from(v) / 255.0;
+                        for m in &factors {
+                            x *= m.get(channel).copied().unwrap_or(1.0);
+                        }
+                        *out = level(x);
+                    }
+                }
+                table
+            })
+            .collect();
+        Chain {
+            filters: filters.to_vec(),
+            tables,
         }
-    };
-    let column = x % 3;
-    match kind {
-        MaskKind::Grille => lit(&mut m, column),
-        MaskKind::GrilleLite => {
-            lit(&mut m, column);
-            // GLSL's mix(m, vec3(1.0), 0.5)
-            m = m.map(|v| v * 0.5 + 0.5);
-        }
-        MaskKind::Slot => {
-            let shift = ((x / 3) % 2).wrapping_mul(2);
-            if y.wrapping_add(shift) % 4 != 0 {
-                lit(&mut m, column);
-            }
-        }
-        MaskKind::Shadow => lit(&mut m, x.wrapping_add(y.wrapping_mul(2)) % 3),
     }
-    m
+
+    /// The filters, in the order the chain runs them.
+    pub(crate) fn filters(&self) -> &[CpuSpatial] {
+        &self.filters
+    }
+
+    /// Whether the chain holds no filter.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.filters.is_empty()
+    }
+
+    /// The pixel `px`, `0x00RRGGBB`, after the chain's filters, at the
+    /// display pixel `panel` whose place in the upright frame is `upright`.
+    /// The byte above red passes through unchanged.
+    pub(crate) fn run(&self, px: u32, upright: (u32, u32), panel: (u32, u32)) -> u32 {
+        let mut k = 0u32;
+        let mut stride = 1u32;
+        for f in &self.filters {
+            k = k.wrapping_add(f.state(upright, panel).wrapping_mul(stride));
+            stride = stride.wrapping_mul(f.states());
+        }
+        let Some(table) = usize::try_from(k).ok().and_then(|k| self.tables.get(k)) else {
+            return px;
+        };
+        let [r, g, b] = [(0, 16), (1, 8), (2, 0)].map(|(c, shift)| {
+            let v = usize::from(u8::try_from(px >> shift & 0xff).unwrap_or(0));
+            table
+                .get(c)
+                .and_then(|levels| levels.get(v))
+                .map_or(0, |&l| u32::from(l))
+        });
+        px & 0xff00_0000 | r << 16 | g << 8 | b
+    }
 }
 
 /// A `number` parameter's value as the GPU path's uniform holds it.
@@ -189,21 +289,8 @@ pub(crate) fn upright(
     }
 }
 
-/// The pixel `px`, `0x00RRGGBB`, after `filters` in their order, at the
-/// display pixel `panel` whose place in the upright frame is `upright`.
-/// The byte above red passes through unchanged.
-pub(crate) fn run(filters: &[CpuSpatial], px: u32, upright: (u32, u32), panel: (u32, u32)) -> u32 {
-    let channel = |shift: u32| f32::from(u8::try_from(px >> shift & 0xff).unwrap_or(0)) / 255.0;
-    let mut c = [channel(16), channel(8), channel(0)];
-    for f in filters {
-        c = f.apply(c, upright, panel);
-    }
-    let [r, g, b] = c.map(level);
-    px & 0xff00_0000 | r << 16 | g << 8 | b
-}
-
 /// A channel from 0 to 1 as an 8-bit level, rounded to the nearest.
-fn level(x: f32) -> u32 {
+fn level(x: f32) -> u8 {
     let v = (x * 255.0 + 0.5).floor();
     if v.is_nan() || v <= 0.0 {
         return 0;
@@ -213,7 +300,7 @@ fn level(x: f32) -> u32 {
         clippy::cast_sign_loss,
         reason = "v is a whole number from 1 to 255 once held"
     )]
-    let v = v.min(255.0) as u32;
+    let v = v.min(255.0) as u8;
     v
 }
 
@@ -250,7 +337,7 @@ mod tests {
     /// Gray 200 through `f` at the upright row `row` and the panel pixel
     /// `panel`.
     fn gray(f: CpuSpatial, row: u32, panel: (u32, u32)) -> u32 {
-        run(&[f], GRAY, (0, row), panel)
+        Chain::new(&[f]).run(GRAY, (0, row), panel)
     }
 
     // Scanlines darkens the last row of every period rows of the upright
@@ -267,7 +354,10 @@ mod tests {
         assert_eq!(gray(f, 3, (0, 0)), 0);
         assert_eq!(gray(f, 7, (0, 0)), 0);
         assert_eq!(gray(f, 2, (0, 0)), GRAY);
-        assert_eq!(run(&[f], 0xff12_3456, (0, 3), (0, 0)), 0xff00_0000);
+        assert_eq!(
+            Chain::new(&[f]).run(0xff12_3456, (0, 3), (0, 0)),
+            0xff00_0000
+        );
     }
 
     // Each of the mask's four layouts at known panel pixels, each channel
@@ -306,7 +396,10 @@ mod tests {
         assert_eq!(gray(wide, 0, (5, 0)), rgb(d, d, k));
         assert_eq!(gray(wide, 0, (6, 0)), rgb(k, d, d));
         // the mask reads the panel's pixel, never the upright frame's row
-        assert_eq!(run(&[grille], GRAY, (1, 7), (0, 0)), rgb(k, d, d));
+        assert_eq!(
+            Chain::new(&[grille]).run(GRAY, (1, 7), (0, 0)),
+            rgb(k, d, d)
+        );
     }
 
     // Two filters in a chain round once, as the GPU path's one pass does.
@@ -317,8 +410,14 @@ mod tests {
     #[test]
     fn a_chain_rounds_once_at_its_end() {
         let chain = [scanlines(3, 3000), mask("grille", 3000, 1)];
-        assert_eq!(run(&chain, 0x0005_0505, (0, 2), (1, 0)), 0x0002_0402);
-        assert_eq!(run(&chain, 0x0005_0505, (0, 1), (1, 0)), 0x0004_0504);
+        assert_eq!(
+            Chain::new(&chain).run(0x0005_0505, (0, 2), (1, 0)),
+            0x0002_0402
+        );
+        assert_eq!(
+            Chain::new(&chain).run(0x0005_0505, (0, 1), (1, 0)),
+            0x0004_0504
+        );
     }
 
     // A filter is read from its parameters by name, each left out at the

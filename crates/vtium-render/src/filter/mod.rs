@@ -60,6 +60,7 @@ mod tint;
 pub use cube::{Cube, SIDES_3D, SIZES_1D, Shape};
 pub use planned::{PLANNED, planned};
 pub(crate) use slot::{Colored, Spatial};
+pub(crate) use spatial::Chain;
 pub use spatial::{CpuSpatial, MaskKind};
 pub use table::{Lookup, Table};
 

@@ -357,7 +357,7 @@ pub struct Renderer<F> {
     /// The head's spatial filters that the CPU path draws, in the look's
     /// order, empty for none ([`Renderer::set_spatial_cpu`]).
     #[cfg(feature = "filters")]
-    spatial_cpu: Vec<crate::filter::CpuSpatial>,
+    spatial_cpu: crate::filter::Chain,
     /// The line a run is changed in, on its way through the filter slot.
     #[cfg(feature = "filters")]
     color_line: Vec<u32>,
@@ -408,7 +408,7 @@ pub struct Renderer<F> {
 /// place in the upright frame comes from the display's size and its turn.
 #[cfg(feature = "filters")]
 fn spatial_slot<'a>(
-    filters: &'a [crate::filter::CpuSpatial],
+    filters: &'a crate::filter::Chain,
     layout: &Layout,
     config: &Config,
 ) -> crate::filter::Spatial<'a> {
@@ -567,7 +567,7 @@ impl<F: Face> Renderer<F> {
             #[cfg(feature = "filters")]
             color: None,
             #[cfg(feature = "filters")]
-            spatial_cpu: Vec::new(),
+            spatial_cpu: crate::filter::Chain::default(),
             #[cfg(feature = "filters")]
             color_line: Vec::new(),
             deco: (None, None),
@@ -705,8 +705,8 @@ impl<F: Face> Renderer<F> {
     /// - ADR-1304 D3, the maintainer's decision of 2026-11-30: the CPU path runs scanlines and the mask on its last write, in the look's order and before the color table's lookup, and keeps damage tracking.
     #[cfg(feature = "filters")]
     pub fn set_spatial_cpu(&mut self, filters: &[crate::filter::CpuSpatial]) {
-        if self.spatial_cpu != filters {
-            self.spatial_cpu = filters.to_vec();
+        if self.spatial_cpu.filters() != filters {
+            self.spatial_cpu = crate::filter::Chain::new(filters);
             self.forget_history();
         }
     }
@@ -715,7 +715,7 @@ impl<F: Face> Renderer<F> {
     /// runs them ([`Renderer::set_spatial_cpu`]).
     #[cfg(feature = "filters")]
     pub fn spatial_cpu(&self) -> &[crate::filter::CpuSpatial] {
-        &self.spatial_cpu
+        self.spatial_cpu.filters()
     }
 
     /// `target` with the filter slot in front of it: vtium's notices and
