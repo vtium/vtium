@@ -8688,7 +8688,7 @@ class SplitTest(unittest.TestCase):
         with open(os.path.join(t3_common.GUEST, "setup")) as f:
             setup = f.read()
         self.assertIn('if [ -f "$disc"/seat-group ]; then', setup)
-        self.assertIn("printf 'm vtium seat\\n' > /etc/sysusers.d/vtium-seatd.conf", setup)
+        self.assertIn("printf 'm vtium seat\\n' > /usr/lib/sysusers.d/vtium-seatd.conf", setup)
 
     def test_the_agent_answers_the_split_requests(self):
         with open(os.path.join(t3_common.GUEST, "t3-agent")) as f:

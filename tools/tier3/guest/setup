@@ -187,8 +187,8 @@ fi
 # accounts"). The drawing process reaches seatd's socket only through that
 # group; without it, vtium runs as one process.
 if [ -f "$disc"/seat-group ]; then
-    printf 'm vtium seat\n' > /etc/sysusers.d/vtium-seatd.conf
-    if ! out=$(systemd-sysusers /etc/sysusers.d/vtium-seatd.conf 2>&1); then
+    printf 'm vtium seat\n' > /usr/lib/sysusers.d/vtium-seatd.conf
+    if ! out=$(systemd-sysusers /usr/lib/sysusers.d/vtium-seatd.conf 2>&1); then
         printf 'TIER3-INSTALL-FAIL systemd-sysusers: %s\n' "$out" > /dev/ttyS0
         exit 1
     fi
