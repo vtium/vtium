@@ -158,16 +158,8 @@ impl HeadGpu {
             GpuSource::Test(t) => Some(std::sync::Arc::clone(t)),
             _ => None,
         };
-        // a test's held set-up stands in for a driver that hangs making the
-        // context
         #[cfg(any(test, feature = "test-hooks"))]
-        let gate = test
-            .as_ref()
-            .and_then(|t| t.set_up_gate.lock().ok().and_then(|mut g| g.take()));
-        #[cfg(any(test, feature = "test-hooks"))]
-        if let Some(gate) = &gate {
-            let _held = gate.lock();
-        }
+        wait_at_set_up(test.as_deref());
         let made = match source {
             GpuSource::RenderNode(node) => platform::Context::on_render_node(node),
             GpuSource::Software => platform::Context::software(),
@@ -175,15 +167,13 @@ impl HeadGpu {
             GpuSource::Test(_) => platform::Context::software(),
         };
         let context = made.map_err(|e| e.to_string())?;
-        #[cfg_attr(not(any(test, feature = "test-hooks")), expect(unused_mut))]
-        let mut largest_texture = u32::MAX;
         #[cfg(any(test, feature = "test-hooks"))]
-        if let Some(side) = test
+        let largest_texture = test
             .as_ref()
             .and_then(|t| t.largest_texture.lock().ok().and_then(|side| *side))
-        {
-            largest_texture = side;
-        }
+            .unwrap_or(u32::MAX);
+        #[cfg(not(any(test, feature = "test-hooks")))]
+        let largest_texture = u32::MAX;
         Ok(HeadGpu {
             gl: PlatformGl::with_largest_texture(context, largest_texture),
             displays: BTreeMap::new(),
@@ -271,16 +261,16 @@ impl HeadGpu {
     /// The GPU's limits, as the context reports them, or as a test sets
     /// its GPU's largest renderbuffer.
     fn limits(&self) -> Limits {
-        #[cfg_attr(not(any(test, feature = "test-hooks")), expect(unused_mut))]
-        let mut limits = self.gl.limits();
+        let limits = self.gl.limits();
         #[cfg(any(test, feature = "test-hooks"))]
-        if let Some(side) = self
-            .test
-            .as_ref()
-            .and_then(|t| t.widest.lock().ok().and_then(|w| *w))
-        {
-            limits.renderbuffer = side;
-        }
+        let limits = Limits {
+            renderbuffer: self
+                .test
+                .as_ref()
+                .and_then(|t| t.widest.lock().ok().and_then(|w| *w))
+                .unwrap_or(limits.renderbuffer),
+            ..limits
+        };
         limits
     }
 
@@ -361,7 +351,10 @@ impl HeadGpu {
             self.count();
             return said;
         }
+        #[cfg(any(test, feature = "test-hooks"))]
         let lose_at_read = self.raise_a_queued_fault(key);
+        #[cfg(not(any(test, feature = "test-hooks")))]
+        let lose_at_read = false;
         let drawn = self.draw_through(key, renderer, frame, target, age, state, lose_at_read);
         self.take_pipeline_notes();
         self.count();
@@ -369,9 +362,7 @@ impl HeadGpu {
             Ok((damage, stats)) => {
                 self.frames.entry(key.clone()).or_default().frame(false);
                 #[cfg(any(test, feature = "test-hooks"))]
-                if let Some(test) = &self.test {
-                    test.drawn.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                }
+                self.tell_drawn();
                 Some(OnGpuFrame::Drawn(damage, stats))
             }
             Err(e) => Some(self.failed(key, &e)),
@@ -437,33 +428,81 @@ impl HeadGpu {
     /// Makes the context fail the frame's next call with the fault a test
     /// queued first, if any. Gives whether that fault is a lost context at
     /// the frame's read back, which this frame alone meets.
-    #[cfg_attr(
-        not(any(test, feature = "test-hooks")),
-        expect(clippy::unused_self, unused_variables)
-    )]
+    #[cfg(any(test, feature = "test-hooks"))]
     fn raise_a_queued_fault(&mut self, key: &(PathBuf, DisplayId)) -> bool {
-        #[cfg(any(test, feature = "test-hooks"))]
-        {
-            let Some(fault) = self
-                .test
-                .as_ref()
-                .filter(|t| {
-                    t.faulty_display
-                        .lock()
-                        .is_ok_and(|d| d.is_none_or(|id| id == key.1))
-                })
-                .and_then(|t| t.faults.lock().ok().and_then(|mut q| q.pop_front()))
-            else {
-                return false;
-            };
-            self.gl.raise(match fault {
-                Fault::Gl => platform::ErrorKind::Gl(0x0502),
-                Fault::OutOfMemory => platform::ErrorKind::OutOfMemory,
-                Fault::ContextLost => platform::ErrorKind::ContextLost,
-                Fault::LostAtRead => return true,
-            });
-        }
+        let Some(fault) = self
+            .test
+            .as_ref()
+            .filter(|t| {
+                t.faulty_display
+                    .lock()
+                    .is_ok_and(|d| d.is_none_or(|id| id == key.1))
+            })
+            .and_then(|t| t.faults.lock().ok().and_then(|mut q| q.pop_front()))
+        else {
+            return false;
+        };
+        self.gl.raise(match fault {
+            Fault::Gl => platform::ErrorKind::Gl(0x0502),
+            Fault::OutOfMemory => platform::ErrorKind::OutOfMemory,
+            Fault::ContextLost => platform::ErrorKind::ContextLost,
+            Fault::LostAtRead => return true,
+        });
         false
+    }
+
+    /// Makes the display `key`'s set-up meet the failure a test queued
+    /// first, if any: a display past the test GPU's limits is refused here,
+    /// and any other failure fails the set-up's first call to GL.
+    #[cfg(any(test, feature = "test-hooks"))]
+    fn raise_a_set_up_fault(&mut self, key: &(PathBuf, DisplayId)) -> Result<(), Error> {
+        let Some(test) = &self.test else {
+            return Ok(());
+        };
+        let fault = if test.refuse_set_up.lock().is_ok_and(|r| r.contains(&key.1)) {
+            Some(SetUpFault::Limit)
+        } else {
+            test.set_up_faults
+                .lock()
+                .ok()
+                .and_then(|mut q| q.pop_front())
+        };
+        let gl = &mut self.gl;
+        match fault {
+            None => {}
+            Some(SetUpFault::Limit) => {
+                return Err(Error::new(
+                    ErrorKind::Limit,
+                    "the test's GPU is too small for the display",
+                ));
+            }
+            // the set-up's first call to GL fails with it
+            Some(SetUpFault::Compile) => gl.raise(platform::ErrorKind::Compile),
+            Some(SetUpFault::Gl) => gl.raise(platform::ErrorKind::Gl(0x0502)),
+            Some(SetUpFault::OutOfMemory) => gl.raise(platform::ErrorKind::OutOfMemory),
+            Some(SetUpFault::ContextLost) => gl.raise(platform::ErrorKind::ContextLost),
+        }
+        Ok(())
+    }
+
+    /// Tells a test watching the GPU path that it drew a frame into a
+    /// display's buffer.
+    #[cfg(any(test, feature = "test-hooks"))]
+    fn tell_drawn(&self) {
+        if let Some(test) = &self.test {
+            test.drawn.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// Tells a test watching the GPU path that it tried to set up the
+    /// display `key`.
+    #[cfg(any(test, feature = "test-hooks"))]
+    fn tell_set_up(&self, key: &(PathBuf, DisplayId)) {
+        if let Some(test) = &self.test
+            && let Ok(mut tries) = test.set_ups.lock()
+        {
+            tries.push(key.clone());
+        }
     }
 
     /// Makes the display `key`'s pipeline and staging frame at `size` and
@@ -506,13 +545,8 @@ impl HeadGpu {
             None => {}
         }
         let limits = self.limits();
-        let gl = &mut self.gl;
         #[cfg(any(test, feature = "test-hooks"))]
-        if let Some(test) = &self.test
-            && let Ok(mut tries) = test.set_ups.lock()
-        {
-            tries.push(key.clone());
-        }
+        self.tell_set_up(key);
         if !limits.fits_buffer(size) {
             return Err(Error::new(
                 ErrorKind::Limit,
@@ -527,30 +561,8 @@ impl HeadGpu {
             ));
         }
         #[cfg(any(test, feature = "test-hooks"))]
-        if let Some(test) = &self.test {
-            let fault = if test.refuse_set_up.lock().is_ok_and(|r| r.contains(&key.1)) {
-                Some(SetUpFault::Limit)
-            } else {
-                test.set_up_faults
-                    .lock()
-                    .ok()
-                    .and_then(|mut q| q.pop_front())
-            };
-            match fault {
-                None => {}
-                Some(SetUpFault::Limit) => {
-                    return Err(Error::new(
-                        ErrorKind::Limit,
-                        "the test's GPU is too small for the display",
-                    ));
-                }
-                // the set-up's first call to GL fails with it
-                Some(SetUpFault::Compile) => gl.raise(platform::ErrorKind::Compile),
-                Some(SetUpFault::Gl) => gl.raise(platform::ErrorKind::Gl(0x0502)),
-                Some(SetUpFault::OutOfMemory) => gl.raise(platform::ErrorKind::OutOfMemory),
-                Some(SetUpFault::ContextLost) => gl.raise(platform::ErrorKind::ContextLost),
-            }
-        }
+        self.raise_a_set_up_fault(key)?;
+        let gl = &mut self.gl;
         let config = Config {
             spatial: Spatial::clone(spatial),
             ..Config::default()
@@ -614,6 +626,17 @@ impl HeadGpu {
             read_into(gl, staging, *r, (&mut self.read, &mut self.pixels), target)?;
         }
         Ok((damage, stats))
+    }
+}
+
+/// Waits while a test holds the set-up's gate, standing in for a driver
+/// that hangs making the context. The first set-up takes the gate, so a
+/// later head's set-up does not wait.
+#[cfg(any(test, feature = "test-hooks"))]
+fn wait_at_set_up(test: Option<&TestGpu>) {
+    let gate = test.and_then(|t| t.set_up_gate.lock().ok().and_then(|mut g| g.take()));
+    if let Some(gate) = &gate {
+        let _held = gate.lock();
     }
 }
 

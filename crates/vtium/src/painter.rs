@@ -158,6 +158,7 @@ pub struct TestGpu {
 }
 
 /// A failure a test makes the GPU raise in a frame.
+#[cfg(any(test, feature = "test-hooks"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
     /// A GL error other than out of memory.
@@ -171,6 +172,7 @@ pub enum Fault {
 
 /// A failure a test makes a display's set-up on the GPU path meet
 /// (ADR-1303 D9).
+#[cfg(any(test, feature = "test-hooks"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetUpFault {
     /// The display is past the GPU's limits.
