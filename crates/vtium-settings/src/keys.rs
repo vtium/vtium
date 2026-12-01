@@ -938,7 +938,7 @@ pub const MODE: Key = Key {
     scope: Scope::Anywhere,
     levels: TOP,
     what: "A display's resolution and refresh rate.\n\n\
-           `WxH[@RATE]` sets it for every display, `[CONNECTOR]WxH` for one connector, and `GPU[CONNECTOR]WxH` for one connector on one graphics card, named by its udev `ID_PATH`, which vtium reads from sysfs where udev gives the card none. Write one `mode` line per display; the most specific match wins. When unset, each display uses its preferred resolution. Setting it turns `use-original-mode` off.",
+           `WxH[@RATE]` sets it for every display, `[CONNECTOR]WxH` for one connector, and `GPU[CONNECTOR]WxH` for one connector on one graphics card, named by its udev `ID_PATH`. Write one `mode` line per display; the most specific match wins. When unset, each display uses its preferred resolution. Setting it turns `use-original-mode` off.",
 };
 
 pub const PALETTE: Key = Key {
