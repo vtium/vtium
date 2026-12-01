@@ -48,6 +48,11 @@ pub(crate) struct Survival {
     /// for any other, which the root process answers with the kept master.
     #[cfg(feature = "split")]
     elsewhere: Vec<Name>,
+    /// Under the privilege split, the consoles of a started head whose
+    /// kept sessions the root process passes back, until each one's pty
+    /// comes and is asked to redraw.
+    #[cfg(feature = "split")]
+    from_root: Vec<Name>,
 }
 
 /// What became of a console's kept master at its start.
@@ -196,7 +201,14 @@ impl App {
                 .into_iter()
                 .partition(|n| n.head == name);
             self.survival.elsewhere = rest;
-            let mine: Vec<u64> = mine.into_iter().map(|n| n.console).collect();
+            let mine: Vec<u64> = mine
+                .into_iter()
+                .map(|n| {
+                    let id = n.console;
+                    self.survival.from_root.push(n);
+                    id
+                })
+                .collect();
             for id in &mine {
                 let at = ids.binary_search(id).unwrap_or_else(|at| at);
                 if ids.get(at) != Some(id) {
@@ -244,10 +256,9 @@ impl App {
             }
             #[cfg(feature = "split")]
             if theirs.contains(&id) {
-                self.let_go_kept(
-                    &Name::new(&name, id),
-                    "the console caps leave no room for it",
-                );
+                let kept = Name::new(&name, id);
+                self.survival.from_root.retain(|n| *n != kept);
+                self.let_go_kept(&kept, "the console caps leave no room for it");
             }
         }
         true
@@ -272,7 +283,39 @@ impl App {
                     self.request_exit(exit);
                 }
             }
-            Taken::None => self.spawn(h, id),
+            Taken::None => {
+                self.spawn(h, id);
+                #[cfg(feature = "split")]
+                self.redraw_from_root(h, id);
+            }
+        }
+    }
+
+    /// Under the privilege split, makes the program on head `h`'s console
+    /// `id` redraw, when the root process passed back the session an
+    /// earlier vtium kept for it. The root process sets the pty to the
+    /// console's grid; the redraw is the drawing process's, as in one
+    /// process, since it holds the pty in its loop.
+    #[cfg(feature = "split")]
+    fn redraw_from_root(&mut self, h: usize, id: u64) {
+        let Some(head) = self.heads.get_mut(h) else {
+            return;
+        };
+        let name = Name::new(head.name(), id);
+        let Some(at) = self.survival.from_root.iter().position(|n| *n == name) else {
+            return;
+        };
+        self.survival.from_root.swap_remove(at);
+        let Some(size) = head.console_pty_size(id) else {
+            return;
+        };
+        if let Some(pty) = head.console_mut(id).and_then(|c| c.pty.as_mut())
+            && let Err(e) = pty.redraw(size)
+        {
+            log::warn!(
+                "head {}: console {id}: cannot size the recovered session: {e}",
+                name.head
+            );
         }
     }
 
@@ -566,6 +609,73 @@ mod tests {
         }
         assert!(until(&mut lp, &mut app, |a| shows(a, "got:on")));
         assert!(!shows(&app, "fresh"), "no new session started");
+        drop(app);
+        end(leader);
+    }
+
+    /// A program that redraws only when the size it reads differs from
+    /// the one it had, as zsh and bash do: at each `SIGWINCH` it reads the
+    /// size, and prints `redrawn ROWSxCOLS` when the size changed.
+    const REDRAWS_ON_A_NEW_SIZE: &str = "import fcntl, signal, struct, termios
+def size():
+    return struct.unpack('HHHH', fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8)))[:2]
+last = size()
+def winch(*_):
+    global last
+    now = size()
+    if now != last:
+        print('redrawn %dx%d' % now, flush=True)
+    last = now
+signal.signal(signal.SIGWINCH, winch)
+print('ready', flush=True)
+while True:
+    signal.pause()
+";
+
+    /// Reads `master` until its program has printed `ready`, at most 10 s.
+    fn ready(master: &OwnedFd) {
+        let mut seen = Vec::new();
+        let timeout = rustix::time::Timespec {
+            tv_sec: 10,
+            tv_nsec: 0,
+        };
+        while !String::from_utf8_lossy(&seen).contains("ready") {
+            let mut fds = [PollFd::new(master, PollFlags::IN)];
+            assert_eq!(poll(&mut fds, Some(&timeout)).unwrap(), 1, "never ready");
+            let mut buf = [0; 256];
+            let n = rustix::io::read(master, &mut buf).unwrap();
+            seen.extend_from_slice(&buf[..n]);
+        }
+    }
+
+    // ADR-1401 D13, item 5: a kept session that already has the console's
+    // size redraws all the same. Setting the size the pty holds sends no
+    // SIGWINCH, and zsh and bash ignore a SIGWINCH that brings no new
+    // size, so the program sees one row fewer first, and then the
+    // console's size.
+    #[test]
+    fn a_kept_session_at_the_consoles_size_redraws() {
+        let size = {
+            let (_lp, app) = seat(&[], FRESH, |_| {});
+            app.heads()[0].console_pty_size(1).unwrap()
+        };
+        let mut python = Command::new("python3");
+        python.args(["-c", REDRAWS_ON_A_NEW_SIZE]);
+        let pty = Pty::spawn(python, size, Erase::Delete).unwrap();
+        let leader = pty.child_id().unwrap();
+        let master = pty.master().try_clone_to_owned().unwrap();
+        pty.release();
+        ready(&master);
+        let (mut lp, mut app) = seat(&[], FRESH, |app| {
+            app.set_survival(Keeper::Off, vec![("pty.1.console".into(), master)]);
+        });
+        assert!(app.heads()[0].pty().unwrap().adopted());
+        let redrawn = format!("redrawn {}x{}", size.rows, size.cols);
+        assert!(
+            until(&mut lp, &mut app, |a| shows(a, &redrawn)),
+            "{:?}",
+            app.screen_text()
+        );
         drop(app);
         end(leader);
     }

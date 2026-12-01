@@ -269,7 +269,7 @@ fn child(role: &str) {
             }
             read_until(|got| got.ends_with(b"Q"));
         }
-        // Blocks SIGWINCH and says it is ready; at each of the next two
+        // Blocks SIGWINCH and says it is ready; at each of the next three
         // SIGWINCHes writes the size it then has, then reads up to a `Q`.
         "winch" => {
             #[expect(
@@ -289,7 +289,7 @@ fn child(role: &str) {
                 );
                 out.write_all(b"!").expect("ready");
                 out.flush().expect("flush");
-                for _ in 0..2 {
+                for _ in 0..3 {
                     assert_eq!(
                         libc::sigwaitinfo(&set, std::ptr::null_mut()),
                         libc::SIGWINCH
@@ -883,9 +883,12 @@ fn a_released_pty_leaves_its_session_to_the_pty_that_adopts_it() {
     h.pty = Some(adopted);
     h.term.taken.clear();
 
+    // At the size it has, the session sees one row fewer and then its
+    // size, two changes that the redraw's wait keeps apart.
     h.pty.as_mut().expect("pty").redraw(SIZE).expect("redraw");
-    turn_until(&mut lp, &mut h, 500, |h| h.term.taken.ends_with(b"!"));
-    assert_eq!(h.term.taken, b"W80x25!", "a redraw at the same size");
+    turn_until(&mut lp, &mut h, 500, |h| h.term.taken.ends_with(b"W80x25!"));
+    assert_eq!(h.term.taken, b"W80x24!W80x25!", "a redraw at the same size");
+    let seen = h.term.taken.len();
     let big = Size {
         cols: 132,
         rows: 43,
@@ -893,9 +896,9 @@ fn a_released_pty_leaves_its_session_to_the_pty_that_adopts_it() {
     };
     h.pty.as_mut().expect("pty").redraw(big).expect("redraw");
     turn_until(&mut lp, &mut h, 500, |h| {
-        h.term.taken.len() > 7 && h.term.taken.ends_with(b"!")
+        h.term.taken.len() > seen && h.term.taken.ends_with(b"!")
     });
-    assert_eq!(&h.term.taken[7..], b"W132x43!", "a redraw at a new size");
+    assert_eq!(&h.term.taken[seen..], b"W132x43!", "a redraw at a new size");
 
     h.pty.as_mut().expect("pty").write(b"Q");
     turn_until(&mut lp, &mut h, 500, |h| h.term.exited.is_some());

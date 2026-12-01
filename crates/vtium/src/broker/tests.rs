@@ -328,6 +328,24 @@ fn a_drawers_status_is_the_brokers() {
     assert_eq!(broker("exit:255", LONG), (255, 1));
 }
 
+/// A drawer that exits leaves the broker's loop with no warning from the
+/// loop. The broker stops watching the socket once the drawer closes it,
+/// and the socket's room is watched only while orders wait, so its source
+/// is disabled then; taking a disabled source out of the loop must not ask
+/// the poller to forget a descriptor it no longer watches, which logged
+/// "Failed to unregister source from the polling system" with `ENOENT` at
+/// every stop of the console.
+#[test]
+fn a_drawer_that_exits_leaves_no_warning_from_the_loop() {
+    logged();
+    assert_eq!(broker("exit:0", LONG), (0, 1));
+    let lines = logged();
+    assert!(
+        !lines.iter().any(|l| l.contains("unregister")),
+        "{lines:#?}"
+    );
+}
+
 /// A drawer that a signal kills makes the broker exit with a failure.
 #[test]
 fn a_drawer_killed_by_a_signal_is_a_failure() {

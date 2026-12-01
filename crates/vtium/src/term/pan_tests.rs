@@ -464,7 +464,12 @@ fn a_refused_pan_copies_and_each_way_draws_as_the_key_says() {
     let turned = false;
     let ring = |v: &View| {
         let r = &v.drawing.as_ref().unwrap().renderer;
-        tall_for(ScrollDraw::Pan, r, screen, Orientation::Normal)
+        tall_for(
+            ScrollDraw::Pan,
+            r,
+            (screen, v.ring_margin),
+            Orientation::Normal,
+        )
     };
     for (scroll, refuses, wants_tall, drawn) in [
         (ScrollDraw::Auto, false, true, Way::Pan),
@@ -715,6 +720,9 @@ fn shows_refont(
     set_up: SetUp,
 ) -> (Vec<Vec<u8>>, Option<Way>) {
     let (mut term, mut view) = view(screen, scroll, orientation);
+    // The buffers hold the ring and no more, as for a cell longer than
+    // RING_MARGIN, so the font change asks for new buffers.
+    view.ring_margin = 0;
     let mut video = Panning::new(screen, buffers);
     let key = (PathBuf::from("/dev/test"), ID);
     let mut shown = Vec::new();
@@ -807,6 +815,37 @@ fn a_font_change_shows_what_the_redraw_shows_until_and_after_the_new_buffers() {
                 }
             }
         }
+    }
+}
+
+// A change of the font's size, as each step of a zoom makes, asks the
+// display for no new buffers, so drm2d sets no mode at a zoom: the pan's
+// buffers hold the ring of every cell up to RING_MARGIN pixels long. The
+// frames go on over the pan. The VT review of 2026-11-26 saw a modeset at
+// each step of the wheel.
+//
+// References:
+// - ADR-1310 D6, "The ring inside the buffer": the ring and one screen
+//   more lie in the buffer.
+#[test]
+fn a_font_change_asks_for_no_new_buffers() {
+    for orientation in [Orientation::Normal, Orientation::Right] {
+        let screen = match orientation {
+            Orientation::Right => (96, 160),
+            _ => (160, 96),
+        };
+        let (mut term, mut view) = view(screen, ScrollDraw::Pan, orientation);
+        let mut video = Panning::new(screen, 2);
+        fill(&mut term, 6);
+        draw(&mut term, &mut view, &mut video);
+        assert!(video.tall(), "{orientation:?}");
+        for height in [32, 24, 16, 48] {
+            refont(&mut term, &mut view, height, orientation);
+            feed(&mut term, b"\r\nnext");
+            draw(&mut term, &mut view, &mut video);
+            assert_eq!(way(&view), Some(Way::Pan), "{orientation:?} at {height}");
+        }
+        assert_eq!(video.asked.len(), 1, "{orientation:?}: {:?}", video.asked);
     }
 }
 
