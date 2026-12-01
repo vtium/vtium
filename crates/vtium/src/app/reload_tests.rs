@@ -132,12 +132,12 @@ fn color(app: &App, i: u8) -> Rgb {
 // what the head draws and how the seat behaves, while the console keeps
 // its session, its screen and its scrollback. The font's size, the color
 // scheme, the bell, the switches a program's sequences need, the blank's
-// timeout and the notices' setting all take their new values, and no key
-// waits.
+// timeout, the notices' setting and the pointer theme all take their new
+// values, and no key waits.
 #[test]
 fn a_reload_applies_the_keys_that_apply_at_once_and_keeps_the_session() {
     let dir = Scratch::new("reload-live");
-    let (_lp, mut app) = seat(
+    let (mut lp, mut app) = seat(
         &dir,
         "font-size = 16\npalette = legacy\nbell\nno-program-blank\nno-clipboard-write\ndpms-timeout = 0\nallow-font-ops\nosd = minimal\n",
     );
@@ -150,9 +150,12 @@ fn a_reload_applies_the_keys_that_apply_at_once_and_keeps_the_session() {
     let cells = app.cells();
     conf(
         &dir,
-        "font-size = 8\npalette = nord\nno-bell\nprogram-blank\nclipboard-write\ndpms-timeout = 600\nno-allow-font-ops\nosd = off\n",
+        "font-size = 8\npalette = nord\nno-bell\nprogram-blank\nclipboard-write\ndpms-timeout = 600\nno-allow-font-ops\nosd = off\npointer-theme = /nonexistent/vtium-reload.svg\n",
     );
     assert_eq!(app.reload(), Ok(Vec::new()), "no key waits");
+    // the new pointer theme's store takes the heights its displays ask
+    // for, as an SVG pointer file's does
+    app.pointer_store(0).take_heights();
     app.turn(Instant::now());
     assert_eq!(kept(&app), before, "the session, screen and scrollback");
     assert_ne!(app.cells(), cells, "the font's size");
@@ -165,6 +168,14 @@ fn a_reload_applies_the_keys_that_apply_at_once_and_keeps_the_session() {
     assert_eq!(app.dpms_timeout, Some(Duration::from_secs(600)));
     assert!(app.blank.deadline().is_some(), "the blank's timer runs");
     assert_eq!(app.config.text(&keys::OSD), Some("off"));
+    // the frame drawn after the reload draws the pointer from the new
+    // theme's store, which the display asks for its height
+    let t = Instant::now();
+    super::tests::settle(&mut lp, &mut app, t);
+    assert!(
+        !app.pointer_store(0).asked().is_empty(),
+        "the display draws the new pointer theme's store"
+    );
 }
 
 // A program's own colors stay through a reload that changes the color

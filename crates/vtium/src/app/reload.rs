@@ -128,7 +128,9 @@ impl App {
 
     /// Reads vtium.conf and the batch again and applies them, as the
     /// module says. Returns each changed key that waits, or why nothing
-    /// changed.
+    /// changed. A seat given no reader reads no file, so nothing changes,
+    /// as for a missing file. This is the one entry point of a reload,
+    /// whatever asked for it.
     pub fn reload(&mut self) -> Reloaded {
         let now = (self.clock)();
         self.reload_at(now)
@@ -179,6 +181,9 @@ impl App {
         self.batch_changed(true);
         for h in 0..self.heads.len() {
             self.reload_head(h, &names);
+        }
+        if names.iter().any(|k| k.starts_with("pointer-")) {
+            self.reload_pointers();
         }
         log::info!("{}", words::RELOADED);
         Ok(waiting)
@@ -333,8 +338,13 @@ impl App {
     /// Brings head `h` up to the configuration a reload applied: its
     /// sections' keys with the reloaded looks, its live keys, its palette
     /// at once, its vtlook, and its font and size, where no program
-    /// switched its font. `changed` names the keys the reload changed.
+    /// switched its font. A screen that shows vtium's own notice alone is
+    /// left as it is. `changed` names the keys the reload changed.
     fn reload_head(&mut self, h: usize, changed: &[&'static str]) {
+        // a screen that shows vtium's own notice alone keeps what it draws
+        if self.heads.get(h).is_none_or(|head| head.notice_only) {
+            return;
+        }
         let settings = self.heads.get(h).and_then(|head| {
             let section = self.rules.heads.iter().find(|s| s.name == head.name())?;
             let mut settings: Vec<vtium_settings::Setting> = self

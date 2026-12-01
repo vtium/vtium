@@ -173,6 +173,30 @@ impl App {
             .filter_map(|t| t.file.as_ref().and_then(|(_, h)| h.deadline()))
     }
 
+    /// Loads every pointer file again, as a reload that changes the pointer
+    /// keys asks, and gives each display the store of the pointer file its
+    /// head's configuration names now: the top level's `pointer-theme`,
+    /// else its look's. The next turn starts each loader at the
+    /// `pointer-size` in force, and every display draws vtium's own
+    /// pictures until the file's pictures come.
+    ///
+    /// References:
+    /// - ADR-1406 D3: the pointer keys apply at once.
+    pub(super) fn reload_pointers(&mut self) {
+        for t in &mut self.pointers {
+            t.reload();
+        }
+        for h in 0..self.heads.len() {
+            let store = self.pointer_store(h);
+            if let Some(head) = self.heads.get_mut(h) {
+                for view in head.views.values_mut() {
+                    view.set_pointer_file(store.clone());
+                }
+                head.draw_now = true;
+            }
+        }
+    }
+
     /// Gives each pointer file's helper the launcher's new active fonts,
     /// and loads again each pointer file whose place in the batch changed
     /// between `before` and `after`. A pointer file the new batch lists
