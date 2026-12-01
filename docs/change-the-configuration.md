@@ -30,7 +30,7 @@ vtium-config treats the configuration as one document, the way an editor treats 
 - Ctrl+Z undoes the last change and Ctrl+Y redoes it. Both keep working after a save.
 - Ctrl+S opens Save's review, titled `Save to /etc/vtium/vtium.conf`. It shows the lines of vtium.conf that change, what the save activates or deactivates, and the problems the check reports. Each kind of resource it activates has its own heading, such as `Fonts it activates or deactivates` or `Pointer themes it activates or deactivates`. Ctrl+S again saves, and Esc cancels.
 - When `vtium check-config` refuses the file, the review says what you can do. You can fix the problems, or stop and come back later, because the draft already keeps every change. You can also save anyway: Ctrl+S then asks first. If vtium cannot use the file when it starts, it may fall back to its defaults, and History keeps the file the save replaced.
-- To save, vtium-config runs sudo once, so sudo asks for your password on the terminal. It then asks whether to start or restart vtium on the VTs your terminals use. Most changes apply when vtium next starts on a VT, and a restart keeps the sessions running.
+- To save, vtium-config runs sudo once, so sudo asks for your password on the terminal. Each running vtium then reloads the new file and keeps its sessions. vtium-config asks first whether to restart vtium only where a change waits for a restart, and the question names those changes.
 - `q` quits. With changes that are not saved, it asks first: `[s]` saves them, then quits, `[q]` quits and the draft keeps them, and Esc stays. The draft keeps every change, and vtium-config opens it again next time.
 - Alt+P lists the problems. Each one offers `[f] Fix`, which takes you to the place and, where it can, makes the change as one change that Ctrl+Z takes back. A fix never saves.
 
@@ -123,7 +123,7 @@ font-size = 11
 font-name = cullet-mono
 ```
 
-The card says `A size applies when vtium starts again.` A look's font set and size apply when vtium next starts on the VT, or when you let Save restart vtium.
+A look's font set and size apply as soon as Save has saved them, when each running vtium reloads the new file.
 
 To make the same change by hand, edit the look's section with `sudoedit /etc/vtium/vtium.conf`, then run `vtium check-config`. The `font-name` and `font-size` keys at the top of vtium.conf set the font of every terminal whose look does not set it. See [Choose a font](fonts.md) for those keys.
 

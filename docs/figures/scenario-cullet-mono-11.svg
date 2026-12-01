@@ -23,7 +23,7 @@
 <rect x="32" y="228" width="416" height="64" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="248" font-size="13" fill="#2f6fb0">Size: [Enter], [Down], [Enter]</text>
 <text x="44" y="264" font-size="12" fill="#1f2933">10 pt becomes 11 pt. The card says</text>
-<text x="44" y="280" font-size="12" fill="#3e4c59">"A size applies when vtium starts again."</text>
+<text x="44" y="280" font-size="12" fill="#3e4c59">"Saving applies a size to the consoles at once."</text>
 <rect x="32" y="314" width="416" height="80" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="334" font-size="13" fill="#2f6fb0">[Esc], then [Ctrl+S]</text>
 <text x="44" y="350" font-size="12" fill="#1f2933">Save's review, "Save to /etc/vtium/vtium.conf",</text>
@@ -44,9 +44,9 @@
 <text x="508" y="140" font-size="12" fill="#3b8f5a">+font-name = cullet-mono</text>
 <text x="508" y="156" font-size="12" fill="#3b8f5a">+font-size = 11</text>
 <text x="496" y="198" font-size="12" fill="#1f2933">font-name names the look's font set and font-size</text>
-<text x="496" y="214" font-size="12" fill="#1f2933">its size in points. vtium reads vtium.conf when it</text>
-<text x="496" y="230" font-size="12" fill="#1f2933">starts on a VT, and after the save vtium-config</text>
-<text x="496" y="246" font-size="12" fill="#1f2933">offers to restart vtium where it runs.</text>
+<text x="496" y="214" font-size="12" fill="#1f2933">its size in points. After the save, each running</text>
+<text x="496" y="230" font-size="12" fill="#1f2933">vtium reloads vtium.conf and draws the new size at</text>
+<text x="496" y="246" font-size="12" fill="#1f2933">once, and the sessions keep running.</text>
 <text x="496" y="274" font-size="12" fill="#1f2933">The font set cullet-mono draws Cullet Mono from</text>
 <text x="496" y="290" font-size="12" fill="#1f2933">/usr/share/vtium/fonts, whose files the list of a</text>
 <text x="496" y="306" font-size="12" fill="#1f2933">fresh install activates, so batch.conf needs no</text>

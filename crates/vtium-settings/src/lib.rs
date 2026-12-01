@@ -72,6 +72,7 @@ pub mod batch;
 mod bounds;
 mod conf;
 mod config;
+pub mod control;
 pub mod cullet;
 mod error;
 mod file;

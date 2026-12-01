@@ -65,4 +65,4 @@ Frame filters are a build feature, `filters`. The `vtium` and `vtium-git` packag
 
 ## When a change takes effect
 
-vtium reads vtium.conf when it starts on a VT. So a change to which color scheme or vtlook a look names takes effect when vtium next starts there, and a restart keeps your sessions running. See [The file](../configure.md#the-file) for what vtium reads when. Activating or deactivating a color scheme or a color map takes effect sooner, at the head's next login, as [When a change takes effect](resources.md#when-a-change-takes-effect) explains.
+A change to which color scheme or vtlook a look names takes effect when vtium reloads vtium.conf. Save asks each running vtium to reload, and the sessions keep running. See [The file](../configure.md#the-file) for what vtium reads when. Activating or deactivating a color scheme or a color map takes effect sooner, at the head's next login, as [When a change takes effect](resources.md#when-a-change-takes-effect) explains.
