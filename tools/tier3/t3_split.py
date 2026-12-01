@@ -20,17 +20,18 @@ which runs as root, about the two processes:
   before that line is lost, as with any compositor on a seat manager
   (ADR-1400 D4, the note of 2026-12-01), so the check waits for it and
   types once.
-- split-reload adds `palette = nord` to vtium.conf and runs `vtium reload`,
-  the unit's `ExecReload=` command, as root. That asks vtium's root process
-  over its control socket and waits for the answer. vtium reload must exit
-  0 and say that vtium reloaded vtium.conf, and the root process must log
-  the drawing process's answer, which the journal holds. The check does
-  not run `systemctl reload`: systemd resets and hangs up the unit's TTY
-  for each process the unit runs, the `ExecReload=` command's included, so
-  vtium would exit as at any hangup of its VT. The screen must change to the new colors,
-  the unit must be active again rather than reloading, both processes must
-  keep running, and a line typed in the session must reach it, so the
-  session was kept (ADR-1406 D1, D7, D8).
+- split-reload adds `palette = nord` to vtium.conf and runs
+  `vtium reload --vt=tty2` as root. That asks vtium's root process over its
+  control socket and waits for the answer. vtium reload must exit 0 and say
+  that vtium reloaded vtium.conf, and the root process must log the drawing
+  process's answer, which the journal holds. The check does not run
+  `systemctl reload`, which the unit refuses: it has no `ExecReload=`,
+  because systemd resets and hangs up the unit's TTY around every process
+  the unit starts, so a reload command would end vtium as any hangup of its
+  VT does (ADR-1406 D1, the note of 2026-12-01). The screen must change to the
+  new colors, the unit must be active again rather than reloading, both
+  processes must keep running, and a line typed in the session must reach
+  it, so the session was kept (ADR-1406 D1, D7, D8).
 - drawer-kill holds the unit so that systemd neither restarts it nor resets
   the VT, sends SIGKILL to the drawing process, and reads the VT once the
   unit stopped: the root process must have put the VT back in text mode,
@@ -107,12 +108,12 @@ CHECKS = {
             "run as root becomes its master, and a line typed there never reaches vtium's "
             "session; back on vtium's VT, the session reads what is typed and vtium draws "
             "again (ADR-1400 D4, \"What the broker does\")",
-    RELOAD: "vtium reload, the unit's ExecReload= command, asks vtium's root process over its "
+    RELOAD: "vtium reload --vt=tty2, run as root, asks vtium's root process over its "
             "control socket to read vtium.conf again, and its drawing process draws the new color "
             "scheme, while both processes and the session logged in keep running; vtium reload "
             "exits 0 with the answer, the journal holds it, and the unit is active again "
             "(ADR-1406 D1, D7, D8)",
-    RELOAD_ONE: "vtium reload, the unit's ExecReload= command, asks vtium, running as one process, "
+    RELOAD_ONE: "vtium reload --vt=tty2, run as root, asks vtium, running as one process, "
                 "over its control socket to read vtium.conf again, and it draws the new color "
                 "scheme while its process and the session logged in keep running; vtium reload "
                 "exits 0 with the answer, vtium logs the reload, and the unit is active again "

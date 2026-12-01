@@ -101,7 +101,7 @@ fallback N is what vtium-getty@.service runs when vtium on VT N fails: it starts
 .SH UNITS
 .TP
 \fBvtium@.service\fR
-Runs vtium on a VT in direct mode, as \fBvtium@ttyN.service\fR. vtium opens the displays and the keyboards itself, as root. The unit is also \fBautovt@.service\fR, the unit that logind starts on a VT you switch to. The unit conflicts with \fBgetty@.service\fR on the same VT.
+Runs vtium on a VT in direct mode, as \fBvtium@ttyN.service\fR. vtium opens the displays and the keyboards itself, as root. The unit is also \fBautovt@.service\fR, the unit that logind starts on a VT you switch to. The unit conflicts with \fBgetty@.service\fR on the same VT. \fBvtium reload \-\-vt N\fR reloads the vtium of \fBvtium@ttyN\fR. The unit has no \fBExecReload=\fR, so systemd refuses \fBsystemctl reload\fR. systemd resets and hangs up the unit's VT around every process the unit starts, so a reload command would end vtium and its sessions. See systemd.exec(5) on \fBTTYReset=\fR and \fBTTYVHangup=\fR.
 .TP
 \fBvtium\-seat@.service\fR
 Runs vtium on a VT in seat mode, where vtium takes the displays and the keyboards from logind through libseat. A build with libseat and logind ships this unit.
@@ -170,4 +170,4 @@ The marker files that tell the getty fallback that a VT runs under the closed po
 \fB/usr/share/terminfo/x/xterm\-vtium\fR
 The terminfo entry that vtium sets as \fBTERM\fR in each console.
 .SH SEE ALSO
-vtium.conf(5), vtium-config(1), vtium-clipboard(1), vtium-gallery(1), systemd.service(5)
+vtium.conf(5), vtium-config(1), vtium-clipboard(1), vtium-gallery(1), systemd.service(5), systemd.exec(5)

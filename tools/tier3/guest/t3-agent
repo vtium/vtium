@@ -145,14 +145,14 @@
 #                    active, and leader
 #   kill-drawer KILL sends SIGKILL to vtium's drawing process on tty2
 #   reload-look      adds palette = nord to /etc/vtium/vtium.conf, then runs
-#                    vtium reload --vt=tty2, the unit's ExecReload=
-#                    command, which asks vtium over its control socket and
-#                    waits for the answer (t3_split.py's split-reload and
-#                    reload checks); answers the line it added, each line
-#                    vtium reload printed, and whether it exited 0. It
-#                    does not run systemctl reload, because systemd resets
-#                    and hangs up the unit's TTY for each process the unit
-#                    runs, ExecReload='s included
+#                    vtium reload --vt=tty2, which asks vtium over its
+#                    control socket and waits for the answer (t3_split.py's
+#                    split-reload and reload checks); answers the line it
+#                    added, each line vtium reload printed, and whether it
+#                    exited 0. It does not run systemctl reload, which the
+#                    unit refuses: the unit has no ExecReload=, because
+#                    systemd resets and hangs up the unit's TTY around
+#                    every process the unit starts
 #   unit-state       the active state and the sub-state of vtium's unit on
 #                    tty2
 #   hold-vt          adds a drop-in to vtium's unit on tty2 that keeps

@@ -25,7 +25,7 @@ A command word as the first argument runs one of these commands instead of the c
 
 ## UNITS
 = `vtium@.service`
-Runs vtium on a VT in direct mode, as `vtium@ttyN.service`. vtium opens the displays and the keyboards itself, as root. The unit is also `autovt@.service`, the unit that logind starts on a VT you switch to. The unit conflicts with `getty@.service` on the same VT.
+Runs vtium on a VT in direct mode, as `vtium@ttyN.service`. vtium opens the displays and the keyboards itself, as root. The unit is also `autovt@.service`, the unit that logind starts on a VT you switch to. The unit conflicts with `getty@.service` on the same VT. `vtium reload --vt N` reloads the vtium of `vtium@ttyN`. The unit has no `ExecReload=`, so systemd refuses `systemctl reload`. systemd resets and hangs up the unit's VT around every process the unit starts, so a reload command would end vtium and its sessions. See systemd.exec(5) on `TTYReset=` and `TTYVHangup=`.
 
 = `vtium-seat@.service`
 Runs vtium on a VT in seat mode, where vtium takes the displays and the keyboards from logind through libseat. A build with libseat and logind ships this unit.
@@ -96,4 +96,4 @@ The marker files that tell the getty fallback that a VT runs under the closed po
 The terminfo entry that vtium sets as `TERM` in each console.
 
 ## SEE ALSO
-vtium.conf(5), vtium-config(1), vtium-clipboard(1), vtium-gallery(1), systemd.service(5)
+vtium.conf(5), vtium-config(1), vtium-clipboard(1), vtium-gallery(1), systemd.service(5), systemd.exec(5)
