@@ -6,14 +6,16 @@ The crate denies `unsafe_code`. Each site that needs unsafe code carries an `#[e
 
 - the ioctls in `src/ioctl.rs`, and the console font's ioctls in `src/vt/font.rs`;
 - the mmap in `src/mmap.rs`, and its move to a render thread inside a token;
-- the close-on-exec marking in `src/fds.rs`;
+- the close-on-exec marking in `src/fds.rs`, and with `split` the `setsockopt` that turns off `SO_PASSRIGHTS` on vtium's root process's end of its socket with the drawing process;
 - the real-time signals' set, mask, signalfd and `pidfd_send_signal` in `src/rt_signal.rs`;
 - power-off's kill in `src/power.rs`;
 - the pty's pre-exec hook;
 - the VT's signal calls in `src/vt/kernel.rs`: reading and taking a SIGUSR2 that waits among the pending signals, and ignoring SIGUSR1 and SIGUSR2 once the VT is put back;
 - with `libseat`, the close of the descriptor that libseat hands back with a device, in `src/seat/binding.rs`, and the setting of `LIBSEAT_BACKEND` in `src/seat.rs`;
 - with `logind`, the sd-bus calls in `src/logind.rs`, `src/logind/localed.rs`, `src/logind/scope.rs` and `src/logind/follow.rs`;
-- with `images`, six sites in `src/image_helper/`. Three start and stop the image helper: its pre-exec hook, the `prctl` that empties its capability bounding set, and the `pidfd_send_signal` to its process group. Three serve it: the read-only mapping of a reply, the name service's account lookups, and sd-login's calls;
+- with `split`, the drawing process's start in `src/drawer.rs`: its pre-exec hook, its `dup2` calls, the `prctl` that empties its bounding set, and the read-back of its ids;
+- with `images` or `split`, the name service's account and group lookups in `src/account.rs`;
+- with `images`, six sites in `src/image_helper/`. Three start and stop the image helper: its pre-exec hook, the `prctl` that empties its capability bounding set, and the `pidfd_send_signal` to its process group. Three serve it: the read-only mapping of a reply, the read of vtium's own group ids, and sd-login's calls;
 - with `gpu`, the calls to GL, EGL and GBM in `src/gpu/`, which [The GPU path](#the-gpu-path) lists.
 
 `src/rt_signal.rs` and `src/power.rs` call libc. That is an exception to vtium/vtium#6's rule that syscalls go through rustix alone. rustix has no signalfd, and it has no safe call that masks real-time signals, sends one with kill, or sends one through a pidfd. `src/vt/kernel.rs` also calls libc's `sigpending` and `sigtimedwait`, to read and take a SIGUSR2 that waits among the pending signals. The pty and the event loop read the child's output, so the crate also denies the determinism lints that vtium-parse denies.
@@ -93,7 +95,9 @@ The crate denies `unsafe_code`. Each site that needs unsafe code carries an `#[e
 | `src/input/tests.rs` | Keys through the built-in keymap and through real layouts, compose, the repeat, the LEDs, the pointer kinds, and the devices' sleep, wake-up and hangup. |
 | `tests/keymaps/` | xkeyboard-config's real US, Russian, German and French AZERTY layouts, compiled once by `make keymaps` and committed unchanged, with xkeyboard-config's COPYING and a README that says how they are made. The keyboard tests read them. |
 | `src/ioctl.rs` | The ioctls rustix does not wrap, each with its request number checked against the kernel's headers, and the evdev codes vtium reads. |
-| `src/fds.rs` | `cloexec_above_stdio`: every descriptor from 3 up marked close-on-exec, through `close_range(2)` or, on a kernel without `CLOSE_RANGE_CLOEXEC`, each one `/proc/self/fd` lists, so vtium-config's parser inherits none of the descriptors its parent was handed. |
+| `src/fds.rs` | `cloexec_above_stdio`: every descriptor from 3 up marked close-on-exec, through `close_range(2)` or, on a kernel without `CLOSE_RANGE_CLOEXEC`, each one `/proc/self/fd` lists, so vtium-config's parser inherits none of the descriptors its parent was handed. With `split`, `refuse_descriptors`, which turns off `SO_PASSRIGHTS` on a socket, so that the kernel refuses every descriptor sent to it. |
+| `src/account.rs` | With `images` or `split`: an account's passwd entry by its name or its user id, its home folder among it, and its groups, through `getpwnam_r(3)`, `getpwuid_r(3)` and `getgrouplist(3)`. |
+| `src/drawer.rs` | With `split`: the drawing process's start. `spawn` forks, and the child, in this order, starts a session of its own, puts `/dev/null` on descriptor 0 and its socket on 3, marks the rest close-on-exec, empties its capability bounding set, sets its groups and ids and reads them back, asks for `SIGKILL` at the root process's death and stops when the root process is already gone, clears its capabilities, sets no-new-privileges, and runs the command the root process gave it. |
 | `src/mmap.rs` | `Mapping`: the crate's one mmap, of a dumb buffer or the framebuffer. |
 | `src/rt_signal.rs` | `SIGRTMIN+n`, which calloop's signal source cannot name: `RtSignals`, a loop source over a signalfd of its own that blocks them in the thread that makes it; `Process`, another process held by its pidfd and signalled through it, so a process that took its pid since is never signalled; and `raise`, which signals the calling thread alone, for a test. |
 | `src/power.rs` | The power keys' requests: init's Ctrl+Alt+Del and power-off signals to PID 1, the kernel's restart, and suspend through logind or a shell writing `/sys/power/state`, reaped from the loop through its pidfd. |
@@ -504,7 +508,7 @@ With the `libseat` feature, vtium can be a client of a seat manager, seatd or lo
 
 ## The VT through vtium's broker
 
-Under the privilege split, a broker keeps root and the drawer draws without it (ADR-1400 D4). The broker holds the VT and opens the devices, and the drawer reaches them through `BrokerVt`, a VT backend modelled on `LibseatVt`. The two speak the protocol of the crate vtium-broker-protocol over one socket. All of it builds only with the feature `split`: the broker's VT backend, the holder, `MasterKeeper`, the sysfs probe, the checked open of a seat's device, and `ImageHost::launched`. The split is off until the card that installs the account `vtium` turns it on.
+Under the privilege split, a broker keeps root and the drawer draws without it (ADR-1400 D4). The broker holds the VT and opens the devices, and the drawer reaches them through `BrokerVt`, a VT backend modelled on `LibseatVt`. The two speak the protocol of the crate vtium-broker-protocol over one socket. All of it builds only with the feature `split`: the broker's VT backend, the holder, `MasterKeeper`, the sysfs probe, the checked open of a seat's device, and `ImageHost::launched`. So do the drawing process's start in `drawer` and `refuse_descriptors`. The broker itself is a module of vtium's binary, which forbids unsafe code. The broker's calls that need it live here: the drawing process's start, the account lookups in `account`, and `refuse_descriptors`. The split is off until the card that installs the account `vtium` turns it on.
 
 - **The broker's side.** `Holder` holds the VT through `KernelVt`, and keeps its own copy of each device it opens for the drawer. DRM master and `EVIOCREVOKE` act on the open file, so what the broker does to its copy reaches the drawer's copy too.
 - **Which devices.** The broker opens a node only when it is a character device, not a link, of DRM's, fbdev's or input's major number (226, 29 or 13). udev must know it as a card, a framebuffer or an event device of the broker's seat. Where a udev daemon runs, the device or its parent input device must carry udev's tag `seat`. A render node, a mouse device or a block device is refused with `EACCES` and never opened. The broker checks after the open that the open file is the device it checked.

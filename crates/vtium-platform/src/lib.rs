@@ -65,13 +65,24 @@
 //!   which starts `vtium-image` as the session's user, sends it one
 //!   request at a time, checks each reply and bounds its time and crashes
 //!   (ADR-1101).
+//! - `drawer`, with the `split` feature: the start of the drawing process
+//!   under the privilege split, which forks, drops root in the child
+//!   between the fork and the exec, and runs the command vtium's root
+//!   process gives it.
+//! - `account`, with `images` or `split`: an account's passwd entry and
+//!   groups through the name service, for the image helper's account and
+//!   the drawing process's.
 //!
 //! Each bound is defined once in `src/bounds.rs` and tabulated in the
 //! crate's README.
 
+#[cfg(any(feature = "images", feature = "split"))]
+pub mod account;
 mod bounds;
 mod channel;
 pub mod display;
+#[cfg(feature = "split")]
+pub mod drawer;
 pub mod event_loop;
 mod fds;
 #[cfg(feature = "gpu")]
@@ -103,4 +114,6 @@ pub use bounds::{
     REPLY_LOW, REPLY_MAX, RETAKE_QUIET_MS, WAKE_RETRIES, WAKE_RETRY_MS, WAKE_RETRY_SLOW_MS,
 };
 pub use calloop;
+#[cfg(feature = "split")]
+pub use fds::refuse_descriptors;
 pub use fds::{cloexec_above_stdio, take_passed};
