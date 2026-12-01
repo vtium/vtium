@@ -167,6 +167,25 @@ pub(crate) struct FakeCard {
     /// A socket pair: a byte written to the one makes the other, which
     /// the loop watches, readable while flip events wait.
     events: (Rc<OwnedFd>, UnixStream),
+    /// The buffers the GPU draws into that are still allocated, by handle
+    /// and size: each leaves when the object that keeps it is dropped.
+    #[cfg(feature = "gpu")]
+    scanouts: Rc<RefCell<BTreeMap<u32, (u32, u32)>>>,
+}
+
+/// What keeps a stand-in buffer the GPU draws into allocated, as a GBM
+/// buffer object does: dropped, it frees the buffer.
+#[cfg(feature = "gpu")]
+struct FakeBo {
+    handle: u32,
+    live: Rc<RefCell<BTreeMap<u32, (u32, u32)>>>,
+}
+
+#[cfg(feature = "gpu")]
+impl Drop for FakeBo {
+    fn drop(&mut self) {
+        self.live.borrow_mut().remove(&self.handle);
+    }
 }
 
 impl Default for FakeCard {
@@ -185,6 +204,8 @@ impl Default for FakeCard {
             names: RefCell::default(),
             between: Between::default(),
             events: (Rc::new(OwnedFd::from(watched)), writer),
+            #[cfg(feature = "gpu")]
+            scanouts: Rc::default(),
         }
     }
 }
@@ -343,6 +364,13 @@ impl FakeCard {
                 && s.planes.get(plane).is_some_and(|p| p.kind == PRIMARY)
         });
         on_it && s.active.get(&crtc).copied().unwrap_or(false) && !s.console_lit.contains(&crtc)
+    }
+
+    /// The handles of the buffers the GPU draws into that are still
+    /// allocated.
+    #[cfg(feature = "gpu")]
+    pub(crate) fn scanouts(&self) -> Vec<u32> {
+        self.scanouts.borrow().keys().copied().collect()
     }
 
     /// The bytes of the dumb buffer `handle` as its last mapping left

@@ -167,6 +167,14 @@ pub(crate) struct State {
     pub(crate) busy_size: Option<(u32, u32)>,
     /// Errors the next framebuffers' creations return, one each.
     pub(crate) fb_errors: VecDeque<Errno>,
+    /// Errors the next creations of buffers the GPU draws into return, one
+    /// each.
+    #[cfg(feature = "gpu")]
+    pub(crate) scanout_errors: VecDeque<Errno>,
+    /// The card makes no buffer the GPU draws into, as a machine without
+    /// libgbm: each creation fails with EOPNOTSUPP.
+    #[cfg(feature = "gpu")]
+    pub(crate) no_scanouts: bool,
     /// Errors the next dumb buffers' mappings return, one each.
     pub(crate) map_errors: VecDeque<Errno>,
     /// The calls on buffers and framebuffers, in order, failed ones
@@ -425,7 +433,13 @@ impl State {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BufferCall {
     CreateDumb(u32),
+    /// A buffer the GPU draws into, by its handle.
+    #[cfg(feature = "gpu")]
+    CreateScanout(u32),
     AddFb(u32),
+    /// A framebuffer over a buffer the GPU draws into, by its handle.
+    #[cfg(feature = "gpu")]
+    AddScanoutFb(u32),
     MapDumb(u32),
     RmFb(u32),
     DestroyDumb(u32),

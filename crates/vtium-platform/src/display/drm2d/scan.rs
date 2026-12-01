@@ -544,6 +544,8 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             returning: self.scanned,
             #[cfg(feature = "scroll-pan")]
             pan: output::Pan::default(),
+            #[cfg(feature = "gpu")]
+            gpu: super::output::GpuBuffers::default(),
         })
     }
 

@@ -1221,7 +1221,11 @@ fn a_sleep_blanks_the_shown_buffer() {
     v.sleep();
     let o = &mut v.outputs[0];
     let front = o.front();
-    assert!(lock(&o.buffers[front].map).iter().all(|&b| b == 0));
+    assert!(
+        lock(o.buffers[front].memory().unwrap())
+            .iter()
+            .all(|&b| b == 0)
+    );
 }
 
 #[test]
@@ -3479,7 +3483,11 @@ fn a_frame_refused_as_busy_with_no_flip_in_flight_reaches_the_screen() {
     assert!(app.0.card().shows(100, fb), "{:?}", app.0.card().state());
     let o = app.0.outputs.iter().find(|o| o.id.0 == A).unwrap();
     assert_eq!(o.front(), back);
-    assert_eq!(lock(&o.buffers[back].map)[0], 1, "the frame drawn is shown");
+    assert_eq!(
+        lock(o.buffers[back].memory().unwrap())[0],
+        1,
+        "the frame drawn is shown"
+    );
 }
 
 // A card that refuses every commit as busy is sent one commit a vblank:
@@ -3667,7 +3675,11 @@ fn a_hotplug_keeps_what_the_running_display_shows() {
     assert_eq!(c.get(primary(&v, A), "FB_ID"), Some(u64::from(shown)));
     assert_eq!(fbs(&v, A), held);
     let o = &v.outputs[0];
-    assert!(lock(&o.buffers[o.front()].map).iter().all(|&b| b == 0xee));
+    assert!(
+        lock(o.buffers[o.front()].memory().unwrap())
+            .iter()
+            .all(|&b| b == 0xee)
+    );
     assert_eq!(events(&mut v), [Event::Added(DisplayId(B))]);
     flip(&mut v);
     assert_eq!(age(&mut v, A), 2);
@@ -5436,7 +5448,11 @@ fn drawn(v: &mut Drm2d<FakeCard>, id: u32, byte: u8) -> u32 {
     flip(v);
     let o = v.outputs.iter().find(|o| o.id.0 == id).unwrap();
     assert_eq!(o.front(), back, "the frame is the front buffer");
-    assert!(lock(&o.buffers[back].map).iter().all(|&b| b == byte));
+    assert!(
+        lock(o.buffers[back].memory().unwrap())
+            .iter()
+            .all(|&b| b == byte)
+    );
     v.events().for_each(drop);
     fb
 }
@@ -6049,7 +6065,7 @@ fn the_sleep_clears_a_lent_buffer_when_its_token_returns() {
     let mut token = v.lend(DisplayId(A)).unwrap();
     v.sleep();
     token.draw(|c| c.pixels.fill(9)).unwrap();
-    let map = Arc::clone(&v.outputs[0].buffers[0].map);
+    let map = Arc::clone(v.outputs[0].buffers[0].memory().unwrap());
     assert!(matches!(v.swap(token, &[DOT]), Err(SwapError::Dropped)));
     assert!(lock(&map).iter().all(|&b| b == 0));
 }
@@ -6067,7 +6083,10 @@ fn a_token_is_drawn_into_on_another_thread() {
     .join()
     .unwrap();
     v.swap(token, &[DOT]).unwrap();
-    assert_eq!(lock(&v.outputs[0].buffers[index].map)[..4], [0x42; 4]);
+    assert_eq!(
+        lock(v.outputs[0].buffers[index].memory().unwrap())[..4],
+        [0x42; 4]
+    );
 }
 
 // A display whose connector has no DPMS property stays lit through the
@@ -6936,7 +6955,7 @@ fn a_token_given_back_after_the_sleep_clears_its_buffer() {
     let mut token = v.lend(DisplayId(A)).unwrap();
     v.sleep();
     token.draw(|c| c.pixels.fill(9)).unwrap();
-    let map = Arc::clone(&v.outputs[0].buffers[0].map);
+    let map = Arc::clone(v.outputs[0].buffers[0].memory().unwrap());
     v.give_back(token);
     assert!(lock(&map).iter().all(|&b| b == 0));
 }

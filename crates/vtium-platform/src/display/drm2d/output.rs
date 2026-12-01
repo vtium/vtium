@@ -301,6 +301,24 @@ pub(super) struct Pan {
     pub(super) shown: u32,
 }
 
+/// Whether a display makes buffers the GPU draws into, which its owner asks
+/// for while the display's head draws on the GPU path.
+///
+/// References:
+/// - ADR-1401 D2, "The GPU path keeps no shadow either": the GBM buffer
+///   the render thread draws into.
+/// - ADR-1303 D9: a head on the CPU path, at start or after a failure, has
+///   its displays take dumb buffers.
+#[cfg(feature = "gpu")]
+#[derive(Debug, Default)]
+pub(super) struct GpuBuffers {
+    /// The owner asked for buffers the GPU draws into.
+    pub(super) asked: bool,
+    /// The card could not make them for this ask, which was logged once.
+    /// The display keeps dumb buffers until the owner asks again.
+    pub(super) refused: bool,
+}
+
 /// A connector driven through a CRTC.
 pub(super) struct Output<M> {
     pub(super) id: DisplayId,
@@ -411,6 +429,8 @@ pub(super) struct Output<M> {
     pub(super) returning: bool,
     #[cfg(feature = "scroll-pan")]
     pub(super) pan: Pan,
+    #[cfg(feature = "gpu")]
+    pub(super) gpu: GpuBuffers,
 }
 
 impl<M: AsMut<[u8]>> Output<M> {
@@ -423,6 +443,33 @@ impl<M: AsMut<[u8]>> Output<M> {
     #[cfg(feature = "scroll-pan")]
     pub(super) fn tall(&self) -> Option<Tall> {
         self.pan.asked.filter(|t| t.ring > 0 && !self.pan.refused)
+    }
+
+    /// Whether it makes buffers the GPU draws into: the owner asked for
+    /// them, the card has not refused them, and the display makes no tall
+    /// buffers, which only the CPU path draws into.
+    #[cfg(feature = "gpu")]
+    pub(super) fn makes_gpu(&self) -> bool {
+        #[cfg(feature = "scroll-pan")]
+        if self.tall().is_some() {
+            return false;
+        }
+        self.gpu.asked && !self.gpu.refused
+    }
+
+    /// Whether the buffers it holds are of the kind it makes: buffers the
+    /// GPU draws into, or dumb buffers.
+    pub(super) fn holds_kind(&self) -> bool {
+        #[cfg(feature = "gpu")]
+        {
+            self.buffers
+                .first()
+                .is_none_or(|b| b.gpu() == self.makes_gpu())
+        }
+        #[cfg(not(feature = "gpu"))]
+        {
+            true
+        }
     }
 
     /// The size its buffers are made at: taller than the mode where the
@@ -625,8 +672,11 @@ impl<M: AsMut<[u8]>> Output<M> {
     pub(super) fn clear_front(&mut self) {
         let front = self.front();
         let lent = self.lent() && self.loan.as_ref().is_some_and(|l| l.buffer == front);
-        if let Some(b) = self.buffers.get(front) {
-            match try_lock(&b.map).filter(|_| !lent) {
+        // A buffer the GPU draws into cannot be cleared from the CPU: it
+        // keeps its frame, which the next program's modeset replaces, and
+        // counts as unknown below, so the next frame draws it whole.
+        if let Some(map) = self.buffers.get(front).and_then(Buffer::memory) {
+            match try_lock(map).filter(|_| !lent) {
                 Some(mut memory) => memory.as_mut().fill(0),
                 None => self.clear_owed = true,
             }
