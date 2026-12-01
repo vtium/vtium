@@ -110,6 +110,13 @@ KEYBOARD_BACK = ("K_UNICODE", "K_XLATE")
 # reaches vtium's session, and the one it types back on VT 2.
 LEAKED = "T3-LEAKED"
 BACK = "T3-BACK"
+# How often split-switch types its line back on VT 2, and how long it waits
+# for each. Under logind the drawing process opens its keyboards again only
+# once logind has resumed its session's devices over D-Bus, so keys typed at
+# once after the switch can reach no process; the line is typed again until
+# it arrives, 30 s in all.
+BACK_TRIES = 6
+BACK_WAIT = 5
 
 
 def parse_drawer(lines):
@@ -282,8 +289,7 @@ def check_switch(v, vm, work, caps, errors, log):
         why = t3_heads.judge_switch(first, switch, 2)
         if why:
             raise RuntimeError(why)
-        vm.type("echo %s > /dev/ttyS1\n" % BACK)
-        vm.wait_event(BACK, timeout=30)
+        type_back(vm, log)
         with open(vm.events, errors="replace") as f:
             if LEAKED in f.read():
                 raise RuntimeError("the line typed on VT 1 reached vtium's session")
@@ -293,6 +299,23 @@ def check_switch(v, vm, work, caps, errors, log):
         errors[SWITCH] = str(e)
         return
     caps[SWITCH] = path
+
+
+def type_back(vm, log):
+    """Types split-switch's line back on VT 2 until the session reports it,
+    BACK_TRIES times BACK_WAIT seconds at most (BACK_TRIES); raises the last
+    wait's RuntimeError when it never arrives."""
+    for attempt in range(1, BACK_TRIES + 1):
+        vm.type("echo %s > /dev/ttyS1\n" % BACK)
+        try:
+            vm.wait_event(BACK, timeout=BACK_WAIT)
+        except RuntimeError:
+            if attempt == BACK_TRIES:
+                raise
+            continue
+        if attempt > 1:
+            log("%s: the line typed back on VT 2 arrived at the %d. try" % (SWITCH, attempt))
+        return
 
 
 def check_kill(v, vm, work, caps, errors, log):

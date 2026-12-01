@@ -8743,6 +8743,28 @@ class SplitTest(unittest.TestCase):
             with self.subTest(why):
                 self.assertIn(why, t3_split.judge_greeter(t3_split.parse_greeter(lines)) or "")
 
+    def test_the_line_back_on_vt_2_is_typed_again_until_it_arrives(self):
+        class Vm:
+            def __init__(self, lost):
+                self.lost, self.typed = lost, 0
+
+            def type(self, text):
+                self.typed += 1
+
+            def wait_event(self, marker, timeout):
+                if self.typed <= self.lost:
+                    raise RuntimeError("no %r within %s s" % (marker, timeout))
+
+        lines = []
+        vm = Vm(2)
+        t3_split.type_back(vm, lines.append)
+        self.assertEqual(vm.typed, 3)
+        self.assertIn("arrived at the 3. try", lines[0])
+        vm = Vm(t3_split.BACK_TRIES)
+        with self.assertRaises(RuntimeError):
+            t3_split.type_back(vm, lines.append)
+        self.assertEqual(vm.typed, t3_split.BACK_TRIES)
+
     def test_the_logind_variants(self):
         v = t3_scenario.VARIANTS["split-logind"]
         self.assertTrue(v["agent"] and v["probe"])
