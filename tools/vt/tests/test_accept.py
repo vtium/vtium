@@ -1747,6 +1747,136 @@ class Frits(Case):
         self.assertIn(f"  B: outline {self.font} sha256 {self.sha(self.font)}", p.stdout)
 
 
+def bin_without(where, names, fakes):
+    """A directory for PATH that holds every program of this PATH except
+    NAMES, as links, and the scripts FAKES ({name: text}): a machine with
+    those tools missing or replaced."""
+    os.mkdir(where)
+    for d in os.environ["PATH"].split(os.pathsep):
+        if not os.path.isdir(d):
+            continue
+        for name in os.listdir(d):
+            path = os.path.join(d, name)
+            if name in names or name in fakes or os.path.lexists(os.path.join(where, name)):
+                continue
+            if os.path.isfile(path) and os.access(path, os.X_OK):
+                os.symlink(os.path.realpath(path), os.path.join(where, name))
+    for name, text in fakes.items():
+        write(os.path.join(where, name), text, 0o755)
+    return where
+
+
+# A stand-in pacman: -Qo names the owner of the files ending in .ttf and in
+# ter-v16n.psf.gz, as pacman words it. CALLED is the file it logs to.
+FAKE_PACMAN = """#!/bin/bash
+echo pacman "$@" >>"$CALLED"
+[ "$1" = -Qo ] || exit 1
+case $2 in
+*.ttf) echo "$2 is owned by ttf-dejavu 2.37+18+g9b5d1b2f-7" ;;
+*/ter-v16n.psf.gz) echo "$2 is owned by terminus-font 4.49.1-7" ;;
+*) echo "error: No package owns $2" >&2; exit 1 ;;
+esac
+"""
+
+# A stand-in dpkg-query, answering -S and -W as Debian 13's does: a diversion
+# line, which names no owner, and a file that two packages share.
+FAKE_DPKG_QUERY = """#!/bin/bash
+echo dpkg-query "$@" >>"$CALLED"
+case $1 in
+-S)
+	case $2 in
+	*.ttf) echo "fonts-dejavu-mono: $2"; echo "diversion by fonts-local from: $2" ;;
+	*/Uni2-Terminus16.psf.gz) echo "console-setup-linux, console-setup-mini: $2" ;;
+	*) echo "dpkg-query: no path found matching pattern $2" >&2; exit 1 ;;
+	esac ;;
+-W)
+	case $3 in
+	fonts-dejavu-mono) printf 2.37-8 ;;
+	console-setup-linux) printf 1.240 ;;
+	console-setup-mini) printf 1.239 ;;
+	*) exit 1 ;;
+	esac ;;
+*) exit 2 ;;
+esac
+"""
+
+
+class Packages(Case):
+    """The record names the package that owns each font file, through pacman
+    or, where pacman is absent, dpkg-query, and finds a kbd: font in each
+    console font folder the font helper searches."""
+
+    def setUp(self):
+        super().setUp()
+        for name in os.listdir(self.pages):
+            os.unlink(os.path.join(self.pages, name))
+        os.mkdir(os.path.join(self.pages, "frits"))
+        self.root = os.path.join(self.tmp, "root")
+        self.font = os.path.join(self.tmp, "DejaVuSansMono.ttf")
+        write(self.font, "the outline font's bytes\n")
+        # Terminus in kbd's folder and in Debian's, and Uni2-Terminus16 in
+        # Debian's alone
+        self.files = {}
+        for folder, name in (("usr/share/kbd/consolefonts", "ter-v16n.psf.gz"),
+                             ("usr/share/consolefonts", "ter-v16n.psf.gz"),
+                             ("usr/share/consolefonts", "Uni2-Terminus16.psf.gz")):
+            os.makedirs(os.path.join(self.root, folder), exist_ok=True)
+            path = os.path.join(self.root, folder, name)
+            write(path, f"{folder}/{name}\n")
+            self.files[folder, name] = path
+        write(os.path.join(self.pages, "frits", "both.vtfrit"),
+              f"name=both\nsource=outline:{self.font}\nsource=kbd:ter-v16n\nsource=kbd:Uni2-Terminus16\n")
+        write(os.path.join(self.pages, "10-lang.sh"),
+              "# look-for: the words\n# wrong-looks-like: anything else\n# frits: both\n"
+              "printf 'drawn in %s\\n' \"$ACCEPT_FRIT\"\n")
+        self.called = os.path.join(self.tmp, "called")
+
+    def font_lines(self, fakes, names=()):
+        path = bin_without(os.path.join(self.tmp, "bin"), names, fakes)
+        d = self.walk(self.env(PATH=path, ACCEPT_FONT_ROOT=self.root, CALLED=self.called),
+                      frits=("unifont", "both"))
+        d.wait_for(b"press a key to start the pass")
+        d.send(b" ")
+        d.wait_for(b"drawn in both")
+        d.wait_for(ASK)
+        d.send(b"y")
+        d.wait_for(b"q exit")
+        d.send(b"q")
+        self.assertEqual(d.finish(), 0)
+        _, text = self.record()
+        self.assertEqual(self.rows(text), [("10-lang@both", "yes", "")])
+        return [line for line in text.splitlines() if line.startswith("- font: ")]
+
+    def sha(self, path):
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+
+    def test_without_pacman_dpkg_query_names_each_package_and_debians_folder_is_searched(self):
+        lines = self.font_lines({"dpkg-query": FAKE_DPKG_QUERY}, names=("pacman",))
+        kbd = self.files["usr/share/kbd/consolefonts", "ter-v16n.psf.gz"]
+        deb = self.files["usr/share/consolefonts", "Uni2-Terminus16.psf.gz"]
+        self.assertEqual(lines, [
+            f"- font: both {self.font} sha256 {self.sha(self.font)} package fonts-dejavu-mono 2.37-8",
+            f"- font: both {kbd} sha256 {self.sha(kbd)}",
+            f"- font: both {deb} sha256 {self.sha(deb)} package console-setup-linux 1.240, console-setup-mini 1.239",
+        ])
+
+    def test_with_pacman_the_record_is_pacmans_and_dpkg_query_is_never_asked(self):
+        lines = self.font_lines({"pacman": FAKE_PACMAN, "dpkg-query": FAKE_DPKG_QUERY})
+        kbd = self.files["usr/share/kbd/consolefonts", "ter-v16n.psf.gz"]
+        deb = self.files["usr/share/consolefonts", "Uni2-Terminus16.psf.gz"]
+        self.assertEqual(lines, [
+            f"- font: both {self.font} sha256 {self.sha(self.font)} package ttf-dejavu 2.37+18+g9b5d1b2f-7",
+            f"- font: both {kbd} sha256 {self.sha(kbd)} package terminus-font 4.49.1-7",
+            f"- font: both {deb} sha256 {self.sha(deb)}",
+        ])
+        self.assertNotIn("dpkg-query", read(self.called))
+
+    def test_with_neither_tool_the_record_names_no_package(self):
+        lines = self.font_lines({}, names=("pacman", "dpkg-query"))
+        self.assertEqual([line.split(" sha256 ")[1].split(" ", 1)[1:] for line in lines], [[], [], []])
+
+
 class Languages(Case):
     """The language pages and their text."""
 
