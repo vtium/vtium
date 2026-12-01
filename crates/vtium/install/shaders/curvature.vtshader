@@ -1,0 +1,46 @@
+// curvature.vtshader: the picture bent as a CRT's curved glass bent it,
+// with the corners darkened.
+//
+// Part of vtium, under the MIT license. The warp is the one of Timothy
+// Lottes's CRTS (Unlicense).
+//
+// Each pixel reads the picture at a place a little farther from the
+// middle than its own, most of all near the corners, so the picture
+// shrinks toward the middle and its sides bow out. A place that falls
+// outside the picture reads black.
+//
+// The reach grows with the display. Measured from the middle in halves of
+// the picture's width, a read moves at most `horizontal` of that half
+// across and `vertical` of half the height down, at a corner. The reach
+// line says that in pixels, plus one for the blend below: 61 pixels at
+// 3840x2160 with the defaults.
+//
+// SPATIAL_SMOOTH(place) reads a place between pixel centers as the GPU's
+// blend of the four pixels around it, and counts as one read. A warp lands
+// between pixels almost everywhere, and a plain read there would break the
+// lines of each letter into steps. A shader that reads smoothly starts a
+// drawing pass of its own, which vtium arranges.
+#pragma vtium shader 1
+#pragma vtium help "Bends the picture as a CRT's curved glass did."
+#pragma vtium license MIT
+#pragma vtium reach max(horizontal * width, vertical * height) / 2 + 1
+#pragma vtium reads 1
+#pragma vtium param horizontal number 0 0.1 0.031 "How far the left and right sides bow out."
+#pragma vtium param vertical number 0 0.1 0.042 "How far the top and bottom bow out."
+#pragma vtium param vignette number 0 1 0.25 "How much the corners darken."
+
+vec4 apply(vec2 at) {
+    vec2 middle = SPATIAL_SIZE / 2.0;
+    // p runs from -1 at the left and top edges to 1 at the right and
+    // bottom edges.
+    vec2 p = at / middle - 1.0;
+    p *= vec2(1.0 + p.y * p.y * horizontal, 1.0 + p.x * p.x * vertical);
+    if (abs(p.x) > 1.0 || abs(p.y) > 1.0) {
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    }
+    vec4 c = SPATIAL_SMOOTH((p + 1.0) * middle);
+    // d is 0 in the middle, 0.5 halfway along each edge and 1 at a corner.
+    float d = dot(p, p) / 2.0;
+    c.rgb *= 1.0 - vignette * d * d;
+    return c;
+}

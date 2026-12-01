@@ -1,0 +1,26 @@
+// sharpen.vtshader: crisper edges, for a panel or a scaler that softens
+// the picture.
+//
+// Part of vtium, under the MIT license.
+//
+// It reads the pixel it writes and the four pixels beside it, so its reach
+// is 1 and its reads are 5. Because it reads other pixels than its own,
+// vtium redraws the whole frame on every change while it is in a look.
+#pragma vtium shader 1
+#pragma vtium help "Sharpens edges against the four nearest pixels."
+#pragma vtium license MIT
+#pragma vtium reach 1
+#pragma vtium reads 5
+#pragma vtium param amount number 0 2 0.5 "How strongly: 0 leaves the picture as it is."
+
+vec4 apply(vec2 at) {
+    vec4 c = SPATIAL_IN(at);
+    vec3 around = SPATIAL_IN(at + vec2(1.0, 0.0)).rgb
+        + SPATIAL_IN(at - vec2(1.0, 0.0)).rgb
+        + SPATIAL_IN(at + vec2(0.0, 1.0)).rgb
+        + SPATIAL_IN(at - vec2(0.0, 1.0)).rgb;
+    // How far the pixel stands out from its neighbours' mean, which is
+    // nothing inside a flat area and most at an edge.
+    vec3 edge = c.rgb - around / 4.0;
+    return vec4(clamp(c.rgb + amount * edge, 0.0, 1.0), c.a);
+}
