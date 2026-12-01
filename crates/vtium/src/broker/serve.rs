@@ -186,7 +186,9 @@ impl Serve for Jobs {
 /// The broker's process jobs: the sessions, the helpers, the power keys,
 /// `vtium blank` and `vtium wake`, which reach the broker as signals
 /// because the broker holds the VT open, and the reload, which SIGHUP
-/// asks for because systemd signals the unit's main process.
+/// asks for because systemd signals the unit's main process, and which a
+/// request on the control socket asks for because the broker holds the
+/// session.
 ///
 /// References:
 /// - ADR-1400 D4, "What the broker does": the sessions, the helpers, the
@@ -247,13 +249,14 @@ impl Processes {
     /// Takes `SIGRTMIN+1` and `SIGRTMIN+2`, which `vtium blank` and
     /// `vtium wake` send to the process that holds the VT, through `lp`,
     /// and passes each on to the drawer as [`Order::Blank`] or
-    /// [`Order::Wake`]. Takes SIGHUP too, which asks for a reload.
-    pub fn listen(&self, lp: &mut Loop<Seen>) -> io::Result<()> {
+    /// [`Order::Wake`]. Takes SIGHUP too, which asks for a reload, and
+    /// listens on the control socket, where a request asks for one.
+    pub fn listen(&mut self, lp: &mut Loop<Seen>) -> io::Result<()> {
         let signalled = std::rc::Rc::clone(&self.signalled);
         vtium::blank::listen_with(&lp.handle(), move |order, _: &mut Seen| {
             signalled.borrow_mut().push(order);
         })?;
-        if let Some(reloads) = &self.reloads {
+        if let Some(reloads) = &mut self.reloads {
             reloads.listen(lp)?;
         }
         Ok(())
@@ -363,6 +366,9 @@ impl Processes {
         // A reload begins only once the drawer's socket has room for its
         // order, so the order never waits behind a full queue while the
         // marker and the sessions' keys have changed already.
+        if let Some(reloads) = &mut self.reloads {
+            reloads.take_requests(&self.sessions);
+        }
         if !out.full()
             && let Some(reloads) = &mut self.reloads
             && let Some(reload::Began::Ordered(order, fd)) = reloads.begin(&mut self.sessions)

@@ -17,11 +17,13 @@
 //! until the program resets it, and a font it switched to keeps drawing
 //! until its session ends, while a font trial that runs is left as it is.
 //!
-//! In one process SIGHUP asks for a reload, which runs at the end of the
-//! loop's next turn, so a reload never runs inside a turn, and several
-//! signals before that turn ask for one reload. Under the privilege split
-//! the root process owns the reload, so the drawing process takes no
-//! signal for it and reloads only when its root process orders it.
+//! In one process SIGHUP, or a request to reload on the control socket,
+//! asks for a reload, which runs at the end of the loop's next turn, so a
+//! reload never runs inside a turn, and several signals and requests
+//! before that turn ask for one reload. Each request gets that reload's
+//! answer once it has applied. Under the privilege split the root process
+//! owns the reload and the control socket, so the drawing process takes
+//! no signal for it and reloads only when its root process orders it.
 //!
 //! A process that runs under systemd with no root process beside it tells
 //! systemd that a reload begins, with `RELOADING=1` and the monotonic
@@ -30,7 +32,8 @@
 //! meanwhile.
 //!
 //! References:
-//! - ADR-1406 D1: SIGHUP triggers a reload, between two turns of the loop, and what systemd is told.
+//! - ADR-1406 D1: SIGHUP and the control socket's `reload` trigger a reload, between two turns of the loop, and what systemd is told.
+//! - ADR-1406 D7: the answer to a request.
 //! - ADR-1406 D2: the same reader and checks as a start, which file applies, all or nothing, and the log.
 //! - ADR-1406 D3: when a changed key takes effect, by its class.
 //! - ADR-1406 D4: a changed color scheme applies at once, and a program's own colors stay.
@@ -45,6 +48,7 @@ use vtium_settings::{Policy, Read, Rest, Stated};
 
 use super::{App, physical_memory, to_usize, words};
 use crate::config::{Config, File, Problem, keys};
+use crate::control::{Listener, Who};
 use crate::survive::notify::Notifier;
 
 /// Why a reload changed nothing.
@@ -171,10 +175,49 @@ impl App {
         }
     }
 
-    /// Runs the reload asked for, at the end of a turn.
+    /// Listens on the control socket `socket`, which
+    /// [`crate::control::bind_for`] bound, for requests to reload from
+    /// whoever [`Who::here`] allows. A socket the loop cannot watch is
+    /// logged, and SIGHUP still reloads.
+    pub fn listen_control(&mut self, socket: std::os::fd::OwnedFd) {
+        self.listen_control_for(socket, Who::here());
+    }
+
+    /// [`App::listen_control`], allowing whoever `who` allows.
+    pub(crate) fn listen_control_for(&mut self, socket: std::os::fd::OwnedFd, who: Who) {
+        match Listener::watch(socket, &self.handle) {
+            Ok(listener) => self.control = Some((listener, who)),
+            Err(e) => log::warn!("{}", words::control_unwatched(&e)),
+        }
+    }
+
+    /// The numbers of the consoles' ptys, `/dev/pts/N`, whose users may
+    /// ask for a reload.
+    fn console_ptys(&self) -> Vec<u32> {
+        self.heads
+            .iter()
+            .flat_map(|h| h.consoles())
+            .filter_map(|c| c.pty.as_ref())
+            .filter_map(|p| crate::control::pts_number(p.master()))
+            .collect()
+    }
+
+    /// Runs the reload asked for, at the end of a turn: by SIGHUP, or by
+    /// requests on the control socket, which it answers once the reload
+    /// has applied. Several requests before the turn's end share one
+    /// reload and its answer.
     pub(super) fn reload_turn(&mut self, now: Instant) {
+        if let Some((listener, who)) = &self.control {
+            let asked = listener.reloads(who, &self.console_ptys());
+            self.reload_due |= !asked.is_empty();
+            self.asking.extend(asked);
+        }
         if std::mem::take(&mut self.reload_due) {
-            let _ = self.reload_at(now);
+            let reloaded = self.reload_at(now);
+            let line = crate::control::answer(&reloaded);
+            for asked in std::mem::take(&mut self.asking) {
+                asked.answer(&line);
+            }
         }
     }
 

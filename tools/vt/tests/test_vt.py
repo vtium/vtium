@@ -451,8 +451,8 @@ def body(lines):
 
 def generated(src_lines, name, exec_path, conflicts):
     """The shipped vtium@.service's lines as units.sh changes them for
-    NAME with EXEC_PATH and each --conflicts unit: ExecStart=, ExecReload= and
-    OnFailure= renamed for NAME, a Conflicts= and an After= line for each unit just above
+    NAME with EXEC_PATH and each --conflicts unit: ExecStart= and OnFailure=
+    renamed for NAME, a Conflicts= and an After= line for each unit just above
     OnFailure=, and the shipped DefaultInstance= replaced, at the end of
     [Install], by one that names no VT, which systemctl refuses (ADR-1500 D3,
     D4)."""
@@ -464,7 +464,6 @@ def generated(src_lines, name, exec_path, conflicts):
             for c in conflicts:
                 out += [f"Conflicts={c}", f"After={c}"]
         out.append({"ExecStart=/usr/bin/vtium --vt=%I --no-switchvt": f"ExecStart={exec_path} --vt=%I --no-switchvt",
-                    "ExecReload=/usr/bin/vtium reload --vt=%I": f"ExecReload={exec_path} reload --vt=%I",
                     "OnFailure=vtium-getty@%i.service": f"OnFailure={name}-getty@%i.service"}.get(line, line))
     return out + [f"# No VT: systemctl refuses it, so enabling {name}@.service with no VT",
                   f"# named fails and links nothing. Name the VT: {name}@tty3.service.",
@@ -3116,8 +3115,8 @@ exec "$@"
         for change, why in (
                 (lambda l: "ExecStart=/usr/sbin/vtium --vt=%I" if l.startswith("ExecStart=") else l,
                  "no one ExecStart=/usr/bin/vtium line to change"),
-                (lambda l: "ExecReload=/bin/kill -HUP $MAINPID" if l.startswith("ExecReload=") else l,
-                 "no one ExecReload=/usr/bin/vtium reload line to change"),
+                (lambda l: l + "\nExecReload=/usr/bin/vtium reload --vt=%I" if l.startswith("ExecStart=") else l,
+                 "has ExecReload= beside TTYPath="),
                 (lambda l: "OnFailure=getty@%i.service" if l.startswith("OnFailure=") else l,
                  "no OnFailure=vtium-getty@%i.service line to change"),
                 (lambda l: "Alias=autovt@.service kmsconvt@.service" if l.startswith("Alias=") else l,
@@ -4777,8 +4776,7 @@ class Package(Case):
                 want = generated(src, name, exec_path, conflicts)
                 self.assertEqual(unit[-len(want):], want)
                 self.assertTrue(all(l.startswith("#") or l == "" for l in unit[:-len(want)]))
-                self.assertIn(f"#   ExecStart and ExecReload run {exec_path}", unit)
-                self.assertIn(f"ExecReload={exec_path} reload --vt=%I", unit)
+                self.assertIn(f"#   ExecStart runs {exec_path}", unit)
                 fallback_src = read(os.path.join(ROOT, "crates/vtium/install/vtium-getty@.service")).splitlines()
                 fallback = read(os.path.join(out, f"{name}-getty@.service")).splitlines()
                 # The fallback runs EXEC's vtium console fallback.
@@ -4915,6 +4913,55 @@ class Package(Case):
                 self.assertIn("Before=display-manager.service", unit_part)
                 self.assertIn("Type=notify", service)
                 self.assertIn("NotifyAccess=main", service)
+
+    def test_no_unit_vtium_ships_has_exec_reload_beside_tty_path(self):
+        # systemd resets, hangs up and disallocates a unit's TTYPath= around
+        # every process the unit starts, not only around its main process.
+        # systemd.exec(5) says TTYReset= and TTYVHangup= act "before and
+        # after execution", and exec_invoke in systemd's
+        # src/core/exec-invoke.c calls exec_context_tty_reset for each
+        # process it starts. So on vtium's unit an ExecReload= command hangs
+        # up vtium's VT before the command runs, and vtium exits and ends
+        # every session there, as tier 3's reload-direct showed with systemd
+        # 262. No unit vtium ships or units.sh makes has both, so systemd
+        # refuses systemctl reload (ADR-1406 D1, the note of 2026-12-01). A
+        # drop-in's [Service] lines join a unit with TTYPath=, so a drop-in
+        # has no ExecReload= either.
+        def directives(text):
+            return [l.strip() for l in text.splitlines() if l.strip() and not l.lstrip().startswith(("#", ";"))]
+        install = os.path.join(ROOT, "crates", "vtium", "install")
+        files = {f: read(os.path.join(install, f)) for f in sorted(os.listdir(install))
+                 if f.endswith((".service", ".conf"))}
+        shipped = {f: t for f, t in files.items() if f.endswith(".service") or "[Service]" in directives(t)}
+        out, p = self.units("--name", "vtium", "--exec", "/usr/bin/vtium", "--by", "a test", "--seat", "--split",
+                            out=os.path.join(self.s.tmp, "reload"))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        made = {f"{f}, as units.sh makes it": read(os.path.join(out, f)) for f in sorted(os.listdir(out))}
+        units = {**shipped, **made}
+        with_tty = sorted(n for n, t in units.items() if any(l.startswith("TTYPath=") for l in directives(t)))
+        # The check sees every unit that has a TTY, and both drop-ins.
+        self.assertEqual(with_tty, ["vtium-seat-split@.service, as units.sh makes it",
+                                    "vtium-seat@.service, as units.sh makes it",
+                                    "vtium@.service", "vtium@.service, as units.sh makes it"])
+        self.assertEqual(sorted(n for n in shipped if n.endswith(".conf")),
+                         ["vtium-libseat.conf", "vtium-seat-split.conf"])
+        for n in with_tty + [n for n in shipped if n.endswith(".conf")]:
+            with self.subTest(unit=n):
+                self.assertEqual([l for l in directives(units[n]) if l.startswith("ExecReload=")], [])
+        # units.sh refuses a shipped unit that gains one, and writes nothing.
+        src = os.path.join(self.s.tmp, "reload-source")
+        shutil.copytree(install, src)
+        unit = read(os.path.join(src, "vtium@.service")).replace(
+            "\nExecStart=/usr/bin/vtium ", "\nExecReload=/usr/bin/vtium reload --vt=%I\nExecStart=/usr/bin/vtium ")
+        self.assertIn("ExecReload=", unit)
+        write(os.path.join(src, "vtium@.service"), unit, 0o644)
+        for seat in ((), ("--seat",), ("--seat", "--split")):
+            with self.subTest(seat=seat):
+                out, p = self.units("--name", "vtium", "--exec", "/usr/bin/vtium", "--by", "a test", *seat,
+                                    "--source", src, out=os.path.join(self.s.tmp, "reload-refused"))
+                self.assertNotEqual(p.returncode, 0)
+                self.assertIn("has ExecReload= beside TTYPath=", p.stderr)
+                self.assertFalse(os.path.exists(out))
 
     def test_units_refuses_a_name_or_a_path_it_cannot_put_in_a_unit(self):
         for args, why in ((["--name", "Vtium", "--exec", "/usr/bin/vtium"], "is not a unit name"),

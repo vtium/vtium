@@ -20,14 +20,18 @@ which runs as root, about the two processes:
   before that line is lost, as with any compositor on a seat manager
   (ADR-1400 D4, the note of 2026-12-01), so the check waits for it and
   types once.
-- split-reload adds `palette = nord` to vtium.conf and sends SIGHUP to the
-  unit's main process alone, which under the split is vtium's root process.
-  The root process must log that the drawing process applied the reload,
-  the screen must change to the new colors, the unit must be active again
-  rather than reloading, both processes must keep running, and a line
-  typed in the session must reach it, so the session was kept (ADR-1406
-  D1, D8). The unit's `ExecReload=` asks over the control socket, which is
-  not built yet, so the check sends the signal that systemctl kill sends.
+- split-reload adds `palette = nord` to vtium.conf and runs
+  `vtium reload --vt=tty2` as root. That asks vtium's root process over its
+  control socket and waits for the answer. vtium reload must exit 0 and say
+  that vtium reloaded vtium.conf, and the root process must log the drawing
+  process's answer, which the journal holds. The check does not run
+  `systemctl reload`, which the unit refuses: it has no `ExecReload=`,
+  because systemd resets and hangs up the unit's TTY around every process
+  the unit starts, so a reload command would end vtium as any hangup of its
+  VT does (ADR-1406 D1, the note of 2026-12-01). The screen must change to the
+  new colors, the unit must be active again rather than reloading, both
+  processes must keep running, and a line typed in the session must reach
+  it, so the session was kept (ADR-1406 D1, D7, D8).
 - drawer-kill holds the unit so that systemd neither restarts it nor resets
   the VT, sends SIGKILL to the drawing process, and reads the VT once the
   unit stopped: the root process must have put the VT back in text mode,
@@ -70,6 +74,12 @@ logind's session in place of seatd.service, and one more:
   the drawing process names that session in XDG_SESSION_ID, with libseat
   held to logind.
 
+The variant reload-direct runs the minspec tree, built without split, in
+direct mode, so vtium runs as one process as root. Its one check, reload,
+is split-reload read for one process: vtium itself listens on the control
+socket and logs the reload, and the unit's main process must keep running
+(ADR-1406 D8, "In one process").
+
 The fallback to a getty after the drawing process is killed is the
 getty-fallback check's failure "drawer-kill" (t3_heads), which the variant
 split-fallback runs.
@@ -86,6 +96,7 @@ STATUS = "drawer-status"
 SWITCH = "split-switch"
 KILL = "drawer-kill"
 RELOAD = "split-reload"
+RELOAD_ONE = "reload"
 DEVICES = "seat-devices"
 GREETER = "greeter-session"
 
@@ -97,9 +108,16 @@ CHECKS = {
             "run as root becomes its master, and a line typed there never reaches vtium's "
             "session; back on vtium's VT, the session reads what is typed and vtium draws "
             "again (ADR-1400 D4, \"What the broker does\")",
-    RELOAD: "SIGHUP to vtium's unit makes vtium's root process read vtium.conf again, and its "
-            "drawing process draw the new color scheme, while both processes and the session "
-            "logged in keep running, and the unit is active again (ADR-1406 D1, D8)",
+    RELOAD: "vtium reload --vt=tty2, run as root, asks vtium's root process over its "
+            "control socket to read vtium.conf again, and its drawing process draws the new color "
+            "scheme, while both processes and the session logged in keep running; vtium reload "
+            "exits 0 with the answer, the journal holds it, and the unit is active again "
+            "(ADR-1406 D1, D7, D8)",
+    RELOAD_ONE: "vtium reload --vt=tty2, run as root, asks vtium, running as one process, "
+                "over its control socket to read vtium.conf again, and it draws the new color "
+                "scheme while its process and the session logged in keep running; vtium reload "
+                "exits 0 with the answer, vtium logs the reload, and the unit is active again "
+                "(ADR-1406 D1, D7, D8)",
     KILL: "When vtium's drawing process is killed, vtium's root process puts the VT back in "
           "text mode, lets the kernel switch VTs again, gives back a keyboard mode other than "
           "K_OFF, and exits with a failure; under seatd, seatd puts the VT back in text mode "
@@ -131,9 +149,14 @@ BACK = "T3-BACK"
 # OPEN_LINE).
 INPUT_OPEN = "the input is awake, and its devices are open"
 # The line vtium's root process logs once its drawing process has applied a
-# reload (crates/vtium/src/broker/reload.rs, Reloads::answered), and the
-# line split-reload types in the session afterwards.
+# reload (crates/vtium/src/broker/reload.rs, Reloads::answered), the line
+# vtium in one process logs once it has applied one (crates/vtium/src/app/
+# words.rs, RELOADED), the end of the line vtium reload prints for the
+# answer ok (crates/vtium/src/control/words.rs, reloaded), and the line the
+# reload checks type in the session afterwards.
 RELOADED = "vtium reloaded vtium.conf; its answer is: ok"
+RELOADED_ONE = "vtium.conf was reloaded."
+REPLIED = "reloaded vtium.conf."
 RELOADED_BACK = "T3-RELOADED"
 
 
@@ -372,17 +395,32 @@ def check_kill(v, vm, work, caps, errors, log):
     caps[KILL] = None
 
 
-def judge_reload(sent, before, after, state):
-    """Why split-reload's answers show a reload that ended a process or
-    left the unit reloading; None when the root process and the drawing
-    process kept running and the unit is active again. `sent` is the
-    agent's answer to `reload-look`, `before` and `after` its answers to
-    `drawer`, parsed, and `state` its answer to `unit-state`."""
-    if not any(line.startswith("sent HUP to ") for line in sent):
-        return "the agent sent no SIGHUP: %s" % "; ".join(sent)
+def judge_reload(sent, before, after, state, split=True):
+    """Why the reload checks' answers show a reload that vtium reload
+    could not ask for, whose answer it did not print, that ended a process
+    or left the unit reloading; None when vtium answered, its processes kept
+    running and the unit is active again. `sent` is the agent's answer to
+    `reload-look`, `before` and `after` its answers to `drawer`, parsed, and
+    `state` its answer to `unit-state`. With `split`, vtium runs as a root
+    process and a drawing process, and otherwise as one process."""
+    if not any(line.startswith("reloaded ") for line in sent):
+        return "vtium reload did not exit 0: %s" % "; ".join(sent)
     if not any(line == "conf palette = nord" for line in sent):
         return "vtium.conf did not end with the new color scheme: %s" % "; ".join(sent)
-    if before["drawer"] is None or before["root"] is None:
+    if not any(line.startswith("said ") and line.endswith(REPLIED) for line in sent):
+        return "vtium reload did not say that vtium reloaded vtium.conf: %s" % "; ".join(sent)
+    if before["root"] is None:
+        return "vtium did not run before the reload"
+    if not split:
+        if before["drawer"] is not None:
+            return "vtium ran as two processes, not one"
+        if after["root"] is None or after["root"][0] != before["root"][0]:
+            return "vtium's process changed from %s to %s across the reload" % (
+                before["root"][0], after["root"] and after["root"][0])
+        if state != ["unit active running"]:
+            return "the unit is not active and running after the reload: %s" % "; ".join(state)
+        return None
+    if before["drawer"] is None:
         return "vtium did not run as two processes before the reload"
     for who in ("root", "drawer"):
         was = before[who][0] if who == "root" else before[who]
@@ -394,33 +432,41 @@ def judge_reload(sent, before, after, state):
     return None
 
 
-def check_reload(v, vm, work, caps, errors, log):
-    """The split-reload check (CHECKS)."""
+def check_reload(v, vm, work, caps, errors, log, split=True):
+    """The split-reload check, or with `split` false the reload check
+    (CHECKS)."""
+    name = RELOAD if split else RELOAD_ONE
     try:
-        first = wait_stable(vm, os.path.join(work, RELOAD + "-before.ppm"), settle=1.0,
+        first = wait_stable(vm, os.path.join(work, name + "-before.ppm"), settle=1.0,
                             timeout=60, want=not_blank)
         before = parse_drawer(vm.ask("drawer"))
         since = t3_heads.serial_size(vm)
         sent = vm.ask("reload-look")
         for line in sent:
-            log("%s: %s" % (RELOAD, line))
-        vm.wait_serial(RELOADED, timeout=30, since=since, fail="was not reloaded")
-        path = os.path.join(work, RELOAD + ".ppm")
+            log("%s: %s" % (name, line))
+        vm.wait_serial(RELOADED if split else RELOADED_ONE, timeout=30, since=since,
+                       fail="was not reloaded")
+        path = os.path.join(work, name + ".ppm")
         wait_stable(vm, path, settle=1.0, timeout=60,
                     want=lambda img: not_blank(img) and img.data != first.data)
         after = parse_drawer(vm.ask("drawer"))
         state = vm.ask("unit-state")
         for line in state:
-            log("%s: %s" % (RELOAD, line))
-        why = judge_reload(sent, before, after, state)
+            log("%s: %s" % (name, line))
+        why = judge_reload(sent, before, after, state, split=split)
         if why:
             raise RuntimeError(why)
         vm.type("echo %s > /dev/ttyS1\n" % RELOADED_BACK)
         vm.wait_event(RELOADED_BACK, timeout=30)
     except RuntimeError as e:
-        errors[RELOAD] = str(e)
+        errors[name] = str(e)
         return
-    caps[RELOAD] = path
+    caps[name] = path
+
+
+def check_reload_one(v, vm, work, caps, errors, log):
+    """The reload check (CHECKS), for vtium in one process."""
+    check_reload(v, vm, work, caps, errors, log, split=False)
 
 
 def parse_devices(lines):
@@ -529,5 +575,6 @@ def check_greeter(v, vm, work, caps, errors, log):
     caps[GREETER] = None
 
 
-CHECK_RUNS = {STATUS: check_status, SWITCH: check_switch, RELOAD: check_reload, KILL: check_kill,
-              DEVICES: check_devices, GREETER: check_greeter}
+CHECK_RUNS = {STATUS: check_status, SWITCH: check_switch, RELOAD: check_reload,
+              RELOAD_ONE: check_reload_one, KILL: check_kill, DEVICES: check_devices,
+              GREETER: check_greeter}

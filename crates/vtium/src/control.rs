@@ -1,0 +1,708 @@
+//! The control socket, through which a person or a tool asks a running
+//! vtium to reload its configuration, and `vtium reload`, which asks.
+//!
+//! vtium listens on `/run/vtium/ttyN/control`, a Unix socket of the
+//! `SOCK_SEQPACKET` kind, so each request and each answer is one packet
+//! holding one short line of text. Any local process can connect, and
+//! vtium checks who each one is by the credentials the kernel recorded at
+//! the connection (`SO_PEERCRED`). vtium takes a request from root, from
+//! the user it runs as, and from a user logged in on one of its consoles:
+//! a user who owns a process whose controlling terminal is one of those
+//! consoles' ptys. Everyone else gets `error not-allowed`, whatever they
+//! asked for.
+//!
+//! The one request is `reload`. vtium reloads between two turns of its
+//! loop and answers on the same connection once the reload has applied:
+//! `ok`, with an item `next-session=KEY` or `restart=KEY` for each changed
+//! key that waits, or `error not-applied` and why the file did not apply.
+//! A request vtium does not know, or one that is not a short line of
+//! text, gets `error unknown-request`, and vtium goes on serving. The
+//! answers are fixed codes, never sentences, so a tool can read them and
+//! say them in a person's language; `vtium reload` says them in English.
+//!
+//! The console that holds the session listens: vtium itself in one
+//! process, and under the privilege split the root process, which runs as
+//! root. A vtium that runs as an ordinary user has no run directory under
+//! `/run/vtium`, so it does not listen, and SIGHUP is its only trigger.
+//! A crashed vtium leaves its socket behind, and the vtium that starts
+//! next on that VT replaces it, unless a vtium still answers there.
+//!
+//! References:
+//! - ADR-1401 D12: the control socket, who may use it, and answers that are codes.
+//! - ADR-1406 D1: the request `reload` and `vtium reload --vt N`; the unit carries no `ExecReload=` (see ADR-1406 D1's note of 2026-12-01).
+//! - ADR-1406 D7: who may ask for a reload, and the answer's codes.
+//! - ADR-1406 D8: which process listens under the privilege split.
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::io;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::Duration;
+
+use rustix::io::Errno;
+use rustix::net::{
+    AddressFamily, RecvFlags, SendFlags, SocketAddrUnix, SocketFlags, SocketType, accept_with,
+    bind, connect, listen, recv, send, socket_with, sockopt,
+};
+use vtium_platform::calloop::generic::Generic;
+use vtium_platform::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken};
+
+use crate::app::reload::{Reloaded, Waits};
+use crate::notice::blank as option_words;
+
+mod words;
+
+pub(crate) use words::USAGE;
+
+/// The subcommand's word, `vtium reload`.
+pub const WORD: &str = "reload";
+
+/// The request that asks vtium to reload.
+const RELOAD: &str = "reload";
+
+/// The longest request vtium reads. A request is a word, so a longer
+/// packet is no request vtium knows.
+const REQUEST_MAX: usize = 64;
+
+/// The longest answer `vtium reload` reads: `ok` and an item for each key
+/// of vtium's key table, with room to spare.
+const ANSWER_MAX: usize = 16 * 1024;
+
+/// The most connections that vtium holds while they have sent no request.
+/// A connection past it pushes out the one that has waited longest, so a
+/// process that connects and never asks cannot keep others out.
+const SILENT_MAX: usize = 16;
+
+/// How long `vtium reload` waits for the answer. A reload answers as soon
+/// as it has applied, which takes well under a second; the bound only
+/// ends a wait on a vtium that has stopped answering, and it stays below
+/// systemd's default 90 s for `ExecReload=`.
+const ANSWER_WAIT: Duration = Duration::from_secs(60);
+
+/// The control socket in the run directory of VT `vt` under `dir`,
+/// `/run/vtium/ttyN/control`.
+pub fn socket_path(dir: &Path, vt: u16) -> PathBuf {
+    dir.join(format!("tty{vt}")).join("control")
+}
+
+fn seqpacket(flags: SocketFlags) -> io::Result<OwnedFd> {
+    Ok(socket_with(
+        AddressFamily::UNIX,
+        SocketType::SEQPACKET,
+        flags,
+        None,
+    )?)
+}
+
+/// Binds the control socket at `path` and listens on it. A socket that a
+/// crashed vtium left there is replaced: the new one is bound under a name
+/// of its own beside it and renamed over it, so `path` never stands empty
+/// and nothing else that stood there survives. A socket where a vtium
+/// still answers is kept, and the bind fails, since two vtiums on one VT
+/// would fight over it anyway. The socket's file lets everyone connect,
+/// because vtium checks each connection's credentials itself.
+pub fn bind_at(path: &Path) -> io::Result<OwnedFd> {
+    let probe = seqpacket(SocketFlags::CLOEXEC)?;
+    if connect(&probe, &SocketAddrUnix::new(path)?).is_ok() {
+        return Err(io::Error::new(
+            io::ErrorKind::AddrInUse,
+            "a vtium answers there already",
+        ));
+    }
+    let name = format!(
+        ".{}.{}",
+        path.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        std::process::id()
+    );
+    let fresh = path.with_file_name(name);
+    match std::fs::remove_file(&fresh) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    let socket = seqpacket(SocketFlags::CLOEXEC | SocketFlags::NONBLOCK)?;
+    bind(&socket, &SocketAddrUnix::new(&fresh)?)?;
+    let placed = rustix::fs::chmod(&fresh, rustix::fs::Mode::from_raw_mode(0o666))
+        .map_err(io::Error::from)
+        .and_then(|()| Ok(listen(&socket, 16)?))
+        .and_then(|()| std::fs::rename(&fresh, path));
+    if let Err(e) = placed {
+        let _ = std::fs::remove_file(&fresh);
+        return Err(e);
+    }
+    Ok(socket)
+}
+
+/// The control socket of a vtium that runs as root on VT `vt`, in the VT's
+/// run directory under `dir`, which it makes when it is not there. A
+/// vtium that runs as another user has no run directory under
+/// `/run/vtium` and listens on nothing. A socket that cannot be bound is
+/// logged, and vtium runs on without it.
+pub fn bind_for(dir: &Path, vt: u16) -> Option<OwnedFd> {
+    if !rustix::process::geteuid().is_root() {
+        log::debug!("vtium runs as an ordinary user, so it has no control socket");
+        return None;
+    }
+    let path = socket_path(dir, vt);
+    let bound = path
+        .parent()
+        .map_or(Ok(()), crate::survive::hold::run_dir)
+        .and_then(|()| bind_at(&path));
+    match bound {
+        Ok(socket) => Some(socket),
+        Err(e) => {
+            log::warn!("{}", words::not_listening(&path.display().to_string(), &e));
+            None
+        }
+    }
+}
+
+/// A request vtium knows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// Read vtium.conf and the batch again and apply them.
+    Reload,
+}
+
+impl Request {
+    /// The request a packet of `bytes` holds: its text, with a line's end
+    /// allowed after it. `None` for anything else.
+    fn parse(bytes: &[u8]) -> Option<Request> {
+        let text = std::str::from_utf8(bytes).ok()?;
+        match text.strip_suffix('\n').unwrap_or(text) {
+            RELOAD => Some(Request::Reload),
+            _ => None,
+        }
+    }
+}
+
+/// Who may ask vtium for anything: root, the user vtium runs as, and a
+/// user logged in on one of its consoles.
+pub struct Who {
+    /// The user vtium runs as.
+    me: u32,
+    /// Where the processes are listed, `/proc`.
+    proc: PathBuf,
+}
+
+impl Who {
+    /// Who may ask the vtium of this process.
+    pub fn here() -> Who {
+        Who {
+            me: rustix::process::geteuid().as_raw(),
+            proc: PathBuf::from("/proc"),
+        }
+    }
+
+    /// Who may ask a vtium that runs as `me`, its processes listed under
+    /// `proc`, for a test that stands in for another user or a list of
+    /// processes.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn with(me: u32, proc: &Path) -> Who {
+        Who {
+            me,
+            proc: proc.to_owned(),
+        }
+    }
+
+    /// Whether `uid` may ask, where `consoles` lists the numbers of the
+    /// consoles' ptys, `/dev/pts/N`.
+    pub fn allows(&self, uid: u32, consoles: &[u32]) -> bool {
+        uid == 0 || uid == self.me || on_a_console(&self.proc, uid, consoles)
+    }
+}
+
+/// Whether `uid` owns a process, listed under `proc`, whose controlling
+/// terminal is one of the ptys numbered in `consoles`. A process's owner
+/// is its real user, which a program it runs with another effective user
+/// keeps.
+fn on_a_console(proc: &Path, uid: u32, consoles: &[u32]) -> bool {
+    if consoles.is_empty() {
+        return false;
+    }
+    let Ok(entries) = std::fs::read_dir(proc) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let dir = entry.path();
+        let pid = entry.file_name();
+        if pid
+            .to_str()
+            .is_none_or(|p| !p.bytes().all(|b| b.is_ascii_digit()))
+        {
+            return false;
+        }
+        // The cheap test first: only a process on a console is worth its
+        // owner's lookup.
+        std::fs::read_to_string(dir.join("stat"))
+            .ok()
+            .and_then(|stat| controlling_pts(&stat))
+            .is_some_and(|pts| consoles.contains(&pts))
+            && real_uid(&dir) == Some(uid)
+    })
+}
+
+/// The kernel's major number of the ptys' slaves, `/dev/pts/N`, whose
+/// minor number is N (UNIX98_PTY_SLAVE_MAJOR; devpts makes each slave's
+/// node so).
+const PTS_MAJOR: u32 = 136;
+
+/// The number N of the pty `/dev/pts/N` that is the controlling terminal
+/// in a process's `stat` line, as proc_pid_stat(5) gives it: its seventh
+/// field, `tty_nr`, after the command's name in parentheses, which may
+/// itself hold spaces and parentheses. The kernel packs the device's minor
+/// number into bits 0 to 7 and 20 to 31 of `tty_nr`, and its major number
+/// into bits 8 to 19. `None` for a process with no controlling terminal,
+/// or one that is not a pty.
+fn controlling_pts(stat: &str) -> Option<u32> {
+    let (_, after) = stat.rsplit_once(')')?;
+    // state, ppid, pgrp, session, tty_nr
+    let tty: u32 = after
+        .split_whitespace()
+        .nth(4)?
+        .parse::<i64>()
+        .ok()?
+        .try_into()
+        .ok()?;
+    let major = (tty >> 8) & 0xfff;
+    let minor = (tty & 0xff) | ((tty >> 12) & 0xfff00);
+    (major == PTS_MAJOR).then_some(minor)
+}
+
+/// The real user of the process whose directory under `/proc` is `dir`,
+/// from the `Uid:` line of its `status`.
+fn real_uid(dir: &Path) -> Option<u32> {
+    let status = std::fs::read_to_string(dir.join("status")).ok()?;
+    status
+        .lines()
+        .find_map(|l| l.strip_prefix("Uid:"))?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
+}
+
+/// The number N of the pty `/dev/pts/N` behind the master `master`.
+pub fn pts_number(master: BorrowedFd<'_>) -> Option<u32> {
+    let name = rustix::pty::ptsname(master, Vec::new()).ok()?;
+    name.to_str().ok()?.strip_prefix("/dev/pts/")?.parse().ok()
+}
+
+/// A connection that asked for a reload, which waits for its answer.
+#[derive(Debug)]
+pub struct Asked {
+    conn: OwnedFd,
+}
+
+impl Asked {
+    /// Sends `line`, the answer, and closes the connection. A peer that has
+    /// gone gets nothing, and that is no error of vtium's.
+    pub fn answer(self, line: &str) {
+        say(self.conn.as_fd(), line);
+    }
+}
+
+/// Sends `line` on `conn` without waiting, as one packet.
+fn say(conn: BorrowedFd<'_>, line: &str) {
+    if let Err(e) = send(
+        conn,
+        line.as_bytes(),
+        SendFlags::NOSIGNAL | SendFlags::DONTWAIT,
+    ) {
+        log::debug!("vtium cannot answer a request on its control socket: {e}");
+    }
+}
+
+/// A connection whose request has come, with its peer's user.
+struct Came {
+    conn: OwnedFd,
+    uid: u32,
+    request: Option<Request>,
+}
+
+/// What the loop's sources hand the listener between two turns: the
+/// requests that came, and the connections that have sent nothing yet,
+/// oldest first, each with its number and its place in the loop.
+#[derive(Default)]
+struct Shared {
+    came: Vec<Came>,
+    silent: VecDeque<(u64, RegistrationToken)>,
+    next: u64,
+}
+
+/// The control socket in a loop: it takes connections and their requests
+/// as they come, and [`Listener::reloads`] takes what came at the end of
+/// a turn. vtium never removes the socket's file, because the vtium that
+/// starts next on the VT may already have put its own in that place.
+pub struct Listener {
+    shared: Rc<RefCell<Shared>>,
+}
+
+impl Listener {
+    /// Listens on `socket`, which [`bind_at`] gave, in the loop behind
+    /// `handle`.
+    pub fn watch<D: 'static>(
+        socket: OwnedFd,
+        handle: &LoopHandle<'static, D>,
+    ) -> io::Result<Listener> {
+        let shared = Rc::new(RefCell::new(Shared::default()));
+        let (theirs, loops) = (Rc::clone(&shared), handle.clone());
+        handle
+            .insert_source(
+                Generic::new(socket, Interest::READ, Mode::Level),
+                move |_, socket, _: &mut D| {
+                    accept_all(socket.as_fd(), &theirs, &loops);
+                    Ok(PostAction::Continue)
+                },
+            )
+            .map_err(|e| e.error)?;
+        Ok(Listener { shared })
+    }
+
+    /// Takes the requests that came since the last call. Each one from
+    /// someone [`Who`] refuses gets `error not-allowed` and each one vtium
+    /// does not know gets `error unknown-request`, at once. The requests
+    /// to reload are returned, to be answered once the reload has applied.
+    /// `consoles` lists the numbers of the consoles' ptys.
+    pub fn reloads(&self, who: &Who, consoles: &[u32]) -> Vec<Asked> {
+        let came = std::mem::take(&mut self.shared.borrow_mut().came);
+        let mut asked = Vec::new();
+        for c in came {
+            if !who.allows(c.uid, consoles) {
+                log::info!(
+                    "vtium refuses a request on its control socket from user {}, who is neither root, its own user nor logged in on one of its consoles",
+                    c.uid
+                );
+                say(c.conn.as_fd(), "error not-allowed");
+                continue;
+            }
+            match c.request {
+                Some(Request::Reload) => asked.push(Asked { conn: c.conn }),
+                None => say(c.conn.as_fd(), "error unknown-request"),
+            }
+        }
+        asked
+    }
+}
+
+/// Takes every connection that waits on `socket`, reading the request of
+/// each that has sent one, and watching the others in the loop behind
+/// `handle` until they send one or close.
+fn accept_all<D: 'static>(
+    socket: BorrowedFd<'_>,
+    shared: &Rc<RefCell<Shared>>,
+    handle: &LoopHandle<'static, D>,
+) {
+    loop {
+        let conn = match accept_with(socket, SocketFlags::CLOEXEC | SocketFlags::NONBLOCK) {
+            Ok(conn) => conn,
+            Err(Errno::INTR | Errno::CONNABORTED) => continue,
+            Err(Errno::AGAIN) => return,
+            Err(e) => {
+                log::debug!("vtium cannot take a connection on its control socket: {e}");
+                return;
+            }
+        };
+        // The kernel records the peer's credentials at its connect, so a
+        // socket passed on to another process speaks as the one that
+        // connected.
+        let Ok(uid) = sockopt::socket_peercred(&conn).map(|c| c.uid.as_raw()) else {
+            continue;
+        };
+        match read(conn.as_fd()) {
+            Read::Request(request) => shared.borrow_mut().came.push(Came { conn, uid, request }),
+            Read::Closed => {}
+            Read::Nothing => wait_for_request(conn, uid, shared, handle),
+        }
+    }
+}
+
+/// What a connection holds.
+enum Read {
+    /// A packet, with the request it holds, if it is one vtium knows.
+    Request(Option<Request>),
+    /// Nothing yet.
+    Nothing,
+    /// The peer closed the connection, or it failed.
+    Closed,
+}
+
+/// Reads the packet that waits on `conn`, without waiting.
+fn read(conn: BorrowedFd<'_>) -> Read {
+    let mut bytes = [0_u8; REQUEST_MAX];
+    loop {
+        return match recv(conn, &mut bytes, RecvFlags::DONTWAIT | RecvFlags::TRUNC) {
+            // An empty packet reads as the peer's close.
+            Ok((_, 0)) => Read::Closed,
+            Ok((got, full)) if got == full => {
+                Read::Request(bytes.get(..got).and_then(Request::parse))
+            }
+            Ok(_) => Read::Request(None),
+            Err(Errno::INTR) => continue,
+            Err(Errno::AGAIN) => Read::Nothing,
+            Err(_) => Read::Closed,
+        };
+    }
+}
+
+/// Watches `conn`, from user `uid`, in the loop behind `handle` until its
+/// request comes or it closes. When [`SILENT_MAX`] connections wait so
+/// already, the one that has waited longest is closed.
+fn wait_for_request<D: 'static>(
+    conn: OwnedFd,
+    uid: u32,
+    shared: &Rc<RefCell<Shared>>,
+    handle: &LoopHandle<'static, D>,
+) {
+    let Ok(watched) = conn.try_clone() else {
+        return;
+    };
+    let id = {
+        let mut s = shared.borrow_mut();
+        if s.silent.len() >= SILENT_MAX
+            && let Some((_, oldest)) = s.silent.pop_front()
+        {
+            handle.remove(oldest);
+        }
+        let id = s.next;
+        s.next = s.next.wrapping_add(1);
+        id
+    };
+    let theirs = Rc::clone(shared);
+    let mut conn = Some(conn);
+    let token = handle.insert_source(
+        Generic::new(watched, Interest::READ, Mode::Level),
+        move |_, _, _: &mut D| {
+            let request = match conn.as_ref().map(|c| read(c.as_fd())) {
+                Some(Read::Nothing) => return Ok(PostAction::Continue),
+                Some(Read::Request(request)) => Some(request),
+                Some(Read::Closed) | None => None,
+            };
+            let mut s = theirs.borrow_mut();
+            s.silent.retain(|(n, _)| *n != id);
+            if let (Some(request), Some(conn)) = (request, conn.take()) {
+                s.came.push(Came { conn, uid, request });
+            }
+            Ok(PostAction::Remove)
+        },
+    );
+    match token {
+        Ok(token) => shared.borrow_mut().silent.push_back((id, token)),
+        Err(e) => log::debug!(
+            "vtium cannot wait for a request on its control socket: {}",
+            e.error
+        ),
+    }
+}
+
+/// The answer to a reload request that `reloaded` gives: `ok`, followed
+/// by `next-session=KEY` for each changed key that waits for each
+/// console's next session and then `restart=KEY` for each that waits for
+/// a restart, or `error not-applied` and the reason's code.
+///
+/// References:
+/// - ADR-1406 D7: the answer and its codes.
+pub fn answer(reloaded: &Reloaded) -> String {
+    match reloaded {
+        Ok(waiting) => {
+            let mut line = String::from("ok");
+            for when in [Waits::NextSession, Waits::Restart] {
+                for (_, key) in waiting.iter().filter(|(w, _)| *w == when) {
+                    line.push_str(&format!(" {}={key}", when.code()));
+                }
+            }
+            line
+        }
+        Err(why) => format!("error not-applied {}", why.code()),
+    }
+}
+
+/// The answer `answer` of the vtium on VT `vt` in sentences, one a line,
+/// and whether it says that the file applied.
+pub fn said(vt: u16, answer: &str) -> (String, bool) {
+    let mut items = answer.split_whitespace();
+    let lines = match (items.next(), items.next(), items.next()) {
+        (Some("ok"), ..) => {
+            let mut lines = vec![words::reloaded(vt)];
+            for item in answer.split_whitespace().skip(1) {
+                lines.push(match item.split_once('=') {
+                    Some(("next-session", key)) => words::waits_for_next_session(key),
+                    Some(("restart", key)) => words::waits_for_restart(key),
+                    Some(("sessions-end", head)) => match head.strip_prefix("head:") {
+                        Some(name) => words::waits_for_sessions_end(name),
+                        None => words::also_said(item),
+                    },
+                    _ => words::also_said(item),
+                });
+            }
+            return (lines.join("\n"), true);
+        }
+        (Some("error"), Some("not-allowed"), _) => words::not_allowed(vt),
+        (Some("error"), Some("not-applied"), Some("invalid")) => words::invalid(vt),
+        (Some("error"), Some("not-applied"), Some("untrusted")) => words::untrusted(vt),
+        (Some("error"), Some("not-applied"), Some("missing")) => words::missing(vt),
+        (Some("error"), Some("not-applied"), Some("closed-policy")) => words::closed_policy(vt),
+        (Some("error"), Some("trial-running"), _) => words::trial_running(vt),
+        (Some("error"), Some("unknown-request"), _) => words::unknown_request(vt),
+        _ => words::answered(vt, answer),
+    };
+    (lines, false)
+}
+
+/// Why `vtium reload` has no answer.
+#[derive(Debug)]
+pub enum Unanswered {
+    /// Nothing listens at the socket's path.
+    NoSocket,
+    /// The socket cannot be reached, for this reason.
+    Unreachable(io::Error),
+    /// The vtium there closed the connection without an answer, as it
+    /// does when it ends before the reload has applied.
+    Closed,
+    /// The vtium there did not answer in time.
+    Late,
+}
+
+/// Asks the vtium whose control socket is at `path` to reload, and waits
+/// at most `wait` for its answer, which it returns as the line it sent.
+pub fn ask(path: &Path, wait: Duration) -> Result<String, Unanswered> {
+    let conn = seqpacket(SocketFlags::CLOEXEC).map_err(Unanswered::Unreachable)?;
+    let addr = SocketAddrUnix::new(path).map_err(|e| Unanswered::Unreachable(e.into()))?;
+    match connect(&conn, &addr) {
+        Ok(()) => {}
+        Err(Errno::NOENT | Errno::CONNREFUSED) => return Err(Unanswered::NoSocket),
+        Err(e) => return Err(Unanswered::Unreachable(e.into())),
+    }
+    sockopt::set_socket_timeout(&conn, sockopt::Timeout::Recv, Some(wait))
+        .map_err(|e| Unanswered::Unreachable(e.into()))?;
+    send(&conn, RELOAD.as_bytes(), SendFlags::NOSIGNAL)
+        .map_err(|e| Unanswered::Unreachable(e.into()))?;
+    let mut bytes = vec![0_u8; ANSWER_MAX];
+    let got = loop {
+        match recv(&conn, &mut bytes, RecvFlags::empty()) {
+            Ok((got, _)) => break got,
+            // A stop and continue, or a signal, ends the wait early.
+            Err(Errno::INTR) => {}
+            Err(Errno::AGAIN) => return Err(Unanswered::Late),
+            Err(_) => return Err(Unanswered::Closed),
+        }
+    };
+    match bytes.get(..got) {
+        Some(b) if !b.is_empty() => Ok(String::from_utf8_lossy(b).into_owned()),
+        _ => Err(Unanswered::Closed),
+    }
+}
+
+/// What `vtium reload`'s words ask.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Parsed {
+    /// Reload the vtium on this VT.
+    Run(u16),
+    Help,
+}
+
+/// `vtium reload`'s words parsed, `None` when the first word is not
+/// `reload`. `--vt N` or `--vt=N` names the VT, N its number or `ttyN`,
+/// so the unit's `--vt=%I` reads as `--vt=ttyN`.
+pub fn parse(args: &[OsString]) -> Option<Result<Parsed, String>> {
+    if args.first()? != WORD {
+        return None;
+    }
+    let mut vt = None;
+    let mut rest = args.iter().skip(1);
+    while let Some(word) = rest.next() {
+        let Some(word) = word.to_str() else {
+            return Some(Err(option_words::not_utf8(word)));
+        };
+        let value = match word.split_once('=') {
+            Some(("--vt", value)) => value,
+            None if word == "--vt" => match rest.next().and_then(|w| w.to_str()) {
+                Some(value) => value,
+                None => return Some(Err(option_words::VT_NEEDS_NUMBER.to_owned())),
+            },
+            None if word == "--help" || word == "-h" => return Some(Ok(Parsed::Help)),
+            _ => return Some(Err(option_words::unknown_option(word))),
+        };
+        if vt.is_some() {
+            return Some(Err(option_words::VT_TWICE.to_owned()));
+        }
+        match crate::blank::vt_number(value) {
+            Some(n) => vt = Some(n),
+            None => return Some(Err(option_words::not_a_vt(value, crate::blank::LAST_VT))),
+        }
+    }
+    Some(
+        vt.map(Parsed::Run)
+            .ok_or_else(|| option_words::VT_MISSING.to_owned()),
+    )
+}
+
+/// `vtium reload --vt N`: asks the vtium on VT N to reload, prints its
+/// answer in sentences, and returns the exit status, 0 when the file
+/// applied, 1 when it did not or no answer came, and 2 for words it does
+/// not take. `None` for any other command line.
+pub fn subcommand(args: &[OsString]) -> Option<i32> {
+    Some(match parse(args)? {
+        Ok(Parsed::Run(vt)) => run(
+            &socket_path(Path::new(crate::getty::DIR), vt),
+            vt,
+            ANSWER_WAIT,
+        ),
+        Ok(Parsed::Help) => {
+            print!("{USAGE}");
+            0
+        }
+        Err(why) => {
+            eprint!("{}", option_words::refused(WORD, &why, USAGE));
+            2
+        }
+    })
+}
+
+/// Asks the vtium on VT `vt`, whose control socket is at `path`, to
+/// reload, waiting at most `wait`; prints the outcome and returns the exit
+/// status, as [`subcommand`] says.
+pub fn run(path: &Path, vt: u16, wait: Duration) -> i32 {
+    let shown = path.display().to_string();
+    match ask(path, wait) {
+        Ok(answer) => {
+            let (lines, applied) = said(vt, &answer);
+            if applied {
+                println!("{lines}");
+                0
+            } else {
+                eprintln!("{lines}");
+                1
+            }
+        }
+        Err(Unanswered::NoSocket) => {
+            eprintln!("{}", words::no_socket(vt, &shown));
+            1
+        }
+        Err(Unanswered::Unreachable(e)) => {
+            eprintln!("{}", words::unreachable(vt, &shown, &e));
+            1
+        }
+        Err(Unanswered::Closed) => {
+            eprintln!("{}", words::closed(vt));
+            1
+        }
+        Err(Unanswered::Late) => {
+            eprintln!("{}", words::no_answer(vt, wait.as_secs()));
+            1
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "a test fails by panicking"
+)]
+mod tests;
