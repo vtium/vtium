@@ -78,14 +78,14 @@ Second, font files and color tables have complex formats, and the code that read
 
 ## When a change takes effect
 
-vtium reads `batch.conf` and the lists when it starts, and again each time a session ends, before the next login on that head. When the list changed, vtium brings each part that draws from it up to date:
+vtium reads `batch.conf` and the lists when it starts, again each time a session ends, before the next login on that head, and again when it reloads. A reload reads the whole configuration while the sessions keep running, and Save and `vtium config install` ask each running vtium for one once they have written the files. Nothing watches the files, so an edit by hand waits until you run `vtium reload --vt N` as root. When the list changed, vtium brings each part that draws from it up to date, on every head and every console:
 
 - The font helpers take the new list, and vtium draws every glyph again.
 - vtium reads each color scheme again at its next use.
 - The head chooses its vtlook again, so a color map you activated or deactivated takes effect.
 - The pointer pictures load again when the pointer theme's place in the list changed.
 
-So a resource you activate or deactivate takes effect at the next login, with no restart of vtium. Each head catches up at its own next login. Most changes to vtium.conf itself, such as the color scheme a look names, wait until vtium next starts on the VT. [The file](../configure.md#the-file) says what vtium reads when.
+So a resource you activate or deactivate takes effect as soon as the install's reload applies it, with no restart of vtium. A change to vtium.conf itself, such as the color scheme a look names, takes effect on the same reload. A few keys wait for each console's next session or for a restart, and [The file](../configure.md#the-file) says which.
 
 ## Activating a resource
 

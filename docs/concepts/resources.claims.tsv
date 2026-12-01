@@ -17,6 +17,8 @@ a USB disk counts as removable unless it holds the root filesystem	crates/vtium-
 a family search through the list finds only active files, and a font not listed is never parsed	crates/vtium-font-helper/src/sources.rs	family_missing
 vtium reads the list again before each new login, and brings the fonts, color schemes and pointer up to it	crates/vtium/src/app/batch.rs	App::reread_batch
 each head chooses its vtlook again at its own next login	crates/vtium/src/app/batch.rs	App::catch_up
+a reload reads the batch again and brings every head up to it, with the sessions running	crates/vtium/src/app/reload.rs	App::apply
+Save and vtium config install ask each running vtium to reload once the files are written	crates/vtium-config-core/src/vts.rs	reload_all
 a color scheme read once is read again when a login finds the list changed	crates/vtium/src/config/palette.rs	Config::forget_palettes
 vtium-config installs a font as a system font in /usr/local/share/fonts	crates/vtium-config-core/src/apply/system_font.rs	install_system_font
 packages' lists live in /usr/share/vtium/batch.d and root's in /etc/vtium/batch.d	crates/vtium-settings/src/batch.rs	LISTS_FOLDER
