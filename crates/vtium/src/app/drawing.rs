@@ -538,10 +538,13 @@ fn failed_gpu_frame(view: &mut View, video: &dyn Video, id: DisplayId, why: &str
         return;
     }
     view.gpu_failure_logged = true;
+    #[cfg(feature = "gpu")]
     if dropped {
         log::warn!("{}", crate::words::gpu_frame_dropped(&video.name(id), why));
         return;
     }
+    #[cfg(not(feature = "gpu"))]
+    let _ = dropped;
     log::warn!(
         "display {}: a frame failed on the GPU path ({why}): the CPU path draws it, and later failures of this display's frames are not logged",
         video.name(id)

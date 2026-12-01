@@ -182,6 +182,7 @@ impl Job {
         }
         let mut failed_gpu = None;
         let mut refused_gpu = None;
+        #[cfg(feature = "gpu")]
         let mut straight = None;
         let drawn = token
             .draw(|canvas| {
@@ -234,7 +235,10 @@ impl Job {
                         (drawn.damage.to_vec(), drawn.stats)
                     }
                     (Way::Redraw, Some(OnGpuFrame::Drawn(damage, stats))) => {
-                        straight = Some(false);
+                        #[cfg(feature = "gpu")]
+                        {
+                            straight = Some(false);
+                        }
                         (damage, stats)
                     }
                     (Way::Redraw, other) => {
@@ -340,8 +344,11 @@ impl Job {
             refused_gpu,
             back_on_gpu: false,
             left_gpu: None,
+            #[cfg(feature = "gpu")]
             unimported: None,
+            #[cfg(feature = "gpu")]
             straight,
+            #[cfg(feature = "gpu")]
             dropped: false,
             echo: self.echo,
         }
@@ -526,15 +533,18 @@ pub struct Composed {
     /// Why the GPU path cannot import the display's own buffer, which the
     /// token lent as a dma-buf: the display takes buffers in memory again
     /// (ADR-1303 D9).
+    #[cfg(feature = "gpu")]
     pub unimported: Option<String>,
     /// How the GPU path drew the frame: `true` straight into the display's
     /// own buffer, `false` through its staging copy. `None` for a frame it
     /// did not draw.
+    #[cfg(feature = "gpu")]
     pub straight: Option<bool>,
     /// The frame went back undrawn: the token lent the display's own
     /// buffer, which only the GPU path draws into, and it did not draw
     /// this frame there. The view gives the token back unused and draws
     /// the next frame whole.
+    #[cfg(feature = "gpu")]
     dropped: bool,
     /// Where the display's cursor plane shows the pointer's tip.
     at: Option<(i32, i32)>,
@@ -545,9 +555,13 @@ pub struct Composed {
 
 impl Composed {
     /// Whether the frame went back undrawn: the token lent the display's
-    /// own buffer, and the GPU path did not draw this frame there.
+    /// own buffer, and the GPU path did not draw this frame there. Never
+    /// in a build without `gpu`, whose displays lend only memory.
     pub fn dropped(&self) -> bool {
-        self.dropped
+        #[cfg(feature = "gpu")]
+        return self.dropped;
+        #[cfg(not(feature = "gpu"))]
+        false
     }
 }
 
@@ -1551,6 +1565,7 @@ impl View {
         awake: bool,
         clock: &dyn Fn() -> Instant,
     ) -> Presented {
+        let dropped = composed.dropped();
         let Composed {
             generation,
             mut drawing,
@@ -1563,7 +1578,6 @@ impl View {
             at,
             tip,
             echo,
-            dropped,
             ..
         } = composed;
         if generation != self.generation {

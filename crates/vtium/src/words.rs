@@ -26,6 +26,7 @@ pub fn font_set_in_other_case(name: &str, set: &str) -> String {
 /// The journal's warning for display `display`, whose own buffers the GPU
 /// cannot import, for the driver's reason `why`: the display takes buffers
 /// in memory again, and the GPU path draws its frames through a copy.
+#[cfg(feature = "gpu")]
 pub fn gpu_cannot_import(display: &str, why: &str) -> String {
     format!(
         "Display {display}: the GPU cannot draw straight into the buffers it shows ({why}), so it draws them through a copy."
@@ -36,6 +37,7 @@ pub fn gpu_cannot_import(display: &str, why: &str) -> String {
 /// GPU path for `why` while the display lent its own buffer, which only
 /// the GPU draws into: the frame is dropped, the next is drawn whole, and
 /// the display's later failures go unlogged.
+#[cfg(feature = "gpu")]
 pub fn gpu_frame_dropped(display: &str, why: &str) -> String {
     format!(
         "Display {display}: a frame failed on the GPU path ({why}), so vtium drops it and draws the next frame whole. Later failures of this display's frames are not logged."
@@ -44,6 +46,7 @@ pub fn gpu_frame_dropped(display: &str, why: &str) -> String {
 
 /// The journal's warning for display `display`, which cannot change its
 /// buffers to those its head's drawing path asks for, for `why`.
+#[cfg(feature = "gpu")]
 pub fn gpu_buffers_unchanged(display: &str, why: &str) -> String {
     format!("Display {display}: cannot change the buffers its head draws into ({why}).")
 }
