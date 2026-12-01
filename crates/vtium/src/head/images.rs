@@ -329,12 +329,18 @@ mod built {
         terminal.set_image_handler(ImageString::Sixel, Some(Box::new(Sixel::default())));
         terminal.set_image_handler(ImageString::Kitty, Some(Box::new(Kitty::default())));
         terminal.set_image_handler(ImageString::Iterm2, Some(Box::new(Iterm2::default())));
-        terminal.set_image_limits(Limits {
+        terminal.set_image_limits(limits(settings));
+        terminal.set_image_helper(false);
+    }
+
+    /// The largest picture and the color registers `settings` give a
+    /// console's terminal.
+    pub(crate) fn limits(settings: &Settings) -> Limits {
+        Limits {
             graphic: settings.graphic,
             registers: settings.registers,
             private_registers: settings.private_registers,
-        });
-        terminal.set_image_helper(false);
+        }
     }
 
     /// What a head gives each of its consoles at an image turn.

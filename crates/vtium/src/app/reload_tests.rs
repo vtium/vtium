@@ -5,10 +5,12 @@
 //! console counts as running, and the tests count turns, never the clock.
 //!
 //! References:
+//! - ADR-1406 D1: what systemd is told while a reload runs.
 //! - ADR-1406 D2 to D5: what a reload reads and applies, the classes, and what a program chose.
 #![expect(
     clippy::disallowed_methods,
     clippy::unwrap_used,
+    clippy::panic,
     reason = "a test's clock is the host's, and a test fails by panicking"
 )]
 
@@ -99,9 +101,16 @@ fn seat(dir: &Path, text: &str) -> (Loop<App>, App) {
 /// What a reload must keep of the shown console: its session's process,
 /// and every line of text it holds, its scrollback's and then its
 /// screen's, empty lines left out, since a grid that shrinks moves lines
-/// from the screen into the scrollback.
-fn kept(app: &App) -> (Option<u32>, Vec<String>) {
+/// from the screen into the scrollback. The scrollback's rows that still
+/// wait to be rewrapped at a new width are rewrapped first, so that they
+/// are read too.
+fn kept(app: &mut App) -> (Option<u32>, Vec<String>) {
     use vtium_term::Content;
+    app.term_mut()
+        .unwrap()
+        .terminal
+        .screen_mut()
+        .rewrap_scrollback();
     let pid = app.pty().and_then(|p| p.child_id());
     let screen = app.term().unwrap().terminal.screen();
     let text = screen
@@ -141,7 +150,7 @@ fn a_reload_applies_the_keys_that_apply_at_once_and_keeps_the_session() {
         &dir,
         "font-size = 16\npalette = legacy\nbell\nno-program-blank\nno-clipboard-write\ndpms-timeout = 0\nallow-font-ops\nosd = minimal\n",
     );
-    let before = kept(&app);
+    let before = kept(&mut app);
     assert!(
         app.term().unwrap().terminal.screen().scrollback_lines() > 0,
         "some lines are in the scrollback"
@@ -157,7 +166,7 @@ fn a_reload_applies_the_keys_that_apply_at_once_and_keeps_the_session() {
     // for, as an SVG pointer file's does
     app.pointer_store(0).take_heights();
     app.turn(Instant::now());
-    assert_eq!(kept(&app), before, "the session, screen and scrollback");
+    assert_eq!(kept(&mut app), before, "the session, screen and scrollback");
     assert_ne!(app.cells(), cells, "the font's size");
     let nord = Palette::named("nord").unwrap();
     assert_eq!(color(&app, 1), nord.color(1), "the color scheme");
@@ -302,4 +311,237 @@ fn a_vtium_conf_that_cannot_be_read_or_has_an_error_changes_nothing() {
     assert_eq!(app.cells(), cells);
     let legacy = Palette::named("legacy").unwrap();
     assert_eq!(color(&app, 1), legacy.color(1));
+}
+
+// The key repeat and the pointer's hide time that a reload changes reach
+// the seat's running input, and the session keeps running.
+#[test]
+fn a_reload_gives_the_input_its_new_repeat_and_pointer_hide_time() {
+    use vtium_platform::input::{Direct, Input, InputConfig, Keymap};
+    let dir = Scratch::new("reload-input");
+    let (_lp, mut app) = seat(
+        &dir,
+        "xkb-repeat-delay = 300\nxkb-repeat-rate = 40\npointer-hide-timeout = 10\n",
+    );
+    let started = InputConfig::new(300, 40, true).with_pointer_hide(Some(Duration::from_secs(10)));
+    app.set_input(Input::new(Direct, Keymap::fallback().unwrap(), started));
+    let before = kept(&mut app);
+    conf(
+        &dir,
+        "xkb-repeat-delay = 500\nxkb-repeat-rate = 20\npointer-hide-timeout = 0\n",
+    );
+    assert_eq!(app.reload(), Ok(Vec::new()), "no key waits");
+    assert_eq!(
+        app.input.as_ref().unwrap().config(),
+        InputConfig::new(500, 20, true).with_pointer_hide(None)
+    );
+    assert_eq!(kept(&mut app), before, "the session, screen and scrollback");
+}
+
+/// A stand-in kernel for which Plymouth runs, whose records a test queues.
+struct UnderPlymouth(Rc<std::cell::RefCell<Vec<Vec<u8>>>>);
+
+impl crate::kernel::Kernel for UnderPlymouth {
+    fn drain(&mut self) -> std::io::Result<Vec<Vec<u8>>> {
+        Ok(std::mem::take(&mut *self.0.borrow_mut()))
+    }
+    fn console_level(&self) -> u8 {
+        7
+    }
+    fn plymouth_runs(&self) -> bool {
+        true
+    }
+}
+
+// While Plymouth runs, a kernel warning stays off the screen under
+// `kernel-messages = after-plymouth`, and a reload to `always` shows the
+// next one at once.
+#[test]
+fn a_reload_of_kernel_messages_changes_who_shows_them() {
+    let dir = Scratch::new("reload-kernel");
+    let (_lp, mut app) = seat(&dir, "kernel-messages = after-plymouth\n");
+    let queued: Rc<std::cell::RefCell<Vec<Vec<u8>>>> = Rc::default();
+    app.set_kernel(Box::new(UnderPlymouth(Rc::clone(&queued))));
+    let warn = |text: &str| {
+        queued
+            .borrow_mut()
+            .push(format!("4,1,2,-;{text}\n").into_bytes());
+    };
+    let shown = |app: &App| -> Vec<String> {
+        app.heads
+            .first()
+            .unwrap()
+            .kernel_messages()
+            .map(str::to_owned)
+            .collect()
+    };
+    warn("held back");
+    assert!(app.kernel_ready());
+    assert_eq!(shown(&app), Vec::<String>::new(), "Plymouth shows it");
+    conf(&dir, "kernel-messages = always\n");
+    assert_eq!(app.reload(), Ok(Vec::new()), "no key waits");
+    warn("shown");
+    assert!(app.kernel_ready());
+    assert_eq!(shown(&app), ["shown"]);
+}
+
+// `soft-cursor` reaches the pointer of every display at once, and a
+// reload that leaves it as it is changes no display's pointer.
+#[test]
+fn a_reload_of_soft_cursor_reaches_every_display() {
+    let dir = Scratch::new("reload-soft");
+    let (_lp, mut app) = seat(&dir, "no-soft-cursor\n");
+    let soft = |app: &App| -> Vec<bool> {
+        app.heads
+            .iter()
+            .flat_map(|h| h.views.values())
+            .map(|v| v.pointer.soft())
+            .collect()
+    };
+    assert_eq!(soft(&app), [false]);
+    conf(&dir, "soft-cursor\n");
+    assert_eq!(app.reload(), Ok(Vec::new()), "no key waits");
+    assert_eq!(soft(&app), [true]);
+}
+
+// A key of the class that applies at once which a running vtium cannot
+// change yet is named once, as waiting for a restart, and keeps its
+// running value: `mouse`, which places the inputs again as a head
+// rebuilt does, the font folders, and a raised `sb-size-cap`, since a
+// running console keeps the cap its scrollback was made with.
+#[test]
+fn an_in_place_key_that_cannot_apply_yet_is_named_once_as_waiting() {
+    let dir = Scratch::new("reload-not-yet");
+    let (_lp, mut app) = seat(
+        &dir,
+        "mouse\nfont-frits = /nonexistent/vtium-frits-a\nsb-size-cap = 2000\n",
+    );
+    conf(
+        &dir,
+        "no-mouse\nfont-frits = /nonexistent/vtium-frits-b\nsb-size-cap = 3000\n",
+    );
+    assert_eq!(
+        app.reload(),
+        Ok(vec![
+            (Waits::Restart, "mouse"),
+            (Waits::Restart, "font-frits"),
+            (Waits::Restart, "sb-size-cap"),
+        ])
+    );
+    assert!(app.config.switch(&keys::MOUSE));
+    assert_eq!(
+        app.config.text(&keys::FONT_FRITS),
+        Some("/nonexistent/vtium-frits-a")
+    );
+    assert_eq!(app.config.number(&keys::SB_SIZE_CAP), Some(2000));
+    assert_eq!(app.reload(), Ok(Vec::new()), "named once");
+}
+
+// A reload to a font twice the size halves the grid both ways, and the
+// console keeps every line of its scrollback, the rows still waiting to
+// be rewrapped at the new width included. Under an `sb-size` that the
+// smaller screen's lines pass, only the oldest lines past it go.
+#[test]
+fn a_larger_font_keeps_every_scrollback_line_under_the_cap() {
+    let dir = Scratch::new("reload-larger");
+    let (_lp, mut app) = seat(&dir, "font-size = 16\n");
+    let grid = |app: &App| {
+        let screen = app.term().unwrap().terminal.screen();
+        (screen.cols(), screen.rows())
+    };
+    let (cols, rows) = grid(&app);
+    let held = app.term().unwrap().terminal.screen().scrollback_lines();
+    let before = kept(&mut app);
+    conf(&dir, "font-size = 32\n");
+    assert_eq!(app.reload(), Ok(Vec::new()));
+    app.turn(Instant::now());
+    assert_eq!(grid(&app), (cols / 2, rows / 2), "the grid shrank");
+    assert_eq!(kept(&mut app), before, "every line");
+    // the same with a cap: the scrollback holds every line before the
+    // reload, and the rows the smaller screen moves into it pass the cap
+    let dir = Scratch::new("reload-larger-cap");
+    let cap = held + 2;
+    let (_lp, mut app) = seat(&dir, &format!("font-size = 16\nsb-size = {cap}\n"));
+    let before = kept(&mut app);
+    assert_eq!(before.1.len(), 40, "every line fits under the cap");
+    conf(&dir, &format!("font-size = 32\nsb-size = {cap}\n"));
+    assert_eq!(app.reload(), Ok(Vec::new()));
+    app.turn(Instant::now());
+    let after = kept(&mut app);
+    let moved = rows - rows / 2;
+    let dropped = moved - 2;
+    assert_eq!(
+        app.term().unwrap().terminal.screen().scrollback_lines(),
+        cap,
+        "the scrollback is full to its cap"
+    );
+    assert_eq!(
+        after.1,
+        before.1.get(dropped..).unwrap(),
+        "only the oldest lines past the cap go"
+    );
+}
+
+// A process that runs under systemd tells its notification socket that
+// a reload begins, with `RELOADING=1` and the monotonic clock's time, and
+// that it ended, with `READY=1`, for a file that applies and for one that
+// does not.
+#[test]
+fn systemd_hears_reloading_then_ready_for_each_reload() {
+    use std::os::unix::net::UnixDatagram;
+    let dir = Scratch::new("reload-notify");
+    let (_lp, mut app) = seat(&dir, "font-size = 16\n");
+    let path = dir.join("notify");
+    let systemd = UnixDatagram::bind(&path).unwrap();
+    systemd.set_nonblocking(true).unwrap();
+    let env = [(OsString::from("NOTIFY_SOCKET"), path.into_os_string())];
+    app.set_notifier(crate::survive::notify::Notifier::from_env(&env).unwrap());
+    let heard = || -> Vec<String> {
+        let mut out = Vec::new();
+        let mut buf = [0_u8; 256];
+        while let Ok(n) = systemd.recv(&mut buf) {
+            out.push(String::from_utf8_lossy(buf.get(..n).unwrap()).into_owned());
+        }
+        out
+    };
+    let reloading = |text: &str| {
+        text.strip_prefix("RELOADING=1\nMONOTONIC_USEC=")
+            .and_then(|t| t.strip_suffix('\n'))
+            .is_some_and(|usec| usec.parse::<u64>().is_ok_and(|u| u > 0))
+    };
+    conf(&dir, "font-size = 8\n");
+    assert_eq!(app.reload(), Ok(Vec::new()));
+    let words = heard();
+    let [begun, ended] = words.as_slice() else {
+        panic!("two words: {words:?}");
+    };
+    assert!(reloading(begun), "{words:?}");
+    assert_eq!(ended, "READY=1\n");
+    conf(&dir, "font-size = big\n");
+    assert_eq!(app.reload(), Err(Refused::Invalid));
+    let words = heard();
+    let [begun, ended] = words.as_slice() else {
+        panic!("two words: {words:?}");
+    };
+    assert!(reloading(begun), "{words:?}");
+    assert_eq!(ended, "READY=1\n");
+}
+
+// The largest picture and the color registers that a reload changes reach
+// the running console's terminal at once.
+#[cfg(feature = "images")]
+#[test]
+fn a_reload_gives_a_running_console_its_new_picture_limits() {
+    let dir = Scratch::new("reload-images");
+    let (_lp, mut app) = seat(
+        &dir,
+        "max-graphic-size = 800x600\nnum-color-registers = 256\n",
+    );
+    conf(
+        &dir,
+        "max-graphic-size = 1000x700\nnum-color-registers = 64\n",
+    );
+    assert_eq!(app.reload(), Ok(Vec::new()), "no key waits");
+    let limits = app.term().unwrap().terminal.image_limits();
+    assert_eq!((limits.graphic, limits.registers), ((1000, 700), 64));
 }

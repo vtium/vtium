@@ -27,7 +27,7 @@ pub struct Start {
     /// The `xkb-*` keys, which [`Start::input`] alone reads.
     keymap: KeymapConfig,
     /// The repeat, `mouse` and the pointer's hide, which [`Start::input`]
-    /// alone reads.
+    /// reads, and a reload through [`Start::input_settings`].
     input: InputConfig,
 }
 
@@ -95,6 +95,12 @@ impl Start {
     /// change to the system's layout with them.
     pub fn keymap_settings(&self) -> KeymapConfig {
         self.keymap.clone()
+    }
+
+    /// The repeat, `mouse` and the pointer's hide, as the keys set them,
+    /// for a reload to give the running input.
+    pub fn input_settings(&self) -> InputConfig {
+        self.input
     }
 
     /// The keymap's settings: the `xkb-*` keys, with `system`'s names in

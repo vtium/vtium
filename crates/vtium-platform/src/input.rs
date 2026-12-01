@@ -519,6 +519,31 @@ impl<O: Open + 'static> Input<O> {
         &self.keymap
     }
 
+    /// Sets the key repeat: `delay` before a held key first repeats, and
+    /// `rate`, the time between two repeats, as [`InputConfig`] holds them.
+    /// A key that repeats now keeps the timing it started with until it is
+    /// released, and the next key held takes the new one.
+    pub fn set_repeat(&mut self, delay: Duration, rate: Duration) {
+        self.config.repeat_delay = delay;
+        self.config.repeat_rate = rate;
+    }
+
+    /// Sets how long the pointer shows after its last frame, `None` for
+    /// always. The pointer counts down from its next frame with the new
+    /// time. Set to `None`, the pointer that shows now stays.
+    pub fn set_pointer_hide(&mut self, hide: Option<Duration>) {
+        self.config.pointer_hide = hide;
+        if hide.is_none() {
+            self.hide_at = None;
+        }
+    }
+
+    /// The repeat, `mouse` and the pointer's hide that the input runs with.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn config(&self) -> InputConfig {
+        self.config
+    }
+
     /// Replaces the seat's keymap with `keymap`, for a new keyboard layout.
     /// Every keyboard takes it, open or closed, and so does each keyboard
     /// probed from here on. An open keyboard's LEDs show its locked

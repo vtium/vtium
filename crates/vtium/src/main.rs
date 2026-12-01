@@ -605,7 +605,17 @@ fn run(
     };
     #[cfg(not(feature = "split"))]
     let watchdog = vtium::survive::notify::Watchdog::systemd(&env, std::process::id(), now);
+    // A process with no root process beside it tells systemd of each
+    // reload itself; under the split the root process does.
+    let notifier = if split {
+        None
+    } else {
+        vtium::survive::notify::Notifier::from_env(&env)
+    };
     let mut app = App::new(config, vt, lp.handle(), clock.clone(), env);
+    if let Some(notifier) = notifier {
+        app.set_notifier(notifier);
+    }
     #[cfg(feature = "split")]
     if let Some(courier) = courier {
         app.set_broker(courier)?;
