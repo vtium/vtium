@@ -49,8 +49,9 @@ use rustix::net::{
 };
 use vtium_platform::calloop::generic::Generic;
 use vtium_platform::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken};
+use vtium_settings::control::{Answer, RELOAD, Reason, Wait};
 
-use crate::app::reload::{Reloaded, Waits};
+use crate::app::reload::{Refused, Reloaded, Waits};
 use crate::notice::blank as option_words;
 
 mod words;
@@ -59,9 +60,6 @@ pub(crate) use words::USAGE;
 
 /// The subcommand's word, `vtium reload`.
 pub const WORD: &str = "reload";
-
-/// The request that asks vtium to reload.
-const RELOAD: &str = "reload";
 
 /// The longest request vtium reads. A request is a word, so a longer
 /// packet is no request vtium knows.
@@ -85,7 +83,7 @@ const ANSWER_WAIT: Duration = Duration::from_secs(60);
 /// The control socket in the run directory of VT `vt` under `dir`,
 /// `/run/vtium/ttyN/control`.
 pub fn socket_path(dir: &Path, vt: u16) -> PathBuf {
-    dir.join(format!("tty{vt}")).join("control")
+    vtium_settings::control::socket_path(dir, vt)
 }
 
 fn seqpacket(flags: SocketFlags) -> io::Result<OwnedFd> {
@@ -509,48 +507,51 @@ fn wait_for_request<D: 'static>(
 pub fn answer(reloaded: &Reloaded) -> String {
     match reloaded {
         Ok(waiting) => {
-            let mut line = String::from("ok");
+            let mut waits = Vec::new();
             for when in [Waits::NextSession, Waits::Restart] {
                 for (_, key) in waiting.iter().filter(|(w, _)| *w == when) {
-                    line.push_str(&format!(" {}={key}", when.code()));
+                    waits.push(match when {
+                        Waits::NextSession => Wait::NextSession((*key).to_owned()),
+                        Waits::Restart => Wait::Restart((*key).to_owned()),
+                    });
                 }
             }
-            line
+            Answer::Ok(waits)
         }
-        Err(why) => format!("error not-applied {}", why.code()),
+        Err(why) => Answer::NotApplied(match why {
+            Refused::Invalid => Reason::Invalid,
+            Refused::Untrusted => Reason::Untrusted,
+            Refused::Missing => Reason::Missing,
+            Refused::ClosedPolicy => Reason::ClosedPolicy,
+        }),
     }
+    .to_string()
 }
 
 /// The answer `answer` of the vtium on VT `vt` in sentences, one a line,
 /// and whether it says that the file applied.
 pub fn said(vt: u16, answer: &str) -> (String, bool) {
-    let mut items = answer.split_whitespace();
-    let lines = match (items.next(), items.next(), items.next()) {
-        (Some("ok"), ..) => {
+    let line = match Answer::parse(answer) {
+        Answer::Ok(waits) => {
             let mut lines = vec![words::reloaded(vt)];
-            for item in answer.split_whitespace().skip(1) {
-                lines.push(match item.split_once('=') {
-                    Some(("next-session", key)) => words::waits_for_next_session(key),
-                    Some(("restart", key)) => words::waits_for_restart(key),
-                    Some(("sessions-end", head)) => match head.strip_prefix("head:") {
-                        Some(name) => words::waits_for_sessions_end(name),
-                        None => words::also_said(item),
-                    },
-                    _ => words::also_said(item),
-                });
-            }
+            lines.extend(waits.iter().map(|wait| match wait {
+                Wait::NextSession(key) => words::waits_for_next_session(key),
+                Wait::Restart(key) => words::waits_for_restart(key),
+                Wait::SessionsEnd(head) => words::waits_for_sessions_end(head),
+                Wait::Other(item) => words::also_said(item),
+            }));
             return (lines.join("\n"), true);
         }
-        (Some("error"), Some("not-allowed"), _) => words::not_allowed(vt),
-        (Some("error"), Some("not-applied"), Some("invalid")) => words::invalid(vt),
-        (Some("error"), Some("not-applied"), Some("untrusted")) => words::untrusted(vt),
-        (Some("error"), Some("not-applied"), Some("missing")) => words::missing(vt),
-        (Some("error"), Some("not-applied"), Some("closed-policy")) => words::closed_policy(vt),
-        (Some("error"), Some("trial-running"), _) => words::trial_running(vt),
-        (Some("error"), Some("unknown-request"), _) => words::unknown_request(vt),
-        _ => words::answered(vt, answer),
+        Answer::NotAllowed => words::not_allowed(vt),
+        Answer::NotApplied(Reason::Invalid) => words::invalid(vt),
+        Answer::NotApplied(Reason::Untrusted) => words::untrusted(vt),
+        Answer::NotApplied(Reason::Missing) => words::missing(vt),
+        Answer::NotApplied(Reason::ClosedPolicy) => words::closed_policy(vt),
+        Answer::TrialRunning => words::trial_running(vt),
+        Answer::UnknownRequest => words::unknown_request(vt),
+        Answer::NotApplied(Reason::Other(_)) | Answer::Other(_) => words::answered(vt, answer),
     };
-    (lines, false)
+    (line, false)
 }
 
 /// Why `vtium reload` has no answer.

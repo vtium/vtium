@@ -3,7 +3,7 @@ element	file	symbol
 [Enter] on a look opens its card: Name, Font set, Size, Color scheme, vtlook and Pointer theme	crates/vtium-config-tab-looks/src/card.rs	font_set
 [Enter] on a look in the Looks tab opens its card	docs/architecture/platform/ADR-1403-keys.tsv	enter.view.looks
 a line with choices opens a list box under it, which [?] searches	crates/vtium-config-widgets/src/list_box/mod.rs	ListBox
-the card says a size applies when vtium starts again	crates/vtium-config-tab-looks/src/words.rs	SIZE_APPLIES
+the card says saving applies a size to the consoles at once	crates/vtium-config-tab-looks/src/words.rs	SIZE_APPLIES
 each step writes the draft through one function	crates/vtium-config-core/src/document/mod.rs	Document::change
 the draft lives in ~/.config/vtium/drafts/NAME.conf	crates/vtium-config-core/src/store.rs	Store::draft_path
 [Ctrl+Z] takes a step back	crates/vtium-config-core/src/document/words.rs	undid
@@ -12,6 +12,8 @@ Save's review is titled Save to /etc/vtium/vtium.conf	crates/vtium-config-tui/sr
 the review ends: sudo asks for your password once	crates/vtium-config-core/src/effect/words.rs	takes_effect
 the line after Save: Saved /etc/vtium/vtium.conf, History keeps the old file	crates/vtium-config-tui/src/save/words.rs	saved
 Save installs vtium.conf	crates/vtium-config-core/src/drafts.rs	install
+after the save, each running vtium reloads vtium.conf	crates/vtium-config-core/src/vts.rs	reload_all
+font-size takes effect in place on a reload	crates/vtium-settings/src/keys.rs	key font-size
 font-name names the look's font set	crates/vtium-settings/src/keys.rs	key font-name
 font-size is the size in points	crates/vtium-settings/src/keys.rs	key font-size
 the look's card writes font-name = and font-size = under [look NAME]	crates/vtium-config-core/src/ops.rs	section_keys
