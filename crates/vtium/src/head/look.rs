@@ -101,30 +101,39 @@ impl super::Head {
     /// The head's palette, read again from `config`, the head's
     /// configuration, with `top`, the top level's palette, in place of a
     /// palette file of the look's that fails or that no folder holds. vtium
-    /// calls this for every head when a login finds the batch changed.
-    /// When the palette differs from the one the head had, it becomes the
-    /// palette each console of the head is configured with, and the palette
-    /// of each console the head opens from now on. A console that runs no
-    /// session draws in it at once. A console whose session still runs
-    /// keeps the colors it draws, including those its program set, so the
-    /// batch never recolors a program under it. Its color resets and its
-    /// next session return to the new palette.
+    /// calls this for every head when a login finds the batch changed, and
+    /// at a reload, with `now`. When the palette differs from the one the
+    /// head had, it becomes the palette each console of the head is
+    /// configured with, and the palette of each console the head opens from
+    /// now on. A console that runs no session draws in it at once, and so
+    /// does every console at a reload. There each color a program set
+    /// itself, one that differs from the head's old palette, keeps the
+    /// program's value. At a login, a console whose session still runs
+    /// keeps the colors it draws, so the batch never recolors a program
+    /// under it. A console's color resets and its next session return to
+    /// the new palette.
     ///
     /// References:
     /// - ADR-1205 D4, its note of 2026-11-19: an activation or a deactivation takes effect at the next login.
     /// - ADR-1205 D10: the look's palette is the head's configured palette.
-    pub(crate) fn repalette(&mut self, config: &Config, top: Palette) {
+    /// - ADR-1406 D4: at a reload the scheme applies at once, and a program's own colors stay.
+    pub(crate) fn repalette(&mut self, config: &Config, top: Palette, now: bool) {
         let palette = config.palette_or(|| top);
         if palette == self.palette {
             return;
         }
-        self.palette = palette;
+        let old = std::mem::replace(&mut self.palette, palette);
         let palette = self.palette.clone();
         for console in self.consoles_mut() {
-            if console.running() {
-                console.term.terminal.set_reset_palette(palette.clone());
+            let running = console.running();
+            let terminal = &mut console.term.terminal;
+            if !running {
+                terminal.set_palette(palette.clone());
+            } else if now {
+                terminal.set_palette(kept(terminal.palette(), &old, &palette));
+                terminal.set_reset_palette(palette.clone());
             } else {
-                console.term.terminal.set_palette(palette.clone());
+                terminal.set_reset_palette(palette.clone());
             }
         }
     }
@@ -134,6 +143,34 @@ impl super::Head {
     pub fn palette(&self) -> &Palette {
         &self.palette
     }
+}
+
+/// The colors a console draws in, `drawn`, once its configured palette
+/// moves from `old` to `new`: each color that `drawn` holds as `old` has
+/// it takes `new`'s, and each other color, one the program set itself,
+/// stays. A program that set a color to the very value the old palette
+/// gave it has nothing on screen that tells the two apart, so that color
+/// follows the new palette.
+fn kept(drawn: &Palette, old: &Palette, new: &Palette) -> Palette {
+    use vtium_term::Special;
+    let mut out = drawn.clone();
+    for i in 0..=u8::MAX {
+        if drawn.color(i) == old.color(i) {
+            out.set_color(i, new.color(i));
+        }
+    }
+    if drawn.fg() == old.fg() {
+        out.set_fg(new.fg());
+    }
+    if drawn.bg() == old.bg() {
+        out.set_bg(new.bg());
+    }
+    for s in Special::ALL {
+        if drawn.special(s) == old.special(s) {
+            out.set_special(s, new.special(s));
+        }
+    }
+    out
 }
 
 /// The vtlook a head draws with.

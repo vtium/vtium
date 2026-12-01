@@ -161,7 +161,8 @@ fn main() -> ExitCode {
     }
     let loaded = config::load(&args, &mut config::read_file);
     // The same reader, with its ownership check, reads the font keys again
-    // at a session's end (ADR-1201 D11).
+    // at a session's end (ADR-1201 D11), and the whole file at a reload
+    // (ADR-1406 D2).
     let reread: vtium::app::Reread = {
         let args = args.clone();
         Box::new(move || config::load(&args, &mut config::read_file))
@@ -549,6 +550,18 @@ fn run(
     }
     // A write to a child gone returns an error in place of ending vtium.
     lp.on_signal(Signal::SIGPIPE, |_| {})?;
+    // SIGHUP reloads the configuration in one process. The drawing
+    // process under the privilege split leaves the reload to its root
+    // process, which orders it, and logs the signal it ignores.
+    //
+    // References:
+    // - ADR-1406 D1: SIGHUP reloads vtium.
+    // - ADR-1406 D8: the drawing process ignores SIGHUP.
+    #[cfg(feature = "split")]
+    let drawing = matches!(role, Role::Drawer { .. });
+    #[cfg(not(feature = "split"))]
+    let drawing = false;
+    vtium::app::reload::listen(&mut lp, drawing)?;
     // Under the privilege split, the drawing process's courier to its root
     // process.
     #[cfg(feature = "split")]

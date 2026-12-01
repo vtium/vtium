@@ -620,21 +620,7 @@ impl App {
             head.configured_size(id, fresh);
         }
         if (shown || left.is_some()) && !self.relayout(h) {
-            let Some(head) = self.heads.get_mut(h) else {
-                return;
-            };
-            let tried = head.font_size;
-            head.put_back(kept);
-            self.relayout(h);
-            self.prune();
-            if let Some(head) = self.heads.get(h) {
-                log::warn!(
-                    "head {}: the configured font draws nothing at {tried} pixels: the font and the size stay {} at {}",
-                    head.name(),
-                    head.chosen().name(head.font_size, &self.locale),
-                    head.font_size
-                );
-            }
+            self.font_stays(h, kept);
             return;
         }
         if let Some(made) = made
@@ -672,6 +658,118 @@ impl App {
                     head.chosen().name(head.font_size, &self.locale)
                 );
             }
+        }
+    }
+
+    /// Head `h` could not lay out the configured font: it takes back what
+    /// `kept` kept, lays out again, and logs one line naming the font and
+    /// the size that stay.
+    fn font_stays(&mut self, h: usize, kept: crate::head::session::Kept) {
+        let Some(head) = self.heads.get_mut(h) else {
+            return;
+        };
+        let tried = head.font_size;
+        head.put_back(kept);
+        self.relayout(h);
+        self.prune();
+        if let Some(head) = self.heads.get(h) {
+            log::warn!(
+                "head {}: the configured font draws nothing at {tried} pixels: the font and the size stay {} at {}",
+                head.name(),
+                head.chosen().name(head.font_size, &self.locale),
+                head.font_size
+            );
+        }
+    }
+
+    /// Brings head `h`'s font and size to the configuration a reload
+    /// applied, on every console of the head. A head that chose no font
+    /// yet takes the configured size and chooses its font at its first
+    /// display. Where a program switched the head's font with OSC 50, the
+    /// switch stays, and the end of its session returns the head to the
+    /// reloaded font. A reload that configures the font and the size the
+    /// switch shows ends the switch, and nothing on screen changes. A font
+    /// trial that runs is left as it is. Otherwise the head takes the
+    /// configured font where it differs, or wherever the batch changed
+    /// since the head's font was resolved, with `rebatched`. Where the
+    /// configured size changed, every console of the head, the shown one
+    /// and the hidden ones, takes it, and a zoom ends there. A configured
+    /// font that draws nothing at that size leaves the font and the size
+    /// as they were, with one line saying why.
+    ///
+    /// References:
+    /// - ADR-1406 D3: the font keys apply at once on every console.
+    /// - ADR-1406 D5: a font a program switched stays until its session ends.
+    /// - ADR-1201 D11: what the end of a session returns.
+    pub(super) fn reload_font(&mut self, h: usize, rebatched: bool) {
+        let config = self.head_config(h);
+        let Some(head) = self.heads.get_mut(h) else {
+            return;
+        };
+        if head.trial.is_some() {
+            return;
+        }
+        let shown = head.console.id;
+        let kept = head.keep(shown);
+        let before = head.fresh_fit();
+        let was_sized = head.sized();
+        head.reconfigure(&config);
+        let fresh = head.fresh_fit();
+        let resized = (fresh.points, fresh.auto_size) != (before.points, before.auto_size);
+        if head.font.is_none() {
+            head.configured_size(shown, fresh);
+            return;
+        }
+        let (chosen, made) = self.configured_font(h, None);
+        let Some(head) = self.heads.get_mut(h) else {
+            return;
+        };
+        if head.switched.is_some() {
+            if same_font(head.chosen(), &chosen)
+                && (head.points, head.auto_size) == (fresh.points, fresh.auto_size)
+            {
+                head.switched = None;
+                head.made = made;
+            }
+            return;
+        }
+        let mut kept = kept;
+        let mut left = None;
+        if rebatched || head.sized() != was_sized || !same_font(head.chosen(), &chosen) {
+            left = head.frit().map(str::to_owned);
+            kept.font = Some(head.font.replace(chosen));
+            head.made = made;
+            head.refont = true;
+            self.share(h);
+            self.retry_late_cell(h);
+        }
+        if resized {
+            let ids: Vec<u64> = self
+                .heads
+                .get(h)
+                .map(|head| head.hidden.iter().map(|c| c.id).collect())
+                .unwrap_or_default();
+            if let Some(head) = self.heads.get_mut(h) {
+                head.configured_size(shown, fresh);
+            }
+            let hidden = self.configured_fit(h).unwrap_or(fresh);
+            if let Some(head) = self.heads.get_mut(h) {
+                for id in ids {
+                    head.configured_size(id, hidden);
+                }
+            }
+        }
+        if !self.relayout(h) {
+            self.font_stays(h, kept);
+            return;
+        }
+        self.prune();
+        if let Some(other) = left.and_then(|was| {
+            self.heads
+                .iter()
+                .position(|head| head.frit() == Some(was.as_str()))
+        }) {
+            self.ask_glyphs(other);
         }
     }
 

@@ -95,6 +95,11 @@ pub struct Start {
     /// The VT vtium runs on, whose heads it builds (ADR-1401 D2): `None`
     /// without a kernel VT, where every head runs.
     pub(crate) vt: Option<u16>,
+    /// What vtium found reading the file: trusted with its policy and its
+    /// errors, missing, untrusted or unreadable.
+    read: vtium_settings::Read,
+    /// The file's bytes, where vtium read it; empty otherwise.
+    pub(crate) bytes: Vec<u8>,
 }
 
 impl Start {
@@ -105,10 +110,13 @@ impl Start {
     pub fn trusted(path: &std::path::Path, bytes: &[u8]) -> Start {
         use vtium_settings::at;
         let Some(reading) = vtium_settings::sections(bytes) else {
-            return Start::of(
-                &vtium_settings::Read::Missing,
-                vtium_settings::Config::builtin(),
-            );
+            return Start {
+                bytes: bytes.to_vec(),
+                ..Start::of(
+                    &vtium_settings::Read::Missing,
+                    vtium_settings::Config::builtin(),
+                )
+            };
         };
         for e in &reading.errors.errors {
             log::error!("{}", at(path, e.line(), e));
@@ -124,7 +132,10 @@ impl Start {
             log::info!("{}", at(path, Some(n.line()), n));
         }
         let read = vtium_settings::Read::Trusted(reading.trusted());
-        let mut start = Start::of(&read, reading.parsed.config);
+        let mut start = Start {
+            bytes: bytes.to_vec(),
+            ..Start::of(&read, reading.parsed.config)
+        };
         if start.outcome.line == Some(vtium_settings::Line::ClosedOff) {
             // a policy line vtium cannot read is why the file is closed and
             // broken, so its error comes first, then the rest in their order
@@ -167,6 +178,8 @@ impl Start {
             rules,
             report: None,
             vt: None,
+            read: *read,
+            bytes: Vec::new(),
         }
     }
 
@@ -175,6 +188,11 @@ impl Start {
     #[must_use]
     pub fn on_vt(self, vt: Option<u16>) -> Start {
         Start { vt, ..self }
+    }
+
+    /// What vtium found reading the file, which a reload judges by.
+    pub fn read(&self) -> vtium_settings::Read {
+        self.read
     }
 
     /// The VT the start builds the heads of, `None` for every head.
