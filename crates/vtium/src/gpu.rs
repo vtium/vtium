@@ -23,6 +23,8 @@
 mod flap;
 pub mod head;
 #[cfg(all(test, feature = "filters"))]
+mod shader_file_tests;
+#[cfg(all(test, feature = "filters"))]
 mod spatial_tests;
 
 use std::collections::BTreeMap;
