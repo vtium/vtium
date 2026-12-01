@@ -234,14 +234,96 @@ fn present_draws_what_a_buffer_lacks_over_its_age() {
     };
     assert_eq!(frame(&mut gl, &[], 0), whole);
     let a = rect(0, 0, 8, 16);
-    let b = rect(8, 0, 8, 16);
-    let c = rect(16, 0, 8, 16);
+    let b = rect(16, 0, 8, 16);
+    let c = rect(32, 0, 8, 16);
     assert_eq!(frame(&mut gl, &[a], 1), [a]);
-    assert_eq!(frame(&mut gl, &[b], 2), [b, a]);
-    assert_eq!(frame(&mut gl, &[c], 3), [c, b, a]);
+    assert_eq!(frame(&mut gl, &[b], 2), [a, b]);
+    assert_eq!(frame(&mut gl, &[c], 3), [a, b, c]);
     // a buffer of unknown contents, or older than the history, takes all
     assert_eq!(frame(&mut gl, &[a], 0), whole);
     assert_eq!(frame(&mut gl, &[a], 4), whole);
+}
+
+/// The damage a buffer `age` frames old gets after the frames compose each
+/// of `frames`, the last newest, and present's one draw of it.
+fn present_over_age(frames: &[&[Rect]], age: u32) -> (Vec<Rect>, Vec<Call>) {
+    let mut gl = StandIn::new();
+    let mut p = set_up(&mut gl);
+    let buffer = gl.import_buffer(&DISPLAY).unwrap();
+    let work = Work::new(BORDER, &[], &[]);
+    p.frame(&mut gl, &work, &buffer, 0).unwrap();
+    let (last, before) = frames.split_last().unwrap();
+    for redraw in before {
+        let work = Work::new(BORDER, redraw, redraw);
+        p.frame(&mut gl, &work, &buffer, 1).unwrap();
+    }
+    gl.clear_calls();
+    let work = Work::new(BORDER, last, last);
+    let damage = p.frame(&mut gl, &work, &buffer, age).unwrap();
+    let draws = gl
+        .calls()
+        .iter()
+        .filter(|c| matches!(c, Call::Draw { .. }))
+        .cloned()
+        .collect();
+    (damage, draws)
+}
+
+// the diagnosis of Boing's frame: a picture redrawn in the same place each
+// frame, into a buffer three frames old, was drawn, read back and committed
+// three times
+#[test]
+fn three_frames_composing_one_rectangle_give_a_buffer_three_frames_old_that_rectangle_once() {
+    let a = [rect(8, 0, 24, 16)];
+    let (damage, draws) = present_over_age(&[&a, &a, &a], 3);
+    assert_eq!(damage, a);
+    assert_eq!(draws, [present_draw(&a)]);
+    // a rectangle that another frame's holds is dropped too
+    let inner = [rect(16, 4, 8, 8)];
+    let (damage, draws) = present_over_age(&[&a, &inner, &a], 3);
+    assert_eq!(damage, a);
+    assert_eq!(draws, [present_draw(&a)]);
+}
+
+#[test]
+fn overlapping_rectangles_over_a_buffers_age_give_their_union() {
+    // side by side, overlapping: one rectangle
+    let (damage, draws) = present_over_age(&[&[rect(0, 0, 16, 16)], &[rect(8, 0, 16, 16)]], 2);
+    assert_eq!(damage, [rect(0, 0, 24, 16)]);
+    assert_eq!(draws, [present_draw(&damage)]);
+    // overlapping across rows: bands that cover each pixel once
+    let (damage, draws) = present_over_age(&[&[rect(0, 0, 16, 16)], &[rect(8, 8, 16, 16)]], 2);
+    let bands = [rect(0, 0, 16, 8), rect(0, 8, 24, 8), rect(8, 16, 16, 8)];
+    assert_eq!(damage, bands);
+    assert_eq!(draws, [present_draw(&bands)]);
+}
+
+#[test]
+fn rectangles_apart_over_a_buffers_age_stay_apart() {
+    let a = rect(0, 0, 8, 8);
+    let b = rect(32, 16, 8, 16);
+    let (damage, draws) = present_over_age(&[&[b], &[a]], 2);
+    assert_eq!(damage, [a, b]);
+    assert_eq!(draws, [present_draw(&[a, b])]);
+}
+
+#[test]
+fn past_the_bound_present_draws_the_bounding_box_of_what_a_buffer_lacks() {
+    // twenty-one cells apart, over three frames: more rectangles than
+    // DAMAGE_RECTS, so one bounding box
+    let cell = |k: u32| rect(k % 7 * 9, k / 7 * 10, 4, 4);
+    let frames: Vec<Vec<Rect>> = (0..3)
+        .map(|f| (f * 7..f * 7 + 7).map(cell).collect())
+        .collect();
+    let frames: Vec<&[Rect]> = frames.iter().map(Vec::as_slice).collect();
+    let (damage, draws) = present_over_age(&frames, 3);
+    let bounds = rect(0, 0, 58, 24);
+    assert_eq!(damage, [bounds]);
+    assert_eq!(draws, [present_draw(&[bounds])]);
+    // twenty stay apart
+    let twenty = &frames[2][..6];
+    let (damage, _) = present_over_age(&[frames[0], frames[1], twenty], 3);
+    assert_eq!(damage.len(), 20);
 }
 
 #[test]

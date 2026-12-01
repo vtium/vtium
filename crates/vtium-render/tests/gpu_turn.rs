@@ -18,6 +18,8 @@
 
 mod common;
 
+use std::collections::BTreeSet;
+
 use common::{Screen, arrow_over, rgb, style, unifont};
 use vtium_render::gpu::{
     Call, Config as GpuConfig, DrawTarget, ErrorKind, Gl, Limits, Op, Pipeline, Quad, Size,
@@ -145,6 +147,16 @@ fn presented(calls: &[Call], size: Size) -> Vec<Option<(u32, u32)>> {
         }
     }
     out
+}
+
+/// Each pixel of `rects`, once for each rectangle that holds it.
+fn damaged(rects: &[Rect]) -> Vec<(u32, u32)> {
+    rects
+        .iter()
+        .flat_map(|r| {
+            (r.y..r.y + r.height).flat_map(move |y| (r.x..r.x + r.width).map(move |x| (x, y)))
+        })
+        .collect()
 }
 
 fn inside(r: [i32; 4], (x, y): (u32, u32)) -> bool {
@@ -455,7 +467,12 @@ fn a_notice_lands_where_the_cpu_path_draws_it_at_every_turn() {
         b.cpu.redraw_area(shown);
         let (cpu, gpu) = b.frame(&mut s, 1, None);
         assert!(!cpu.is_empty(), "{o:?}");
-        assert_eq!(gpu, cpu, "{o:?}");
+        // the CPU path's rectangles overlap where the notice's area meets
+        // the rows beneath it, and present gives each of those pixels once
+        let gpu_pixels = damaged(&gpu);
+        let gpu_set: BTreeSet<_> = gpu_pixels.iter().copied().collect();
+        assert_eq!(gpu_set.len(), gpu_pixels.len(), "{o:?}: a pixel twice");
+        assert_eq!(gpu_set, damaged(&cpu).into_iter().collect(), "{o:?}");
     }
 }
 
