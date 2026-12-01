@@ -397,11 +397,13 @@ ADR-1400 D4 splits vtium into a root broker and processes that draw without root
 
 The measurement has three parts:
 
-- The probe `t3-probe`, a Rust program in `tools/tier3/probes` (the crate `vtium-tier3-probes`), makes the system calls, ioctls and D-Bus calls that each check names. It loads libpam, libsystemd and libseat at run time, so that it builds on a machine without them. Its commands are listed at the top of `src/main.rs`.
+- The probe `t3-probe`, a Rust program in `tools/tier3/probes` (the crate `vtium-tier3-probes`), makes the system calls, ioctls and D-Bus calls that each check names. It loads libsystemd and libseat at run time, so that it builds on a machine without them. It opens each PAM session through vtium's own PAM opener, vtium-platform's `pam`, which loads libpam at run time too, so the checks of a session measure the code the broker uses. Its commands are listed at the top of `src/main.rs`.
 - The guest script `guest/rootchecks` is the run's setup. It makes the system account `vtprobe` and installs vtium's PAM file as `/etc/pam.d/vtium`. Then it runs each probe as root or as `vtprobe`, on VTs 7 to 13, where logind starts no getty.
 - The driver `t3_rootchecks.py` builds the probe, boots a throwaway overlay of the base image with the probe on its disc, and collects the answers.
 
 Each answer is one line, `ROOTCHECK <check> <key>: <value>`, on the guest's event port. The driver writes the answers to `target/tier3/rootchecks/answers.txt` and prints them. The guest's serial console and event port are in the same directory. ADR-1400 D4 gives each check's measured answer and the guest's versions. Check 10 comes from the same run of `t3-probe drm` as check 9: while its copy of the card holds master, the process without root calls `SET_MASTER` and `DROP_MASTER` on that copy, and the answers say whether each call failed and whether the copy still holds master.
+
+The same run measures where a login lands when vtium's unit sets no `PAMName=`, which ADR-1400 D3's note of 2026-11-22 asks for, under the check name `lands`. The probe runs as the main process of a transient service with `KillMode=process` and no `PAMName=`, as the split's seat unit runs the broker. It logs `tester` in with `login -f` on a pty three times: before it opens a greeter session of `vtprobe` on VT 7, after, and after in a scope of the login's own. For each login it answers the cgroups of `login` and its shell, the shell's XDG variables and what logind says of its session. Between the logins, the drawer's stand-in takes control of the greeter session and its card. ADR-1400 D3 gives the answer.
 
 The run has the network. The last part of check 5 installs polkit with pacman, from the Arch Linux Archive snapshot that the base image pins, and asks its questions again.
 
