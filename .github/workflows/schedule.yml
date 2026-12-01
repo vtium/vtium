@@ -1,0 +1,264 @@
+# The checks that take too long for every push: each fuzz target for a
+# short time, and tier 3's minspec variants in their VM. They run once a
+# day on main, so a regression they catch shows up within a day, and by
+# hand from the Actions tab. A pull request that changes this file or the
+# scripts it runs runs them once.
+#
+# Each fuzz job runs one crate's targets through tools/fuzz/run, which a
+# local `make fuzz` runs too. The job keeps the rows the run would append
+# to the crate's runs.tsv, the libFuzzer logs and any input that crashed a
+# target as the artifact fuzz-CRATE, and commits nothing. A crash, a hang,
+# a leak or a build that fails fails the job. Each target's corpus is
+# cached, so the next day's run starts from the inputs this one found.
+#
+# The tier 3 job runs make tier3-minimal on the runner's KVM, as it runs on
+# a developer's machine. Its report is the artifact tier3-report; when it
+# fails, the artifact tier3-run holds each variant's captures, serial log
+# and event log. The guest image, which takes a quarter of an hour to
+# provision, is cached under a key named by the base image's digest.
+#
+# References:
+# - ADR-1505, its note of 2026-12-01: decision 168 puts fuzzing and tier 3
+#   on this schedule, and the release candidate keeps its long fuzz run.
+name: Schedule
+on:
+  schedule:
+    # 03:17 UTC, a quiet hour away from the top of the hour.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/schedule.yml
+      - tools/fuzz/run
+      - tools/tier3/t3*.py
+      - tools/tier3/fetch-image.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: schedule-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The nightly that builds the fuzz targets, and cargo-fuzz. Each moves in
+  # a commit of its own.
+  FUZZ_NIGHTLY: nightly-2026-11-16
+  CARGO_FUZZ_VERSION: 0.13.2
+  # The seconds of fuzzing each crate's job gets, shared out among its
+  # targets (tools/fuzz/run --matrix), so the slowest job, with its builds,
+  # stays under about half an hour.
+  FUZZ_BUDGET: 900
+
+jobs:
+  # Every target of every crate with a fuzz/ directory, as tools/fuzz/run
+  # finds them, so a new target joins the schedule with no edit here.
+  fuzz-targets:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: matrix
+        run: |
+          tools/fuzz/run --list
+          echo "matrix=$(tools/fuzz/run --matrix "$FUZZ_BUDGET")" >> "$GITHUB_OUTPUT"
+
+  fuzz:
+    needs: fuzz-targets
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.fuzz-targets.outputs.matrix) }}
+    name: fuzz (${{ matrix.crate }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CRATE: ${{ matrix.crate }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.FUZZ_NIGHTLY }}
+      # Every cargo in the job runs on the pinned nightly, the cache's too,
+      # in place of the toolchain rust-toolchain.toml pins.
+      - run: echo "RUSTUP_TOOLCHAIN=$FUZZ_NIGHTLY" >> "$GITHUB_ENV"
+      # The cargo registry, keyed by the crate's fuzz workspace. The fuzz
+      # builds, which libFuzzer and the address sanitizer instrument, are
+      # left out: ten of them would crowd the repository's cache.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/${{ matrix.crate }}/fuzz -> target
+          key: fuzz-${{ matrix.crate }}
+          cache-targets: false
+          cache-bin: false
+      - id: cargo-fuzz
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-fuzz
+          key: cargo-fuzz-${{ env.CARGO_FUZZ_VERSION }}-${{ env.FUZZ_NIGHTLY }}
+      - if: steps.cargo-fuzz.outputs.cache-hit != 'true'
+        run: cargo install --locked cargo-fuzz --version "$CARGO_FUZZ_VERSION"
+      # The corpora the last run kept. Each run saves under a key of its
+      # own, and the next restores the newest.
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/fuzz-corpus
+          key: fuzz-corpus-${{ matrix.crate }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fuzz-corpus-${{ matrix.crate }}-
+      - name: fuzz the crate's targets
+        env:
+          FUZZ_TARGETS: ${{ matrix.crate }}
+          FUZZ_TIME: ${{ matrix.seconds }}
+          FUZZ_TOOLCHAIN: ${{ env.FUZZ_NIGHTLY }}
+          FUZZ_RUNS: ${{ runner.temp }}/fuzz-runs
+          FUZZ_CORPUS: ${{ runner.temp }}/fuzz-corpus
+        run: tools/fuzz/run
+      - name: the rows
+        if: always()
+        run: |
+          rows="$RUNNER_TEMP/fuzz-runs/$CRATE.tsv"
+          if [ -f "$rows" ]; then
+            { echo "### fuzz ($CRATE)"; echo '```'; tail -n +2 "$rows"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: ${{ runner.temp }}/fuzz-corpus
+          key: fuzz-corpus-${{ matrix.crate }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fuzz-${{ matrix.crate }}
+          path: |
+            ${{ runner.temp }}/fuzz-runs/
+            target/fuzz-logs/
+            target/fuzz-artifacts/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # GitHub's standard Linux runners have KVM, which tier 3's QEMU needs;
+  # the udev rule lets the runner's user open /dev/kvm.
+  tier3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      # The images and the builds fill much of the runner's disk. The
+      # runner's preinstalled .NET, Android, Haskell and CodeQL toolchains,
+      # which vtium never uses, are removed to make room.
+      - name: free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: open /dev/kvm to the runner's user
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+      # QEMU and qemu-img, xorriso, which makes the guest's seed and
+      # package discs, libudev and libxkbcommon, which vtium-platform
+      # links, and clang, which links the install tree's binaries against
+      # their glibc 2.36 sysroot. gpg, curl, tic and git are on the runner.
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 qemu-utils xorriso libudev-dev libxkbcommon-dev clang
+      # The toolchain rust-toolchain.toml pins.
+      - id: toolchain
+        run: echo "channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tier3
+      # The Debian packages of the install tree's sysroot, which every
+      # extraction checks against pin.tsv, kept as ci.yml's jobs keep them.
+      - id: tier3-debs
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/vtium/arm/debs
+          key: tier3-debs-${{ hashFiles('tools/arm/pin.tsv') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: tier3-debs-${{ hashFiles('tools/arm/pin.tsv') }}-
+      # Terminus's release archive, which make font-files checks against
+      # tools/fonts/pins.tsv.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/vtium/fonts
+          key: tier3-fonts-${{ hashFiles('tools/fonts/pins.tsv') }}
+      - run: make font-files
+      # Cullet Mono's faces, which tools/cullet-mono/pins.tsv pins as
+      # FontForge 20251009 writes them. Ubuntu's FontForge is older, so a
+      # run that finds no cached faces builds them in an Arch Linux
+      # container, as release-vendor.yml does. make install-tree checks the
+      # faces against their pins, cached or built.
+      - id: cullet-mono
+        uses: actions/cache@v4
+        with:
+          path: target/cullet-mono
+          key: tier3-cullet-mono-${{ hashFiles('tools/cullet-mono/pins.tsv', 'tools/cullet-mono/Cargo.lock', 'tools/cullet-mono/src/**') }}
+      - name: build Cullet Mono
+        if: steps.cullet-mono.outputs.cache-hit != 'true'
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e OWNER="$(id -u):$(id -g)" archlinux:latest sh -euc '
+            pacman -Syu --noconfirm --needed fontforge python rust gcc curl
+            cargo run --release --locked --manifest-path tools/cullet-mono/Cargo.toml \
+              --target-dir target/cullet-mono-tool -- build --out target/cullet-mono
+            chown -R "$OWNER" target'
+      # The guest image cache, T3_IMAGES: the pristine image, its keyring
+      # and the base image provisioning builds from it, keyed by the base
+      # image's name, which is a digest of the pinned image, the archive
+      # date and the guest files (tools/tier3/t3_common.py).
+      - id: t3-base
+        run: |
+          # make prints the variable; the shell expands nothing in it.
+          # shellcheck disable=SC2016
+          var() { make -s --no-print-directory --eval 'print-%: ; @echo $($*)' "print-$1"; }
+          base=$(python3 -I -B -c 'import sys; sys.path.insert(0, "tools/tier3"); import t3_common; print(t3_common.base_image(sys.argv[1], sys.argv[2]))' "$(var T3_IMAGE)" "$(var T3_ARCHIVE)")
+          echo "key=tier3-images-$(basename "$base" .qcow2)" >> "$GITHUB_OUTPUT"
+      - id: t3-images
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/vtium/tier3/images
+          key: ${{ steps.t3-base.outputs.key }}
+      - run: make tier3-image
+      - uses: actions/cache/save@v4
+        if: steps.t3-images.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/vtium/tier3/images
+          key: ${{ steps.t3-base.outputs.key }}
+      - run: make tier3-minimal
+      - uses: actions/cache/save@v4
+        if: always() && (failure() || steps.tier3-debs.outputs.cache-matched-key == '')
+        with:
+          path: ~/.cache/vtium/arm/debs
+          key: tier3-debs-${{ hashFiles('tools/arm/pin.tsv') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tier3-report
+          path: target/tier3/report.json
+          if-no-files-found: ignore
+          retention-days: 30
+      # Each variant's PNG captures and their goldens' thumbnails, its serial
+      # log and its event log; the raw frames, the disks and the tree are
+      # left out.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: tier3-run
+          path: |
+            target/tier3/report.json
+            target/tier3/run/
+            !target/tier3/run/**/*.ppm
+            !target/tier3/run/**/*.qcow2
+            !target/tier3/run/**/*.iso
+            !target/tier3/run/*/disc/
+            !target/tier3/run/vtium-tree.tar
+          if-no-files-found: ignore
+          retention-days: 30
