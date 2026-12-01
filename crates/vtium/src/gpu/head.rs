@@ -61,7 +61,9 @@ use super::PlatformGl;
 use super::flap::{Hold, TRIPS_BACK, TripsBack, Window};
 use crate::font::DisplayFace;
 use crate::head::view::OnGpuFrame;
-use crate::painter::{Fault, GpuSource, Note, SetUpFault, TestGpu};
+#[cfg(any(test, feature = "test-hooks"))]
+use crate::painter::{Fault, SetUpFault, TestGpu};
+use crate::painter::{GpuSource, Note};
 
 /// One display's frames on the GPU path: its pipeline, and the frame in GL
 /// that each frame is presented into and read back from.
@@ -128,10 +130,16 @@ pub struct HeadGpu {
     /// each with the display it is about.
     notes: Vec<Note>,
     /// The test watching the GPU path, which queues its faults and reads
-    /// how many displays it keeps.
+    /// how many displays it keeps. Only tests set it, so the shipped build
+    /// leaves it and each read of it out.
+    ///
+    /// References:
+    /// - ADR-1515: code that only tests name stays out of the shipped build.
+    #[cfg(any(test, feature = "test-hooks"))]
     test: Option<std::sync::Arc<TestGpu>>,
 }
 
+#[cfg(any(test, feature = "test-hooks"))]
 impl Drop for HeadGpu {
     /// Waits while a test holds the drop, standing in for a driver that
     /// hangs as its context is destroyed.
@@ -145,27 +153,37 @@ impl Drop for HeadGpu {
 impl HeadGpu {
     /// The head's GL context from `source`, or what failed, for the log.
     pub fn new(source: &GpuSource) -> Result<HeadGpu, String> {
+        #[cfg(any(test, feature = "test-hooks"))]
         let test = match source {
             GpuSource::Test(t) => Some(std::sync::Arc::clone(t)),
             _ => None,
         };
         // a test's held set-up stands in for a driver that hangs making the
         // context
+        #[cfg(any(test, feature = "test-hooks"))]
         let gate = test
             .as_ref()
             .and_then(|t| t.set_up_gate.lock().ok().and_then(|mut g| g.take()));
+        #[cfg(any(test, feature = "test-hooks"))]
         if let Some(gate) = &gate {
             let _held = gate.lock();
         }
         let made = match source {
             GpuSource::RenderNode(node) => platform::Context::on_render_node(node),
-            GpuSource::Software | GpuSource::Test(_) => platform::Context::software(),
+            GpuSource::Software => platform::Context::software(),
+            #[cfg(any(test, feature = "test-hooks"))]
+            GpuSource::Test(_) => platform::Context::software(),
         };
         let context = made.map_err(|e| e.to_string())?;
-        let largest_texture = test
+        #[cfg_attr(not(any(test, feature = "test-hooks")), expect(unused_mut))]
+        let mut largest_texture = u32::MAX;
+        #[cfg(any(test, feature = "test-hooks"))]
+        if let Some(side) = test
             .as_ref()
             .and_then(|t| t.largest_texture.lock().ok().and_then(|side| *side))
-            .unwrap_or(u32::MAX);
+        {
+            largest_texture = side;
+        }
         Ok(HeadGpu {
             gl: PlatformGl::with_largest_texture(context, largest_texture),
             displays: BTreeMap::new(),
@@ -177,6 +195,7 @@ impl HeadGpu {
             trips: TripsBack::default(),
             lost: None,
             notes: Vec::new(),
+            #[cfg(any(test, feature = "test-hooks"))]
             test,
         })
     }
@@ -215,6 +234,7 @@ impl HeadGpu {
         // The counts go out before the release does: a test that sees the
         // release then reads the counts it left, never the ones before it.
         self.count();
+        #[cfg(any(test, feature = "test-hooks"))]
         if let Some(test) = &self.test {
             test.releases
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -251,7 +271,9 @@ impl HeadGpu {
     /// The GPU's limits, as the context reports them, or as a test sets
     /// its GPU's largest renderbuffer.
     fn limits(&self) -> Limits {
+        #[cfg_attr(not(any(test, feature = "test-hooks")), expect(unused_mut))]
         let mut limits = self.gl.limits();
+        #[cfg(any(test, feature = "test-hooks"))]
         if let Some(side) = self
             .test
             .as_ref()
@@ -346,6 +368,7 @@ impl HeadGpu {
         match drawn {
             Ok((damage, stats)) => {
                 self.frames.entry(key.clone()).or_default().frame(false);
+                #[cfg(any(test, feature = "test-hooks"))]
                 if let Some(test) = &self.test {
                     test.drawn.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 }
@@ -401,6 +424,7 @@ impl HeadGpu {
     /// Tells a test watching how many displays the GPU path keeps frames
     /// for.
     fn count(&self) {
+        #[cfg(any(test, feature = "test-hooks"))]
         if let Some(test) = &self.test {
             test.kept
                 .store(self.displays.len(), std::sync::atomic::Ordering::SeqCst);
@@ -413,25 +437,32 @@ impl HeadGpu {
     /// Makes the context fail the frame's next call with the fault a test
     /// queued first, if any. Gives whether that fault is a lost context at
     /// the frame's read back, which this frame alone meets.
+    #[cfg_attr(
+        not(any(test, feature = "test-hooks")),
+        expect(clippy::unused_self, unused_variables)
+    )]
     fn raise_a_queued_fault(&mut self, key: &(PathBuf, DisplayId)) -> bool {
-        let Some(fault) = self
-            .test
-            .as_ref()
-            .filter(|t| {
-                t.faulty_display
-                    .lock()
-                    .is_ok_and(|d| d.is_none_or(|id| id == key.1))
-            })
-            .and_then(|t| t.faults.lock().ok().and_then(|mut q| q.pop_front()))
-        else {
-            return false;
-        };
-        self.gl.raise(match fault {
-            Fault::Gl => platform::ErrorKind::Gl(0x0502),
-            Fault::OutOfMemory => platform::ErrorKind::OutOfMemory,
-            Fault::ContextLost => platform::ErrorKind::ContextLost,
-            Fault::LostAtRead => return true,
-        });
+        #[cfg(any(test, feature = "test-hooks"))]
+        {
+            let Some(fault) = self
+                .test
+                .as_ref()
+                .filter(|t| {
+                    t.faulty_display
+                        .lock()
+                        .is_ok_and(|d| d.is_none_or(|id| id == key.1))
+                })
+                .and_then(|t| t.faults.lock().ok().and_then(|mut q| q.pop_front()))
+            else {
+                return false;
+            };
+            self.gl.raise(match fault {
+                Fault::Gl => platform::ErrorKind::Gl(0x0502),
+                Fault::OutOfMemory => platform::ErrorKind::OutOfMemory,
+                Fault::ContextLost => platform::ErrorKind::ContextLost,
+                Fault::LostAtRead => return true,
+            });
+        }
         false
     }
 
@@ -476,6 +507,7 @@ impl HeadGpu {
         }
         let limits = self.limits();
         let gl = &mut self.gl;
+        #[cfg(any(test, feature = "test-hooks"))]
         if let Some(test) = &self.test
             && let Ok(mut tries) = test.set_ups.lock()
         {
@@ -494,6 +526,7 @@ impl HeadGpu {
                 ),
             ));
         }
+        #[cfg(any(test, feature = "test-hooks"))]
         if let Some(test) = &self.test {
             let fault = if test.refuse_set_up.lock().is_ok_and(|r| r.contains(&key.1)) {
                 Some(SetUpFault::Limit)
