@@ -48,6 +48,7 @@ impl Machine {
             cmdline: PathBuf::from("/dev/null"),
             fonts: root.join("share/vtium/fonts"),
             palettes: root.join("share/vtium/palettes"),
+            #[cfg(feature = "filters")]
             shaders: root.join("share/vtium/shaders"),
             pointers: root.join("share/vtium/pointers.svg"),
             console_font_folders: Vec::new(),

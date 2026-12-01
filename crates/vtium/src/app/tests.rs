@@ -2737,6 +2737,7 @@ pub(super) fn with_a_font_path(dir: &Scratch) -> (Loop<App>, App, String) {
             vconsole_conf: PathBuf::from("/dev/null"),
             cmdline: PathBuf::from("/dev/null"),
             palettes: dir.to_path_buf(),
+            #[cfg(feature = "filters")]
             shaders: std::path::PathBuf::from("/nonexistent/vtium-test-shaders"),
             ..vtium_settings::batch::Places::system()
         },

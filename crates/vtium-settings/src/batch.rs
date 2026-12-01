@@ -571,7 +571,9 @@ impl Batch {
     /// folder of the shaders the package ships, and the package's pointer
     /// file `pointers`, normally [`PACKAGE_POINTERS`]. The built-in font is
     /// always active besides. The presets the package ships name its
-    /// shaders, so they draw as shipped from the first start.
+    /// shaders, so they draw as shipped from the first start. A build
+    /// without the `filters` feature reads no shader, and its list leaves
+    /// `shaders` out.
     ///
     /// vconsole.conf names the console font by an absolute path or by
     /// kbd's name, such as `ter-v16n`. vtium looks for a font by kbd's
@@ -597,9 +599,13 @@ impl Batch {
             console_fonts(font, console_font_folders, &mut entries);
         }
         entries.push(Entry::Path(pointers.to_path_buf()));
-        for folder in [palettes, shaders] {
-            shipped(folder, &mut entries);
-        }
+        shipped(palettes, &mut entries);
+        // a build without frame filters reads no shader, so its list
+        // leaves the folder unread, and the minspec console stays as small
+        #[cfg(feature = "filters")]
+        shipped(shaders, &mut entries);
+        #[cfg(not(feature = "filters"))]
+        let _ = shaders;
         Batch::of(entries, Source::Fresh)
     }
 
@@ -721,6 +727,9 @@ pub struct Places {
     pub cmdline: PathBuf,
     pub fonts: PathBuf,
     pub palettes: PathBuf,
+    /// The package's shader folder, in a build with the `filters`
+    /// feature, the one build that reads shaders.
+    #[cfg(feature = "filters")]
     pub shaders: PathBuf,
     pub pointers: PathBuf,
     pub console_font_folders: Vec<PathBuf>,
@@ -737,6 +746,7 @@ impl Places {
             cmdline: PathBuf::from("/proc/cmdline"),
             fonts: PathBuf::from(PACKAGE_FONTS),
             palettes: PathBuf::from(crate::palette::PACKAGE_PALETTES),
+            #[cfg(feature = "filters")]
             shaders: PathBuf::from(crate::vtlook::PACKAGE_SHADERS),
             pointers: PathBuf::from(PACKAGE_POINTERS),
             console_font_folders: CONSOLE_FONT_FOLDERS.iter().map(PathBuf::from).collect(),
@@ -792,10 +802,14 @@ impl Batch {
         for folder in &places.console_font_folders {
             folders.push(folder);
         }
+        #[cfg(feature = "filters")]
+        let shaders = places.shaders.as_path();
+        #[cfg(not(feature = "filters"))]
+        let shaders = Path::new("");
         Batch::fresh_install(
             &places.fonts,
             &places.palettes,
-            &places.shaders,
+            shaders,
             named.font.as_deref(),
             &folders,
             &places.pointers,

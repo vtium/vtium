@@ -70,6 +70,7 @@ pub fn batch_places(dir: &Path) -> vtium_settings::batch::Places {
         cmdline: PathBuf::from("/dev/null"),
         fonts: dir.join("share/fonts"),
         palettes: dir.join("share/palettes"),
+        #[cfg(feature = "filters")]
         shaders: dir.join("share/shaders"),
         ..vtium_settings::batch::Places::system()
     }
