@@ -91,7 +91,7 @@ fn exit_status(status: Status) -> ExitStatus {
 }
 
 /// The root process, as the process that started a console's session: it
-/// hangs the session up and sends it `SIGWINCH` for the drawing process.
+/// hangs the session up for the drawing process.
 struct Starter {
     courier: Rc<Courier>,
     console: ConsoleRef,
@@ -105,12 +105,6 @@ impl Remote for Starter {
         if let Err(e) = self.courier.send(&request) {
             log::warn!(target: "broker", "vtium cannot ask its root process to hang up a session: {e}");
         }
-    }
-
-    fn winch(&self) -> io::Result<()> {
-        self.courier.send(&Request::Winch {
-            console: self.console.clone(),
-        })
     }
 }
 
@@ -1041,6 +1035,71 @@ mod tests {
             ],
             "{seen:?}"
         );
+    }
+
+    /// Under the split, a session an earlier vtium kept redraws when it
+    /// comes back, though the root process passes it at the console's
+    /// grid already: the drawing process sets its pty one row short, and
+    /// then the console's size once the redraw's wait has passed in the
+    /// loop. A session that the root process starts anew keeps its size.
+    ///
+    /// References:
+    /// - ADR-1401 D13, item 5: a recovered pty redraws at the size it
+    ///   already has.
+    #[test]
+    fn under_the_split_a_kept_session_redraws_at_the_size_it_has() {
+        let (broker, theirs) = Link::pair().unwrap();
+        let seen = stand_in(
+            broker,
+            vec![
+                Order::Kept {
+                    console: console_ref("console", 2).unwrap(),
+                },
+                Order::KeptEnd,
+            ],
+        );
+        let (mut lp, mut app) = seat_with(&[], None, no_fonts());
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        app.take_kept_from_root();
+        app.add_video(
+            PathBuf::from("/dev/mem0"),
+            Box::new(Still::new(&[(1, "A")])),
+        );
+        app.start();
+        shown(&mut app);
+        let held = |app: &App| {
+            let c = app.heads.first().unwrap().consoles().next().unwrap();
+            let held = rustix::termios::tcgetwinsize(c.pty.as_ref().unwrap().master()).unwrap();
+            (held.ws_col, held.ws_row)
+        };
+        let size = app.heads[0].console_pty_size(2).unwrap();
+        assert_eq!(
+            held(&app),
+            (size.cols, size.rows - 1),
+            "one row short first"
+        );
+        for _ in 0..100 {
+            if held(&app) == (size.cols, size.rows) {
+                break;
+            }
+            lp.dispatch(Some(std::time::Duration::from_millis(50)), &mut app)
+                .unwrap();
+        }
+        assert_eq!(
+            held(&app),
+            (size.cols, size.rows),
+            "then the console's size"
+        );
+        // A console opened anew is not one the root process kept.
+        let now = (app.clock)();
+        assert!(app.open_console(0, now));
+        let fresh = app.heads[0].consoles().last().unwrap();
+        let fresh = rustix::termios::tcgetwinsize(fresh.pty.as_ref().unwrap().master()).unwrap();
+        assert_eq!((fresh.ws_col, fresh.ws_row), (size.cols, size.rows));
+        app.release_sessions();
+        drop((app, lp));
+        seen.join().unwrap();
     }
 
     /// At the drawing process's exit, the sessions the root process

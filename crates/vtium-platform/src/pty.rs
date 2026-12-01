@@ -20,8 +20,10 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::rc::Rc;
+use std::time::Duration;
 
 use calloop::generic::Generic;
+use calloop::timer::{TimeoutAction, Timer};
 use calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken};
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 use rustix::io::Errno;
@@ -69,7 +71,26 @@ impl Size {
             ws_ypixel: px(self.rows, self.cell_height),
         }
     }
+
+    /// The size [`Pty::redraw`] sets first when the kernel already holds
+    /// this one: one row fewer, or one more for a single row.
+    fn other(self) -> Size {
+        let rows = match self.rows {
+            0 | 1 => self.rows.saturating_add(1),
+            rows => rows.saturating_sub(1),
+        };
+        Size { rows, ..self }
+    }
 }
+
+/// How long [`Pty::redraw`] holds the other size before it sets the size
+/// it was given. A program reads the size when its `SIGWINCH` comes, and
+/// the kernel merges two `SIGWINCH`s that come before the program runs its
+/// handler into one. Two changes of size that came in that time would read
+/// as no change, and a program that redraws only when its size changes,
+/// as zsh and bash do, would draw nothing. A program that waits for input
+/// runs its handler within this time.
+pub const REDRAW_WAIT: Duration = Duration::from_millis(250);
 
 /// What the erase key sends, set in the pty's termios as `VERASE`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +121,9 @@ trait Link {
     /// Takes the pty out of the loop and leaves a source there that reaps
     /// `child` when it exits.
     fn reap(self: Box<Self>, child: Child, pidfd: Rc<OwnedFd>);
+    /// Sets the size [`Pty::redraw`] holds back once [`REDRAW_WAIT`] has
+    /// passed; `false` when the loop takes no timer.
+    fn settle_later(&self) -> bool;
 }
 
 /// A pty and its child.
@@ -118,6 +142,9 @@ pub struct Pty {
     /// the session reports through [`Pty::ended`].
     pidfd: Option<Rc<OwnedFd>>,
     size: Size,
+    /// The size [`Pty::redraw`] sets once [`REDRAW_WAIT`] has passed,
+    /// while the kernel holds the other size it set first.
+    redraw_to: Option<Size>,
     link: Option<Box<dyn Link>>,
     /// Whether dropping the pty hangs its session up; [`Pty::release`]
     /// turns it off.
@@ -138,13 +165,10 @@ pub struct Pty {
 ///
 /// References:
 /// - ADR-1400 D4, "What the broker does": the broker hangs a session up
-///   when the drawer closes its console, and sends `SIGWINCH` when the
-///   drawer asks.
+///   when the drawer closes its console.
 pub trait Remote {
     /// Hangs the session up: the console it ran on closed.
     fn hang_up(&self);
-    /// Sends `SIGWINCH` to the session's foreground process group.
-    fn winch(&self) -> io::Result<()>;
 }
 
 impl Pty {
@@ -209,6 +233,7 @@ impl Pty {
             exit: None,
             pidfd: Some(Rc::new(pidfd)),
             size,
+            redraw_to: None,
             link: None,
             hang_up: true,
             remote: None,
@@ -264,6 +289,7 @@ impl Pty {
             exit: None,
             pidfd,
             size,
+            redraw_to: None,
             link: None,
             hang_up: true,
             remote,
@@ -278,8 +304,7 @@ impl Pty {
     /// host hands that status to [`Pty::ended`]. A session that has
     /// already ended when its master arrives is no error, because its end
     /// is still to be reported. Dropping the pty asks `remote` to hang the
-    /// session up, and [`Pty::redraw`] asks it for `SIGWINCH`, since vtium
-    /// cannot signal the session itself.
+    /// session up, since vtium cannot signal the session itself.
     ///
     /// References:
     /// - ADR-1400 D4, "What the broker does": the broker reaps every
@@ -379,13 +404,18 @@ impl Pty {
                 return Err(e);
             }
         };
-        self.link = Some(Box::new(LoopLink {
+        let link = Box::new(LoopLink {
             handle: handle.clone(),
             output,
             exit,
             access,
             consumer: PhantomData::<fn(&mut C)>,
-        }));
+        });
+        let settled = self.redraw_to.is_none() || link.settle_later();
+        self.link = Some(link);
+        if !settled {
+            self.finish_redraw();
+        }
         Ok(())
     }
 
@@ -459,19 +489,29 @@ impl Pty {
         }
         tcsetwinsize(&*self.master, size.winsize())?;
         self.size = size;
+        // the new size makes the program redraw, as the held one would
+        self.redraw_to = None;
         Ok(())
     }
 
-    /// Sets the window size as [`Pty::resize`] does, and when the kernel
-    /// already holds that size, so that setting it would send no SIGWINCH,
-    /// sends SIGWINCH to the pty's foreground process group itself, so
-    /// that its program redraws all the same. A restarted vtium calls it
-    /// on each pty it adopted, whose screen it starts empty (ADR-1401
-    /// D13).
+    /// Sets the window size as [`Pty::resize`] does, so that the program
+    /// redraws even when the kernel already holds that size. A restarted
+    /// vtium calls it on each pty it takes back, whose screen it starts
+    /// empty (ADR-1401 D13).
+    ///
+    /// Setting the size the kernel holds sends no `SIGWINCH`, and a
+    /// `SIGWINCH` alone is not enough: zsh and bash redraw only when the
+    /// size they read differs from the one they had. So the pty gets
+    /// another size first, one row fewer, and its own size once
+    /// [`REDRAW_WAIT`] has passed, and the program sees two changes. The
+    /// second waits for the loop the pty is in, or for
+    /// [`Pty::insert`]. A [`Pty::resize`] meanwhile sets its size at once,
+    /// in place of the held one.
     pub fn redraw(&mut self, size: Size) -> io::Result<()> {
         let held = tcgetwinsize(&*self.master)?;
         let wanted = size.winsize();
         self.size = size;
+        self.redraw_to = None;
         let same = (held.ws_row, held.ws_col, held.ws_xpixel, held.ws_ypixel)
             == (
                 wanted.ws_row,
@@ -483,9 +523,20 @@ impl Pty {
             tcsetwinsize(&*self.master, wanted)?;
             return Ok(());
         }
-        match &self.remote {
-            Some(remote) => remote.winch(),
-            None => winch(self.master.as_fd()),
+        tcsetwinsize(&*self.master, size.other().winsize())?;
+        self.redraw_to = Some(size);
+        if self.link.as_ref().is_some_and(|link| !link.settle_later()) {
+            self.finish_redraw();
+        }
+        Ok(())
+    }
+
+    /// Sets the size [`Pty::redraw`] held back, if it still holds one.
+    fn finish_redraw(&mut self) {
+        if let Some(size) = self.redraw_to.take()
+            && let Err(e) = tcsetwinsize(&*self.master, size.winsize())
+        {
+            log::warn!("cannot set the size of a session taken back: {e}");
         }
     }
 
@@ -1013,6 +1064,18 @@ where
             kill_and_reap(pidfd.as_fd());
         }
     }
+
+    fn settle_later(&self) -> bool {
+        let access = self.access.clone();
+        self.handle
+            .insert_source(Timer::from_duration(REDRAW_WAIT), move |_, _, data| {
+                if let Some((pty, _)) = access(data) {
+                    pty.finish_redraw();
+                }
+                TimeoutAction::Drop
+            })
+            .is_ok()
+    }
 }
 
 impl<D: 'static, C, A> Drop for LoopLink<D, C, A> {
@@ -1324,6 +1387,66 @@ mod tests {
         assert_eq!(left, [], "children left unreaped");
     }
 
+    /// The size the kernel holds for `pty`, in columns and rows.
+    fn held(pty: &Pty) -> (u16, u16) {
+        let held = tcgetwinsize(pty.master()).unwrap();
+        (held.ws_col, held.ws_row)
+    }
+
+    /// Turns `lp` until the kernel holds `want` for the pty in `h`, at
+    /// most 100 turns of up to 50 ms.
+    fn turn_until(lp: &mut EventLoop<'static, Host>, h: &mut Host, want: (u16, u16)) -> bool {
+        for _ in 0..100 {
+            if h.pty.as_ref().map(held) == Some(want) {
+                return true;
+            }
+            lp.dispatch(Some(Duration::from_millis(50)), h).unwrap();
+        }
+        h.pty.as_ref().map(held) == Some(want)
+    }
+
+    // ADR-1401 D13, item 5: a redraw at the size the kernel already holds
+    // sets one row fewer first, and the size itself once REDRAW_WAIT has
+    // passed in the pty's loop, so a program that redraws only when its
+    // size changes sees two changes. A resize meanwhile takes the place of
+    // the held size.
+    #[test]
+    fn a_redraw_at_the_held_size_sets_another_size_first() {
+        let before = children();
+        let mut lp: EventLoop<'static, Host> = EventLoop::try_new().unwrap();
+        let mut pty = Pty::spawn(sleeper(), SIZE, Erase::Delete).unwrap();
+        pty.redraw(SIZE).unwrap();
+        assert_eq!(held(&pty), (80, 24), "one row fewer first");
+        pty.insert(&lp.handle(), host).unwrap();
+        let mut h = Host {
+            pty: Some(pty),
+            seen: Seen::default(),
+        };
+        lp.dispatch(Some(Duration::ZERO), &mut h).unwrap();
+        assert_eq!(h.pty.as_ref().map(held), Some((80, 24)), "held a while");
+        assert!(
+            turn_until(&mut lp, &mut h, (80, 25)),
+            "then the size itself"
+        );
+
+        let pty = h.pty.as_mut().unwrap();
+        pty.redraw(SIZE).unwrap();
+        assert_eq!(held(pty), (80, 24));
+        pty.resize(Size { cols: 90, ..SIZE }).unwrap();
+        assert_eq!(held(pty), (90, 25), "a resize sets its size at once");
+        for _ in 0..10 {
+            lp.dispatch(Some(Duration::from_millis(50)), &mut h)
+                .unwrap();
+        }
+        assert_eq!(
+            h.pty.as_ref().map(held),
+            Some((90, 25)),
+            "the held size does not come after a resize"
+        );
+        h.pty = None;
+        left_unreaped(&before);
+    }
+
     /// Records what a passed pty asks of the process that started it.
     struct Asked(Rc<RefCell<Vec<&'static str>>>);
 
@@ -1331,14 +1454,10 @@ mod tests {
         fn hang_up(&self) {
             self.0.borrow_mut().push("hang up");
         }
-        fn winch(&self) -> io::Result<()> {
-            self.0.borrow_mut().push("winch");
-            Ok(())
-        }
     }
 
     #[test]
-    fn a_passed_pty_asks_its_starter_to_signal_its_session() {
+    fn a_passed_pty_asks_its_starter_to_hang_its_session_up() {
         let started = open_session(sleeper(), SIZE, Erase::Delete).unwrap();
         let asked: Rc<RefCell<Vec<&'static str>>> = Rc::default();
         let passed = || {
@@ -1350,18 +1469,17 @@ mod tests {
         };
         let mut pty = passed();
         assert_eq!(pty.size, SIZE, "the pty takes the size the kernel holds");
-        // a new size reaches the kernel, which signals the session itself
+        // the kernel signals the session at each new size, so a redraw
+        // asks the starter nothing
         let bigger = Size { cols: 90, ..SIZE };
         pty.redraw(bigger).unwrap();
-        assert!(asked.borrow().is_empty());
-        // the same size again sends nothing through the kernel
         pty.redraw(bigger).unwrap();
-        assert_eq!(*asked.borrow(), ["winch"]);
+        assert!(asked.borrow().is_empty());
         drop(pty);
-        assert_eq!(*asked.borrow(), ["winch", "hang up"]);
+        assert_eq!(*asked.borrow(), ["hang up"]);
         // a pty let go at vtium's exit leaves its session running
         passed().release();
-        assert_eq!(*asked.borrow(), ["winch", "hang up"]);
+        assert_eq!(*asked.borrow(), ["hang up"]);
         let mut child = started.child;
         let _ = child.kill();
         let _ = child.wait();
