@@ -134,7 +134,7 @@ pub(super) fn markdown() -> String {
          \n\
          vtium never reads `/etc/kmscon`, or a seat file such as `seat0.seat.conf`. To use a `kmscon.conf` from kmscon, you copy it to `/etc/vtium/vtium.conf` by hand. vtium reads the keys that `kmscon` takes, in the ways that the vtium crate's README sets out in \"Reading the configuration\". With no file, vtium runs its defaults and its compiled-in heads and rules.\n\
          \n\
-         vtium reads the file when it starts, and a change to it takes effect when vtium restarts. vtium does not reload its configuration while it runs yet. The Reload column says when a reload will apply a change to each key, as ADR-1406 decides:\n\
+         vtium reads the file when it starts, and again each time it reloads, on SIGHUP or `vtium reload`. The Reload column says when a reload applies a change to each key, as ADR-1406 decides:\n\
          \n\
          - **at once**: on every console, while the sessions keep running,\n\
          - **raised: at once; lowered: next session**: a raised scrollback limit applies at once, and a lowered one at each console's next session, so that a reload never drops lines from a screen,\n\
@@ -348,8 +348,9 @@ fn section_heading(title: &str, about: &str) -> String {
 }
 
 /// A group's heading in the example, `# -- TITLE (WHEN) ---`, where WHEN
-/// is [`reload`]'s words for the class its keys share. A group whose keys
-/// differ in class has none, and its [`description`] gives each key's.
+/// is [`reload`]'s words for the class that more than half of its keys
+/// share. A group with no such class has none, and its [`description`]
+/// gives the class of each key that does not take the heading's.
 fn group_heading(title: &str, keys: &[&Key]) -> String {
     match shared_class(keys) {
         Some(when) => heading(&format!("{title} ({when})")),
@@ -357,26 +358,26 @@ fn group_heading(title: &str, keys: &[&Key]) -> String {
     }
 }
 
-/// [`reload`]'s words for the class that all of `keys` share, or `None`
-/// when they differ.
+/// [`reload`]'s words for the class that more than half of `keys` share,
+/// or `None` when no class does.
 fn shared_class(keys: &[&Key]) -> Option<&'static str> {
-    let first = keys.first()?;
-    keys.iter()
-        .all(|k| k.reload == first.reload)
-        .then(|| reload(first))
+    keys.iter().map(|k| reload(k)).find(|when| {
+        let sharing = keys.iter().filter(|k| reload(k) == *when).count();
+        sharing.saturating_mul(2) > keys.len()
+    })
 }
 
 /// A group's description. A group of one key has the key's own
 /// paragraphs. In a group of several, each key's first paragraph starts
 /// with its name, followed in parentheses by when a reload applies a
-/// change to it where the group's keys differ in that, a line of `##`
+/// change to it where the group's heading does not say that, a line of `##`
 /// alone separates one key's paragraphs, and
 /// a line of `#` alone separates two keys, so a paragraph reads as part of
 /// the key above it. Two keys whose descriptions each fit on one line
 /// stand on adjacent lines, as a list does.
 fn description(keys: &[&Key]) -> String {
     let [only] = keys else {
-        let mixed = shared_class(keys).is_none();
+        let shared = shared_class(keys);
         let mut out = String::new();
         let mut short_before = false;
         for (i, k) in keys.iter().enumerate() {
@@ -384,7 +385,7 @@ fn description(keys: &[&Key]) -> String {
                 .example_paragraphs()
                 .enumerate()
                 .map(|(n, p)| {
-                    if n == 0 && mixed {
+                    if n == 0 && shared != Some(reload(k)) {
                         format!("{} ({}): {p}", k.name, reload(k))
                     } else if n == 0 {
                         format!("{}: {p}", k.name)
@@ -556,9 +557,11 @@ pub(super) const EXAMPLE_MAX: usize = 49_152;
 /// `allow-macro-live` (ADR-1208 D5) used 249 bytes, which leaves 282.
 /// Saying when a reload applies a change to each key (ADR-1406 D3) used 99
 /// bytes, which leaves 183: the class goes into the padding of a group's
-/// heading, which costs nothing, and only a group whose keys differ in
-/// class names it beside each key.
-const EXAMPLE_ROOM: usize = 183;
+/// heading, which costs nothing, and only a key whose class is not its
+/// heading's names it beside its name. `mouse` in the head rebuilt class,
+/// beside the pointer keys that apply at once, used 17 bytes, which leaves
+/// 166.
+const EXAMPLE_ROOM: usize = 166;
 
 #[cfg(test)]
 #[expect(
@@ -970,8 +973,8 @@ mod tests {
     }
 
     // Each key's class shows in the example: in its group's heading when
-    // the group's keys share one, else beside the key's name; and in the
-    // Reload column of docs/config.md.
+    // more than half of the group's keys share it, else beside the key's
+    // name; and in the Reload column of docs/config.md.
     //
     // References:
     // - ADR-1406 D3: the docs read each key's class from the key table.
@@ -981,15 +984,14 @@ mod tests {
         for (title, keys) in shown().into_iter().flat_map(|(_, groups)| groups) {
             let head = group_heading(title, &keys);
             assert!(example.lines().any(|l| l == head), "{title}");
-            match shared_class(&keys) {
+            let shared = shared_class(&keys);
+            match shared {
                 Some(when) => assert!(head.starts_with(&format!("# -- {title} ({when}) -"))),
-                None => {
-                    assert_eq!(head, heading(title));
-                    for k in &keys {
-                        let named = format!("## {} ({}): ", k.name, reload(k));
-                        assert!(example.lines().any(|l| l.starts_with(&named)), "{}", k.name);
-                    }
-                }
+                None => assert_eq!(head, heading(title)),
+            }
+            for k in keys.iter().filter(|k| shared != Some(reload(k))) {
+                let named = format!("## {} ({}): ", k.name, reload(k));
+                assert!(example.lines().any(|l| l.starts_with(&named)), "{}", k.name);
             }
         }
         // the group of display-depth and display-dpi differs in class

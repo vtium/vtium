@@ -368,7 +368,7 @@
 
 # -- Mouse pointer (at once) -------------------------------------------------
 
-## mouse: Use mice, touchpads and touchscreens.
+## mouse (head restarts): Use mice, touchpads and touchscreens.
 ## natural-scrolling: Reverse the mouse wheel.
 #
 ## soft-cursor: Draw the mouse pointer in software on every display, never
