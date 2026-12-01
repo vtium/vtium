@@ -79,24 +79,12 @@ impl KernelFont {
         let Some(font) = font.filter(|f| f.glyph_bytes() == glyphs.len()) else {
             return Ok(None);
         };
-        use rustix::fs::{MemfdFlags, SealFlags};
-        let fd = rustix::fs::memfd_create(
-            "vtium-kernel-font",
-            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
-        )?;
         let mut bytes = glyphs.to_vec();
         for &(codepoint, place) in pairs {
             bytes.extend_from_slice(&codepoint.to_le_bytes());
             bytes.extend_from_slice(&place.to_le_bytes());
         }
-        let mut written = 0;
-        while let Some(rest) = bytes.get(written..).filter(|r| !r.is_empty()) {
-            written = written.saturating_add(rustix::io::write(&fd, rest)?);
-        }
-        rustix::fs::fcntl_add_seals(
-            &fd,
-            SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE | SealFlags::SEAL,
-        )?;
+        let fd = crate::sealed::write("vtium-kernel-font", &bytes)?;
         Ok(Some((font, fd)))
     }
 
@@ -104,26 +92,7 @@ impl KernelFont {
     /// with [`Order::Font`]. The file must be sealed against writes and
     /// against a change of size, and hold exactly [`KernelFont::bytes`].
     pub fn read(&self, file: &OwnedFd) -> io::Result<FontFile> {
-        use rustix::fs::SealFlags;
-        let wanted = SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE;
-        if !rustix::fs::fcntl_get_seals(file)?.contains(wanted) {
-            return Err(io::Error::other("the kernel font's file is not sealed"));
-        }
-        let size = usize::try_from(rustix::fs::fstat(file)?.st_size).unwrap_or(usize::MAX);
-        if size != self.bytes() {
-            return Err(io::Error::other(
-                "the kernel font's file does not hold the font the order names",
-            ));
-        }
-        let mut bytes = vec![0u8; size];
-        let mut got = 0;
-        while let Some(rest) = bytes.get_mut(got..).filter(|r| !r.is_empty()) {
-            let offset = u64::try_from(got).unwrap_or(u64::MAX);
-            match rustix::io::pread(file, rest, offset)? {
-                0 => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
-                n => got = got.saturating_add(n),
-            }
-        }
+        let mut bytes = crate::sealed::read(file, self.bytes(), "the kernel font's file")?;
         let pairs_at = self.glyph_bytes();
         let pairs = bytes
             .get(pairs_at..)

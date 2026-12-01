@@ -57,6 +57,7 @@ pub mod sessions;
 pub mod store;
 
 mod begun;
+pub mod reload;
 mod serve;
 mod split_plan;
 mod turns;
@@ -193,7 +194,7 @@ fn broker(args: &[OsString], account: &Account, mode: Mode) -> io::Result<u8> {
             .sessions
             .on_logind_seat(Box::new(vtium::app::login_scope));
     }
-    processes.listen(&lp)?;
+    processes.listen(&mut lp)?;
     processes.name_kept();
     // The broker holds the VT before it says it is ready and before the
     // drawer starts, and puts the VT back after any end of the drawer.

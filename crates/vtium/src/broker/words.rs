@@ -1,8 +1,9 @@
 //! The privilege split's lines in the journal that a person reads after a
 //! start: why vtium runs as one process where it would split, why the root
 //! process refuses a request of the drawing process in seat mode, why the
-//! drawing process stops when its seat manager does not answer it, and why
-//! the drawing process's greeter session does not open under logind.
+//! drawing process stops when its seat manager does not answer it, why
+//! the drawing process's greeter session does not open under logind, and
+//! why a reload changed nothing or did not reach systemd.
 
 /// The journal line of a vtium started as root on a machine without the
 /// system account `account`, which runs as one process.
@@ -88,5 +89,34 @@ pub fn in_scope(place: &str, unit: &str) -> String {
 pub fn no_scope(place: &str, why: &str) -> String {
     format!(
         "The session on {place} starts without a systemd scope of its own: vtium cannot move it into one, because {why}. It starts in vtium's unit, where logind still gives it a logind session of its own."
+    )
+}
+
+/// The journal line of a reload whose vtium.conf holds more bytes than
+/// the order to the drawing process can carry, so nothing changes.
+pub const RELOAD_TOO_LONG: &str = "vtium.conf was not reloaded: the file is longer than vtium reads, so the running configuration stays.";
+
+/// The journal line of a reload whose vtium.conf the root process cannot
+/// hand to the drawing process, because of `why`, so nothing changes.
+pub fn reload_not_passed(why: &std::io::Error) -> String {
+    format!(
+        "vtium.conf was not reloaded: vtium's root process cannot hand the file to its drawing process, so the running configuration stays: {why}"
+    )
+}
+
+/// The journal line of a reload that the drawing process did not apply,
+/// though the root process found that the file applies, with the
+/// drawing process's answer, `answer`.
+pub fn drawer_not_applied(answer: &str) -> String {
+    format!(
+        "vtium's drawing process did not apply the reloaded vtium.conf, so its screens keep the running configuration. Its answer is: {answer}"
+    )
+}
+
+/// The journal line of a reload that cannot tell systemd that it began
+/// or ended, because of `why`. The reload goes on.
+pub fn systemd_not_told(why: &std::io::Error) -> String {
+    format!(
+        "vtium cannot tell systemd that a reload began or ended, so systemctl may show the wrong state: {why}"
     )
 }

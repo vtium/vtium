@@ -8627,7 +8627,8 @@ class SplitTest(unittest.TestCase):
         v = t3_scenario.VARIANTS["split-direct"]
         self.assertTrue(v["agent"] and v["probe"])
         self.assertEqual(v["tree_features"], ["split"])
-        self.assertEqual(v["checks"], [t3_split.STATUS, t3_split.SWITCH, t3_split.KILL])
+        self.assertEqual(v["checks"], [t3_split.STATUS, t3_split.SWITCH, t3_split.RELOAD,
+                                       t3_split.KILL])
         for check in v["checks"]:
             self.assertIn(check, t3_scenario.CHECK_RUNS)
             self.assertEqual(t3_evaluate.describe(check), (t3_split.CHECKS[check], None))
@@ -8697,7 +8698,7 @@ class SplitTest(unittest.TestCase):
         self.assertNotIn("mode", v)
         self.assertEqual(v["tree_features"], ["libseat", "logind", "split"])
         self.assertEqual(v["checks"], ["seat", t3_split.STATUS, t3_split.DEVICES,
-                                       t3_split.SWITCH, t3_split.KILL])
+                                       t3_split.SWITCH, t3_split.RELOAD, t3_split.KILL])
         for check in v["checks"]:
             self.assertIn(check, t3_scenario.CHECK_RUNS)
         self.assertEqual(t3_evaluate.describe(t3_split.DEVICES),
@@ -8709,6 +8710,31 @@ class SplitTest(unittest.TestCase):
             setup = f.read()
         self.assertIn('if [ -f "$disc"/seat-group ]; then', setup)
         self.assertIn("printf 'm vtium seat\\n' > /usr/lib/sysusers.d/vtium-seatd.conf", setup)
+
+    def test_a_reload_keeps_both_processes_and_leaves_the_unit_active(self):
+        sent = ["conf palette = nord", "sent HUP to vtium@tty2.service"]
+        before = t3_split.parse_drawer(self.DRAWER)
+        state = ["unit active running"]
+        self.assertIsNone(t3_split.judge_reload(sent, before, before, state))
+        other_root = t3_split.parse_drawer(["root 790 0 0 0 0", *self.DRAWER[1:]])
+        other_drawer = t3_split.parse_drawer([self.DRAWER[0], "drawer 791 parent 780",
+                                              *self.DRAWER[2:]])
+        for args, why in (
+                ((sent[:1], before, before, state), "sent no SIGHUP"),
+                ((sent[1:], before, before, state), "did not end with the new color scheme"),
+                ((sent, before, other_root, state), "root process changed from 780 to 790"),
+                ((sent, before, other_drawer, state), "drawer process changed from 781 to 791"),
+                ((sent, t3_split.parse_drawer(self.DRAWER[:1]), before, state),
+                 "did not run as two processes"),
+                ((sent, before, before, ["unit reloading reload-notify"]), "not active")):
+            with self.subTest(why):
+                self.assertIn(why, t3_split.judge_reload(*args) or "")
+        with open(os.path.join(t3_common.GUEST, "t3-agent")) as f:
+            agent = f.read()
+        self.assertIn("        reload-look)\n", agent)
+        self.assertIn('systemctl kill --kill-whom=main --signal=SIGHUP "${units[0]}"', agent)
+        self.assertIn(t3_split.RELOAD, t3_scenario.CHECK_RUNS)
+        self.assertIn(t3_split.RELOAD, t3_evaluate.NO_GOLDEN)
 
     def test_under_logind_only_the_drawing_process_holds_devices(self):
         # Under logind no seatd runs, and the greeter-session check judges
@@ -8779,7 +8805,8 @@ class SplitTest(unittest.TestCase):
         self.assertEqual((v["seat"], v["mode"]), ("logind", "seat-split"))
         self.assertEqual(v["tree_features"], ["libseat", "logind", "split"])
         self.assertEqual(v["checks"], ["seat", t3_split.GREETER, t3_split.STATUS, t3_split.DEVICES,
-                                       "login-session", t3_split.SWITCH, t3_split.KILL])
+                                       "login-session", t3_split.SWITCH, t3_split.RELOAD,
+                                       t3_split.KILL])
         survive = t3_scenario.VARIANTS["split-logind-survive"]
         self.assertEqual(survive["mode"], "seat-split")
         self.assertEqual(survive["checks"], ["seat", t3_split.GREETER, "login-session",

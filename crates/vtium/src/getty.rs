@@ -74,8 +74,9 @@ pub fn mark(dir: &Path, tty: Option<&Path>, policy: Policy) {
 
 /// Writes the marker of VT `vt` in `dir` under the closed policy, and
 /// removes it under the open one, each logged; a failure is logged and
-/// never stops the start.
-fn mark_vt(dir: &Path, vt: u16, policy: Policy) {
+/// never stops the start, nor a reload under the privilege split, whose
+/// root process marks its VT by number.
+pub fn mark_vt(dir: &Path, vt: u16, policy: Policy) {
     let marker = path(dir, vt);
     match policy {
         Policy::Closed => match write(dir, &marker) {

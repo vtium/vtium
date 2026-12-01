@@ -357,10 +357,12 @@ VARIANTS["hand-over"] = dict(SEAT, tree_features=[], checks=["hand-over"], agent
 # the account vtium (ADR-1400 D4). It logs in, draws its screens and
 # switches VTs as 2d-potato-min does, judged by its goldens, then its checks
 # (t3_split.CHECKS) read the drawing process's status, switch away while a
-# graphical program run as root takes the card, and kill the drawing
-# process. The agent runs the probe as root for the last two.
+# graphical program run as root takes the card, reload vtium.conf with a new
+# color scheme through SIGHUP to the unit, and kill the drawing process. The
+# agent runs the probe as root for the switch and the kill.
 VARIANTS["split-direct"] = dict(SEAT, tree_features=["split"],
-                                checks=["drawer-status", "split-switch", "drawer-kill"],
+                                checks=["drawer-status", "split-switch", "split-reload",
+                                        "drawer-kill"],
                                 agent=True, probe=True)
 # split-seatd runs the split under the guest's own seatd, on a tree built as
 # the packages build it, with libseat, logind and split. Its drawing process
@@ -373,7 +375,7 @@ VARIANTS["split-direct"] = dict(SEAT, tree_features=["split"],
 VARIANTS["split-seatd"] = dict(SEAT, seat="seatd", seat_group=True,
                                tree_features=["libseat", "logind", "split"],
                                checks=["seat", "drawer-status", "seat-devices", "split-switch",
-                                       "drawer-kill"],
+                                       "split-reload", "drawer-kill"],
                                agent=True, probe=True)
 # split-logind runs the split under logind, on the same tree as split-seatd,
 # on seat mode's second unit, vtium-seat-split@.service, which vtium console
@@ -387,7 +389,8 @@ VARIANTS["split-seatd"] = dict(SEAT, seat="seatd", seat_group=True,
 VARIANTS["split-logind"] = dict(SEAT, seat="logind", mode="seat-split",
                                 tree_features=["libseat", "logind", "split"],
                                 checks=["seat", "greeter-session", "drawer-status", "seat-devices",
-                                        "login-session", "split-switch", "drawer-kill"],
+                                        "login-session", "split-switch", "split-reload",
+                                        "drawer-kill"],
                                 agent=True, probe=True)
 SEAT_VARIANTS = ["seat-seatd", "seat-logind", "direct-logind", "seat-seatd-wait",
                  "seat-seatd-stop", "panic-sysrq", "kmsg-notice"]
