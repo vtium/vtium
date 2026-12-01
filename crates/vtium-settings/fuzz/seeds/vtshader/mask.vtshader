@@ -1,0 +1,33 @@
+// mask.vtshader: CRT phosphor masks tiled on the panel's own pixels.
+// From hunterk's subpixel_masks.h (public domain) and Timothy Lottes's CRTS (Unlicense).
+#pragma vtium shader 1
+#pragma vtium help "Multiplies the picture by a CRT phosphor pattern."
+#pragma vtium license Unlicense
+#pragma vtium reach 0
+#pragma vtium reads 1
+#pragma vtium requires min-depth 16
+#pragma vtium param kind choice grille,grille-lite,slot,shadow grille "The phosphor layout."
+#pragma vtium param strength number 0 1 0.3 "How dark the gaps between phosphors are."
+#pragma vtium param size integer 1 4 1 "Display pixels for each phosphor stripe."
+
+vec4 apply(vec2 at) {
+    vec4 c = SPATIAL_IN(at);
+    // The panel's own pixel, so the stripes follow its subpixel columns
+    // whichever way the display is turned.
+    ivec2 p = ivec2(SPATIAL_PANEL(at)) / size;
+    vec3 m = vec3(1.0 - strength);
+    int column = p.x % 3;
+    if (kind == 0 || kind == 1) {
+        // grille and grille-lite: red, green and blue stripes.
+        m[column] = 1.0;
+        if (kind == 1) m = mix(m, vec3(1.0), 0.5);
+    } else if (kind == 2) {
+        // slot: the stripes broken every fourth row, offset in each triad.
+        int shift = ((p.x / 3) % 2) * 2;
+        if ((p.y + shift) % 4 != 0) m[column] = 1.0;
+    } else {
+        // shadow: triads staggered from row to row.
+        m[(p.x + p.y * 2) % 3] = 1.0;
+    }
+    return vec4(c.rgb * m, c.a);
+}
