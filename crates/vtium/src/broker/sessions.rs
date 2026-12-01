@@ -112,34 +112,14 @@ impl Conf {
     pub fn read(loaded: &Loaded, vt: Option<u16>, env: Vec<(OsString, OsString)>) -> Conf {
         let top = loaded.config.clone();
         let rules = vtium::head::rules(&loaded.path, &loaded.file).rules;
-        let path = vtium::config::path(&top);
-        let mut own = BTreeMap::new();
-        for head in rules.heads.iter().filter(|h| h.login.is_some()) {
-            let settings: Vec<vtium_settings::Setting> = rules
-                .settings(head)
-                .into_iter()
-                .map(|(_, s)| s.clone())
-                .collect();
-            let (config, _) = top.for_head(&path, &settings);
-            own.insert(head.name.clone(), config);
-        }
+        let own = own(&top, &rules);
         let known = rules
             .heads
             .iter()
             .chain(vtium_settings::Config::builtin().heads.iter())
             .map(|h| h.name.clone())
             .collect();
-        let count = |key, default: u32| {
-            let n = top.number(key).unwrap_or(u64::from(default));
-            usize::try_from(n).unwrap_or(usize::MAX)
-        };
-        let caps = Caps {
-            head: count(
-                &keys::HEAD_CONSOLES_MAX,
-                vtium_settings::HEAD_CONSOLES_DEFAULT,
-            ),
-            total: count(&keys::CONSOLES_MAX, vtium_settings::CONSOLES_TOTAL_DEFAULT),
-        };
+        let caps = caps(&top);
         Conf {
             top,
             own,
@@ -152,11 +132,70 @@ impl Conf {
         }
     }
 
+    /// Takes what a session reads at its start from `config` and `rules`,
+    /// the top level and the sections of the root process's reading of
+    /// vtium.conf at a reload that applies: the top
+    /// level's `login` and the rest of the keys a console takes at its next
+    /// session, and each head's own `login`. A key that waits for a
+    /// restart, or for its head to start again, keeps its running value,
+    /// as the drawing process keeps it, so the caps stay as they are. The
+    /// heads the drawing process may name stay too, since its heads keep
+    /// running as they are, and so do the seat, the VT and the
+    /// environment.
+    ///
+    /// References:
+    /// - ADR-1406 D3: the class of each key, and the keys a reload leaves running.
+    /// - ADR-1406 D8: the root process reads the keys of the next session again for its own configuration.
+    pub fn reload(&mut self, config: &Config, rules: &vtium_settings::Config) {
+        use vtium_settings::keys::reload::Reload;
+        let running: Vec<&'static keys::Key> = vtium::config::KEYS
+            .iter()
+            .filter(|k| matches!(k.reload, Reload::HeadRebuilt | Reload::Restart))
+            .collect();
+        let mut top = config.clone();
+        top.take_keys(&self.top, &running);
+        self.own = own(&top, rules);
+        self.caps = caps(&top);
+        self.top = top;
+    }
+
     /// The configuration a session of `head` runs by: the head's own where
     /// it has a `login` line, and the top level's otherwise, as vtium in
     /// one process chooses it.
     fn config(&self, head: &str) -> &Config {
         self.own.get(head).unwrap_or(&self.top)
+    }
+}
+
+/// The configuration of each head of `rules` that has a `login` line of
+/// its own, by the head's name, from the top level `top`.
+fn own(top: &Config, rules: &vtium_settings::Config) -> BTreeMap<String, Config> {
+    let path = vtium::config::path(top);
+    let mut own = BTreeMap::new();
+    for head in rules.heads.iter().filter(|h| h.login.is_some()) {
+        let settings: Vec<vtium_settings::Setting> = rules
+            .settings(head)
+            .into_iter()
+            .map(|(_, s)| s.clone())
+            .collect();
+        let (config, _) = top.for_head(&path, &settings);
+        own.insert(head.name.clone(), config);
+    }
+    own
+}
+
+/// The caps on consoles that the top level `top` sets.
+fn caps(top: &Config) -> Caps {
+    let count = |key, default: u32| {
+        let n = top.number(key).unwrap_or(u64::from(default));
+        usize::try_from(n).unwrap_or(usize::MAX)
+    };
+    Caps {
+        head: count(
+            &keys::HEAD_CONSOLES_MAX,
+            vtium_settings::HEAD_CONSOLES_DEFAULT,
+        ),
+        total: count(&keys::CONSOLES_MAX, vtium_settings::CONSOLES_TOTAL_DEFAULT),
     }
 }
 
@@ -264,6 +303,14 @@ impl Sessions {
             open: BTreeMap::new(),
             closing: Vec::new(),
         }
+    }
+
+    /// Takes the keys a session reads at its start from a reload's reading
+    /// of vtium.conf, its top level `config` and its sections `rules`, as
+    /// [`Conf::reload`] says. The sessions that run keep what they started
+    /// with.
+    pub fn reload(&mut self, config: &Config, rules: &vtium_settings::Config) {
+        self.conf.reload(config, rules);
     }
 
     /// Starts each later session as logind's seat needs it: with no seat,

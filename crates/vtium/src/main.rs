@@ -162,10 +162,16 @@ fn main() -> ExitCode {
     let loaded = config::load(&args, &mut config::read_file);
     // The same reader, with its ownership check, reads the font keys again
     // at a session's end (ADR-1201 D11), and the whole file at a reload
-    // (ADR-1406 D2).
+    // (ADR-1406 D2). Under the privilege split, a reload's file is the one
+    // the root process read and passed to the drawing process (ADR-1406
+    // D8).
     let reread: vtium::app::Reread = {
         let args = args.clone();
-        Box::new(move || config::load(&args, &mut config::read_file))
+        #[cfg(feature = "split")]
+        let mut read = vtium::app::broker::from_root_or(config::read_file);
+        #[cfg(not(feature = "split"))]
+        let mut read = config::read_file;
+        Box::new(move || config::load(&args, &mut read))
     };
     if loaded.check {
         // check-config reads a candidate whoever owns it, and judges its

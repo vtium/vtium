@@ -5,7 +5,14 @@
 //! a power key, a session's hangup and `SIGWINCH`. The root process
 //! answers each request that waits for an answer, and it also sends orders
 //! no request asked for: a session's or a helper's exit, `vtium blank`,
-//! `vtium wake`, and stop.
+//! `vtium wake`, stop, and a reload.
+//!
+//! The root process owns the reload under the split, since systemd sends
+//! SIGHUP to it. Once it has read vtium.conf and found that the file
+//! applies, it orders the drawing process to reload, with the file's bytes
+//! in a sealed memory file. The drawing process applies those bytes as
+//! vtium in one process applies the file it reads, and answers with the
+//! keys that wait, or why the file did not apply.
 //!
 //! The drawing process has one socket to the root process, so one reader
 //! takes every order from it: the protocol crate's [`Courier`], which the
@@ -18,17 +25,21 @@
 //!   the process jobs.
 //! - ADR-1400 D4, "The device protocol": one socket, fixed-size messages
 //!   and descriptors passed with them.
+//! - ADR-1406 D8: the root process reads the file once, and the drawing
+//!   process applies the same bytes and answers.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
+use std::path::Path;
 use std::process::ExitStatus;
 use std::rc::Rc;
 use std::sync::mpsc;
 
 use vtium_broker_protocol::{
-    ConsoleRef, Courier, Display, Got, Grid, Head, Helper, Link, Order, PowerKey, Request, Status,
+    ConfFile, ConsoleRef, Courier, Display, Got, Grid, Head, Helper, KeySet, Link, NotApplied,
+    Order, PowerKey, Reloaded, Request, Status,
 };
 use vtium_platform::calloop::generic::Generic;
 use vtium_platform::calloop::ping::make_ping;
@@ -38,7 +49,8 @@ use vtium_platform::image_helper;
 use vtium_platform::pty::{Pty, Remote, Size};
 use vtium_platform::vt::BrokerVt;
 
-use super::{App, Exit};
+use super::reload::{Refused, Waits};
+use super::{App, Exit, words};
 use crate::blank;
 use crate::child::Display as SessionDisplay;
 use crate::helper::Launched;
@@ -424,6 +436,65 @@ fn head_ref(head: &str) -> io::Result<Head> {
     })
 }
 
+thread_local! {
+    /// vtium.conf's bytes that the root process passed with its reload
+    /// order, which the reader of [`from_root_or`] gives while the drawing
+    /// process applies that order.
+    static FROM_ROOT: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+}
+
+/// A reader of vtium.conf for the drawing process, which gives the bytes
+/// its root process passed while it applies the root process's reload
+/// order, and reads through `read` otherwise, as at a session's end. The
+/// root process reads the file once for a reload, so both processes apply
+/// one version of it, whatever changes on disk meanwhile.
+///
+/// References:
+/// - ADR-1406 D8: the root process hands the drawing process the bytes it read.
+pub fn from_root_or(
+    read: fn(&Path) -> io::Result<Option<Vec<u8>>>,
+) -> impl FnMut(&Path) -> io::Result<Option<Vec<u8>>> {
+    move |path| match FROM_ROOT.with(|bytes| bytes.borrow_mut().take()) {
+        Some(bytes) => Ok(Some(bytes)),
+        None => read(path),
+    }
+}
+
+/// What a reload in this process did, as the drawing process answers its
+/// root process: the changed keys that wait, by their place in vtium's
+/// key table, or why the file did not apply.
+fn answer(reloaded: &super::reload::Reloaded) -> Reloaded {
+    match reloaded {
+        Ok(waiting) => {
+            let mut next_session = KeySet::default();
+            let mut restart = KeySet::default();
+            for (when, name) in waiting {
+                let Some(n) = crate::config::KEYS
+                    .iter()
+                    .position(|k| k.name == *name)
+                    .and_then(|n| u16::try_from(n).ok())
+                else {
+                    continue;
+                };
+                match when {
+                    Waits::NextSession => next_session.insert(n),
+                    Waits::Restart => restart.insert(n),
+                };
+            }
+            Reloaded::Applied {
+                next_session,
+                restart,
+            }
+        }
+        Err(why) => Reloaded::NotApplied(match why {
+            Refused::Invalid => NotApplied::Invalid,
+            Refused::Untrusted => NotApplied::Untrusted,
+            Refused::Missing => NotApplied::Missing,
+            Refused::ClosedPolicy => NotApplied::ClosedPolicy,
+        }),
+    }
+}
+
 /// The drawing process's courier to the root process at the other end
 /// of `link`, and the VT numbered `vt` through that root process, which
 /// the drawing process opens no tty for. The VT goes to [`App::new`] and
@@ -680,6 +751,7 @@ impl App {
             },
             Order::Blank => self.order(blank::Order::Blank),
             Order::Wake => self.order(blank::Order::Wake),
+            Order::Reload(conf) => self.reload_from_root(conf, fd),
             Order::Stop => self.request_exit(Exit::Signal),
             Order::SessionExit { console, status } => self.session_exit(&console, status),
             Order::HelperExit { helper, status } => {
@@ -711,6 +783,36 @@ impl App {
                 target: "broker",
                 "vtium's drawing process ignores the order {other:?}"
             ),
+        }
+    }
+
+    /// Applies the reload the root process ordered, from the bytes of
+    /// vtium.conf in `file`, and answers what it did. The reload runs
+    /// between two turns of the loop, as the loop takes the order. A file
+    /// this process cannot read changes nothing, and the answer says that
+    /// vtium cannot read it.
+    fn reload_from_root(&mut self, conf: ConfFile, file: Option<OwnedFd>) {
+        let read = file.map_or_else(
+            || Err(io::Error::from(io::ErrorKind::NotFound)),
+            |file| conf.read(&file),
+        );
+        let reloaded = match read {
+            Ok(bytes) => {
+                FROM_ROOT.with(|slot| *slot.borrow_mut() = Some(bytes));
+                let reloaded = self.reload();
+                // a seat with no reader leaves the bytes untaken
+                FROM_ROOT.with(|slot| slot.borrow_mut().take());
+                answer(&reloaded)
+            }
+            Err(e) => {
+                log::warn!(target: "broker", "{}", words::reload_not_read(&e));
+                Reloaded::NotApplied(NotApplied::Untrusted)
+            }
+        };
+        if let Some(courier) = &self.broker
+            && let Err(e) = courier.send(&Request::Reloaded(reloaded))
+        {
+            log::warn!(target: "broker", "{}", words::reload_not_answered(&e));
         }
     }
 
@@ -1662,6 +1764,148 @@ mod tests {
         assert!(
             matches!(broker.next_request().unwrap(), Got::Nothing),
             "the drawer asked something"
+        );
+        drop((app, lp));
+    }
+
+    /// The number of the key `name` in vtium's key table.
+    fn key(name: &str) -> u16 {
+        let n = crate::config::KEYS
+            .iter()
+            .position(|k| k.name == name)
+            .unwrap();
+        u16::try_from(n).unwrap()
+    }
+
+    /// A seat of the drawing process whose vtium.conf, in `dir`, holds
+    /// `on_disk`, read at its start and at a session's end through
+    /// [`from_root_or`] over `check-config`'s reader, since a unit test's
+    /// scratch folder is one everyone may write.
+    fn reloading_seat(dir: &Path, on_disk: &str) -> (vtium_platform::event_loop::Loop<App>, App) {
+        std::fs::write(dir.join("vtium.conf"), on_disk).unwrap();
+        let args = vec![std::ffi::OsString::from(format!(
+            "--configdir={}",
+            dir.display()
+        ))];
+        let loaded = crate::config::load(&args, &mut crate::config::read_bytes);
+        let (lp, mut app) = seat_with(&[], None, no_fonts());
+        app.config = loaded.config;
+        app.set_config_reader(Box::new(move || {
+            crate::config::load(&args, &mut from_root_or(crate::config::read_bytes))
+        }));
+        (lp, app)
+    }
+
+    /// Under the split, the root process's reload order applies the bytes
+    /// it passed, not the file on disk, which may have changed since: the
+    /// console's session stays, and the drawing process answers with the
+    /// keys that wait, `term` for the next session and `cluster-width`
+    /// for a restart.
+    ///
+    /// References:
+    /// - ADR-1406 D8: the drawing process applies the root process's bytes and answers.
+    #[test]
+    fn the_root_processs_reload_order_applies_its_bytes_and_the_answer_names_the_keys_that_wait() {
+        let dir = crate::scratch::Scratch::new("drawer-reload");
+        let (broker, theirs) = Link::pair().unwrap();
+        let root = Link::passed(broker.as_fd().try_clone_to_owned().unwrap()).unwrap();
+        let seen = stand_in(broker, Vec::new());
+        let (mut lp, mut app) = reloading_seat(&dir, "palette = legacy\n");
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        app.add_video(
+            PathBuf::from("/dev/mem0"),
+            Box::new(Still::new(&[(1, "A")])),
+        );
+        app.start();
+        shown(&mut app);
+        let pid = app.pty().and_then(|p| p.child_id());
+        assert!(
+            app.pty().is_some_and(Pty::started_elsewhere),
+            "the session is not the root process's"
+        );
+        let passed = "palette = nord\nterm = vt100\ncluster-width = double\n";
+        let (conf, file) = ConfFile::file(passed.as_bytes()).unwrap().unwrap();
+        root.order(&Order::Reload(conf), Some(file.as_fd()))
+            .unwrap();
+        for _ in 0..1000 {
+            if app.config.text(&crate::config::keys::PALETTE) == Some("nord") {
+                break;
+            }
+            lp.dispatch(Some(std::time::Duration::from_millis(10)), &mut app)
+                .unwrap();
+        }
+        assert_eq!(
+            app.config.text(&crate::config::keys::PALETTE),
+            Some("nord"),
+            "the root process's bytes did not apply"
+        );
+        assert_eq!(app.pty().and_then(|p| p.child_id()), pid, "the session");
+        drop((app, lp, root));
+        let seen = seen.join().unwrap();
+        let opened = seen
+            .iter()
+            .filter(|r| matches!(r, Request::OpenSession { .. }))
+            .count();
+        assert_eq!(opened, 1, "the session opened again: {seen:?}");
+        let answers: Vec<&Reloaded> = seen
+            .iter()
+            .filter_map(|r| match r {
+                Request::Reloaded(reloaded) => Some(reloaded),
+                _ => None,
+            })
+            .collect();
+        let mut next_session = KeySet::default();
+        next_session.insert(key("term"));
+        let mut restart = KeySet::default();
+        restart.insert(key("cluster-width"));
+        assert_eq!(
+            answers,
+            [&Reloaded::Applied {
+                next_session,
+                restart
+            }]
+        );
+    }
+
+    /// A reload order whose bytes hold an error that drops something, or
+    /// whose file is not sealed, changes nothing, and the drawing process
+    /// answers why: the file is invalid, or vtium cannot read it.
+    #[test]
+    fn a_reload_order_that_cannot_apply_changes_nothing_and_says_why() {
+        let dir = crate::scratch::Scratch::new("drawer-reload-refused");
+        let (broker, theirs) = Link::pair().unwrap();
+        let (mut lp, mut app) = reloading_seat(&dir, "palette = legacy\n");
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        let invalid = "palette = nord\nfont-size = huge\n";
+        let (conf, file) = ConfFile::file(invalid.as_bytes()).unwrap().unwrap();
+        broker
+            .order(&Order::Reload(conf), Some(file.as_fd()))
+            .unwrap();
+        let open = rustix::fs::memfd_create("open", rustix::fs::MemfdFlags::CLOEXEC).unwrap();
+        rustix::io::write(&open, b"palette = nord\n").unwrap();
+        let conf = ConfFile { bytes: 15 };
+        broker
+            .order(&Order::Reload(conf), Some(open.as_fd()))
+            .unwrap();
+        lp.dispatch(Some(std::time::Duration::ZERO), &mut app)
+            .unwrap();
+        app.take_orders();
+        assert_eq!(
+            app.config.text(&crate::config::keys::PALETTE),
+            Some("legacy")
+        );
+        let mut answers = Vec::new();
+        while let Got::Message(Ok(request)) = broker.next_request().unwrap() {
+            answers.push(request);
+        }
+        assert_eq!(
+            answers,
+            [
+                Request::Reloaded(Reloaded::NotApplied(NotApplied::Invalid)),
+                Request::Reloaded(Reloaded::NotApplied(NotApplied::Untrusted)),
+            ]
         );
         drop((app, lp));
     }
