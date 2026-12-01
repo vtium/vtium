@@ -34,6 +34,7 @@ pub mod child;
 pub mod config;
 pub mod config_tool;
 pub mod console;
+pub mod control;
 pub mod deferred;
 pub mod font;
 pub mod getty;

@@ -29,6 +29,7 @@ use super::reload::{Refused, Waits};
 use super::tests::{Still, no_fonts, shown_at};
 use crate::config;
 use crate::config::keys;
+use crate::control::Who;
 use crate::scratch::Scratch;
 
 /// Writes `text` as `dir`'s vtium.conf, readable by everyone and written
@@ -288,6 +289,97 @@ fn a_key_that_waits_is_named_once_and_keeps_its_running_value() {
     assert_eq!(app.config.text(&keys::CLUSTER_WIDTH), Some("double"));
     assert_eq!(app.config.text(&keys::TERM), Some("vtium"));
     assert_eq!(app.reload(), Ok(Vec::new()), "named once");
+}
+
+/// Sends `reload` on a new connection to the control socket at `path`
+/// and turns the seat until the answer comes, at most 100 turns.
+fn ask_over_socket(lp: &mut Loop<App>, app: &mut App, path: &Path) -> String {
+    use rustix::net::{RecvFlags, SendFlags, SocketAddrUnix};
+    let conn = rustix::net::socket(
+        rustix::net::AddressFamily::UNIX,
+        rustix::net::SocketType::SEQPACKET,
+        None,
+    )
+    .unwrap();
+    rustix::net::connect(&conn, &SocketAddrUnix::new(path).unwrap()).unwrap();
+    rustix::net::send(&conn, b"reload", SendFlags::empty()).unwrap();
+    let mut bytes = [0_u8; 256];
+    for _ in 0..100 {
+        lp.dispatch(Some(Duration::from_millis(10)), app).unwrap();
+        app.turn(Instant::now());
+        if let Ok((got, _)) = rustix::net::recv(&conn, &mut bytes, RecvFlags::DONTWAIT) {
+            return String::from_utf8_lossy(bytes.get(..got).unwrap()).into_owned();
+        }
+    }
+    panic!("no answer on the control socket");
+}
+
+// A request on the control socket from a user logged in on one of the
+// console's consoles reloads vtium.conf at the turn's end and gets that
+// reload's answer: `ok` and each changed key that waits. The color scheme
+// applies at once. The test's user stands in for that user: the vtium
+// runs as another user, and the test's user owns the session's `sleep`,
+// whose controlling terminal is the console's pty.
+#[test]
+fn a_request_on_the_control_socket_reloads_and_gets_the_keys_that_wait() {
+    let dir = Scratch::new("reload-control");
+    let (mut lp, mut app) = seat(
+        &dir,
+        "palette = legacy
+term = xterm-256color
+",
+    );
+    let path = dir.join("control");
+    let me = rustix::process::geteuid().as_raw();
+    let who = Who::with(me.wrapping_add(1), Path::new("/proc"));
+    app.listen_control_for(crate::control::bind_at(&path).unwrap(), who);
+    conf(
+        &dir,
+        "palette = nord
+term = vtium
+",
+    );
+    assert_eq!(
+        ask_over_socket(&mut lp, &mut app, &path),
+        "ok next-session=term"
+    );
+    let nord = Palette::named("nord").unwrap();
+    assert_eq!(color(&app, 1), nord.color(1), "the color scheme");
+    assert_eq!(app.config.text(&keys::TERM), Some("vtium"));
+}
+
+// A request from a user who is neither root, the user vtium runs as, nor
+// logged in on one of its consoles gets `error not-allowed`, and nothing
+// reloads. The vtium runs as another user here and sees no process on its
+// consoles, so the test's user is refused, unless it is root.
+#[test]
+fn a_request_from_a_refused_user_reloads_nothing() {
+    if rustix::process::geteuid().is_root() {
+        eprintln!("the test runs as root, whom vtium always takes, so it refuses no one");
+        return;
+    }
+    let dir = Scratch::new("reload-refused");
+    let (mut lp, mut app) = seat(
+        &dir,
+        "palette = legacy
+",
+    );
+    let path = dir.join("control");
+    let me = rustix::process::geteuid().as_raw();
+    let who = Who::with(me.wrapping_add(1), Path::new("/nonexistent"));
+    app.listen_control_for(crate::control::bind_at(&path).unwrap(), who);
+    conf(
+        &dir,
+        "palette = nord
+",
+    );
+    assert_eq!(
+        ask_over_socket(&mut lp, &mut app, &path),
+        "error not-allowed"
+    );
+    let legacy = Palette::named("legacy").unwrap();
+    assert_eq!(color(&app, 1), legacy.color(1), "the color scheme moved");
+    assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
 }
 
 // A reload that cannot read vtium.conf, because a directory stands at its

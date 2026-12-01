@@ -14,6 +14,8 @@ vtium \- a terminal for the Linux virtual console
 .br
 \fBvtium\fR \fBwake\fR \fB\-\-vt\fR \fIN\fR
 .br
+\fBvtium\fR \fBreload\fR \fB\-\-vt\fR \fIN\fR
+.br
 \fBvtium\fR \fBconsole\fR \fBenable\fR \fIN\fR|\fB\-\-all\fR
 .br
 \fBvtium\fR \fBconsole\fR \fBdisable\fR \fIN\fR|\fB\-\-all\fR
@@ -74,6 +76,10 @@ Turns off the displays of the vtium on VT N now (it sends SIGRTMIN+1). Run it as
 \fBvtium\fR \fBwake\fR \fB\-\-vt\fR \fIN\fR
 .PP
 Turns on the displays of the vtium on VT N (it sends SIGRTMIN+2). Run it as root or as the user vtium runs as.
+.SS "vtium reload"
+\fBvtium\fR \fBreload\fR \fB\-\-vt\fR \fIN\fR
+.PP
+Asks the vtium on VT N to read vtium.conf and the batch again and apply them without ending a session, waits until it has, and prints its answer. It exits 0 when the file applied and 1 otherwise. Run it as root, as the user vtium runs as, or as a user logged in on one of that vtium's consoles. It sends no signal, so it never ends a vtium that cannot reload.
 .SS "vtium console"
 \fBvtium\fR \fBconsole\fR \fBenable\fR \fIN\fR|\fB\-\-all\fR
 .br
@@ -95,7 +101,7 @@ fallback N is what vtium-getty@.service runs when vtium on VT N fails: it starts
 .SH UNITS
 .TP
 \fBvtium@.service\fR
-Runs vtium on a VT in direct mode, as \fBvtium@ttyN.service\fR. vtium opens the displays and the keyboards itself, as root. The unit is also \fBautovt@.service\fR, the unit that logind starts on a VT you switch to. The unit conflicts with \fBgetty@.service\fR on the same VT.
+Runs vtium on a VT in direct mode, as \fBvtium@ttyN.service\fR. vtium opens the displays and the keyboards itself, as root. The unit is also \fBautovt@.service\fR, the unit that logind starts on a VT you switch to. The unit conflicts with \fBgetty@.service\fR on the same VT. \fBvtium reload \-\-vt N\fR reloads the vtium of \fBvtium@ttyN\fR. The unit has no \fBExecReload=\fR, so systemd refuses \fBsystemctl reload\fR. systemd resets and hangs up the unit's VT around every process the unit starts, so a reload command would end vtium and its sessions. See systemd.exec(5) on \fBTTYReset=\fR and \fBTTYVHangup=\fR.
 .TP
 \fBvtium\-seat@.service\fR
 Runs vtium on a VT in seat mode, where vtium takes the displays and the keyboards from logind through libseat. A build with libseat and logind ships this unit.
@@ -128,7 +134,7 @@ Two programs run inside a vtium console. vtium-clipboard(1), also called \fBvtic
 End vtium, with status 0.
 .TP
 \fBSIGHUP\fR
-Reloads vtium.conf and the batch while every session runs on. vtium applies what it can at once and logs each changed setting that waits for a console's next session or a restart. A file that cannot apply changes nothing, and the log says why. Under the privilege split, the root process takes the signal, and the drawing process ignores it.
+Reloads vtium.conf and the batch while every session runs on. vtium applies what it can at once and logs each changed setting that waits for a console's next session or a restart. A file that cannot apply changes nothing, and the log says why. Under the privilege split, the root process takes the signal, and the drawing process ignores it. \fBvtium reload\fR asks for the same reload over vtium's control socket, \fB/run/vtium/ttyN/control\fR, and prints vtium's answer.
 .TP
 \fBSIGRTMIN+1\fR
 Turns off vtium's displays now, as \fBvtium blank\fR does.
@@ -164,4 +170,4 @@ The marker files that tell the getty fallback that a VT runs under the closed po
 \fB/usr/share/terminfo/x/xterm\-vtium\fR
 The terminfo entry that vtium sets as \fBTERM\fR in each console.
 .SH SEE ALSO
-vtium.conf(5), vtium-config(1), vtium-clipboard(1), vtium-gallery(1), systemd.service(5)
+vtium.conf(5), vtium-config(1), vtium-clipboard(1), vtium-gallery(1), systemd.service(5), systemd.exec(5)

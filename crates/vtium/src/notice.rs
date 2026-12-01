@@ -846,7 +846,7 @@ pub mod usage {
     const CONFIG_HELP: &str = "vtium config runs vtium-config, the font and settings tool, with the words that follow, as the user who runs it. vtium finds vtium-config at the path that the font-helper setting names, else at the path vtium was built with.\n\nvtium refuses to run a file that is not a regular file, that is setuid or setgid, that an account other than root or the user owns, or that its group or others can write.\n";
 
     /// Every subcommand, in the order `vtium --help` lists them.
-    pub const COMMANDS: [Command; 5] = [
+    pub const COMMANDS: [Command; 6] = [
         Command {
             word: "check-config",
             forms: &[Form {
@@ -878,6 +878,14 @@ pub mod usage {
                 does: "turn on the displays of the vtium on VT N",
             }],
             help: || super::blank::USAGE_WAKE,
+        },
+        Command {
+            word: crate::control::WORD,
+            forms: &[Form {
+                synopsis: "reload --vt N",
+                does: "make the vtium on VT N apply vtium.conf again",
+            }],
+            help: || crate::control::USAGE,
         },
         Command {
             word: "console",
@@ -925,7 +933,7 @@ mod tests {
     fn the_usage_lines_list_each_subcommand_in_a_column() {
         assert_eq!(
             usage::lines(),
-            "Usage: vtium [OPTION]... [--login -- COMMAND...]\n       vtium check-config [OPTION]... [FILE]   check the configuration without applying it\n       vtium config [COMMAND] [ARG]...         run vtium-config, the font and settings tool\n       vtium blank --vt N                      turn off the displays of the vtium on VT N now\n       vtium wake --vt N                       turn on the displays of the vtium on VT N\n       vtium console enable N|--all            run vtium on VT N, or on every VT, from the next start\n       vtium console disable N|--all           stop running vtium on VT N, or on every VT\n       vtium console status                    show what runs on each VT\n       vtium console fallback N                start a login prompt on VT N after vtium failed there\n"
+            "Usage: vtium [OPTION]... [--login -- COMMAND...]\n       vtium check-config [OPTION]... [FILE]   check the configuration without applying it\n       vtium config [COMMAND] [ARG]...         run vtium-config, the font and settings tool\n       vtium blank --vt N                      turn off the displays of the vtium on VT N now\n       vtium wake --vt N                       turn on the displays of the vtium on VT N\n       vtium reload --vt N                     make the vtium on VT N apply vtium.conf again\n       vtium console enable N|--all            run vtium on VT N, or on every VT, from the next start\n       vtium console disable N|--all           stop running vtium on VT N, or on every VT\n       vtium console status                    show what runs on each VT\n       vtium console fallback N                start a login prompt on VT N after vtium failed there\n"
         );
         for command in &usage::COMMANDS {
             assert!(
