@@ -427,7 +427,7 @@ impl<G: Gl> Back for GpuBack<'_, G> {
 
     fn reach<F: Face>(
         &mut self,
-        _: &mut Composer,
+        compose: &mut Composer,
         font: &Font<F>,
         key: (&[char], vtium_font::Width, vtium_font::Variant),
         piece: Piece,
@@ -435,7 +435,8 @@ impl<G: Gl> Back for GpuBack<'_, G> {
         if self.error.is_some() {
             return Reach::NONE;
         }
-        match self.glyphs.reach(self.gl, font, key, piece) {
+        let made = Some(&compose.cache);
+        match self.glyphs.reach(self.gl, (font, made), key, piece) {
             Ok(r) => r,
             Err(e) => {
                 self.error = Some(e);
@@ -466,10 +467,12 @@ impl<G: Gl> GpuBack<'_, G> {
                         .text
                         .get(start..start.saturating_add(len))
                         .unwrap_or_default();
-                    match self
-                        .glyphs
-                        .glyph(self.gl, font, (text, width, style), job.piece)
-                    {
+                    match self.glyphs.glyph(
+                        self.gl,
+                        (font, Some(&compose.cache)),
+                        (text, width, style),
+                        job.piece,
+                    ) {
                         Ok(p) => p,
                         Err(e) => {
                             self.error = Some(e);
@@ -532,7 +535,8 @@ impl<G: Gl> GpuBack<'_, G> {
                 .get(start..start.saturating_add(len))
                 .unwrap_or_default();
             let key = (text, width, style);
-            let Some(place) = self.glyphs.glyph(self.gl, font, key, s.piece)? else {
+            let made = Some(&compose.cache);
+            let Some(place) = self.glyphs.glyph(self.gl, (font, made), key, s.piece)? else {
                 continue;
             };
             let Some((slot, _)) = place.boxed else {

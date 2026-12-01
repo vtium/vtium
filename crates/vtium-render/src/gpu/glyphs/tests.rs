@@ -210,9 +210,14 @@ fn past_the_ceiling_a_pool_takes_no_texture_and_reuses_a_slot_given_back() {
     let chars: Vec<char> = ('A'..).take(65).collect();
     for &c in &chars[..64] {
         assert!(
-            g.glyph(&mut gl, &font, (&[c], Width::Narrow, style), Piece::WHOLE)
-                .unwrap()
-                .is_some()
+            g.glyph(
+                &mut gl,
+                (&font, None),
+                (&[c], Width::Narrow, style),
+                Piece::WHOLE
+            )
+            .unwrap()
+            .is_some()
         );
     }
     let textures = |gl: &StandIn| {
@@ -225,8 +230,13 @@ fn past_the_ceiling_a_pool_takes_no_texture_and_reuses_a_slot_given_back() {
     // the 65th has no slot and no room for a texture: drawn blank
     let last = [chars[64]];
     assert_eq!(
-        g.glyph(&mut gl, &font, (&last, Width::Narrow, style), Piece::WHOLE)
-            .unwrap(),
+        g.glyph(
+            &mut gl,
+            (&font, None),
+            (&last, Width::Narrow, style),
+            Piece::WHOLE
+        )
+        .unwrap(),
         None
     );
     assert_eq!(textures(&gl), made);
@@ -239,7 +249,12 @@ fn past_the_ceiling_a_pool_takes_no_texture_and_reuses_a_slot_given_back() {
         for _ in 0..frames {
             g.give_back(gl).unwrap();
         }
-        let drawn = g.glyph(gl, &font, (&last, Width::Narrow, style), Piece::WHOLE);
+        let drawn = g.glyph(
+            gl,
+            (&font, None),
+            (&last, Width::Narrow, style),
+            Piece::WHOLE,
+        );
         assert_eq!(drawn.unwrap(), None);
         g.take_notes().len()
     };
@@ -252,7 +267,12 @@ fn past_the_ceiling_a_pool_takes_no_texture_and_reuses_a_slot_given_back() {
         for _ in 0..GPU_IDLE_FRAMES {
             g.give_back(&mut gl).unwrap();
         }
-        let drawn = g.glyph(&mut gl, &font, (&last, Width::Narrow, style), Piece::WHOLE);
+        let drawn = g.glyph(
+            &mut gl,
+            (&font, None),
+            (&last, Width::Narrow, style),
+            Piece::WHOLE,
+        );
         assert_eq!(drawn.unwrap(), None);
     }
     assert_eq!(g.take_notes().len(), 1);
@@ -261,9 +281,14 @@ fn past_the_ceiling_a_pool_takes_no_texture_and_reuses_a_slot_given_back() {
     g.forget(&['A']);
     g.begin_frame();
     assert!(
-        g.glyph(&mut gl, &font, (&last, Width::Narrow, style), Piece::WHOLE)
-            .unwrap()
-            .is_some()
+        g.glyph(
+            &mut gl,
+            (&font, None),
+            (&last, Width::Narrow, style),
+            Piece::WHOLE
+        )
+        .unwrap()
+        .is_some()
     );
     assert_eq!(textures(&gl), made);
 }
