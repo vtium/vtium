@@ -14,6 +14,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -42,22 +43,22 @@ def git(root, *args):
     ).stdout.strip()
 
 
-# The stand-in for `cargo +nightly fuzz build|run TARGET ...`. A run prints a
-# sample, the crash sample for the target named boom with its input written
+# The stand-in for `cargo +TOOLCHAIN fuzz build|run TARGET ...`. A run prints
+# a sample, the crash sample for the target named boom with its input written
 # where -artifact_prefix says, and records what it was given in FAKE_RECORD.
 FAKE_CARGO = textwrap.dedent("""\
     #!/usr/bin/env python3
     import json, os, re, sys
     from pathlib import Path
     args = sys.argv[1:]
-    assert args[:2] == ["+nightly", "fuzz"], args
+    assert args[0].startswith("+") and args[1] == "fuzz", args
     verb, target = args[2], args[3]
     if verb == "build":
         sys.exit(3 if target == "broken" else 0)
     corpus = Path(args[4])
     opts = dict(a.lstrip("-").split("=", 1) for a in args[6:])
     with open(os.environ["FAKE_RECORD"], "a") as rec:
-        rec.write(json.dumps({"cwd": os.getcwd(), "target": target, "corpus": str(corpus),
+        rec.write(json.dumps({"cwd": os.getcwd(), "toolchain": args[0][1:], "target": target, "corpus": str(corpus),
                               "seeds": sorted(p.name for p in corpus.iterdir()), "opts": opts}) + "\\n")
     samples = Path(os.environ["FAKE_SAMPLES"])
     if target == "boom":
@@ -102,13 +103,13 @@ class Checkout:
         cargo.chmod(0o755)
         self.record = Path(tmp) / "record.jsonl"
 
-    def run(self, **env):
+    def run(self, *args, **env):
         full = {**os.environ, **GIT_ENV, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
                 "VTIUM_FUZZ_ROOT": str(self.root), "FAKE_SAMPLES": str(SAMPLES), "FAKE_RECORD": str(self.record)}
-        full.pop("FUZZ_TARGETS", None)
-        full.pop("FUZZ_TIME", None)
+        for var in ("FUZZ_TARGETS", "FUZZ_TIME", "FUZZ_TOOLCHAIN", "FUZZ_RUNS", "FUZZ_CORPUS"):
+            full.pop(var, None)
         full.update(env)
-        return subprocess.run([sys.executable, "-I", "-B", str(RUN)], env=full, capture_output=True, text=True)
+        return subprocess.run([sys.executable, "-I", "-B", str(RUN), *args], env=full, capture_output=True, text=True)
 
     def rows(self, crate):
         path = self.root / "crates" / crate / "fuzz" / "runs.tsv"
@@ -244,6 +245,55 @@ class Select(unittest.TestCase):
             c = Checkout(tmp)
             self.assertEqual(fuzzrun.discover(c.root), {"a": ["boom", "x"], "b": ["y"], "c": ["broken"]})
 
+    def test_share(self):
+        found = {"a": ["boom", "x"], "b": ["y"], "c": [str(i) for i in range(7)]}
+        self.assertEqual(fuzzrun.share(found, 900), {"include": [
+            {"crate": "a", "targets": 2, "seconds": 450},
+            {"crate": "b", "targets": 1, "seconds": 900},
+            {"crate": "c", "targets": 7, "seconds": 128},
+        ]})
+        self.assertEqual(fuzzrun.share({"c": [str(i) for i in range(7)]}, 3)["include"][0]["seconds"], 1)
+
+
+# The fuzz/ directories of the real tree, read without tools/fuzz/run's own
+# discovery: each crate whose fuzz/Cargo.toml names a [[bin]], and the names
+# of its bins, by plain text.
+REPO = HERE.parent.parent
+BIN_NAME = re.compile(r'^\[\[bin\]\]\s*\nname\s*=\s*"([^"]+)"', re.M)
+
+
+def tree_targets():
+    found = {}
+    for crate in sorted(p.name for p in (REPO / "crates").iterdir()):
+        manifest_path = REPO / "crates" / crate / "fuzz" / "Cargo.toml"
+        if manifest_path.is_file():
+            names = BIN_NAME.findall(manifest_path.read_text())
+            if names:
+                found[crate] = sorted(names)
+    return found
+
+
+class TheTree(unittest.TestCase):
+    """The schedule fuzzes what discovery finds, so discovery must find every
+    target of every crate in the tree."""
+
+    def test_discovery_finds_every_target(self):
+        expected = tree_targets()
+        self.assertGreater(len(expected), 0)
+        self.assertEqual(fuzzrun.discover(REPO), expected)
+
+    def test_list_and_matrix_cover_the_tree(self):
+        env = {**os.environ}
+        env.pop("VTIUM_FUZZ_ROOT", None)
+        expected = tree_targets()
+        listed = subprocess.run([sys.executable, "-I", "-B", str(RUN), "--list"], env=env,
+                                capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual(listed, [f"{c}:{t}" for c in expected for t in expected[c]])
+        matrix = json.loads(subprocess.run([sys.executable, "-I", "-B", str(RUN), "--matrix", "900"], env=env,
+                                           capture_output=True, text=True, check=True).stdout)
+        self.assertEqual({(e["crate"], e["targets"]) for e in matrix["include"]},
+                         {(c, len(t)) for c, t in expected.items()})
+
 
 class EndToEnd(unittest.TestCase):
     def test_a_crash_logs_the_others_and_fails(self):
@@ -272,6 +322,7 @@ class EndToEnd(unittest.TestCase):
             recs = {r["target"]: r for r in c.records()}
             self.assertEqual(sorted(recs), ["boom", "x", "y"])
             for r in recs.values():
+                self.assertEqual(r["toolchain"], "nightly")
                 self.assertEqual(r["opts"]["max_total_time"], "7")
                 # libFuzzer refuses an allocation the font helper's 512 MiB limit refuses.
                 self.assertEqual(r["opts"]["malloc_limit_mb"], "512")
@@ -305,10 +356,55 @@ class EndToEnd(unittest.TestCase):
             self.assertEqual(c.run(FUZZ_TARGETS="b:y").returncode, 0)
             self.assertEqual(c.rows("b")[1][0][1], c.head + "-dirty")
 
+    def test_a_run_away_from_the_tree(self):
+        """FUZZ_TOOLCHAIN, FUZZ_RUNS and FUZZ_CORPUS, as the schedule sets them."""
+        with tempfile.TemporaryDirectory() as tmp:
+            c = Checkout(tmp)
+            runs, corpus = Path(tmp) / "runs", Path(tmp) / "corpus"
+            env = {"FUZZ_TARGETS": "a", "FUZZ_TOOLCHAIN": "nightly-2026-11-16",
+                   "FUZZ_RUNS": str(runs), "FUZZ_CORPUS": str(corpus)}
+            p = c.run(**env)
+            self.assertEqual(p.returncode, 1, p.stderr)
+            # The crates' runs.tsv files stay as they are; the rows go to DIR/<crate>.tsv.
+            self.assertIsNone(c.rows("a"))
+            lines = (runs / "a.tsv").read_text().splitlines()
+            self.assertEqual(lines[0] + "\n", fuzzrun.HEADER)
+            self.assertEqual([line.split("\t")[2] for line in lines[1:]], ["boom", "x"])
+            self.assertIn(f"cargo +nightly-2026-11-16 fuzz run boom {c.root / 'target' / 'fuzz-artifacts' / 'a' / 'boom' / CRASH_NAME}", p.stderr)
+            recs = {r["target"]: r for r in c.records()}
+            self.assertEqual({r["toolchain"] for r in recs.values()}, {"nightly-2026-11-16"})
+            # Each corpus lives in DIR/<crate>/<target>/, seeded there, and stays.
+            self.assertEqual(recs["x"]["corpus"], str(corpus / "a" / "x"))
+            self.assertEqual(len(recs["x"]["seeds"]), 2)
+            self.assertTrue((corpus / "a" / "x" / "grown").is_file())
+            # The next run starts from what the last one kept, and appends.
+            self.assertEqual(c.run(**{**env, "FUZZ_TARGETS": "a:x"}).returncode, 0)
+            self.assertIn("grown", c.records()[-1]["seeds"])
+            self.assertEqual(len((runs / "a.tsv").read_text().splitlines()), 4)
+            self.assertEqual(git(c.root, "status", "--porcelain"), "")
+
+    def test_list_and_matrix_run_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            c = Checkout(tmp)
+            p = c.run("--list")
+            self.assertEqual((p.returncode, p.stdout), (0, "a:boom\na:x\nb:y\nc:broken\n"))
+            p = c.run("--matrix", "600")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertEqual(json.loads(p.stdout), {"include": [
+                {"crate": "a", "targets": 2, "seconds": 300},
+                {"crate": "b", "targets": 1, "seconds": 600},
+                {"crate": "c", "targets": 1, "seconds": 600},
+            ]})
+            self.assertEqual(c.records(), [])
+            for args in [["--matrix", "0"], ["--matrix"], ["--lists"], ["--list", "x"]]:
+                with self.subTest(args=args):
+                    self.assertEqual(c.run(*args).returncode, 2)
+            self.assertEqual(c.records(), [])
+
     def test_a_malformed_request_runs_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
             c = Checkout(tmp)
-            for env in [{"FUZZ_TARGETS": "a:nope"}, {"FUZZ_TIME": "soon"}]:
+            for env in [{"FUZZ_TARGETS": "a:nope"}, {"FUZZ_TIME": "soon"}, {"FUZZ_TOOLCHAIN": "nightly stable"}]:
                 with self.subTest(env=env):
                     p = c.run(**env)
                     self.assertEqual(p.returncode, 2)
