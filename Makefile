@@ -334,8 +334,8 @@ minspec: ## Build the minspec binary for INSTALL_TARGET (default x86_64-unknown-
 # file that makes the accounts of the privilege split (ADR-1400 D4), the man
 # pages in /usr/share/man,
 # and the package data install-package-data names: the color schemes, their
-# license texts and the preset vtlooks. Tier 3 installs this tree in its
-# guest.
+# license texts, the preset vtlooks and, with filters, the shader files.
+# Tier 3 installs this tree in its guest.
 # DESTDIR's default is install-tree's alone: make install refuses it below.
 DESTDIR ?= target/install-tree
 VTIUM_INSTALL := crates/vtium/install
@@ -349,6 +349,11 @@ IMAGES := $(filter images,$(subst $(comma), ,$(FEATURES)))
 # from which systemd-sysusers makes the accounts vtium and vtium-session, and
 # only then. A minspec build leaves the split out and needs neither account.
 SPLIT := $(filter split,$(subst $(comma), ,$(FEATURES)))
+# A console built with filters draws a vtlook's filters, and reads the
+# shader files of its spatial filters from /usr/share/vtium/shaders. So with
+# filters in FEATURES, make install and make install-tree stage those files,
+# and only then (ADR-1304 D10).
+FILTERS := $(filter filters,$(subst $(comma), ,$(FEATURES)))
 # A console built with libseat and logind runs in direct mode through
 # vtium@.service, or in seat mode through vtium-seat@.service, which opens a
 # PAM session of vtium's own that libseat's logind backend takes the seat
@@ -467,24 +472,34 @@ clipboard-release: ## Build vtium-clipboard, the program that copies text to the
 	$(call check-glibc,$(CLIPBOARD_RELEASE))
 
 # The color schemes every build ships, each NAME.palette in Ghostty's theme
-# format, the license text of each scheme's family, and the preset vtlooks.
+# format, the license text of each scheme's family, the preset vtlooks, and
+# with filters in FEATURES the shader files of the spatial filters.
 # install-package-data,SHARE,LICENSES stages the schemes in SHARE/palettes,
-# the presets in SHARE/looks and the license texts in LICENSES/palettes, where
-# SHARE is the package's data folder, /usr/share/vtium for a system. The
-# presets are taken by wildcard, and an empty folder of presets stages none.
+# the presets in SHARE/looks, the shaders in SHARE/shaders and the license
+# texts in LICENSES/palettes, where SHARE is the package's data folder,
+# /usr/share/vtium for a system. The presets and the shaders are taken by
+# wildcard, and an empty folder stages none. Each shader file states its
+# own license in its header. A console without filters reads no shader, so
+# its package stages none. A console with filters and without gpu stages
+# them too, because its CPU path reads the headers of the package's
+# scanlines and mask shaders and draws those two filters.
 #
 # References:
 # - ADR-1205 D10: the package's color schemes in /usr/share/vtium/palettes,
 #   each scheme's license text installed with the package's other notices.
 # - ADR-1304 D4, its note of 2026-11-19: the package's preset vtlooks in
 #   /usr/share/vtium/looks.
+# - ADR-1304 D10, its note of 2026-11-30: the package installs
+#   /usr/share/vtium/shaders in every build with filters.
 PACKAGE_PALETTES := $(sort $(wildcard $(VTIUM_INSTALL)/palettes/*.palette))
 PALETTE_LICENSES := $(sort $(wildcard $(VTIUM_INSTALL)/palettes/licenses/*))
 PACKAGE_LOOKS := $(sort $(wildcard $(VTIUM_INSTALL)/looks/*.vtlook))
+PACKAGE_SHADERS := $(sort $(wildcard $(VTIUM_INSTALL)/shaders/*.vtshader))
 define install-package-data
 install -Dm644 -t $(1)/palettes $(PACKAGE_PALETTES)
 install -Dm644 -t $(2)/palettes $(PALETTE_LICENSES)
 $(if $(PACKAGE_LOOKS),install -Dm644 -t $(1)/looks $(PACKAGE_LOOKS))
+$(if $(and $(FILTERS),$(PACKAGE_SHADERS)),install -Dm644 -t $(1)/shaders $(PACKAGE_SHADERS))
 endef
 
 # install-man,DIR installs the man pages every build ships under DIR, the
@@ -562,7 +577,8 @@ endif
 # sets from /etc/vtium alone (ADR-1204 D9, ADR-1500 D3, D4, D8), the example
 # udev rules and hwdb fragment as documentation,
 # LICENSE_FILES under PKGNAME's name, the man pages in PREFIX/share/man, the
-# color schemes and preset vtlooks in PREFIX/share/vtium with the schemes'
+# color schemes, preset vtlooks and, with filters in FEATURES, shader files
+# in PREFIX/share/vtium with the schemes'
 # license texts in PKGNAME's license folder, and with libseat and logind in
 # FEATURES seat mode's unit vtium-seat@.service and the PAM file
 # /etc/pam.d/vtium (ADR-1400 D3), and with split in FEATURES the sysusers
@@ -593,11 +609,11 @@ LICENSE_FILES := LICENSE COPYING crates/vtium-font/data/OFL-1.1.txt crates/vtium
 INSTALL_TARGET_DIR := $(or $(CARGO_TARGET_DIR),target)/install
 CARGO_BUILD_FLAGS :=
 # make install stages the package's font files, color schemes, preset
-# vtlooks and pointer file under PREFIX/share/vtium, so make install-build builds the console
+# vtlooks, shader files and pointer file under PREFIX/share/vtium, so make install-build builds the console
 # and vtium-config to read them from there, and the list of a fresh install
 # names the folder the fonts really are in. At PREFIX=/usr these are the
 # folders both read when the variables are unset.
-package_folders = VTIUM_PACKAGE_FONTS=$(PREFIX)/share/vtium/fonts VTIUM_PACKAGE_PALETTES=$(PREFIX)/share/vtium/palettes VTIUM_PACKAGE_LOOKS=$(PREFIX)/share/vtium/looks VTIUM_PACKAGE_POINTERS=$(PREFIX)/share/vtium/pointers.svg
+package_folders = VTIUM_PACKAGE_FONTS=$(PREFIX)/share/vtium/fonts VTIUM_PACKAGE_PALETTES=$(PREFIX)/share/vtium/palettes VTIUM_PACKAGE_LOOKS=$(PREFIX)/share/vtium/looks VTIUM_PACKAGE_SHADERS=$(PREFIX)/share/vtium/shaders VTIUM_PACKAGE_POINTERS=$(PREFIX)/share/vtium/pointers.svg
 UNITDIR := $(PREFIX)/lib/systemd/system
 TERMINFO_SRC := $(VTIUM_INSTALL)/xterm-vtium.ti
 # The build settings a package names for two defaults (ADR-1500 D8):
