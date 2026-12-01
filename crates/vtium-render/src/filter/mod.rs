@@ -30,6 +30,10 @@
 //! filter but `crt` is a shader file whose header gives the same
 //! parameters.
 //!
+//! [`CpuSpatial`] holds the CPU path's versions of the packaged scanlines
+//! and mask, which the renderer runs on each pixel it writes before the
+//! color table's lookup.
+//!
 //! References:
 //! - ADR-1304 D1: a filter's declaration and the kinds a parameter takes.
 //! - ADR-1304 D2: the color layer's contract, and the one table it merges into.
@@ -37,6 +41,7 @@
 //! - ADR-1304 D9: the `cube` filter, a color table from a file.
 //! - ADR-1304 D10: the color filters live here, behind the `filters` feature.
 //! - ADR-1304 D3, its note of 2026-11-28: a planned filter reads in a vtlook and does nothing until its slice builds it.
+//! - ADR-1304 D3, the maintainer's decision of 2026-11-30: the CPU path draws scanlines and the mask.
 
 use std::sync::Arc;
 
@@ -48,12 +53,15 @@ mod levels;
 mod math;
 mod planned;
 mod slot;
+mod spatial;
 mod table;
 mod tint;
 
 pub use cube::{Cube, SIDES_3D, SIZES_1D, Shape};
 pub use planned::{PLANNED, planned};
-pub(crate) use slot::Colored;
+pub(crate) use slot::{Colored, Spatial};
+pub(crate) use spatial::Chain;
+pub use spatial::{CpuSpatial, MaskKind};
 pub use table::{Lookup, Table};
 
 /// The layer a filter runs in. The spatial filters run first, then the
@@ -66,7 +74,9 @@ pub enum Layer {
     /// Maps each pixel's color using that color alone. Both the CPU path
     /// and the GPU path run it, through one table.
     Color,
-    /// Writes each pixel from the pixels near it, on the GPU path only.
+    /// Writes each pixel from the pixels near it. The GPU path runs every
+    /// spatial filter, and the CPU path runs the two that read only the
+    /// pixel they write, scanlines and the mask ([`CpuSpatial`]).
     Spatial,
 }
 

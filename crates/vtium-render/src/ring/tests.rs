@@ -41,6 +41,11 @@ mod placing {
     std::thread_local! {
         pub(super) static PLACED: Cell<Placement> =
             const { Cell::new(Placement::Bottom(PartialRow::History)) };
+        /// The spatial filters the renderers this thread makes draw on
+        /// the CPU path, none but in the test that sets them.
+        #[cfg(feature = "filters")]
+        pub(super) static FILTERS: core::cell::RefCell<Vec<crate::filter::CpuSpatial>> =
+            const { core::cell::RefCell::new(Vec::new()) };
     }
 }
 
@@ -121,6 +126,8 @@ fn renderer(o: Orientation, s: Shape) -> Renderer<Unifont> {
         ..Config::default()
     };
     let mut r = Renderer::new(Font::new(Unifont::new(16)), w, h, config);
+    #[cfg(feature = "filters")]
+    placing::FILTERS.with_borrow(|f| r.set_spatial_cpu(f));
     let pixels = [255u8; 2 * 28];
     r.keep_glyph_for_test(
         TALL,
@@ -793,6 +800,43 @@ fn the_ways_match(above: usize) {
                     (true, true),
                     "{o:?} {s:?}, {buffers} buffers: a picture shows while the window passes the ring's end, scrolling up and down"
                 );
+            }
+        }
+    }
+}
+
+// The scanlines and the mask that the CPU path draws belong to places on
+// the screen, not to lines, so a line that kept its pixels as it moved
+// would carry them along: under them the pan and the copy draw each
+// scroll whole, and every frame they show is the one the redraw way
+// draws, in each turn.
+//
+// References:
+// - ADR-1304 D3, the maintainer's decision of 2026-11-30: scanlines and the mask on the CPU path, at each pixel's place in the upright frame and on the panel.
+#[cfg(feature = "filters")]
+#[test]
+fn the_pan_and_the_copy_show_the_cpu_spatial_filters_as_the_redraw_does() {
+    use crate::filter::{CpuSpatial, Fixed, Given};
+    let filters = vec![
+        CpuSpatial::new(
+            "scanlines",
+            &[("strength", Given::Number(Fixed::of(0, 5000)))],
+        )
+        .expect("scanlines"),
+        CpuSpatial::new(
+            "mask",
+            &[
+                ("kind", Given::Choice("shadow")),
+                ("strength", Given::Number(Fixed::of(0, 4000))),
+            ],
+        )
+        .expect("mask"),
+    ];
+    placing::FILTERS.with_borrow_mut(|f| *f = filters);
+    for o in TURNS {
+        for s in [TIGHT, WIDE] {
+            for buffers in [0, 2] {
+                run_above(o, s, buffers, &steps(), 0);
             }
         }
     }

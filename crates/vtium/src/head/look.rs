@@ -222,12 +222,6 @@ impl Chosen {
     /// administrator's folder may hold other code, so the CPU path does
     /// not draw it.
     ///
-    /// This is where the CPU path's spatial step starts. vtium-render has
-    /// no CPU version of either filter yet, so no renderer takes these, and
-    /// the CPU path draws the vtlook's color table alone. The work that
-    /// writes the two filters in vtium-render hands these to each
-    /// display's renderer where vtium hands it the color table.
-    ///
     /// References:
     /// - ADR-1304 D3, the maintainer's decision of 2026-11-30: scanlines and the mask run on the CPU path, the package's shaders of those names alone.
     pub(crate) fn cpu_filters(&self) -> Vec<&vtlook::Filter> {
@@ -237,6 +231,38 @@ impl Chosen {
         self.on_cpu
             .iter()
             .filter_map(|&i| look.spatial.get(i))
+            .collect()
+    }
+
+    /// [`Chosen::cpu_filters`] as vtium-render draws them on the CPU path,
+    /// in the vtlook's order, each with the values the vtlook sets, which
+    /// vtium has checked against the shader's header. A display's renderer
+    /// on the CPU path takes them beside the color table.
+    ///
+    /// References:
+    /// - ADR-1304 D3, the maintainer's decision of 2026-11-30: the CPU path runs the two in the vtlook's order, with the parameters the packaged shaders declare.
+    pub(crate) fn cpu_spatial(&self) -> Vec<vtium_render::filter::CpuSpatial> {
+        use vtium_render::filter::{CpuSpatial, Given};
+        self.cpu_filters()
+            .into_iter()
+            .filter_map(|filter| {
+                let values: Vec<(&str, Given)> = filter
+                    .values
+                    .iter()
+                    .filter_map(|(name, value)| {
+                        let given = match value {
+                            vtlook::Value::Number(n) => Given::Number(*n),
+                            vtlook::Value::Integer(n) => Given::Integer(*n),
+                            vtlook::Value::Color(c) => Given::Color(*c),
+                            vtlook::Value::Choice(w) => Given::Choice(w),
+                            vtlook::Value::Switch(b) => Given::Switch(*b),
+                            vtlook::Value::File(_) => return None,
+                        };
+                        Some((*name, given))
+                    })
+                    .collect();
+                CpuSpatial::new(filter.declaration.name, &values)
+            })
             .collect()
     }
 
@@ -665,6 +691,20 @@ pub(crate) const TEST_SHADERS: [(&str, &str); 4] = [
     (
         "invert.vtshader",
         include_str!("../../tests/fixtures/shaders/invert.vtshader"),
+    ),
+];
+
+/// The package's own scanlines and mask, whose code the CPU path's
+/// versions follow, as a folder of shaders holds them.
+#[cfg(all(test, feature = "filters"))]
+pub(crate) const PACKAGED_SHADERS: [(&str, &str); 2] = [
+    (
+        "scanlines.vtshader",
+        include_str!("../../install/shaders/scanlines.vtshader"),
+    ),
+    (
+        "mask.vtshader",
+        include_str!("../../install/shaders/mask.vtshader"),
     ),
 ];
 
@@ -1375,6 +1415,48 @@ mod tests {
             ))
         );
         assert_eq!(chosen.cpu_skip("console"), None, "once for the head");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The filters a display's renderer draws on the CPU path follow the
+    // vtlook's order, scanlines then the mask or the mask then scanlines,
+    // each with the values the vtlook sets, a choice by its word, and the
+    // shader's defaults for the rest. The built-in vtlook gives none.
+    //
+    // References:
+    // - ADR-1304 D3, the maintainer's decision of 2026-11-30: the CPU path runs scanlines and the mask in the vtlook's order, with the parameters the shaders declare.
+    #[cfg(feature = "filters")]
+    #[test]
+    fn the_cpu_path_s_filters_follow_the_vtlook_s_order_with_its_values() {
+        use vtium_render::filter::{CpuSpatial, MaskKind};
+        let dir = shader_folder("cpu-order");
+        let scanlines = CpuSpatial::Scanlines {
+            period: 4,
+            strength: 0.3,
+        };
+        let mask = CpuSpatial::Mask {
+            kind: MaskKind::Slot,
+            strength: 0.5,
+            size: 1,
+        };
+        let active = listed(&dir, &["scanlines.vtshader", "mask.vtshader"]);
+        for (text, want) in [
+            (
+                "version = 1\n[spatial scanlines]\nperiod = 4\n[spatial mask]\nkind = slot\nstrength = 0.5\n",
+                [scanlines, mask],
+            ),
+            (
+                "version = 1\n[spatial mask]\nkind = slot\nstrength = 0.5\n[spatial scanlines]\nperiod = 4\n",
+                [mask, scanlines],
+            ),
+        ] {
+            write_0644(&dir.join("crt.vtlook"), text);
+            let (chosen, said) =
+                read_test_vtlook("console", "crt", (&[&dir], &[&dir]), &dir, &active);
+            assert_eq!(said, None);
+            assert_eq!(chosen.cpu_spatial(), want, "{text}");
+        }
+        assert_eq!(Chosen::default().cpu_spatial(), []);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

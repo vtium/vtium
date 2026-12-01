@@ -65,7 +65,7 @@ impl<F: Face> Renderer<F> {
     }
 
     /// Paints the planned frame into `target` through the pointer's
-    /// blend, the color slot and the 1-bit cut. Returns how many cells it
+    /// blend, the filter slot and the 1-bit cut. Returns how many cells it
     /// drew and how many rows it scanned, and the characters of each text
     /// it drew as the font's missing glyph. `border`, when given, is set
     /// while the border is drawn.
@@ -81,12 +81,20 @@ impl<F: Face> Renderer<F> {
         let mut line = core::mem::take(&mut self.pointer_line);
         let mut mono_line = core::mem::take(&mut self.mono_line);
         let mut target = Threshold::new(target, self.config.depth, &mut mono_line);
-        // the color slot, between the pointer's blend and a 1-bit cut
+        // the filter slot, between the pointer's blend and a 1-bit cut
         #[cfg(feature = "filters")]
-        let (mut color, mut color_line) =
-            (self.color.take(), core::mem::take(&mut self.color_line));
+        let (mut color, mut color_line, spatial_cpu) = (
+            self.color.take(),
+            core::mem::take(&mut self.color_line),
+            core::mem::take(&mut self.spatial_cpu),
+        );
         #[cfg(feature = "filters")]
-        let mut target = crate::filter::Colored::new(&mut target, color.as_mut(), &mut color_line);
+        let mut target = crate::filter::Colored::new(
+            &mut target,
+            color.as_mut(),
+            super::spatial_slot(&spatial_cpu, &self.layout, &self.config),
+            &mut color_line,
+        );
         let mut out = Over::new(&mut target, plan.pointer.map(|p| (&arrow, p.at)), &mut line);
         // the spare lines blanked or faded, under the pointer's blend
         #[cfg(feature = "scroll-pan")]
@@ -122,6 +130,7 @@ impl<F: Face> Renderer<F> {
         {
             self.color = color;
             self.color_line = color_line;
+            self.spatial_cpu = spatial_cpu;
         }
         #[cfg(feature = "scroll-pan")]
         {

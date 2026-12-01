@@ -36,7 +36,10 @@
 //! The copy keeps the ring in system memory, with no twins, and copies the
 //! window into a display buffer the screen's size. Both write through the
 //! same filters as every other pixel the CPU path writes, and neither
-//! reads the display's buffer.
+//! reads the display's buffer. The scanlines and the mask that the CPU
+//! path draws belong to places on the screen, not to lines, so while a
+//! renderer holds them a scroll rests the window and draws the screen
+//! whole, as a renderer without the ring draws the rows that moved.
 //!
 //! The pan and the copy move the renderer's history of drawn cells with
 //! the lines, so they read which cells changed in place from the frame's
@@ -925,10 +928,14 @@ impl<F: Face> Renderer<F> {
     /// in place nor those at the cells' places on the screen would say
     /// which rows to draw. Such a frame rests the window and draws whole,
     /// so a caller that passes the wrong count costs a redraw and never
-    /// shows a wrong picture.
+    /// shows a wrong picture. A frame whose lines move while the renderer
+    /// holds spatial filters for the CPU path rests and draws whole too:
+    /// scanlines and the mask belong to places on the screen, not to
+    /// lines, so a line that kept its pixels would carry them along.
     ///
     /// References:
     /// - ADR-1310 D2: the scroll record, and the changes it states in place.
+    /// - ADR-1304 D3, the maintainer's decision of 2026-11-30: scanlines and the mask on the CPU path, functions of a pixel's place in the upright frame and on the panel.
     pub(super) fn ring_scroll(&mut self, frame: &Frame<'_>, grid: &Grid) -> (bool, i64) {
         self.ring.in_place = false;
         self.ring.moved = 0;
@@ -944,7 +951,15 @@ impl<F: Face> Renderer<F> {
         let was = core::mem::replace(&mut self.ring.decorated, decorated);
         let rows = u64::try_from(grid.rows).unwrap_or(u64::MAX);
         let moved = n != 0;
-        let rest = whole || !agrees || (moved && (n.unsigned_abs() >= rows || decorated || was));
+        // the CPU path's spatial filters read each pixel's place on the
+        // screen, so lines that keep their pixels as they move would carry
+        // the scanlines and the mask with them
+        #[cfg(feature = "filters")]
+        let placed = !self.spatial_cpu.is_empty();
+        #[cfg(not(feature = "filters"))]
+        let placed = false;
+        let rest =
+            whole || !agrees || (moved && (n.unsigned_abs() >= rows || decorated || was || placed));
         self.ring.in_place = !rest;
         (rest, n)
     }
