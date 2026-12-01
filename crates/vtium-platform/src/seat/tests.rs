@@ -1617,7 +1617,7 @@ mod through_broker {
         let tty = BrokerTty::with(courier, Rc::new(move || Ok(shown)));
         let mut lp = ok(Loop::new(), "loop");
         let chosen = ok(
-            LibseatVt::start_with(&mut lp, server.clone(), Some((tty, 3)), tries, access),
+            LibseatVt::start_for_drawer(&mut lp, server.clone(), tty, 3, tries, access),
             "start",
         );
         let Chosen::Seat(vt) = chosen else {
@@ -1644,6 +1644,14 @@ mod through_broker {
         );
         let vt = data.as_mut().unwrap_or_else(|| panic!("no VT"));
         assert_eq!(vt.events().collect::<Vec<_>>(), [VtEvent::Acquired]);
+        // The seat manager sets and drops master on the card's open file,
+        // so the card asks the kernel for neither, which would refuse a
+        // process without root.
+        let keeper = vt
+            .master_keeper(std::path::Path::new("/dev/dri/card0"))
+            .unwrap_or_else(|| panic!("no keeper of master"));
+        ok(keeper.take(), "take");
+        ok(keeper.let_go(), "let go");
         vt.bell();
         assert!(ok(vt.restore().map(|()| true), "restore"));
         server.disable();
@@ -1657,4 +1665,14 @@ mod through_broker {
         drop(data.take());
         assert_eq!(requests(&broker), []);
     }
+}
+
+/// vtium in one process takes and drops DRM master on its cards itself,
+/// as root, so its seat names no keeper of master.
+#[cfg(feature = "split")]
+#[test]
+fn in_one_process_the_seat_keeps_no_master() {
+    let server = StandIn::new();
+    let (_lp, mut data) = start(&server, None, untimed(1, 1));
+    assert!(vt(&mut data).master_keeper(Path::new(CARD)).is_none());
 }

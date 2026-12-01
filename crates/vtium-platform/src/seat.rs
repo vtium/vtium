@@ -472,6 +472,11 @@ pub struct LibseatVt<M: Manager = Libseat, C: Console = Tty> {
     /// tty0's `active` in the loop, while the seat waits for the VT to be
     /// shown.
     shown_watched: Option<RegistrationToken>,
+    /// The seat manager sets and drops DRM master on each card for this
+    /// process, which runs without root and may make neither call itself:
+    /// vtium's drawing process under the privilege split.
+    #[cfg(feature = "split")]
+    seat_keeps_master: bool,
 }
 
 impl<M: Manager, C: Console> std::fmt::Debug for LibseatVt<M, C> {
@@ -533,14 +538,71 @@ impl LibseatVt<Libseat, crate::vt::BrokerTty> {
         D: 'static,
         A: Fn(&mut D) -> Option<&mut DrawerSeat> + Clone + 'static,
     {
-        let tty = crate::vt::BrokerTty::new(courier);
-        LibseatVt::start_with(
+        LibseatVt::start_for_drawer(
             lp,
             Libseat::default(),
-            Some((tty, num)),
+            crate::vt::BrokerTty::new(courier),
+            num,
             Tries::bounds(),
             access,
         )
+    }
+}
+
+#[cfg(feature = "split")]
+#[expect(private_bounds, reason = "the manager is Libseat outside the crate")]
+impl<M: Manager + 'static> LibseatVt<M, crate::vt::BrokerTty> {
+    /// [`LibseatVt::start_through_broker`] with any manager and tries, on
+    /// VT `num` through `tty`: the seat whose cards keep master through
+    /// the seat manager.
+    pub(crate) fn start_for_drawer<D, A>(
+        lp: &mut Loop<D>,
+        manager: M,
+        tty: crate::vt::BrokerTty,
+        num: u16,
+        tries: Tries,
+        access: A,
+    ) -> io::Result<Chosen<LibseatVt<M, crate::vt::BrokerTty>, crate::vt::BrokerTty>>
+    where
+        D: 'static,
+        A: Fn(&mut D) -> Option<&mut LibseatVt<M, crate::vt::BrokerTty>> + Clone + 'static,
+    {
+        let chosen = LibseatVt::start_with(lp, manager, Some((tty, num)), tries, access)?;
+        Ok(match chosen {
+            Chosen::Seat(mut vt) => {
+                vt.seat_keeps_master = true;
+                Chosen::Seat(vt)
+            }
+            kernel @ Chosen::Kernel(_) => kernel,
+        })
+    }
+}
+
+/// DRM master on a card that the seat manager gave vtium's drawing
+/// process. The seat manager sets master on the card's open file before it
+/// enables the seat, and drops it before it disables the seat. The drawing
+/// process runs without root, and the kernel checks the caller's
+/// permission before it looks at the file's master, so the drawing
+/// process's own call fails even on a file that holds master. So taking
+/// master asks nothing of the kernel and lets the wake-up go on, and
+/// letting it go does nothing.
+///
+/// References:
+/// - ADR-1400 D4, "What the broker does": check 10, the kernel's refusal of
+///   the drawer's own call.
+/// - ADR-1400 D4, "The checks the build makes first", check 2: seatd hands
+///   the client the card with master.
+#[cfg(feature = "split")]
+struct SeatMaster;
+
+#[cfg(feature = "split")]
+impl crate::vt::MasterKeeper for SeatMaster {
+    fn take(&self) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn let_go(&self) -> io::Result<()> {
+        Ok(())
     }
 }
 
@@ -731,6 +793,8 @@ impl<M: Manager + 'static, C: Console + 'static> LibseatVt<M, C> {
             armed: false,
             watched: None,
             shown_watched: None,
+            #[cfg(feature = "split")]
+            seat_keeps_master: false,
         };
         match vt.conn {
             Conn::Open => vt.opened(),
@@ -1199,6 +1263,16 @@ impl<M: Manager, C: Console> Vt for LibseatVt<M, C> {
 
     fn logind_seat(&self) -> bool {
         self.logind
+    }
+
+    /// A card of vtium's drawing process under the privilege split keeps
+    /// master through [`SeatMaster`]; vtium in one process takes and drops
+    /// it itself, as root.
+    #[cfg(feature = "split")]
+    fn master_keeper(&self, path: &Path) -> Option<Box<dyn crate::vt::MasterKeeper>> {
+        let _ = path;
+        self.seat_keeps_master
+            .then(|| Box::new(SeatMaster) as Box<dyn crate::vt::MasterKeeper>)
     }
 
     fn seat_manager(&self) -> bool {
