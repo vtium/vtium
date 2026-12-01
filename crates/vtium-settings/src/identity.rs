@@ -171,7 +171,8 @@ pub struct Identity {
     pub connector: Option<String>,
     /// A display's KMS connector `PATH` property (`mst:...`).
     pub connector_path: Option<String>,
-    /// A display's card's udev `ID_PATH`.
+    /// A display's card's path: udev's `ID_PATH`, else the one udev's
+    /// `path_id` would give the card, read from sysfs.
     pub card: Option<String>,
     /// Whether a display's connector was lit at start; the display guard
     /// reads it, never a rule.

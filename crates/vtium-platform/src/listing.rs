@@ -7,9 +7,10 @@
 //! device's identity is the monitor's ([`InputIdentity`]): udev's classes
 //! where its database has them, else udev's rule applied to the bitmaps
 //! sysfs shows, with the properties the kernel's `uevent` gives and those
-//! udev recorded, as libudev builds them (`properties`). A card's
-//! `ID_PATH` is its database entry's, and it is primary by the monitor's
-//! rule. A display is a connector whose sysfs `status` is `connected` and
+//! udev recorded, as libudev builds them (`properties`). A card's path is
+//! its database entry's `ID_PATH`, else the one udev's `path_id` would
+//! give it, read from sysfs ([`path_id::card`]), as the monitor takes it,
+//! and the card is primary by the monitor's rule. A display is a connector whose sysfs `status` is `connected` and
 //! whose `modes` lists a mode, named as the kernel names it, with the
 //! monitor its sysfs `edid` names; whether it was lit at start and its
 //! connector's `PATH` take opening the card, so a listed display was never
@@ -25,6 +26,7 @@ use std::path::{Path, PathBuf};
 
 use crate::bounds::{UDEV_PROPERTIES_MAX, UDEV_PROPERTY_MAX};
 use crate::display::{self, Edid};
+use crate::path_id;
 use crate::udev::{self, InputIdentity, Uevent};
 
 /// Bytes read of one udev database entry or `uevent` file: as many
@@ -54,7 +56,8 @@ impl Roots {
 pub struct Card {
     /// Its node, as `/dev/dri/card1`: a name, never opened.
     pub node: PathBuf,
-    /// udev's `ID_PATH` of the card.
+    /// The card's path: udev's `ID_PATH`, else the one sysfs gives
+    /// ([`path_id::card`]).
     pub id_path: Option<String>,
     /// The card the system booted on.
     pub primary: bool,
@@ -128,7 +131,7 @@ fn cards(roots: &Roots, seat: &str) -> Vec<Card> {
             if value(&db, "ID_SEAT").unwrap_or("seat0") != seat {
                 return None;
             }
-            let id_path = value(&db, "ID_PATH").map(str::to_owned);
+            let id_path = path_id::card(value(&db, "ID_PATH").map(str::to_owned), &roots.sys, &dir);
             let pci = parent_on(&roots.sys, &dir, "pci");
             let primary = udev::primary(&Uevent {
                 pci_boot_vga: pci.map(|p| attribute(&p.join("boot_vga")).as_deref() == Some("1")),

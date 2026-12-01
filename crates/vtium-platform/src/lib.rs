@@ -48,6 +48,8 @@
 //! - [`listing`]: the seat's input devices, cards and connected displays
 //!   as a head file's rules see them, read from sysfs and udev's database
 //!   without opening a device ([`listing::list`]).
+//! - [`path_id`]: a card's path as udev's `path_id` builtin names it, read
+//!   from sysfs where udev gave the card none ([`path_id::card`]).
 //! - [`input`]: every keyboard and pointer through evdev, keys through
 //!   libxkbcommon with compose and a repeat timer ([`input::Input`]).
 //! - [`power`]: the reboot, power-off and suspend requests the power keys
@@ -101,6 +103,7 @@ pub mod logind;
 mod mmap;
 #[cfg(feature = "pam")]
 pub mod pam;
+pub mod path_id;
 pub mod power;
 pub mod pty;
 mod queue;

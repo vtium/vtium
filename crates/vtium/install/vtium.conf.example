@@ -1179,15 +1179,15 @@ version = 1
 #                                 globs allowed
 #   connector:CARD/CONNECTOR      a port of a graphics card, globs allowed
 #   card:GLOB                     every output of a graphics card
-# A card is its udev ID_PATH (pci-0000:03:00.0), never cardN. A multi-stream
-# connector's name, such as DP-8, can change after a replug or a resume; its
-# PATH (mst:...) stays the same, so use connector-path there and connector
-# only where the name is stable. The first number of the PATH, the card
-# connector the hub is connected to, can change after a kernel or firmware
-# update.
+# A card is its udev ID_PATH (pci-0000:03:00.0), never cardN; without udev,
+# vtium reads it from sysfs. A multi-stream connector's name, such as DP-8,
+# can change after a replug or a resume; its PATH (mst:...) stays the same,
+# so use connector-path there and connector only where the name is stable.
+# The PATH's first number, the card's connector to the hub, can change after
+# a kernel or firmware update.
 #
-# path, serial, card, connector and udev read udev's database, and match
-# nothing on a system that does not run udev.
+# path, serial and udev read udev's database, so they match nothing without
+# udev.
 #
 # To customize, add rules above the built-in ones, such as:
 #   display edid:AAA:0x0001:LARGE00001 -> desk

@@ -114,3 +114,33 @@ fn connector_path_takes_globs_as_connector_and_card_do() {
         );
     }
 }
+
+/// The display on connector `connector` of a card whose path is `card`.
+fn display(card: Option<&str>, connector: &str) -> Identity {
+    let mut device = Identity::display();
+    device.card = card.map(str::to_owned);
+    device.connector = Some(connector.to_owned());
+    device
+}
+
+// The browser demo's guest: a virtio-gpu card whose path vtium reads from
+// sysfs, and a framebuffer with no card path. `connector:` names the
+// card's display, any card's glob still needs a path, and `*` takes the
+// framebuffer too.
+// covers: platform.heads.rules
+#[test]
+#[expect(clippy::expect_used, reason = "a test fails by panicking")]
+fn a_display_with_no_card_path_matches_only_the_catch_all() {
+    let virtio = display(Some("platform-kwvirtio.0"), "Virtual-1");
+    let fb = display(None, "fb");
+    let rule = |text: &str| Token::parse(text).expect("parses");
+    let named = rule("connector:platform-kwvirtio.0/Virtual-1");
+    assert!(named.matches(&virtio));
+    assert!(!named.matches(&fb));
+    for any_card in [rule("connector:*/fb"), rule("card:*")] {
+        assert!(!any_card.matches(&fb), "{any_card:?}");
+    }
+    assert!(rule("card:platform-*").matches(&virtio));
+    assert!(Match::Any.matches(&fb));
+    assert!(Match::Any.matches(&virtio));
+}

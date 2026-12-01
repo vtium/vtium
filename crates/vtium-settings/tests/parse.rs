@@ -576,16 +576,7 @@ display connector:pci-0000:03:00.0/DP-* edid:AAA:0x0001:S connector-path:mst:1-2
 input udev:VTIUM_HEAD=a -> a
 ";
     let c = parse(text).expect("valid").config;
-    assert_eq!(
-        c.needs_udev(),
-        [
-            (4, "path"),
-            (4, "serial"),
-            (6, "card"),
-            (7, "connector"),
-            (8, "udev"),
-        ]
-    );
+    assert_eq!(c.needs_udev(), [(4, "path"), (4, "serial"), (8, "udev")]);
 }
 
 #[test]
