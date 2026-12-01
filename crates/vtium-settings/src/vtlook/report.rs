@@ -59,6 +59,14 @@ pub enum Part {
         place: usize,
         of: usize,
     },
+    /// Two filters of one layer that cannot stand together: their names
+    /// as the file writes them and their places among the layer's
+    /// filters, from 1.
+    Pair {
+        layer: Layer,
+        names: [String; 2],
+        places: [usize; 2],
+    },
 }
 
 impl fmt::Display for Part {
@@ -71,6 +79,11 @@ impl fmt::Display for Part {
                 place,
                 of,
             } => write!(f, "{} filter {place} of {of}, {name}", layer.word()),
+            Part::Pair {
+                layer,
+                names: [a, b],
+                places: [p, q],
+            } => write!(f, "{} filters {p} and {q}, {a} and {b}", layer.word()),
         }
     }
 }
