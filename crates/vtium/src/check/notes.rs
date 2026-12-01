@@ -144,6 +144,41 @@ pub fn notes(config: &Config) -> Vec<String> {
     notes.collect()
 }
 
+/// What check-config notes when it checks a candidate vtium.conf, at
+/// `path`, against the installed one, `installed`: each key whose value the
+/// candidate changes, at the line that sets it, with when a reload applies
+/// the change. The two files are compared as they are written, whoever
+/// owns them: whether a start trusts the installed file is the check's
+/// own report on that file. With no installed file, the candidate is
+/// compared with an empty one, which runs the defaults and the built-in
+/// sections.
+///
+/// References:
+/// - ADR-1406 D3: when a reload applies a change to each key, which
+///   check-config reads from the key table.
+pub(super) fn changed_notes(installed: &Path, path: &Path) -> Vec<String> {
+    use vtium_settings::keys::reload::{Place, changes};
+    let old = crate::config::read_bytes(installed)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let Ok(Some(new)) = crate::config::read_bytes(path) else {
+        return Vec::new();
+    };
+    changes(&old, &new)
+        .into_iter()
+        .map(|c| {
+            let when = c.key.reload.sentence();
+            let said = match &c.place {
+                Place::Top => super::words::changed(c.key.name, when),
+                Place::Look(look) => super::words::changed_in_look(look, c.key.name, when),
+                Place::Head(head) => super::words::changed_in_head(head, c.key.name, when),
+            };
+            vtium_settings::at(path, c.line, said).to_string()
+        })
+        .collect()
+}
+
 /// What check-config notes of the login picture at `path`, which the top
 /// level names, or the look `look` names: why vtium could not use the
 /// file, in the words of the start's log line. check-config looks at the

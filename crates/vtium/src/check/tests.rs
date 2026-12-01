@@ -4697,3 +4697,83 @@ fn a_vtium_conf_the_drawing_process_cannot_read_is_warned_of() {
     let out = warned(&["--no-devices", f.as_str()], Some(&vtium));
     assert_eq!((out.status, out.stderr), (0, Vec::new()));
 }
+
+// check-config, given a candidate, notes each key whose value the
+// candidate changes from the installed vtium.conf, at the candidate's line,
+// with the key table's sentence on when a reload applies the change. The
+// installed file checked as itself gets no such note.
+//
+// References:
+// - ADR-1406 D3: check-config reads each key's class from the key table.
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn a_candidate_notes_each_changed_key_with_when_a_reload_applies_it() {
+    use vtium_settings::keys::{FONT_SIZE, LOGIN, SMOOTH_SCROLL, VT};
+    let sections = "version = 1\n[look big]\nfont-size = 14\n[head a]\nlook = big\n[rules]\ndisplay * -> a\ninput * -> a\n";
+    let (_dir, file, _) = heads_fixture(
+        "reload",
+        &format!("font-size=12\nlogin=/bin/sh\nvt=3\n{sections}"),
+        0o644,
+    );
+    let installed = file.with_file_name("installed.conf");
+    std::fs::write(
+        &installed,
+        format!(
+            "font-size=10\nvt=3\n{}",
+            sections.replace("[head a]\n", "[head a]\nsmooth-scroll = on\n")
+        ),
+    )
+    .unwrap();
+    let host = Host {
+        conf_file: installed.clone(),
+        udev_control: file.clone(),
+        roots: nowhere(),
+        frits: PathBuf::from("/nonexistent/vtium/frits"),
+        frit_trust: font::trust(),
+        systemd_root: PathBuf::from("/nonexistent/vtium/root"),
+        console_fonts: Vec::new(),
+        batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+    };
+    let f = file.display().to_string();
+    let changed: Vec<String> = outcome_on(&["--no-devices", f.as_str()], &host)
+        .stdout
+        .into_iter()
+        .filter(|n| n.contains("differs from the installed vtium.conf"))
+        .collect();
+    assert_eq!(
+        changed,
+        [
+            format!(
+                "{f}:1: {}",
+                super::words::changed(FONT_SIZE.name, FONT_SIZE.reload.sentence())
+            ),
+            format!(
+                "{f}:2: {}",
+                super::words::changed(LOGIN.name, LOGIN.reload.sentence())
+            ),
+            format!(
+                "{f}: {}",
+                super::words::changed_in_head(
+                    "a",
+                    SMOOTH_SCROLL.name,
+                    SMOOTH_SCROLL.reload.sentence()
+                )
+            ),
+        ]
+    );
+    // the classes the notes say are the key table's, and they differ
+    assert_eq!(LOGIN.reload, vtium_settings::keys::Reload::NextSession);
+    assert_eq!(FONT_SIZE.reload, vtium_settings::keys::Reload::InPlace);
+    assert_eq!(
+        SMOOTH_SCROLL.reload,
+        vtium_settings::keys::Reload::HeadRebuilt
+    );
+    assert_eq!(VT.reload, vtium_settings::keys::Reload::Restart);
+    // the installed file checked as itself has nothing to compare
+    let out = outcome_on(&["--no-devices"], &host);
+    assert!(
+        !out.stdout.iter().any(|n| n.contains("differs from")),
+        "{:#?}",
+        out.stdout
+    );
+}

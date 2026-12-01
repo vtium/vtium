@@ -14,6 +14,8 @@
 //! is a choice rather than a fault, is noted on standard output outside
 //! the status, so a file can be checked away from its machine, and the
 //! notes end on what a start does with the file and the policy it states.
+//! A candidate's notes then name each key whose value it changes from the
+//! installed vtium.conf, with when a reload applies the change.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -35,6 +37,7 @@ mod frits;
 mod notes;
 mod palettes;
 mod resources;
+mod words;
 use resources::{
     batch_findings, font_files, font_needs, palette_findings, pointer_findings, vtlook_findings,
 };
@@ -47,7 +50,7 @@ use conf::{Helpers, same_file};
 pub use drawer::Reader;
 pub use frits::{CONSOLE_FONT_FOLDERS, DraftFrits, with_frit_name};
 use frits::{font_name_frit, font_name_not_found, frit_layers, named_frit};
-use notes::{counts, warnings_of};
+use notes::{changed_notes, counts, warnings_of};
 pub use notes::{notes, semantics, warnings};
 pub use palettes::{DraftPalettes, with_palette_name};
 
@@ -288,6 +291,11 @@ fn outcome_with(
     let path = loaded.candidate.as_deref().unwrap_or(&host.conf_file);
     let candidate = loaded.candidate.is_some() && !same_file(path, &host.conf_file);
     let heads = conf_file(path, candidate, &Trust::ROOT, &machine, &settings);
+    let changed = if candidate {
+        changed_notes(&host.conf_file, path)
+    } else {
+        Vec::new()
+    };
     // a start reads none of an installed file it does not trust, so the
     // file's own top-level reports are no start's
     let from_file = |r: &crate::config::Report| matches!(r.origin, Origin::File { .. });
@@ -409,6 +417,7 @@ fn outcome_with(
             .chain(heads.notes)
             .chain(scheme_notes)
             .chain(vtlook_notes)
+            .chain(changed)
             .collect(),
         status,
     }
