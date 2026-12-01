@@ -1,0 +1,13 @@
+#pragma vtium shader 1
+#pragma vtium help "A test's scanlines: darkens the last row of every period rows."
+#pragma vtium license MIT
+#pragma vtium reach 0
+#pragma vtium reads 1
+#pragma vtium param period integer 2 8 3 "Rows from one line to the next."
+#pragma vtium param strength number 0 1 0.3 "How much each line darkens."
+
+vec4 apply(vec2 at) {
+    vec4 c = SPATIAL_IN(at);
+    bool last = int(floor(at.y)) % period == period - 1;
+    return vec4(c.rgb * (last ? 1.0 - strength : 1.0), c.a);
+}

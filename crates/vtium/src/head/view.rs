@@ -61,6 +61,10 @@ pub struct Drawing {
     /// first makes the renderer forget what it drew, since each way keeps
     /// its own record of what each buffer holds.
     way: Option<Way>,
+    /// The chain of spatial filters the display's pipeline on the GPU path
+    /// draws with, at the display's size; `Spatial::None` for none.
+    #[cfg(feature = "gpu")]
+    spatial: Arc<vtium_render::gpu::Spatial>,
 }
 
 /// The renderer's rectangle of the display's rectangle `r`.
@@ -168,7 +172,7 @@ impl Job {
                 let on_gpu = gpu.and_then(|g| {
                     g.draw(
                         &self.key,
-                        &mut drawing.renderer,
+                        (&mut drawing.renderer, &drawing.spatial),
                         &frame,
                         (&mut target, size),
                         self.orientation,
@@ -539,6 +543,10 @@ pub struct View {
     /// The drawing's renderer holds `colors` already.
     #[cfg(feature = "filters")]
     colors_held: bool,
+    /// The chain of the head's spatial filters that this display draws
+    /// with on the GPU path ([`View::set_spatial`]).
+    #[cfg(all(feature = "filters", feature = "gpu"))]
+    spatial: Arc<vtium_render::gpu::Spatial>,
     /// The line that says which requirement of the head's vtlook this
     /// display does not meet, `None` while it meets them all.
     #[cfg(feature = "filters")]
@@ -607,6 +615,8 @@ impl View {
             colors: None,
             #[cfg(feature = "filters")]
             colors_held: true,
+            #[cfg(all(feature = "filters", feature = "gpu"))]
+            spatial: Arc::default(),
             #[cfg(feature = "filters")]
             unmet: None,
         };
@@ -644,6 +654,10 @@ impl View {
         self.drawing = Some(Box::new(Drawing {
             renderer,
             way: None,
+            #[cfg(all(feature = "gpu", feature = "filters"))]
+            spatial: Arc::clone(&self.spatial),
+            #[cfg(all(feature = "gpu", not(feature = "filters")))]
+            spatial: Arc::default(),
         }));
         self.generation = NEXT_DRAWING.fetch_add(1, Ordering::Relaxed);
         self.forgotten.clear();
@@ -783,6 +797,29 @@ impl View {
         }
     }
 
+    /// Draws on the GPU path with `spatial`, the chain of the head's
+    /// spatial filters built at this display's size, or with none. The
+    /// drawing takes it at the next draw, and the GPU path sets the
+    /// display's pipeline up again with it, which draws the next frame
+    /// whole. The chain the view draws with already changes nothing.
+    ///
+    /// References:
+    /// - ADR-1304 D3: a change of the spatial filters makes the upright frame anew and compiles present again.
+    #[cfg(all(feature = "filters", feature = "gpu"))]
+    pub fn set_spatial(&mut self, spatial: vtium_render::gpu::Spatial) {
+        if *self.spatial != spatial {
+            self.spatial = Arc::new(spatial);
+            self.colors_held = false;
+        }
+    }
+
+    /// The chain of spatial filters this display draws with, for the
+    /// tests.
+    #[cfg(all(test, feature = "filters", feature = "gpu"))]
+    pub(crate) fn spatial(&self) -> &vtium_render::gpu::Spatial {
+        &self.spatial
+    }
+
     /// Records `unmet`, the line that says which requirement of the head's
     /// vtlook the display does not meet, or `None` when it meets them all.
     /// Returns the line before when `unmet` differs from it, so that vtium
@@ -799,8 +836,9 @@ impl View {
         self.colors.as_ref()
     }
 
-    /// Hands the drawing's renderer the display's color table when it
-    /// does not hold it yet. A renderer that cannot take it for want of
+    /// Hands the drawing's renderer the display's color table, and the
+    /// drawing the display's chain of spatial filters, when it does not
+    /// hold them yet. A renderer that cannot take the table for want of
     /// memory keeps the table it had, and vtium logs why, naming the
     /// display by its connector on `video`.
     #[cfg(feature = "filters")]
@@ -812,6 +850,10 @@ impl View {
             return;
         };
         self.colors_held = true;
+        #[cfg(feature = "gpu")]
+        if !Arc::ptr_eq(&drawing.spatial, &self.spatial) {
+            drawing.spatial = Arc::clone(&self.spatial);
+        }
         if let Err(e) = drawing.renderer.set_color_table(self.colors.as_deref()) {
             log::warn!(
                 target: "look",

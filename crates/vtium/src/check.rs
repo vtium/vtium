@@ -36,7 +36,8 @@ mod notes;
 mod palettes;
 mod resources;
 use resources::{
-    batch_findings, font_files, font_needs, palette_findings, pointer_findings, vtlook_findings,
+    Shading, batch_findings, font_files, font_needs, palette_findings, pointer_findings,
+    vtlook_findings,
 };
 
 pub use conf::{
@@ -348,11 +349,21 @@ fn outcome_with(
         .zip(loaded.config.origin(&keys::VTLOOK))
         .filter(|(_, origin)| !(heads.refused && matches!(origin, Origin::File { .. })))
         .map(|(name, origin)| (name, origin.to_string()));
+    // a head on the CPU path skips the spatial filters it cannot draw
+    #[cfg(feature = "filters")]
+    let shader_folders = crate::head::look::shader_folders();
+    #[cfg(not(feature = "filters"))]
+    let shader_folders: [&Path; 0] = [];
+    let shading = Shading {
+        folders: &shader_folders,
+        gpu: cfg!(feature = "gpu") && loaded.config.switch(&keys::HWACCEL),
+    };
     let (vtlooks, vtlook_notes) = vtlook_findings(
         top_vtlook,
         path,
         &heads.vtlooks,
         &vtium_settings::vtlook::folders(),
+        &shading,
         &settings.trust,
         &gate,
     );

@@ -1,0 +1,10 @@
+#pragma vtium shader 1
+#pragma vtium help "A test's invert: turns each color into its opposite."
+#pragma vtium license MIT
+#pragma vtium reach 0
+#pragma vtium reads 1
+
+vec4 apply(vec2 at) {
+    vec4 c = SPATIAL_IN(at);
+    return vec4(vec3(1.0) - c.rgb, c.a);
+}

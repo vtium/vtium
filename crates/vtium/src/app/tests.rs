@@ -441,6 +441,7 @@ fn a_display_that_joins_takes_the_vtlook_s_table_when_it_meets_its_requirements(
             head.vtlook = crate::head::look::Chosen {
                 vtlook: Some(look),
                 table: Some(Arc::clone(&table)),
+                ..crate::head::look::Chosen::default()
             };
         }
         app.add_video(
@@ -476,6 +477,7 @@ fn amber(app: &mut App, requires: &str) -> std::sync::Arc<vtium_render::filter::
     head.vtlook = crate::head::look::Chosen {
         vtlook: Some(look),
         table: Some(Arc::clone(&table)),
+        ..crate::head::look::Chosen::default()
     };
     table
 }
@@ -666,6 +668,249 @@ fn a_head_that_leaves_the_gpu_path_drops_a_vtlook_that_requires_it() {
     settle(&mut lp, &mut app, t);
     assert_eq!(path(&app), Some(crate::painter::Path::Cpu));
     assert_eq!(holding(&app, &table), [false], "on the CPU path");
+}
+
+/// Gives head `a` of `app` the vtlook `name`, read from `dir` with the
+/// test's shader files active, the vtlook's text being `text`.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+fn spatial_look(app: &mut App, dir: &Path, name: &str, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let write = |file: &Path, text: &str| {
+        std::fs::write(file, text).unwrap();
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    };
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut active = Vec::new();
+    for (file, shader) in crate::head::look::TEST_SHADERS {
+        write(&dir.join(file), shader);
+        active.push(dir.join(file));
+    }
+    write(&dir.join(format!("{name}.vtlook")), text);
+    let (chosen, said) =
+        crate::head::look::read_test_vtlook("a", name, (&[dir], &[dir]), dir, &active);
+    assert_eq!(said, None);
+    app.heads.first_mut().unwrap().vtlook = chosen;
+}
+
+// A head whose vtlook holds spatial filters gives its display on the GPU
+// path the chain of their pieces, built at the size of its upright frame,
+// which a turn changes, and the
+// GPU compiles present with them, so no line says the display draws
+// without the vtlook's filters. When the GPU path ends the head draws on
+// the CPU path: the display keeps the color table, holds no chain, and
+// vtium logs once that the CPU path does not draw bend.
+//
+// References:
+// - ADR-1304 D3: each display's chain at its size on the GPU path, and the CPU path's skip, logged once for the head.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+#[test]
+fn a_spatial_vtlook_gives_a_display_on_the_gpu_path_its_chain_at_its_size() {
+    use crate::painter::{Fault, GpuSource, TestGpu};
+    use vtium_render::gpu::Spatial;
+    let t = Instant::now();
+    let dir = crate::scratch::Scratch::new("app-spatial");
+    crate::getty::tests::logged();
+    let (mut lp, mut app) = seat_with(&["--font-size=16", "--hwaccel"], Some(ONE_HEAD), no_fonts());
+    let gpu = std::sync::Arc::new(TestGpu::default());
+    app.set_gpu_source(GpuSource::Test(std::sync::Arc::clone(&gpu)));
+    spatial_look(
+        &mut app,
+        &dir,
+        "crt",
+        "version = 1\n[spatial scanlines]\n[spatial bend]\nspread = 2\n[spatial mask]\n[color tint]\ncolor = 255,176,0\n",
+    );
+    let table = app
+        .heads
+        .first()
+        .and_then(|h| h.vtlook.table.clone())
+        .unwrap();
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    shown_at(&mut app, t);
+    settle(&mut lp, &mut app, t);
+    let path = |app: &App| {
+        app.heads
+            .first()
+            .and_then(|h| h.painter.as_ref())
+            .map(Painter::path)
+    };
+    let chains = |app: &App| -> Vec<Option<(Vec<String>, u32)>> {
+        app.heads
+            .iter()
+            .flat_map(|h| h.views.values())
+            .map(|v| match v.spatial() {
+                Spatial::Chain(c) => Some((
+                    c.pieces().iter().map(|p| p.name().to_owned()).collect(),
+                    c.reach(),
+                )),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(path(&app), Some(crate::painter::Path::Gpu));
+    // bend reaches 2 hundredths of the display's 320 pixels, rounded up
+    let pieces = ["scanlines", "bend", "mask"].map(str::to_owned).to_vec();
+    assert_eq!(chains(&app), [Some((pieces.clone(), 7))]);
+    assert_eq!(holding(&app, &table), [true], "the table beside the chain");
+    // turned a quarter, the upright frame is 160 pixels wide
+    let turn = |keysym: u32| {
+        InputEvent::Key(KeyEvent {
+            keycode: 0,
+            ascii: 0,
+            unshifted: 0,
+            shifted: 0,
+            base: None,
+            mods: InputMods::LOGO,
+            keysyms: vec![keysym],
+            codepoints: vec![None],
+            repeat: false,
+        })
+    };
+    app.input_event(turn(0x3d), t);
+    assert_eq!(chains(&app), [Some((pieces.clone(), 4))], "turned");
+    app.input_event(turn(0x2d), t);
+    assert_eq!(chains(&app), [Some((pieces, 7))], "turned back");
+    settle(&mut lp, &mut app, t);
+    app.heads.first_mut().unwrap().draw_now = true;
+    app.turn(t);
+    settle(&mut lp, &mut app, t);
+    let logged = crate::getty::tests::logged();
+    assert!(
+        !logged
+            .iter()
+            .any(|l| l.contains("without the vtlook's filters")),
+        "{logged:#?}"
+    );
+    assert!(
+        gpu.drawn.load(std::sync::atomic::Ordering::SeqCst) > 0,
+        "frames on the GPU path"
+    );
+    gpu.faults.lock().unwrap().push_back(Fault::ContextLost);
+    app.heads.first_mut().unwrap().draw_now = true;
+    app.turn(t);
+    settle(&mut lp, &mut app, t);
+    assert_eq!(path(&app), Some(crate::painter::Path::Cpu));
+    assert_eq!(chains(&app), [None], "no chain on the CPU path");
+    assert_eq!(holding(&app, &table), [true], "the table on the CPU path");
+    let skips: Vec<String> = crate::getty::tests::logged()
+        .into_iter()
+        .filter(|l| l.contains("the CPU path does not draw"))
+        .collect();
+    assert_eq!(
+        skips,
+        [format!(
+            "vtlook crt ({}): the CPU path does not draw the spatial filter bend, so head a draws the vtlook without it",
+            dir.join("crt.vtlook").display()
+        )]
+    );
+}
+
+// The display's pipeline on the GPU path draws through the chain the
+// display was given: under a vtlook whose one filter inverts each color,
+// the frame read back into the display's buffer has its border's color
+// inverted. A head whose vtlook changes sets its display's pipeline up
+// again with the new chain.
+//
+// References:
+// - ADR-1304 D3: the spatial layer runs in present on the GPU path.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+#[test]
+fn a_display_on_the_gpu_path_draws_through_its_chain() {
+    use crate::painter::{GpuSource, TestGpu};
+    let t = Instant::now();
+    let dir = crate::scratch::Scratch::new("app-spatial-invert");
+    let (mut lp, mut app) = seat_with(&["--font-size=16", "--hwaccel"], Some(ONE_HEAD), no_fonts());
+    let gpu = std::sync::Arc::new(TestGpu::default());
+    app.set_gpu_source(GpuSource::Test(std::sync::Arc::clone(&gpu)));
+    spatial_look(&mut app, &dir, "plain", "version = 1\n");
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    shown_at(&mut app, t);
+    settle(&mut lp, &mut app, t);
+    assert!(
+        gpu.drawn.load(std::sync::atomic::Ordering::SeqCst) > 0,
+        "frames on the GPU path"
+    );
+    // the top left pixel, the border's
+    let corner = |app: &mut App| {
+        still(app)
+            .pixels
+            .lock()
+            .unwrap()
+            .get(..3)
+            .map(<[u8]>::to_vec)
+            .unwrap_or_default()
+    };
+    let plain = corner(&mut app);
+    assert_eq!(plain.len(), 3);
+    // the head takes a vtlook that inverts, as at a login after the batch
+    // changed, and its display's pipeline is set up again with the chain
+    spatial_look(
+        &mut app,
+        &dir,
+        "negative",
+        "version = 1\n[spatial invert]\n",
+    );
+    app.give_colors_again(0);
+    app.heads.first_mut().unwrap().draw_now = true;
+    app.turn(t);
+    settle(&mut lp, &mut app, t);
+    assert_eq!(
+        corner(&mut app),
+        plain.iter().map(|v| 255 - v).collect::<Vec<u8>>()
+    );
+}
+
+// A vtlook whose chain reaches past the cap at a display's size is an
+// error of the vtlook: vtium logs it, and the whole head draws the
+// built-in vtlook, with no color table and no chain.
+//
+// References:
+// - ADR-1304 D6: a chain past a cap at the size of one of the head's displays is an error of the checking stage, and any error drops the head to the built-in vtlook.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+#[test]
+fn a_chain_past_the_cap_at_a_display_s_size_drops_the_head_to_the_built_in_vtlook() {
+    use crate::painter::{GpuSource, TestGpu};
+    let t = Instant::now();
+    let dir = crate::scratch::Scratch::new("app-spatial-cap");
+    crate::getty::tests::logged();
+    let (mut lp, mut app) = seat_with(&["--font-size=16", "--hwaccel"], Some(ONE_HEAD), no_fonts());
+    app.set_gpu_source(GpuSource::Test(std::sync::Arc::new(TestGpu::default())));
+    // bend reaches the display's whole width, 320 pixels
+    spatial_look(
+        &mut app,
+        &dir,
+        "far",
+        "version = 1\n[spatial bend]\nspread = 100\n[color tint]\n",
+    );
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    shown_at(&mut app, t);
+    settle(&mut lp, &mut app, t);
+    let head = app.heads.first().unwrap();
+    assert_eq!(head.vtlook, crate::head::look::Chosen::default());
+    let views: Vec<bool> = head
+        .views
+        .values()
+        .map(|v| v.colors().is_some() || *v.spatial() != vtium_render::gpu::Spatial::None)
+        .collect();
+    assert_eq!(views, [false]);
+    let lines: Vec<String> = crate::getty::tests::logged()
+        .into_iter()
+        .filter(|l| l.starts_with("vtlook far"))
+        .collect();
+    assert_eq!(lines.len(), 1, "{lines:#?}");
+    assert!(
+        lines.iter().all(|l| l.contains("checking: at 320x160:")
+            && l.ends_with("head a draws the built-in vtlook instead")),
+        "{lines:#?}"
+    );
 }
 
 // Checking a display against the vtlook asks which path the head draws

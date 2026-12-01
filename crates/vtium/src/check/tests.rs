@@ -10,6 +10,13 @@ use super::*;
 use crate::config;
 use crate::scratch::Scratch;
 
+/// No shader folders, with the heads on the GPU path: a test's vtlook that
+/// names a planned spatial filter reads it as planned.
+const NO_SHADERS: Shading<'static> = Shading {
+    folders: &[],
+    gpu: true,
+};
+
 /// What [`notes`] says for `args`, less the notes that begin with
 /// `left_out`, which other tests judge.
 fn notes_but(left_out: &[&str], args: &[&str]) -> Vec<String> {
@@ -4174,6 +4181,7 @@ fn a_build_without_filters_warns_of_each_vtlook_named() {
             conf,
             &looks,
             &[Path::new("/nonexistent")],
+            &NO_SHADERS,
             &font::trust(),
             &palette_gate(Path::new("/nonexistent"))
         )
@@ -4189,6 +4197,7 @@ fn a_build_without_filters_warns_of_each_vtlook_named() {
             conf,
             &[],
             &[Path::new("/nonexistent")],
+            &NO_SHADERS,
             &font::trust(),
             &palette_gate(Path::new("/nonexistent"))
         )
@@ -4223,7 +4232,7 @@ fn check_config_lists_every_error_of_each_vtlook_once() {
     ];
     let top = Some(("gone", "argument 2".to_owned()));
     assert_eq!(
-        vtlook_findings(top, conf, &looks, &[&dir], &trust, &palette_gate(&dir)).0,
+        vtlook_findings(top, conf, &looks, &[&dir], &NO_SHADERS, &trust, &palette_gate(&dir)).0,
         [
             format!(
                 "{}: reading: There is no file gone.vtlook in {}.",
@@ -4247,6 +4256,7 @@ fn check_config_lists_every_error_of_each_vtlook_once() {
             conf,
             &looks[2..],
             &[&dir],
+            &NO_SHADERS,
             &trust,
             &palette_gate(&dir)
         )
@@ -4260,6 +4270,7 @@ fn check_config_lists_every_error_of_each_vtlook_once() {
         conf,
         &[("m".to_owned(), "many".to_owned(), 9)],
         &[&dir],
+        &NO_SHADERS,
         &trust,
         &palette_gate(&dir),
     )
@@ -4277,6 +4288,7 @@ fn check_config_lists_every_error_of_each_vtlook_once() {
             conf,
             &looks[2..],
             &[&dir],
+            &NO_SHADERS,
             &trust,
             &palette_gate(&dir)
         )
@@ -4286,6 +4298,95 @@ fn check_config_lists_every_error_of_each_vtlook_once() {
             dir.join("default.vtlook").display()
         )]
     );
+}
+
+// check-config reads a vtlook's shader files as a start does. A vtlook
+// whose shader file is missing is an error of the vtlook, which counts
+// against the file. One that reads cleanly counts nothing, and while the
+// heads draw on the CPU path check-config notes each spatial filter that
+// path skips, at its line: every filter but the package's scanlines and
+// mask. On the GPU path it notes nothing.
+//
+// References:
+// - ADR-1304 D3: check-config warns of the filters the CPU path skips when hwaccel is off or the build has no gpu, and only of those.
+// - ADR-1304 D15: a name with no shader file is an error of the vtlook.
+#[cfg(feature = "filters")]
+#[test]
+fn check_config_reads_shader_files_and_notes_the_filters_the_cpu_path_skips() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Scratch::new("check-vtlook-shaders");
+    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755));
+    let trust = Trust::owner(rustix::process::geteuid().as_raw()).below(&dir);
+    let write = |name: &str, text: &str| {
+        let file = dir.join(name);
+        let _ = std::fs::write(&file, text);
+        let _ = std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644));
+        file.display().to_string()
+    };
+    for (name, text) in crate::head::look::TEST_SHADERS {
+        write(name, text);
+    }
+    let crt = write(
+        "crt.vtlook",
+        "version = 1\n[spatial scanlines]\n[spatial bend]\n[spatial mask]\n",
+    );
+    let odd = write("odd.vtlook", "version = 1\n[spatial wobble]\n");
+    let conf = Path::new("/etc/vtium/vtium.conf");
+    let looks = [
+        ("warm".to_owned(), "crt".to_owned(), 3),
+        ("cold".to_owned(), "odd".to_owned(), 7),
+    ];
+    let cpu = Shading {
+        folders: &[&dir],
+        gpu: false,
+    };
+    let (counted, notes) = vtlook_findings(
+        None,
+        conf,
+        &looks,
+        &[&dir],
+        &cpu,
+        &trust,
+        &palette_gate(&dir),
+    );
+    let why = if cfg!(feature = "gpu") {
+        "hwaccel is off"
+    } else {
+        "this build of vtium has no GPU support"
+    };
+    assert_eq!(
+        notes,
+        [format!(
+            "{crt}:3: The spatial filter bend needs the GPU and {why}, so the heads that use this vtlook draw it without that filter."
+        )]
+    );
+    assert_eq!(counted.len(), 2, "{counted:#?}");
+    assert!(
+        counted
+            .first()
+            .is_some_and(|l| l.starts_with(&format!("{odd}:2: ")) && l.contains("wobble.vtshader")),
+        "{counted:#?}"
+    );
+    assert_eq!(
+        counted.get(1).map(String::as_str),
+        Some(
+            "/etc/vtium/vtium.conf:7: The vtlook odd has errors, so the heads that use look cold draw the built-in vtlook instead."
+        )
+    );
+    let gpu = Shading {
+        folders: &[&dir],
+        gpu: true,
+    };
+    let (_, notes) = vtlook_findings(
+        None,
+        conf,
+        &looks,
+        &[&dir],
+        &gpu,
+        &trust,
+        &palette_gate(&dir),
+    );
+    assert_eq!(notes, Vec::<String>::new());
 }
 
 // A vtlook that names a planned filter reads, so check-config counts
@@ -4313,8 +4414,15 @@ fn check_config_notes_each_planned_filter_a_vtlook_names() {
     );
     let conf = Path::new("/etc/vtium/vtium.conf");
     let looks = [("warm".to_owned(), "crt".to_owned(), 3)];
-    let (counted, notes) =
-        vtlook_findings(None, conf, &looks, &[&dir], &trust, &palette_gate(&dir));
+    let (counted, notes) = vtlook_findings(
+        None,
+        conf,
+        &looks,
+        &[&dir],
+        &NO_SHADERS,
+        &trust,
+        &palette_gate(&dir),
+    );
     assert_eq!(counted, Vec::<String>::new());
     assert_eq!(
         notes,
@@ -4333,6 +4441,7 @@ fn check_config_notes_each_planned_filter_a_vtlook_names() {
         conf,
         &[("wide".to_owned(), "wide".to_owned(), 5)],
         &[&dir],
+        &NO_SHADERS,
         &trust,
         &palette_gate(&dir),
     );
@@ -4377,12 +4486,21 @@ fn check_config_reads_a_preset_and_names_the_administrator_s_copy() {
     let looks = [("warm".to_owned(), "amber".to_owned(), 3)];
     let folders = [etc.as_path(), share.as_path()];
     assert_eq!(
-        vtlook_findings(None, conf, &looks, &folders, &trust, &palette_gate(&etc)).0,
+        vtlook_findings(
+            None,
+            conf,
+            &looks,
+            &folders,
+            &NO_SHADERS,
+            &trust,
+            &palette_gate(&etc)
+        )
+        .0,
         Vec::<String>::new()
     );
     let copy = write(&etc, "version = 1\n[color sepia]\n");
     assert_eq!(
-        vtlook_findings(None, conf, &looks, &folders, &trust, &palette_gate(&etc)).0,
+        vtlook_findings(None, conf, &looks, &folders, &NO_SHADERS, &trust, &palette_gate(&etc)).0,
         [
             format!(
                 "{copy}:2: color filter 1 of 1, sepia: checking: found sepia, needs gamma, contrast, tint, color-blind or cube"
@@ -4439,7 +4557,7 @@ fn check_config_names_each_cube_file_a_start_refuses() {
         )
     };
     assert_eq!(
-        vtlook_findings(None, conf, &looks, &[&dir], &trust, &gate).0,
+        vtlook_findings(None, conf, &looks, &[&dir], &NO_SHADERS, &trust, &gate).0,
         [
             format!(
                 "{loose}: color filter 1 of 1, cube: reading: vtium treats the file as missing, because other users can change \"{loose}\" (mode 664). Run `chmod go-w {loose}` so that only its owner can change it."

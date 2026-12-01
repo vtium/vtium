@@ -51,7 +51,9 @@ use std::path::PathBuf;
 
 use vtium_platform::display::DisplayId;
 use vtium_platform::gpu as platform;
-use vtium_render::gpu::{Config, DrawTarget, Error, ErrorKind, Gl, Limits, Pipeline, Size};
+use vtium_render::gpu::{
+    Config, DrawTarget, Error, ErrorKind, Gl, Limits, Pipeline, Size, Spatial,
+};
 use vtium_render::{Depth, DrawState, Mapped, Orientation, Rect, Renderer, Stats, Target};
 use vtium_term::Frame;
 
@@ -65,6 +67,11 @@ use crate::painter::{Fault, GpuSource, Note, SetUpFault, TestGpu};
 /// that each frame is presented into and read back from.
 struct Display {
     pipeline: Pipeline,
+    /// The chain of spatial filters the pipeline was set up with. The
+    /// pipeline drops it when the driver refuses it, and keeps no copy, so
+    /// the display remembers what it asked for: a refused chain is not set
+    /// up again until the head's vtlook changes it.
+    spatial: std::sync::Arc<Spatial>,
     /// The buffer in GL's memory that each frame is presented into and
     /// read back from, made at the display's set-up and again at the first
     /// frame after a release.
@@ -294,7 +301,7 @@ impl HeadGpu {
     pub fn draw(
         &mut self,
         key: &(PathBuf, DisplayId),
-        renderer: &mut Renderer<DisplayFace>,
+        (renderer, spatial): (&mut Renderer<DisplayFace>, &std::sync::Arc<Spatial>),
         frame: &Frame<'_>,
         (target, size): (&mut Mapped<'_>, (u32, u32)),
         orientation: Orientation,
@@ -315,7 +322,7 @@ impl HeadGpu {
         if self.refused.is_some() {
             return None;
         }
-        if let Err(e) = self.set_up(key, size, orientation) {
+        if let Err(e) = self.set_up(key, size, orientation, spatial) {
             let said = match e.kind {
                 ErrorKind::Gl | ErrorKind::OutOfMemory | ErrorKind::ContextLost => {
                     Some(self.failed(key, &e))
@@ -429,9 +436,12 @@ impl HeadGpu {
     }
 
     /// Makes the display `key`'s pipeline and staging frame at `size` and
-    /// `orientation`, unless it has them at that size; a display whose size
+    /// `orientation` with the chain of spatial filters `spatial`, unless it
+    /// has them at that size with that chain; a display whose size or chain
     /// changed gives up its old ones first, and a display that gave its
-    /// frames back makes its staging frame again. A display whose buffer
+    /// frames back makes its staging frame again. A new chain changes the
+    /// reach, so the upright frame is made anew, present is compiled again
+    /// and the next frame is drawn whole. A display whose buffer
     /// passes the GPU's largest renderbuffer or viewport is refused before
     /// anything is made (ADR-1303 D9). The staging frame is a buffer in GL's
     /// memory, held to the same limits, so the GPU's largest texture refuses
@@ -441,17 +451,23 @@ impl HeadGpu {
         key: &(PathBuf, DisplayId),
         size: Size,
         orientation: Orientation,
+        spatial: &std::sync::Arc<Spatial>,
     ) -> Result<(), Error> {
         match self.displays.get_mut(key) {
-            Some(d) if d.pipeline.size() == size => {
+            Some(d)
+                if d.pipeline.size() == size
+                    && (std::sync::Arc::ptr_eq(&d.spatial, spatial) || d.spatial == *spatial) =>
+            {
+                // the same chain in another Arc: compare by address next time
+                d.spatial = std::sync::Arc::clone(spatial);
                 if d.staging.is_none() {
                     d.staging = Some(self.gl.create_buffer(size)?);
                 }
                 return Ok(());
             }
             Some(_) => {
-                // a display whose size changed: its frame goes, and the next
-                // is made at the new size
+                // a display whose size or chain changed: its frame goes, and
+                // the next is made at the new size with the new chain
                 if let Some(old) = self.displays.remove(key) {
                     old.free(&mut self.gl);
                 }
@@ -502,7 +518,11 @@ impl HeadGpu {
                 Some(SetUpFault::ContextLost) => gl.raise(platform::ErrorKind::ContextLost),
             }
         }
-        let pipeline = Pipeline::turned(gl, size, orientation, Config::default())?;
+        let config = Config {
+            spatial: Spatial::clone(spatial),
+            ..Config::default()
+        };
+        let pipeline = Pipeline::turned(gl, size, orientation, config)?;
         let staging = match gl.create_buffer(size) {
             Ok(t) => t,
             Err(err) => {
@@ -514,6 +534,7 @@ impl HeadGpu {
             key.clone(),
             Display {
                 pipeline,
+                spatial: std::sync::Arc::clone(spatial),
                 staging: Some(staging),
             },
         );
