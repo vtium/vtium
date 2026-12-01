@@ -324,7 +324,7 @@ A build with `logind` also follows localed while vtium runs. When localed announ
 
 ### vtium's own logind session, in seat mode
 
-**Where:** `vtium-seat@.service`, which `tools/vt/units.sh --seat` generates from `vtium@.service` and the lines of `crates/vtium/install/vtium-libseat.conf`. The PAM file `crates/vtium/install/vtium.pam`, staged as `/etc/pam.d/vtium`. `make install` and `make install-tree` stage both files when `FEATURES` names both `libseat` and `logind`. `vtium console enable --seat` gives a VT to that unit (ADR-1500 D7).
+**Where:** `vtium-seat@.service`, which `tools/vt/units.sh --seat` generates from `vtium@.service` and the lines of `crates/vtium/install/vtium-libseat.conf`. The PAM file `crates/vtium/install/vtium.pam`, staged as `/etc/pam.d/vtium`. `make install` and `make install-tree` stage both files when `FEATURES` names both `libseat` and `logind`. `vtium console enable --seat` gives a VT to that unit where vtium cannot split, and to [the split's unit](#the-split-in-seat-mode) where it can (ADR-1500 D7).
 
 **With systemd:** vtium runs in direct mode through `vtium@.service`, or in seat mode through `vtium-seat@.service`. A VT runs one mode at a time, because the two units conflict. The seat unit sets `User=root` and `PAMName=vtium`. So systemd runs the PAM stack `vtium` for vtium on its VT. `pam_systemd` then registers a logind session of vtium's own. libseat's logind backend takes the seat from that session.
 
@@ -438,7 +438,7 @@ The drawing process starts with `LIBSEAT_BACKEND=logind` and the session's `XDG_
 
 Each login runs in a systemd scope of its own, which the root process asks for before the login child runs `login`. The login child gets no `XDG_SEAT` or `XDG_VTNR`, so `pam_systemd` gives the login a logind session of its own with no seat, as in [vtium's own logind session](#vtiums-own-logind-session-in-seat-mode). A restart of the unit signals the root process alone. The root process stops the drawing process, closes the greeter session and exits, and the next root process opens a new greeter session. Each logged-in session survives the restart, as [Sessions that survive a vtium restart](#sessions-that-survive-a-vtium-restart) describes. When the greeter session ends while the drawing process runs, the root process stops the drawing process and exits with a failure.
 
-`vtium console enable --seat` turns on `vtium-seat@.service`, not this unit. To give VT 3 to this unit, run `systemctl disable --now vtium-seat@tty3.service` and then `systemctl enable --now vtium-seat-split@tty3.service`. vtium's getty fallback treats this unit as vtium's own. Where the account `vtium` is missing, vtium on this unit logs a line that names the account. It then runs as one process, as root, on the kernel's VT, outside any logind session.
+`vtium console enable --seat` turns on this unit where vtium can split. The build must have `split`, the kernel's landlock ABI must be 6 or later, as from Linux 6.12, and the account `vtium` must exist. Elsewhere it turns on `vtium-seat@.service`. A VT that runs on one of the two seat units moves to the other at the next `vtium console enable --seat`, when what vtium can do has changed. vtium's getty fallback treats this unit as vtium's own. Where the account `vtium` is missing, vtium on this unit logs a line that names the account. It then runs as one process, as root, on the kernel's VT, outside any logind session.
 
 **Without systemd:** The unit is unused. The split runs in seat mode under logind only where `LIBSEAT_BACKEND=logind` is set and logind runs.
 
@@ -562,8 +562,8 @@ The unit tests stand in for PID 1, logind and the kernel (`crates/vtium/src/powe
 
 No tier enters rescue mode yet.
 
-Tier 3's `seat-logind` variants turn seat mode on with `vtium console enable --seat --all`, and open vtium's PAM session. Their `login-session` check proves that each login gets a logind session of its own.
+Tier 3's `seat-logind` variants turn seat mode on with `vtium console enable --seat --all`, and open vtium's PAM session. On a tree built with `split`, their setup links the VTs back to `vtium-seat@.service`, as an administrator who wants vtium as one process does. Their `login-session` check proves that each login gets a logind session of its own.
 
-Tier 3's `split-logind` variants run the split on `vtium-seat-split@.service`. Their `greeter-session` check proves that the worker leads a greeter session of the account `vtium` on seat0. It also proves that the drawing process takes that session, and that the root process stays in its unit. `split-logind-survive` proves that a login survives a restart and a crash of vtium there.
+Tier 3's `split-logind` variants run the split on `vtium-seat-split@.service`, which `vtium console enable --seat --all` chose there. Their `greeter-session` check proves that the worker leads a greeter session of the account `vtium` on seat0. It also proves that the drawing process takes that session, and that the root process stays in its unit. `split-logind-survive` proves that a login survives a restart and a crash of vtium there.
 
 The tests in `crates/vtium/src/console/tests.rs` test `vtium console` against a scratch root and a stand-in systemctl. The stand-in does what systemd 262's `systemctl --root` was measured doing. No tier runs `vtium console` against a running systemd yet.
