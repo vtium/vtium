@@ -127,6 +127,9 @@ impl App {
         if let Some(order) = self.order.take() {
             self.outside_order(order, now);
         }
+        // A reload SIGHUP asked for, after the sessions' turns and before
+        // the draw, so the draw shows what it applied.
+        self.reload_turn(now);
         self.timers(now);
         self.helper_turn(now);
         self.pointer_turn(now);

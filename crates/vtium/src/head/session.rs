@@ -581,6 +581,55 @@ impl Head {
         }
     }
 
+    /// Takes the keys of `config`, the head's configuration, that a reload
+    /// applies at once and that the head reads once: the notices' words
+    /// and colors, the look's cell, the ligatures, and each console's
+    /// terminal permissions. The image keys reach the consoles the head
+    /// opens from now on. `changed` names the keys the reload changed: a
+    /// console takes the blink phases or the hold of mode 2026 again only
+    /// where its keys changed, so a reload that leaves them restarts no
+    /// blink and ends no hold. Every display draws again with the
+    /// decoration colors, the glyph sources and the rest that the head's
+    /// renderer reads.
+    ///
+    /// References:
+    /// - ADR-1406 D3: these keys apply at once, on every console.
+    pub(crate) fn take_live(&mut self, config: &Config, changed: &[&str]) {
+        use crate::config::keys;
+        let changed = |k: &keys::Key| changed.contains(&k.name);
+        let bindings = crate::grab::Bindings::of(config);
+        self.ended_notice = crate::notice::session_ended(&bindings);
+        self.ended_notice_console = crate::notice::session_ended_console(&bindings);
+        self.silent = crate::osd::silent(config);
+        self.overlay_colors = crate::head::view::OverlayColors::configured(config);
+        self.look_cell = crate::head::look_cell(config);
+        self.ligatures = config.font_ligatures();
+        #[cfg(feature = "images")]
+        {
+            self.image_settings = crate::head::images::Settings::read(config);
+        }
+        let blink = changed(&keys::BLINK) || changed(&keys::BLINK_TEXT);
+        let sync = changed(&keys::SYNC_TIMEOUT);
+        let timeout = Duration::from_millis(config.number(&keys::SYNC_TIMEOUT).unwrap_or(200));
+        for console in self.consoles_mut() {
+            let term = &mut console.term;
+            term.terminal
+                .set_font_ops(config.switch(&keys::ALLOW_FONT_OPS));
+            term.terminal
+                .set_window_ops(config.switch(&keys::ALLOW_WINDOW_OPS));
+            term.terminal
+                .set_display_ops(config.switch(&keys::ALLOW_DISPLAY_OPS));
+            if blink {
+                term.blink = crate::blink::Blink::configured(config);
+            }
+            if sync && term.sync.deadline().is_none() {
+                term.terminal.set_sync_enabled(!timeout.is_zero());
+                term.sync = crate::sync::Sync::new(timeout, term.terminal.sync_frames());
+            }
+        }
+        self.refont = true;
+    }
+
     /// Console `id` draws at the configured size from now on, filling the
     /// displays: the shown console at the next relayout, and a hidden one
     /// in `hidden`, its grid and cell at that size.

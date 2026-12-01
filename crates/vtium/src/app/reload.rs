@@ -1,0 +1,387 @@
+//! The reload: vtium reads vtium.conf and the batch again while it runs,
+//! and applies what it can without ending a session.
+//!
+//! A reload reads the file with the reader vtium started with, and logs
+//! what a start logs for it. A file that applies changes the running
+//! configuration in full; one that does not changes nothing, and the log
+//! says why. Each key that changed takes effect as its class says. A key
+//! that applies at once reaches every head and every console, the shown
+//! one and the hidden ones, and the sessions, screens and scrollback stay.
+//! A key that waits keeps its running value where a restart alone changes
+//! it, or reaches each console at its next session, and the log names
+//! each such key with what it waits for.
+//!
+//! What a program chose stays. A color it set itself keeps its value
+//! until the program resets it, and a font it switched to keeps drawing
+//! until its session ends, while a font trial that runs is left as it is.
+//!
+//! In one process SIGHUP asks for a reload, which runs at the end of the
+//! loop's next turn, so a reload never runs inside a turn, and several
+//! signals before that turn ask for one reload. Under the privilege split
+//! the root process owns the reload, so the drawing process takes no
+//! signal for it and reloads only when its root process orders it.
+//!
+//! References:
+//! - ADR-1406 D1: SIGHUP triggers a reload, between two turns of the loop.
+//! - ADR-1406 D2: the same reader and checks as a start, which file applies, all or nothing, and the log.
+//! - ADR-1406 D3: when a changed key takes effect, by its class.
+//! - ADR-1406 D4: a changed color scheme applies at once, and a program's own colors stay.
+//! - ADR-1406 D5: a font a program switched stays until its session ends.
+//! - ADR-1406 D8: under the split the drawing process ignores SIGHUP.
+
+use std::time::Instant;
+
+use vtium_platform::event_loop::{Loop, Signal};
+use vtium_settings::keys::reload::{Change, Place, Reload, changes};
+use vtium_settings::{Policy, Read, Rest, Stated};
+
+use super::{App, physical_memory, to_usize, words};
+use crate::config::{Config, File, Problem, keys};
+
+/// Why a reload changed nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// The file has an error that drops something.
+    Invalid,
+    /// The file fails the ownership check, or cannot be read.
+    Untrusted,
+    /// There is no file.
+    Missing,
+    /// The file states an open policy while a closed one runs.
+    ClosedPolicy,
+}
+
+impl Refused {
+    /// The reason's code, as the answer to a reload request gives it.
+    pub fn code(self) -> &'static str {
+        match self {
+            Refused::Invalid => "invalid",
+            Refused::Untrusted => "untrusted",
+            Refused::Missing => "missing",
+            Refused::ClosedPolicy => "closed-policy",
+        }
+    }
+
+    /// The reason in words, as the log gives it.
+    fn said(self) -> &'static str {
+        match self {
+            Refused::Invalid => words::RELOAD_INVALID,
+            Refused::Untrusted => words::RELOAD_UNTRUSTED,
+            Refused::Missing => words::RELOAD_MISSING,
+            Refused::ClosedPolicy => words::RELOAD_CLOSED_POLICY,
+        }
+    }
+}
+
+/// When a changed key that a reload leaves running takes effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Waits {
+    /// At each console's next session.
+    NextSession,
+    /// At vtium's next start.
+    Restart,
+}
+
+impl Waits {
+    /// The code, as the answer to a reload request gives it.
+    pub fn code(self) -> &'static str {
+        match self {
+            Waits::NextSession => "next-session",
+            Waits::Restart => "restart",
+        }
+    }
+}
+
+/// What a reload did: each changed key that waits, with what it waits
+/// for, or why nothing changed.
+pub type Reloaded = Result<Vec<(Waits, &'static str)>, Refused>;
+
+/// Takes SIGHUP through the loop `lp`. In one process each signal asks
+/// for a reload at the end of the next turn. Under the privilege split,
+/// with `split`, the drawing process logs the signal and does nothing
+/// else, because its root process owns the reload and orders it. A
+/// signal left at its default action would end the drawing process.
+pub fn listen(lp: &mut Loop<App>, split: bool) -> std::io::Result<()> {
+    if split {
+        lp.on_signal(Signal::SIGHUP, |_| {
+            log::info!(
+                "vtium's drawing process ignores SIGHUP: its root process reloads the configuration"
+            );
+        })
+    } else {
+        lp.on_signal(Signal::SIGHUP, App::ask_reload)
+    }
+}
+
+impl App {
+    /// Asks for a reload at the end of the next turn, as SIGHUP does.
+    pub fn ask_reload(&mut self) {
+        self.reload_due = true;
+    }
+
+    /// Runs the reload asked for, at the end of a turn.
+    pub(super) fn reload_turn(&mut self, now: Instant) {
+        if std::mem::take(&mut self.reload_due) {
+            let _ = self.reload_at(now);
+        }
+    }
+
+    /// Reads vtium.conf and the batch again and applies them, as the
+    /// module says. Returns each changed key that waits, or why nothing
+    /// changed. A seat given no reader reads no file, so nothing changes,
+    /// as for a missing file. This is the one entry point of a reload,
+    /// whatever asked for it.
+    pub fn reload(&mut self) -> Reloaded {
+        let now = (self.clock)();
+        self.reload_at(now)
+    }
+
+    fn reload_at(&mut self, now: Instant) -> Reloaded {
+        let Some(read) = self.reread.as_mut() else {
+            return Err(Refused::Missing);
+        };
+        let loaded = read();
+        for w in crate::check::warnings(&loaded) {
+            crate::warn::warn(w);
+        }
+        let start = crate::head::rules(&loaded.path, &loaded.file);
+        let refused = match &loaded.file {
+            File::Read(_) => self.refusal(start.read(), &loaded.reports),
+            File::Missing => Some(Refused::Missing),
+            File::Untrusted(_) | File::Inaccessible => Some(Refused::Untrusted),
+        };
+        if let Some(why) = refused {
+            log::warn!("{}", why.said());
+            return Err(why);
+        }
+        let new = match &loaded.file {
+            File::Read(bytes) => bytes.clone(),
+            _ => Vec::new(),
+        };
+        let changed = changes(&self.running_file, &new);
+        let mut config = loaded.config;
+        let waiting = self.waiting(&changed, &mut config);
+        for (when, key) in &waiting {
+            log::info!(
+                "{}",
+                match when {
+                    Waits::NextSession => words::waits_for_next_session(key),
+                    Waits::Restart => words::waits_for_restart(key),
+                }
+            );
+        }
+        self.running_file = new;
+        self.config = config;
+        // The looks the file has now, under the heads, rules and labels
+        // that run.
+        self.rules.looks = start.rules.looks;
+        let names: Vec<&'static str> = changed.iter().map(|c| c.key.name).collect();
+        self.take_live(&names, now);
+        crate::config::Config::forget_palettes();
+        self.batch_changed(true);
+        for h in 0..self.heads.len() {
+            self.reload_head(h, &names);
+        }
+        if names.iter().any(|k| k.starts_with("pointer-")) {
+            self.reload_pointers();
+        }
+        log::info!("{}", words::RELOADED);
+        Ok(waiting)
+    }
+
+    /// Why the trusted file whose sections read as `read`, with the top
+    /// level's `reports`, does not apply while the running policy holds,
+    /// or `None` when it applies. A key vtium does not know, or one its
+    /// place does not take, is reported and ignored as at a start, and a
+    /// key binding by its old name is read by its new one, so neither
+    /// stops the file. A value a known key cannot take does.
+    ///
+    /// References:
+    /// - ADR-1401 D7, its note of 2026-11-23: a file with an error that drops something, and an ignored key that counts as an unknown one.
+    fn refusal(&self, read: Read, reports: &[crate::config::Report]) -> Option<Refused> {
+        let top = reports.iter().any(|r| {
+            matches!(r.origin, crate::config::Origin::File { .. })
+                && !matches!(
+                    r.problem,
+                    Problem::UnknownKey(_)
+                        | Problem::CommandLineOnly(_)
+                        | Problem::SectionOnly(_)
+                        | Problem::Renamed { .. }
+                        | Problem::Clamped { .. }
+                )
+        });
+        let stated = match read {
+            _ if top => return Some(Refused::Invalid),
+            Read::Trusted(t) if !matches!(t.rest, Rest::Partly | Rest::Broken) => t.stated,
+            Read::Trusted(_) => return Some(Refused::Invalid),
+            // a file with no section runs the compiled-in flow
+            Read::Missing => Stated::Unset,
+            Read::Untrusted | Read::Inaccessible => return Some(Refused::Untrusted),
+        };
+        match (self.outcome.policy, stated) {
+            (_, Stated::Unreadable) => Some(Refused::Invalid),
+            (Policy::Closed, Stated::Unset | Stated::Open) => Some(Refused::ClosedPolicy),
+            _ => None,
+        }
+    }
+
+    /// Each key of `changed` that waits, with what it waits for. Every
+    /// key that waits for a restart keeps its running value in `config`,
+    /// the configuration the reload read. A key whose head is started
+    /// again in place waits for a restart too, until vtium can start a
+    /// head again in place. A scrollback cap applies at once when it
+    /// rises, and when it falls, each console takes it at its next
+    /// session, so that no screen loses lines. A key the command line
+    /// sets keeps the command line's value, so its change in the file
+    /// waits for nothing.
+    fn waiting(&self, changed: &[Change], config: &mut Config) -> Vec<(Waits, &'static str)> {
+        let mut out = Vec::new();
+        let mut kept: Vec<&'static keys::Key> = Vec::new();
+        for c in changed {
+            let cmdline = matches!(
+                config.origin(c.key),
+                Some(crate::config::Origin::CommandLine { .. })
+            );
+            let when = match c.key.reload {
+                _ if cmdline && c.place == Place::Top => None,
+                Reload::InPlace => None,
+                Reload::RaisedInPlace => {
+                    let new = config.number(c.key);
+                    let old = self.config.number(c.key);
+                    (new.unwrap_or(u64::MAX) < old.unwrap_or(u64::MAX))
+                        .then_some(Waits::NextSession)
+                }
+                Reload::NextSession => Some(Waits::NextSession),
+                Reload::HeadRebuilt | Reload::Restart => {
+                    kept.push(c.key);
+                    Some(Waits::Restart)
+                }
+            };
+            if let Some(when) = when
+                && !out.contains(&(when, c.key.name))
+            {
+                out.push((when, c.key.name));
+            }
+        }
+        config.take_keys(&self.config, &kept);
+        out
+    }
+
+    /// Takes the keys the seat reads once from the configuration that a
+    /// reload applied: the switches, the key bindings, the blank's
+    /// timeout, the on-screen display and the scrollback a console opened
+    /// from now on gets. A raised scrollback cap reaches every console at
+    /// once, and a lowered one waits for each console's next session.
+    /// `changed` names the keys the reload changed.
+    fn take_live(&mut self, changed: &[&'static str], now: Instant) {
+        let config = &self.config;
+        self.oneshot = config.switch(&keys::ONESHOT);
+        self.clipboard_write = config.switch(&keys::CLIPBOARD_WRITE);
+        self.program_blank = config.switch(&keys::PROGRAM_BLANK);
+        self.bell = config.switch(&keys::BELL);
+        self.bindings = crate::grab::Bindings::of(config);
+        self.hide_while_typing = config.switch(&keys::POINTER_HIDE_WHILE_TYPING);
+        self.natural_scrolling = config.switch(&keys::NATURAL_SCROLLING);
+        self.osd = crate::osd::Osd::configured(config);
+        let dpms = config
+            .number(&keys::DPMS_TIMEOUT)
+            .map(std::time::Duration::from_secs)
+            .filter(|d| !d.is_zero());
+        if dpms != self.dpms_timeout {
+            self.dpms_timeout = dpms;
+            self.blank.set_timeout(dpms, now);
+        }
+        let cap = config.number(&keys::SB_SIZE_CAP).map(to_usize);
+        let lines = vtium_term::sb_size(
+            config
+                .number(&keys::SB_SIZE)
+                .map_or(vtium_term::SB_SIZE_DEFAULT, to_usize),
+            physical_memory(),
+            cap,
+        );
+        let cap = vtium_term::sb_size_cap(physical_memory(), cap);
+        let bytes = crate::head::session::scrollback_bytes(config, self.caps, self.heads().len());
+        let raised = (lines > self.scrollback.1, bytes > self.scrollback_bytes);
+        self.scrollback = (cap, lines);
+        self.scrollback_bytes = bytes;
+        if changed.iter().any(|k| k.starts_with("xkb-")) {
+            self.rekey();
+        }
+        for head in &mut self.heads {
+            for console in head.consoles_mut() {
+                let screen = console.term.terminal.screen_mut();
+                if raised.0 {
+                    screen.set_scrollback_max(lines);
+                }
+                if raised.1 && crate::config::budget::sb_memory_set(&self.config) {
+                    screen.set_scrollback_memory(bytes);
+                }
+            }
+        }
+    }
+
+    /// Compiles the keymap the `xkb-*` keys name again, over the system's
+    /// layout as at a start, and gives it to every keyboard. A keymap that
+    /// does not compile leaves the running one.
+    fn rekey(&mut self) {
+        let Some(input) = self.input.as_mut() else {
+            return;
+        };
+        let start = crate::start::Start::new(&self.config, self.locale.clone());
+        let system = vtium_platform::input::system_layout();
+        match vtium_platform::input::Keymap::new(&start.keymap_settings().follow(&system)) {
+            Some(keymap) => input.set_keymap(keymap),
+            None => log::warn!("{}", words::KEYMAP_KEPT),
+        }
+    }
+
+    /// Brings head `h` up to the configuration a reload applied: its
+    /// sections' keys with the reloaded looks, its live keys, its palette
+    /// at once, its vtlook, and its font and size, where no program
+    /// switched its font. A screen that shows vtium's own notice alone is
+    /// left as it is. `changed` names the keys the reload changed.
+    fn reload_head(&mut self, h: usize, changed: &[&'static str]) {
+        // a screen that shows vtium's own notice alone keeps what it draws
+        if self.heads.get(h).is_none_or(|head| head.notice_only) {
+            return;
+        }
+        let settings = self.heads.get(h).and_then(|head| {
+            let section = self.rules.heads.iter().find(|s| s.name == head.name())?;
+            let mut settings: Vec<vtium_settings::Setting> = self
+                .rules
+                .settings(section)
+                .into_iter()
+                .map(|(_, s)| s.clone())
+                .collect();
+            crate::head::look::with_look_vtlook(&mut settings, self.rules.look(section));
+            Some(settings)
+        });
+        if let (Some(settings), Some(head)) = (settings, self.heads.get_mut(h)) {
+            head.settings = settings;
+        }
+        let config = self.head_config(h);
+        let top = self.config.palette();
+        let Some(head) = self.heads.get_mut(h) else {
+            return;
+        };
+        head.take_live(&config, changed);
+        head.repalette(&config, top, true);
+        #[cfg(feature = "filters")]
+        {
+            let chosen = crate::head::look::choose(head.name(), &config);
+            if chosen != head.vtlook {
+                head.vtlook = chosen;
+                self.give_colors_again(h);
+            }
+        }
+        let rebatched = self
+            .heads
+            .get(h)
+            .is_some_and(|head| head.batch != self.batch_changes);
+        self.reload_font(h, rebatched);
+        if let Some(head) = self.heads.get_mut(h) {
+            head.batch = self.batch_changes;
+            head.draw_now = true;
+        }
+    }
+}
