@@ -64,9 +64,9 @@ A match is `*` or one or more `key:value` tokens. `*` matches every display or e
 | `name:` | a device by the name it reports, a glob | no |
 | `class:` | a kind of input: `keyboard`, `key`, `mouse`, `touchpad`, `touchscreen`, `trackball`, `pointingstick`, `tablet`, `tablet-pad`, `joystick`, `accelerometer`, `switch` | no: vtium derives the class itself where no udev daemon runs |
 | `edid:` | one monitor, `MAKER:PRODUCT:SERIAL` from its EDID | no |
-| `connector:` | a port of a graphics card, `CARD/CONNECTOR` (`pci-0000:03:00.0/DP-1`), globs allowed | yes |
+| `connector:` | a port of a graphics card, `CARD/CONNECTOR` (`pci-0000:03:00.0/DP-1`), globs allowed | no: where udev gives the card no `ID_PATH`, vtium reads the same path from sysfs |
 | `connector-path:` | one port of a DisplayPort multi-stream hub, by the connector's `PATH` (`mst:...`), globs allowed. The `PATH` stays the same across a replug or a resume, but its first number can change across a kernel or firmware update | no |
-| `card:` | every output of a graphics card, by its `ID_PATH`, a glob | yes |
+| `card:` | every output of a graphics card, by its `ID_PATH`, a glob | no: where udev gives the card no `ID_PATH`, vtium reads the same path from sysfs |
 | `udev:` | any udev property of an input, `NAME=VALUE`, a glob on the value | yes |
 
 A rule names a device most firmly by its USB port (`path:`), its unit (`serial:`) or its monitor (`edid:`). Naming a device by its model (`id:`) or its name (`name:`) is only a convenience.
@@ -74,6 +74,8 @@ A rule names a device most firmly by its USB port (`path:`), its unit (`serial:`
 A `path:` value matches exactly, or as a prefix that ends at a port. For example, `...usb-0:3.1` takes every interface of the device in port 3.1 (`...usb-0:3.1:1.0`). It also takes every device on a hub plugged into that port (`...usb-0:3.1.2:1.0`). It never takes port 3.10.
 
 `serial:` binds the unit wherever it is plugged in.
+
+A card's `ID_PATH` is the name udev's `path_id` gives it from where the card sits in the machine. A card on PCI is `pci-` and its PCI address. A card on the platform bus, as in a virtual machine or on an ARM board, is `platform-` and the device's name. A USB display adapter is its host controller's path, then `-usb-0:` and the port. Where no udev daemon runs, or udev gave a card none, vtium walks the card's parents in sysfs as `path_id` does and builds the same name. vtium, `vtium check-config` and vtium-config all name the card this way. A card on a bus `path_id` names no path for has none, so only a rule without `card:` and `connector:` can match its displays, such as `display * -> desk`. A framebuffer (`fb`) belongs to no card, so it has no card path either.
 
 A monitor's EDID is the identity data it reports. Two monitors with the same EDID both match one `edid:` rule, and they show the same head. Two monitors of one model that both report serial 0 are an example. Tell them apart with `connector:`, or with `card:` where they hang off different graphics cards.
 
