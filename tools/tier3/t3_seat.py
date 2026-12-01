@@ -535,15 +535,19 @@ def check_cgroup(v, vm, work, caps, errors, log):
 
 
 def parse_logins(answer):
-    """The agent's answer to `logins` as {"vtium": pid or None, "sessions":
+    """The agent's answer to `logins` as {"vtium": pid or None, "greeter":
+    the pid of the worker that leads the drawing process's greeter session
+    under the split, or None, "sessions":
     {id: {"User", "Seat", "VTNr", "Class", "Active", "TTY", "Leader"}},
     "shells": [{"pid", "uid", "cgroup", "env"}], "users": {uid: state}}."""
-    out = {"vtium": None, "sessions": {}, "shells": [], "users": {}}
+    out = {"vtium": None, "greeter": None, "sessions": {}, "shells": [], "users": {}}
     for line in answer:
         word, _, rest = line.partition(" ")
         fields = rest.split()
         if word == "vtium" and fields and fields[0] != "0":
             out["vtium"] = fields[0]
+        elif word == "greeter" and fields:
+            out["greeter"] = fields[0]
         elif word == "session" and fields:
             # loginctl prints an empty property as "Seat=", which stays
             out["sessions"][fields[0]] = dict(f.split("=", 1) for f in fields[1:] if "=" in f)
@@ -591,10 +595,13 @@ def login_verdict(logins, shells=1):
                     % (shell["pid"], shell["env"].get("XDG_RUNTIME_DIR")))
         if logins["users"].get(uid) != "active":
             return "user@%s.service is %s" % (uid, logins["users"].get(uid))
+    # Under the split in seat mode under logind, a worker of vtium's root
+    # process leads the drawing process's greeter session (ADR-1400 D4).
+    leader = logins["greeter"] or logins["vtium"]
     own = [(sid, s) for sid, s in logins["sessions"].items()
-           if logins["vtium"] is not None and s.get("Leader") == logins["vtium"]]
+           if leader is not None and s.get("Leader") == leader]
     if len(own) != 1:
-        return "vtium %s leads %d logind sessions, not 1" % (logins["vtium"], len(own))
+        return "vtium %s leads %d logind sessions, not 1" % (leader, len(own))
     sid, session = own[0]
     if session.get("Seat") != "seat0" or session.get("Active") != "yes":
         return "vtium's own session %s lost the seat: %s" % (sid, session)

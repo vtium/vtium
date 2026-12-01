@@ -15,7 +15,7 @@ use vtium_platform::event_loop::Loop;
 use super::outbox::Outbox;
 use super::protocol::{Errno, Order, Request};
 use super::watch::Seen;
-use super::{devices, helpers, now, power, protocol, sessions};
+use super::{STOP_BOUND, devices, greeter, helpers, now, power, protocol, sessions, words};
 
 /// What the broker does for each of the drawer's requests other than
 /// ready, which the broker's loop handles itself. `serve` sends its answer
@@ -63,6 +63,13 @@ pub struct Served {
     /// the broker: each word from the drawer that it runs goes on to the
     /// watchdog as `WATCHDOG=1`.
     pub watchdog: Option<vtium::survive::notify::Notifier>,
+    /// The drawer's greeter session in seat mode under logind, through
+    /// the worker that leads it. It closes after the drawer's end. Should
+    /// it end first, the drawer has lost its seat, and the broker stops
+    /// the drawer and exits with a failure.
+    pub greeter: Option<greeter::Greeter>,
+    /// The greeter session ended while the drawer ran.
+    pub greeter_ended: bool,
 }
 
 impl Serve for Served {
@@ -79,7 +86,13 @@ impl Serve for Served {
     }
 
     fn turn(&mut self, now: Instant, out: &mut Outbox<'_>) -> bool {
-        self.devices.turn(now, out)
+        let hung_up = self.devices.turn(now, out);
+        if let Some(greeter) = self.greeter.take_if(|g| g.ended()) {
+            log::error!(target: "broker", "{}", words::GREETER_ENDED);
+            greeter.close(STOP_BOUND);
+            self.greeter_ended = true;
+        }
+        hung_up || self.greeter_ended
     }
 
     fn due(&self) -> Option<Instant> {
@@ -96,6 +109,9 @@ impl Serve for Served {
 
     fn end(&mut self) {
         self.jobs.end();
+        if let Some(greeter) = self.greeter.take() {
+            greeter.close(STOP_BOUND);
+        }
     }
 }
 

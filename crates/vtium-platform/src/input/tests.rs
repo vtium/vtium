@@ -721,6 +721,41 @@ fn devices_added_asleep_open_at_the_wake_up() {
     assert_eq!(input.find(Path::new("/dev/input/event0")), id);
 }
 
+/// A wake-up logs one line once it has opened the devices, which tier 3
+/// waits for after a switch back before it types: the line counts the
+/// keyboards and the devices open, and a second wake-up logs it again.
+#[test]
+fn a_wake_up_logs_its_devices_open_once() {
+    let nodes = Nodes::default();
+    let keyboard = nodes.add("/dev/input/event0", fake::keyboard());
+    nodes.add("/dev/input/event4", fake::mouse());
+    let mut input = Input::new(nodes, keymap(), InputConfig::default());
+    assert!(input.add(Path::new("/dev/input/event0")).is_some());
+    assert!(input.add(Path::new("/dev/input/event4")).is_some());
+    let opened = || {
+        crate::display::fake::logs::at_least(log::Level::Info)
+            .into_iter()
+            .filter(|l| l.starts_with(super::OPEN_LINE))
+            .collect::<Vec<_>>()
+    };
+    crate::display::fake::logs::capture();
+    input.wake_up();
+    assert!(keyboard.borrow().open);
+    assert_eq!(
+        opened(),
+        [format!("{} (keyboards: 1, devices: 2)", super::OPEN_LINE)]
+    );
+    // A wake-up that only adds to the count opens nothing, and says nothing.
+    input.wake_up();
+    input.sleep();
+    assert_eq!(opened().len(), 1);
+    input.sleep();
+    assert!(!keyboard.borrow().open);
+    assert_eq!(opened().len(), 1, "a sleep says nothing");
+    input.wake_up();
+    assert_eq!(opened().len(), 2);
+}
+
 #[test]
 fn a_device_that_is_no_keyboard_or_pointer_is_dropped() {
     let nodes = Nodes::default();

@@ -32,7 +32,9 @@
 #   limit            sends SIGKILL to each new vtium on tty2, once its unit
 #                    is active, until the unit stops restarting, and once
 #                    the unit failed on its start limit, starts it once more
-#   logins           vtium's process id on tty2, each logind session (id,
+#   logins           vtium's process id on tty2, the worker that leads
+#                    its drawing process's greeter session under the split
+#                    in seat mode under logind, each logind session (id,
 #                    uid, seat, VT, class, whether active, tty, leader),
 #                    each logged-in shell's uid, its control group and its
 #                    XDG_RUNTIME_DIR, XDG_SESSION_ID, XDG_SEAT and
@@ -132,6 +134,15 @@
 #                    hold open, each with the process that holds it, and
 #                    the state and main process of seatd.service, the
 #                    distribution's own unit of seatd
+#   greeter          under the privilege split in seat mode under logind,
+#                    vtium's unit on tty2; its root process, the unit's main
+#                    process, with its control group; the worker that leads
+#                    the drawing process's greeter session, the child whose
+#                    first argument is "greeter-session", with its uid and
+#                    control group; the drawing process with its control
+#                    group, XDG_SESSION_ID and LIBSEAT_BACKEND; and each
+#                    logind session's name, class, seat, VT, whether
+#                    active, and leader
 #   kill-drawer KILL sends SIGKILL to vtium's drawing process on tty2
 #   hold-vt          adds a drop-in to vtium's unit on tty2 that keeps
 #                    systemd from restarting it, from starting its getty
@@ -163,10 +174,13 @@ port=${T3_AGENT_PORT:-/dev/ttyS2}
 vt=tty2
 # vtium's unit on tty2 is the one the template link names, which guest/setup's
 # vtium console enable made: vtium@ in direct mode, vtium-seat@ in seat mode
-# (ADR-1400 D3). T3_AGENT_TEMPLATE names another link, for the self-test.
+# (ADR-1400 D3), or vtium-seat-split@, which setup links for the split in
+# seat mode under logind (ADR-1400 D4). T3_AGENT_TEMPLATE names another link,
+# for the self-test.
 vtium_unit=vtium@$vt.service
 case $(readlink "${T3_AGENT_TEMPLATE:-/etc/systemd/system/autovt@.service}" 2>/dev/null) in
 */vtium-seat@.service) vtium_unit=vtium-seat@$vt.service ;;
+*/vtium-seat-split@.service) vtium_unit=vtium-seat-split@$vt.service ;;
 esac
 units=("$vtium_unit" "vtium-getty@$vt.service" "getty@$vt.service")
 # The gettys the guest could start on tty2. autovt@tty2 is not one: in this
@@ -212,12 +226,18 @@ vtium_age() {
 # child of the unit's main process whose first argument is "drawer"
 # (ADR-1400 D4); none when the unit runs nothing or runs vtium as one
 # process.
-drawer_pid() {
+drawer_pid() { child_of_vtium drawer; }
+
+# The worker that leads the drawing process's greeter session under logind.
+greeter_pid() { child_of_vtium greeter-session; }
+
+# The child of vtium's root process on tty2 whose first argument is $1.
+child_of_vtium() {
     local main c
     main=$(systemctl show -P MainPID "${units[0]}")
     [ "${main:-0}" != 0 ] || return 0
     for c in $(ps -o pid= --ppid "$main"); do
-        if [ "$(tr '\0' '\n' < "/proc/$c/cmdline" 2>/dev/null | sed -n 2p)" = drawer ]; then
+        if [ "$(tr '\0' '\n' < "/proc/$c/cmdline" 2>/dev/null | sed -n 2p)" = "$1" ]; then
             echo "$c"
             return 0
         fi
@@ -251,8 +271,8 @@ state() {
     words=$(journalctl -b -q -o cat -u "${units[0]}" -u "${units[1]}" | sed -n \
         -e "s/^${units[0]}: Failed with result '\([a-z-]*\)'\.$/failed:\1/p" \
         -e "s/^${units[0]}: Scheduled restart job, restart counter is at \([0-9]*\)\.$/restart:\1/p" \
-        -e "s/^Started vtium\( in seat mode\)\{0,1\} on $vt\.$/started/p" \
-        -e "s/^Stopped vtium\( in seat mode\)\{0,1\} on $vt\.$/stopped/p" \
+        -e "s/^Started vtium\( in seat mode\(, split,\)\{0,1\}\)\{0,1\} on $vt\.$/started/p" \
+        -e "s/^Stopped vtium\( in seat mode\(, split,\)\{0,1\}\)\{0,1\} on $vt\.$/stopped/p" \
         -e "s/^getty in place of vtium on $vt skipped, unmet condition check .*$/skipped/p" \
         -e "s/^Finished getty in place of vtium on $vt\.$/fell-back/p" | tr '\n' ' ')
     echo "journal ${words% }"
@@ -528,7 +548,7 @@ answer() {
                         "$(awk '/^VmRSS:/ { print $2 }' "/proc/$p/status" 2>/dev/null)" \
                         "$(sed -n 's|^0::.*/||p' "/proc/$p/cgroup" 2>/dev/null)"
                 done
-                for u in "vtium@tty$n.service" "vtium-seat@tty$n.service"; do
+                for u in "vtium@tty$n.service" "vtium-seat@tty$n.service" "vtium-seat-split@tty$n.service"; do
                     echo "unit $n $u $(systemctl show -P ActiveState "$u")"
                 done
             done
@@ -561,6 +581,7 @@ answer() {
         panic) echo "crashing the kernel" ;;
         logins)
             echo "vtium $(systemctl show -P MainPID "${units[0]}")"
+            echo "greeter $(greeter_pid)"
             for s in $(loginctl list-sessions --no-legend | awk '{ print $1 }'); do
                 echo "session $s $(loginctl show-session "$s" -p User -p Seat -p VTNr -p Class -p Active -p TTY -p Leader | tr '\n' ' ')"
             done
@@ -776,6 +797,19 @@ while True:
             if [ -S /run/seatd.sock ]; then
                 echo "seatd-socket $(stat -c %g /run/seatd.sock)"
             fi
+            ;;
+        greeter)
+            echo "unit ${units[0]}"
+            pid=$(systemctl show -P MainPID "${units[0]}")
+            [ "${pid:-0}" = 0 ] || echo "root $pid $(cut -d: -f3 "/proc/$pid/cgroup")"
+            pid=$(greeter_pid)
+            [ -z "$pid" ] || echo "worker $pid $(stat -c %u "/proc/$pid") $(cut -d: -f3 "/proc/$pid/cgroup")"
+            pid=$(drawer_pid)
+            [ -z "$pid" ] || echo "drawer $pid $(cut -d: -f3 "/proc/$pid/cgroup")" \
+                "$(tr '\0' '\n' < "/proc/$pid/environ" | grep -E '^(XDG_SESSION_ID|LIBSEAT_BACKEND)=' | tr '\n' ' ')"
+            for s in $(loginctl list-sessions --no-legend | awk '{ print $1 }'); do
+                echo "session $s $(loginctl show-session "$s" -p Name -p Class -p Seat -p VTNr -p Active -p Leader | tr '\n' ' ')"
+            done
             ;;
         seat-devices)
             for who in "root $(systemctl show -P MainPID "${units[0]}")" "drawer $(drawer_pid)"; do

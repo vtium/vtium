@@ -33,7 +33,18 @@
 //! consoles. Each closed session counts until its process exits and the
 //! root process reaps it.
 //!
+//! In seat mode under logind, the drawing process's greeter session holds
+//! seat0 and the VT, so each session starts with no seat and none of that
+//! session's variables, as vtium in one process starts it in seat mode.
+//! The root process moves each session's child into a systemd scope of its
+//! own before the child runs `login`, so `pam_systemd` gives each login a
+//! logind session of its own, whether or not the root process is in a
+//! logind session.
+//!
 //! References:
+//! - ADR-1400 D4, "Seat mode under the split": the broker makes each
+//!   login's scope.
+//! - ADR-1400 D3, the note on each login's own session.
 //! - ADR-1400 D4, "What the broker does": the pty, `login`, the checks of
 //!   the grid and the two hints, the command from the broker's own reading
 //!   of vtium.conf, reaping, exits and `SIGWINCH`.
@@ -90,6 +101,9 @@ pub struct Conf {
     /// The root process's own environment, without systemd's variables,
     /// which a session inherits with `reset-env` off.
     pub env: Vec<(OsString, OsString)>,
+    /// logind serves the seat, through the drawing process's greeter
+    /// session: each session starts with no seat, in a scope of its own.
+    pub logind_seat: bool,
 }
 
 impl Conf {
@@ -134,6 +148,7 @@ impl Conf {
             seat: "seat0".to_owned(),
             vtnr: vt.map(u32::from),
             env: vtium::survive::session_env(env),
+            logind_seat: false,
         }
     }
 
@@ -229,6 +244,9 @@ pub struct Sessions {
     conf: Conf,
     store: Box<dyn Keep>,
     wake: Wake,
+    /// How a session's child gets a systemd scope of its own, on the seat
+    /// that logind serves.
+    scope: vtium::app::LoginScope,
     open: BTreeMap<ConsoleRef, Running>,
     /// Sessions whose console closed, until their process exits. Their
     /// exits are not reported, since the drawing process has let the
@@ -242,9 +260,17 @@ impl Sessions {
             conf,
             store,
             wake,
+            scope: Box::new(vtium::app::login_scope),
             open: BTreeMap::new(),
             closing: Vec::new(),
         }
+    }
+
+    /// Starts each later session as logind's seat needs it: with no seat,
+    /// in a systemd scope of its own that `scope` makes.
+    pub fn on_logind_seat(&mut self, scope: vtium::app::LoginScope) {
+        self.conf.logind_seat = true;
+        self.scope = scope;
     }
 
     /// Opens `console`'s session at `grid`, with the two hints, and gives
@@ -333,9 +359,10 @@ impl Sessions {
         Ok(theirs)
     }
 
-    /// Starts a new session's program on a new pty.
+    /// Starts a new session's program on a new pty. On logind's seat, the
+    /// child waits before its exec until the scope call has returned.
     fn start(
-        &self,
+        &mut self,
         console: &ConsoleRef,
         size: Size,
         display: Display,
@@ -351,7 +378,7 @@ impl Sessions {
                 Display::Fbdev => SessionDisplay::Fbdev,
             },
             console: Some((head, console.console)),
-            logind_seat: false,
+            logind_seat: self.conf.logind_seat,
             truecolor,
         };
         let spec = child::child(config, &place, self.conf.env.clone());
@@ -363,7 +390,21 @@ impl Sessions {
         } else {
             Erase::Backspace
         };
-        let started = pty::open_session(command, size, erase)?;
+        let started = if self.conf.logind_seat {
+            let place = self
+                .conf
+                .vtnr
+                .map_or_else(|| self.conf.seat.clone(), |n| format!("tty{n}"));
+            let scope = &mut self.scope;
+            pty::open_session_gated(command, size, erase, |pid| match scope(&place, pid) {
+                Ok(unit) => {
+                    log::debug!(target: "login", "{}", super::words::in_scope(&place, &unit))
+                }
+                Err(why) => log::warn!(target: "login", "{}", super::words::no_scope(&place, &why)),
+            })?
+        } else {
+            pty::open_session(command, size, erase)?
+        };
         Ok(Running {
             master: started.master,
             child: Some(started.child),
@@ -635,6 +676,7 @@ pub(super) mod tests {
             seat: "seat0".to_owned(),
             vtnr: Some(7),
             env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            logind_seat: false,
         }
     }
 
@@ -754,6 +796,82 @@ pub(super) mod tests {
                 },
             ),
         ]
+    }
+
+    /// What the stand-in for the scope call saw: the place and the child's
+    /// process id.
+    type Asked = Rc<RefCell<Vec<(String, u32)>>>;
+
+    /// The scope call stood in for: it records what it was asked, and
+    /// answers `answer`.
+    fn scope(asked: &Asked, answer: Result<(), &'static str>) -> vtium::app::LoginScope {
+        let asked = Rc::clone(asked);
+        Box::new(move |place: &str, pid: u32| {
+            asked.borrow_mut().push((place.to_owned(), pid));
+            answer
+                .map(|()| format!("vtium-login-{place}-{pid}.scope"))
+                .map_err(str::to_owned)
+        })
+    }
+
+    /// The session's line that names the seat, the VT and the session
+    /// variables it got, and its own process id.
+    const SAYS: &str = "echo \"pid:$$:end env:$XDG_SEAT:$XDG_VTNR:$XDG_SESSION_ID:$XDG_SESSION_CLASS:end\"; sleep 1000";
+
+    /// A vtium.conf whose login runs [`SAYS`] with `reset-env` off, so the
+    /// session inherits the root process's environment, which holds the
+    /// variables of a logind session that must not reach a login on
+    /// logind's seat.
+    fn with_session_vars(mut conf: Conf) -> Conf {
+        conf.top = config(&["--no-reset-env", "--login", "--", "/bin/sh", "-c", SAYS]);
+        conf.env.extend([
+            ("XDG_SESSION_ID".into(), "c4".into()),
+            ("XDG_SESSION_CLASS".into(), "greeter".into()),
+            ("XDG_SEAT".into(), "seat0".into()),
+            ("XDG_VTNR".into(), "7".into()),
+        ]);
+        conf
+    }
+
+    /// On logind's seat, the root process moves each session's child into
+    /// a scope of its own by the child's process id, before the child runs
+    /// its program, and the session starts with no seat, no VT number and
+    /// none of a logind session's variables, so `pam_systemd` gives the
+    /// login a logind session of its own with no seat. A failed scope call
+    /// starts the session all the same. Off logind's seat, nothing asks
+    /// for a scope, and the session gets the seat and the VT's number.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "Seat mode under the split": the broker makes each
+    ///   login's scope.
+    #[test]
+    fn on_logind_seat_each_session_gets_a_scope_and_no_seat() {
+        for answer in [Ok(()), Err("systemd is not the init process")] {
+            let asked = Asked::default();
+            let (mut s, watched) = sessions(with_session_vars(conf(SAYS, "exit 0", WIDE)));
+            s.on_logind_seat(scope(&asked, answer));
+            let master = s
+                .open(&console("left", 1), &GRID, Display::Kms, true)
+                .unwrap();
+            let said = read_until(&master, ":end\r\n");
+            let child = s.child(&console("left", 1)).unwrap();
+            assert_eq!(*asked.borrow(), [("tty7".to_owned(), child)], "{answer:?}");
+            assert!(said.contains("env:::::end"), "{said}");
+            assert!(said.contains(&format!("pid:{child}:end")), "{said}");
+            s.close(&console("left", 1));
+            wait_for_exits(&watched);
+        }
+        let asked = Asked::default();
+        let (mut s, watched) = sessions(with_session_vars(conf(SAYS, "exit 0", WIDE)));
+        s.scope = scope(&asked, Ok(()));
+        let master = s
+            .open(&console("left", 1), &GRID, Display::Kms, true)
+            .unwrap();
+        let said = read_until(&master, ":end\r\n");
+        assert!(said.contains("env:seat0:7:c4:greeter:end"), "{said}");
+        assert!(asked.borrow().is_empty());
+        s.close(&console("left", 1));
+        wait_for_exits(&watched);
     }
 
     #[test]

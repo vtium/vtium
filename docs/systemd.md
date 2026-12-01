@@ -324,7 +324,7 @@ A build with `logind` also follows localed while vtium runs. When localed announ
 
 ### vtium's own logind session, in seat mode
 
-**Where:** `vtium-seat@.service`, which `tools/vt/units.sh --seat` generates from `vtium@.service` and the lines of `crates/vtium/install/vtium-libseat.conf`. The PAM file `crates/vtium/install/vtium.pam`, staged as `/etc/pam.d/vtium`. `make install` and `make install-tree` stage both files when `FEATURES` names both `libseat` and `logind`. `vtium console enable --seat` gives a VT to that unit (ADR-1500 D7).
+**Where:** `vtium-seat@.service`, which `tools/vt/units.sh --seat` generates from `vtium@.service` and the lines of `crates/vtium/install/vtium-libseat.conf`. The PAM file `crates/vtium/install/vtium.pam`, staged as `/etc/pam.d/vtium`. `make install` and `make install-tree` stage both files when `FEATURES` names both `libseat` and `logind`. `vtium console enable --seat` gives a VT to that unit where vtium cannot split, and to [the split's unit](#the-split-in-seat-mode) where it can (ADR-1500 D7).
 
 **With systemd:** vtium runs in direct mode through `vtium@.service`, or in seat mode through `vtium-seat@.service`. A VT runs one mode at a time, because the two units conflict. The seat unit sets `User=root` and `PAMName=vtium`. So systemd runs the PAM stack `vtium` for vtium on its VT. `pam_systemd` then registers a logind session of vtium's own. libseat's logind backend takes the seat from that session.
 
@@ -333,6 +333,8 @@ The stack is the kind a display manager's greeter uses. It asks for no password,
 systemd refuses `PAMName=` beside direct mode's `KillMode=process`, so the seat unit sets `KillMode=mixed`. systemd still signals vtium alone at a stop or restart. Then it ends the unit's other processes, such as a login prompt that nobody has used yet. Each login that vtium starts runs outside this session, in a scope of its own, as [The session's registration with logind](#the-sessions-registration-with-logind) describes.
 
 A build with `libseat` alone is for seatd. It stages neither file, and opens no PAM session. Its logins run as in the default build. `vtium console enable` with no mode recommends direct mode, because its logins get an active session on seat0.
+
+On this unit vtium runs as one process, as root, even in a build with `split`, because it runs in a logind session of its own. It logs a line that names the split's seat unit, which [The split in seat mode](#the-split-in-seat-mode) describes.
 
 **Without systemd:** The unit is unused, so no session is opened. libseat talks to seatd.
 
@@ -426,11 +428,29 @@ A build with `libseat` alone is for seatd. It stages neither file, and opens no 
 
 **Build feature:** `images`, with `logind` for sd-login.
 
+### The split in seat mode
+
+**Where:** `vtium-seat-split@.service`, which `tools/vt/units.sh --seat --split` generates from `vtium@.service` and the lines of `crates/vtium/install/vtium-seat-split.conf`. The worker that opens the greeter session is in `crates/vtium/src/broker/greeter.rs`, and the PAM calls are vtium-platform's `pam`. `make install` and `make install-tree` stage the unit when `FEATURES` names `libseat`, `logind` and `split`.
+
+**With systemd:** On this unit, vtium runs in seat mode as a root process and a drawing process. The unit sets `User=root` and `LIBSEAT_BACKEND=logind`, keeps `KillMode=process`, and sets no `PAMName=`. vtium reads `LIBSEAT_BACKEND=logind` outside a logind session of its own as seat mode under the split. The root process then starts a worker, vtium's own binary run as root. The worker opens a logind session for the account `vtium` on the VT, through the PAM stack `vtium`, with the class `greeter`. `pam_systemd` makes the worker the session's leader and moves it into the session's scope. The worker sends the session's variables back to the root process, then waits until the root process closes their socket, and then closes the session.
+
+The drawing process starts with `LIBSEAT_BACKEND=logind` and the session's `XDG_SESSION_ID`, so libseat's logind backend takes control of that session. logind then serves the displays, the keyboards and the VT's modes. The root process holds the VT only to switch it, opens no device, and refuses the drawing process's requests for a device or for DRM master. The root process stays in the unit's control group, because the worker, not the root process, opened the session.
+
+Each login runs in a systemd scope of its own, which the root process asks for before the login child runs `login`. The login child gets no `XDG_SEAT` or `XDG_VTNR`, so `pam_systemd` gives the login a logind session of its own with no seat, as in [vtium's own logind session](#vtiums-own-logind-session-in-seat-mode). A restart of the unit signals the root process alone. The root process stops the drawing process, closes the greeter session and exits, and the next root process opens a new greeter session. Each logged-in session survives the restart, as [Sessions that survive a vtium restart](#sessions-that-survive-a-vtium-restart) describes. When the greeter session ends while the drawing process runs, the root process stops the drawing process and exits with a failure.
+
+`vtium console enable --seat` turns on this unit where vtium can split. The build must have `split`, the kernel's landlock ABI must be 6 or later, as from Linux 6.12, and the account `vtium` must exist. Elsewhere it turns on `vtium-seat@.service`. A VT that runs on one of the two seat units moves to the other at the next `vtium console enable --seat`, when what vtium can do has changed. vtium's getty fallback treats this unit as vtium's own. Where the account `vtium` is missing, vtium on this unit logs a line that names the account. It then runs as one process, as root, on the kernel's VT, outside any logind session.
+
+**Without systemd:** The unit is unused. The split runs in seat mode under logind only where `LIBSEAT_BACKEND=logind` is set and logind runs.
+
+**Under elogind:** Untested, as for [vtium's own logind session](#vtiums-own-logind-session-in-seat-mode).
+
+**Build feature:** `libseat`, `logind` and `split`.
+
 ### The privilege split's accounts
 
 **Where:** `crates/vtium/src/broker/`, which starts vtium's drawing process as its account, and the account file `crates/vtium/install/vtium-split.conf`.
 
-**With systemd:** A vtium built with `split` starts as root and runs as two processes. Where seatd listens on its socket, the drawing process takes the displays and the keyboards from seatd, and the main process opens none of them. Where vtium runs in a logind session of its own, as in seat mode, vtium runs as one process, as root, and logs a line that says why. Under the split, the unit's main process stays root. It holds the VT, opens the devices where no seat manager runs, starts the sessions and the helpers, keeps the sessions' ptys in the unit's file-descriptor store, and sends `READY=1`. Everything else runs in a drawing process, as the system account `vtium`. `systemd-sysusers` creates that account, and `vtium-session` beside it, from the sysusers file `vtium-split.conf`. Both accounts have home `/`, no login shell and no files, and nothing runs as `vtium-session` yet. The package, `make install` and `make install-tree` stage that file in a build with `split`. When systemd stops the unit, it signals the main process alone (`KillMode=process`). The main process then stops the drawing process, puts the VT back and exits. When the drawing process ends on its own, the main process puts the VT back. It then exits with the drawing process's status, or with a failure when a signal killed the drawing process or the VT hung up. After a hangup, that failure makes systemd start vtium again under the closed policy, as it does for vtium in one process. So systemd sees the same failures as before, and [A failure falls back to getty](#a-failure-falls-back-to-getty) still applies.
+**With systemd:** A vtium built with `split` starts as root and runs as two processes. Where seatd listens on its socket, the drawing process takes the displays and the keyboards from seatd, and the main process opens none of them. On `vtium-seat-split@.service`, the drawing process takes them from logind, as [The split in seat mode](#the-split-in-seat-mode) describes. Where vtium runs in a logind session of its own, as on `vtium-seat@.service`, vtium runs as one process, as root, and logs a line that says why. Under the split, the unit's main process stays root. It holds the VT, opens the devices where no seat manager runs, starts the sessions and the helpers, keeps the sessions' ptys in the unit's file-descriptor store, and sends `READY=1`. Everything else runs in a drawing process, as the system account `vtium`. `systemd-sysusers` creates that account, and `vtium-session` beside it, from the sysusers file `vtium-split.conf`. Both accounts have home `/`, no login shell and no files, and nothing runs as `vtium-session` yet. The package, `make install` and `make install-tree` stage that file in a build with `split`. When systemd stops the unit, it signals the main process alone (`KillMode=process`). The main process then stops the drawing process, puts the VT back and exits. When the drawing process ends on its own, the main process puts the VT back. It then exits with the drawing process's status, or with a failure when a signal killed the drawing process or the VT hung up. After a hangup, that failure makes systemd start vtium again under the closed policy, as it does for vtium in one process. So systemd sees the same failures as before, and [A failure falls back to getty](#a-failure-falls-back-to-getty) still applies.
 
 **Without systemd:** The account `vtium` exists only where a package script or the administrator created it, for example with `useradd --system --no-create-home --home-dir / --shell /usr/bin/nologin vtium`. Where the account is missing, vtium runs as one process, as root, and logs a line that names the missing account. A vtium started without root runs as one process too.
 
@@ -537,11 +557,13 @@ The unit tests stand in for PID 1, logind and the kernel (`crates/vtium/src/powe
 `make test-tools` checks three things:
 
 - The unit that `make install` stages steps aside for rescue and emergency mode.
-- A build with `libseat` and `logind` stages `vtium-seat@.service` and the PAM file.
+- A build with `libseat` and `logind` stages `vtium-seat@.service` and the PAM file, and a build with `split` as well stages `vtium-seat-split@.service` too.
 - A build with `libseat` alone stages neither.
 
 No tier enters rescue mode yet.
 
-Tier 3's `seat-logind` variants turn seat mode on with `vtium console enable --seat --all`, and open vtium's PAM session. Their `login-session` check proves that each login gets a logind session of its own.
+Tier 3's `seat-logind` variants turn seat mode on with `vtium console enable --seat --all`, and open vtium's PAM session. On a tree built with `split`, their setup links the VTs back to `vtium-seat@.service`, as an administrator who wants vtium as one process does. Their `login-session` check proves that each login gets a logind session of its own.
+
+Tier 3's `split-logind` variants run the split on `vtium-seat-split@.service`, which `vtium console enable --seat --all` chose there. Their `greeter-session` check proves that the worker leads a greeter session of the account `vtium` on seat0. It also proves that the drawing process takes that session, and that the root process stays in its unit. `split-logind-survive` proves that a login survives a restart and a crash of vtium there.
 
 The tests in `crates/vtium/src/console/tests.rs` test `vtium console` against a scratch root and a stand-in systemctl. The stand-in does what systemd 262's `systemctl --root` was measured doing. No tier runs `vtium console` against a running systemd yet.

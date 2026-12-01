@@ -63,6 +63,10 @@ use pointer::Pointer;
 use crate::ioctl::{EV_ABS, EV_KEY, EV_REL, EV_SYN, SYN_DROPPED, SYN_REPORT};
 use crate::vt::Vt;
 
+/// The start of the line the input logs once a wake-up has opened its
+/// devices ([`Input::wake_up`]), after vtium's VT is shown again.
+pub(crate) const OPEN_LINE: &str = "the input is awake, and its devices are open";
+
 /// The pointer hides after this long without a frame, unless the
 /// configuration says otherwise.
 pub const POINTER_HIDE: Duration = Duration::from_secs(20);
@@ -271,6 +275,9 @@ pub struct Input<O: Open = Direct> {
     config: InputConfig,
     /// Wake-ups minus sleeps: the devices are open while it is above 0.
     awake: u32,
+    /// The wake-up's line is owed: the input woke, and a device still
+    /// waits for the retry timer, so the line waits for it ([`OPEN_LINE`]).
+    open_owed: bool,
     devices: Vec<Device<O::Device>>,
     next_id: u64,
     pointer_max: (i32, i32),
@@ -301,6 +308,7 @@ impl<O: Open + 'static> Input<O> {
             keymap,
             config,
             awake: 0,
+            open_owed: false,
             devices: Vec::new(),
             next_id: 0,
             pointer_max: (0, 0),
@@ -453,6 +461,40 @@ impl<O: Open + 'static> Input<O> {
         for id in ids {
             self.wake_device(id);
         }
+        self.open_owed = true;
+        self.report_open();
+    }
+
+    /// Logs [`OPEN_LINE`] once the wake-up has opened every device it
+    /// could: at the wake-up itself, or at the retry that opens the last
+    /// device the seat manager was not ready for. A device that waits for
+    /// the next wake-up does not hold the line back, since no retry opens
+    /// it.
+    ///
+    /// The line marks the moment from which a key typed on vtium's VT
+    /// reaches vtium again after a switch back. A key typed before it is
+    /// lost, because no process reads the keyboard while the seat manager
+    /// has not yet handed it back, and tier 3 waits for the line before it
+    /// types.
+    ///
+    /// References:
+    /// - ADR-1400 D4, the note of 2026-12-01 on the switch-back window.
+    fn report_open(&mut self) {
+        let waits = self
+            .devices
+            .iter()
+            .any(|d| d.waiting == Some(Waiting::Timer));
+        if !self.open_owed || self.awake == 0 || waits {
+            return;
+        }
+        self.open_owed = false;
+        let open = self.devices.iter().filter(|d| d.open.is_some());
+        let keyboards = open
+            .clone()
+            .filter(|d| !d.rescue())
+            .filter(|d| d.probed.as_ref().is_some_and(|p| p.keyboard.is_some()))
+            .count();
+        log::info!(target: "input", "{OPEN_LINE} (keyboards: {keyboards}, devices: {})", open.count());
     }
 
     /// Closes every device and stops the repeat.
@@ -464,6 +506,7 @@ impl<O: Open + 'static> Input<O> {
         if self.awake != 0 {
             return;
         }
+        self.open_owed = false;
         log::debug!(target: "input", "going to sleep");
         let ids: Vec<DeviceId> = self.devices.iter().map(|d| d.id).collect();
         for id in ids {
@@ -690,6 +733,7 @@ impl<O: Open + 'static> Input<O> {
                 self.wake_device(id);
             }
         }
+        self.report_open();
         let again = self.awake > 0
             && self
                 .devices

@@ -14,8 +14,12 @@ which runs as root, about the two processes:
 - split-switch switches to VT 1. A graphical program run as root, t3-probe
   take-master, must then become the card's master, so vtium has let the
   card go. A line typed on VT 1 must not reach the session on vtium's
-  console, so vtium no longer reads the keyboard. Back on VT 2, a line typed
-  in the session must reach it, and vtium must draw the console again.
+  console, so vtium no longer reads the keyboard. Back on VT 2, once the
+  drawing process logs that its input is open again, a line typed in the
+  session must reach it, and vtium must draw the console again. A key typed
+  before that line is lost, as with any compositor on a seat manager
+  (ADR-1400 D4, the note of 2026-12-01), so the check waits for it and
+  types once.
 - drawer-kill holds the unit so that systemd neither restarts it nor resets
   the VT, sends SIGKILL to the drawing process, and reads the VT once the
   unit stopped: the root process must have put the VT back in text mode,
@@ -40,6 +44,24 @@ above, read for seat mode, and one more:
   VT's switching in VT_PROCESS, under which the kernel still switches VTs
   (ADR-1400 D4, checks 1 and 2).
 
+The variants split-logind and split-logind-survive run the same tree under
+logind, on seat mode's second unit, vtium-seat-split@.service, which opens no
+PAM session and names logind as libseat's backend (guest/setup's mode
+"seat-split"). vtium's root process has a worker open a logind greeter
+session for the account vtium on the VT, and the drawing process takes its
+cards and input devices from that session (ADR-1400 D4, "Seat mode under the
+split"). Their checks are the three above, read as in direct mode, since
+logind gives the VT back as vtium's root process does, seat-devices with
+logind's session in place of seatd.service, and one more:
+
+- greeter-session asks the agent about the processes and logind's sessions:
+  logind lists a session of the account vtium with the class greeter on
+  seat0 and VT 2, active; its leader is the worker, a root process that is
+  not the unit's main process and runs in that session's scope; the root
+  process stays in the unit's own control group, outside every session; and
+  the drawing process names that session in XDG_SESSION_ID, with libseat
+  held to logind.
+
 The fallback to a getty after the drawing process is killed is the
 getty-fallback check's failure "drawer-kill" (t3_heads), which the variant
 split-fallback runs.
@@ -56,6 +78,7 @@ STATUS = "drawer-status"
 SWITCH = "split-switch"
 KILL = "drawer-kill"
 DEVICES = "seat-devices"
+GREETER = "greeter-session"
 
 CHECKS = {
     STATUS: "vtium's drawing process runs as the account vtium, the child of vtium's root "
@@ -69,9 +92,15 @@ CHECKS = {
           "text mode, lets the kernel switch VTs again, gives back a keyboard mode other than "
           "K_OFF, and exits with a failure; under seatd, seatd puts the VT back in text mode "
           "and K_UNICODE (ADR-1400 D4, \"When the drawer dies\")",
-    DEVICES: "Under seatd, vtium's root process holds no card and no input device, and its "
+    DEVICES: "In seat mode, vtium's root process holds no card and no input device, and its "
              "drawing process holds the card and an input device, which the distribution's "
-             "seatd.service gave it (ADR-1400 D4, \"Seat mode under the split\")",
+             "seatd.service, or logind, gave it (ADR-1400 D4, \"Seat mode under the split\")",
+    GREETER: "Under logind on vtium-seat-split@.service, logind lists a greeter session of "
+             "the account vtium on seat0 and vtium's VT, active, led by a worker of vtium's "
+             "root process that runs as root in the session's scope; the root process stays "
+             "in its unit's control group; and the drawing process takes that session, "
+             "XDG_SESSION_ID, through libseat's logind backend (ADR-1400 D4, \"Seat mode "
+             "under the split\")",
 }
 
 # An empty capability set as /proc/PID/status prints it.
@@ -85,6 +114,10 @@ KEYBOARD_BACK = ("K_UNICODE", "K_XLATE")
 # reaches vtium's session, and the one it types back on VT 2.
 LEAKED = "T3-LEAKED"
 BACK = "T3-BACK"
+# The line vtium's drawing process logs once a wake-up has opened its input
+# devices, after vtium's VT is shown again (vtium-platform's input.rs,
+# OPEN_LINE).
+INPUT_OPEN = "the input is awake, and its devices are open"
 
 
 def parse_drawer(lines):
@@ -253,12 +286,12 @@ def check_switch(v, vm, work, caps, errors, log):
         if why:
             raise RuntimeError(why)
         vm.type("echo %s > /dev/ttyS1\n" % LEAKED)
+        since = t3_heads.serial_size(vm)
         switch = t3_heads.parse_switch(vm.ask("chvt 2"))
         why = t3_heads.judge_switch(first, switch, 2)
         if why:
             raise RuntimeError(why)
-        vm.type("echo %s > /dev/ttyS1\n" % BACK)
-        vm.wait_event(BACK, timeout=30)
+        type_back(vm, since)
         with open(vm.events, errors="replace") as f:
             if LEAKED in f.read():
                 raise RuntimeError("the line typed on VT 1 reached vtium's session")
@@ -268,6 +301,18 @@ def check_switch(v, vm, work, caps, errors, log):
         errors[SWITCH] = str(e)
         return
     caps[SWITCH] = path
+
+
+def type_back(vm, since):
+    """Types split-switch's line back on VT 2 once, after the drawing
+    process logged from byte `since` of the console log on that its input is
+    open again (INPUT_OPEN), and waits for the session to report it. A key
+    typed before that line reaches no process, since the seat manager has
+    not yet handed the keyboard back (ADR-1400 D4, the note of
+    2026-12-01)."""
+    vm.wait_serial(INPUT_OPEN, timeout=30, since=since)
+    vm.type("echo %s > /dev/ttyS1\n" % BACK)
+    vm.wait_event(BACK, timeout=30)
 
 
 def check_kill(v, vm, work, caps, errors, log):
@@ -323,11 +368,14 @@ def parse_devices(lines):
     return out
 
 
-def judge_devices(d):
+def judge_devices(d, manager="seatd"):
     """Why the parsed answer `d` (parse_devices) shows a root process that
     holds a device, or a drawing process that took no card and no input
-    device from a running seatd.service; None when it does not."""
-    if d["seatd"] is None or d["seatd"][0] != "active" or d["seatd"][1] in ("", "0"):
+    device from its seat manager, `manager`: a running seatd.service, or
+    logind; None when it does not. Under logind the greeter-session check
+    judges the session the devices came from."""
+    if manager == "seatd" and (d["seatd"] is None or d["seatd"][0] != "active"
+                               or d["seatd"][1] in ("", "0")):
         return "seatd.service does not run: %s" % (d["seatd"],)
     if d["root"]:
         return "vtium's root process holds %s in seat mode" % ", ".join(d["root"])
@@ -343,12 +391,75 @@ def check_devices(v, vm, work, caps, errors, log):
     answer = vm.ask("seat-devices")
     for line in answer:
         log("%s: %s" % (DEVICES, line))
-    why = judge_devices(parse_devices(answer))
+    why = judge_devices(parse_devices(answer), v.get("seat", "seatd"))
     if why:
         errors[DEVICES] = why
         return
     caps[DEVICES] = None
 
 
+def parse_greeter(lines):
+    """The agent's answer to `greeter` as {"root": (pid, cgroup), "worker":
+    (pid, uid, cgroup), "drawer": (pid, cgroup, {name: value}), "unit":
+    unit, "sessions": {id: {property: value}}}, each None or empty when the
+    agent did not give it."""
+    out = {"root": None, "worker": None, "drawer": None, "unit": None, "sessions": {}}
+    for line in lines:
+        word, _, rest = line.partition(" ")
+        f = rest.split()
+        if word == "unit" and len(f) == 1:
+            out["unit"] = f[0]
+        elif word == "root" and len(f) == 2:
+            out["root"] = (f[0], f[1])
+        elif word == "worker" and len(f) == 3:
+            out["worker"] = (f[0], f[1], f[2])
+        elif word == "drawer" and len(f) >= 2:
+            out["drawer"] = (f[0], f[1], dict(x.split("=", 1) for x in f[2:] if "=" in x))
+        elif word == "session" and f:
+            out["sessions"][f[0]] = dict(x.split("=", 1) for x in f[1:] if "=" in x)
+    return out
+
+
+def judge_greeter(g):
+    """Why the parsed answer `g` (parse_greeter) is not the drawing process's
+    greeter session under logind as ADR-1400 D4 sets it up; None when it is."""
+    if not g["root"] or not g["worker"] or not g["drawer"] or not g["unit"]:
+        return "the agent found no root process, worker or drawing process: %s" % (g,)
+    root, root_cgroup = g["root"]
+    worker, worker_uid, worker_cgroup = g["worker"]
+    drawer, _, env = g["drawer"]
+    if not root_cgroup.endswith("/" + g["unit"]):
+        return ("vtium's root process runs in %s, not in its unit %s: it opened a session "
+                "itself" % (root_cgroup, g["unit"]))
+    if worker == root or worker_uid != "0":
+        return "the session's worker is process %s of uid %s, not a root child" % (worker, worker_uid)
+    sid = env.get("XDG_SESSION_ID")
+    if env.get("LIBSEAT_BACKEND") != "logind" or not sid:
+        return "the drawing process %s is not held to a logind session: %s" % (drawer, env)
+    session = g["sessions"].get(sid)
+    if session is None:
+        return "logind lists no session %s, the drawing process's" % sid
+    want = {"Name": "vtium", "Class": "greeter", "Seat": "seat0", "VTNr": "2", "Active": "yes",
+            "Leader": worker}
+    wrong = {k: session.get(k) for k, v in want.items() if session.get(k) != v}
+    if wrong:
+        return "the drawing process's session %s is not as set up: %s" % (sid, wrong)
+    if not worker_cgroup.endswith("/session-%s.scope" % sid):
+        return "the session's leader %s runs in %s, not in its scope" % (worker, worker_cgroup)
+    return None
+
+
+def check_greeter(v, vm, work, caps, errors, log):
+    """The greeter-session check (CHECKS)."""
+    answer = vm.ask("greeter")
+    for line in answer:
+        log("%s: %s" % (GREETER, line))
+    why = judge_greeter(parse_greeter(answer))
+    if why:
+        errors[GREETER] = why
+        return
+    caps[GREETER] = None
+
+
 CHECK_RUNS = {STATUS: check_status, SWITCH: check_switch, KILL: check_kill,
-              DEVICES: check_devices}
+              DEVICES: check_devices, GREETER: check_greeter}

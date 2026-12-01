@@ -173,11 +173,20 @@ if [ -f "$disc"/t3-probe ]; then
 fi
 # The mode vtium runs in on the guest's VTs (ADR-1400 D3): direct, through
 # vtium@.service, unless the variant names seat mode, through
-# vtium-seat@.service, which a tree built with libseat and logind ships.
+# vtium-seat@.service, which a tree built with libseat and logind ships, or
+# seat-split, seat mode under the privilege split, through
+# vtium-seat-split@.service, which a tree built with split too ships
+# (ADR-1400 D4). vtium console enable --seat turns on the split's unit where
+# vtium can split, as on this guest with a tree built with split, and
+# vtium-seat@.service elsewhere. So for seat-split the enable step below
+# checks that it chose the split's unit, and for seat on a tree built with
+# split it links the template and the VTs back to vtium-seat@.service, as an
+# administrator who wants vtium as one process does with systemctl.
 mode=direct
 [ ! -f "$disc"/mode ] || mode=$(cat "$disc"/mode)
 unit=vtium@.service
 [ "$mode" != seat ] || unit=vtium-seat@.service
+[ "$mode" != seat-split ] || unit=vtium-seat-split@.service
 # The console's log also goes to the serial console, so the harness can read
 # which video backend and text renderer drew the screens.
 mkdir -p /etc/systemd/system/$unit.d
@@ -217,9 +226,37 @@ fi
 # next, and the boot's units are already queued, so tty1 keeps its getty and
 # logind starts vtium on tty2 at the driver's switch.
 ln -sfn /usr/lib/systemd/system/getty@.service /etc/systemd/system/autovt@.service
-if ! out=$(vtium console enable --"$mode" --all 2>&1); then
-    printf 'TIER3-INSTALL-FAIL vtium console enable --%s --all: %s\n' "$mode" "$out" > /dev/ttyS0
+console_mode=${mode%-split}
+if ! out=$(vtium console enable --"$console_mode" --all 2>&1); then
+    printf 'TIER3-INSTALL-FAIL vtium console enable --%s --all: %s\n' "$console_mode" "$out" > /dev/ttyS0
     exit 1
+fi
+if [ "$mode" = seat-split ]; then
+    if [ ! -f /usr/lib/systemd/system/vtium-seat-split@.service ]; then
+        printf 'TIER3-INSTALL-FAIL the tree has no vtium-seat-split@.service\n' > /dev/ttyS0
+        exit 1
+    fi
+    if [ "$(readlink /etc/systemd/system/autovt@.service)" != /usr/lib/systemd/system/vtium-seat-split@.service ]; then
+        printf 'TIER3-INSTALL-FAIL vtium console enable --seat --all did not choose vtium-seat-split@.service: autovt@.service links to %s\n' \
+            "$(readlink /etc/systemd/system/autovt@.service)" > /dev/ttyS0
+        exit 1
+    fi
+fi
+if [ "$mode" = seat ] && [ -f /usr/lib/systemd/system/vtium-seat-split@.service ]; then
+    ln -sfn /usr/lib/systemd/system/vtium-seat@.service /etc/systemd/system/autovt@.service
+    # Each other link the enable step made to vtium-seat-split@.service: a
+    # VT's own autovt@ttyN.service, which keeps its name, and each VT's
+    # want, which takes the name of vtium-seat@.service.
+    find /etc/systemd/system -type l -lname '*vtium-seat-split@.service' | while read -r w; do
+        case ${w##*/} in
+        vtium-seat-split@*)
+            rm -f "$w"
+            ln -sfn /usr/lib/systemd/system/vtium-seat@.service \
+                "${w%/*}/vtium-seat@${w##*/vtium-seat-split@}"
+            ;;
+        *) ln -sfn /usr/lib/systemd/system/vtium-seat@.service "$w" ;;
+        esac
+    done
 fi
 systemctl daemon-reload
 rm -rf /usr/local/share/tier3

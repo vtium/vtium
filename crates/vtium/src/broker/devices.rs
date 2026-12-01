@@ -10,12 +10,12 @@
 //! back through [`Devices::give_back`], and its panic hook puts the VT back
 //! if the broker itself panics.
 //!
-//! In seat mode, seatd serves the drawer's devices and the VT's modes,
-//! and the broker holds the VT only to switch it when the drawer asks and
-//! to see it hang up, through vtium-platform's [`SeatHolder`]. It refuses
-//! the drawer's requests for a device or for DRM master, and gives
-//! nothing back after the drawer's end: seatd sets text mode and
-//! `K_UNICODE` when the drawer's seat closes.
+//! In seat mode, seatd or logind serves the drawer's devices and the VT's
+//! modes, and the broker holds the VT only to switch it when the drawer
+//! asks and to see it hang up, through vtium-platform's [`SeatHolder`]. It
+//! refuses the drawer's requests for a device or for DRM master, and
+//! gives nothing back after the drawer's end: the seat manager sets text
+//! mode and `K_UNICODE` when the drawer's seat closes.
 //!
 //! References:
 //! - ADR-1400 D4, "What the broker does": the VT, the devices, master, the
@@ -63,6 +63,8 @@ enum Held {
 /// The VT and the devices the broker holds for the drawer.
 pub struct Devices {
     held: Held,
+    /// The seat manager that serves the devices in seat mode, by its name.
+    manager: &'static str,
     /// The refusal of a request for a device or for master in seat mode
     /// was logged, which happens once.
     refusal_told: bool,
@@ -80,21 +82,28 @@ impl Devices {
         log::info!(target: "broker", "vtium's root process holds VT {num} for its drawing process");
         Ok(Devices {
             held: Held::Direct(holder),
+            manager: "",
             refusal_told: false,
         })
     }
 
     /// Opens the VT at `path` in the broker's loop in seat mode, where
-    /// seatd serves the drawer's devices: the broker switches the VT when
-    /// the drawer asks and watches it for a hangup, and changes nothing of
-    /// it. Nothing needs putting back after a panic, since the seat
-    /// manager restores the VT when the drawer's seat closes.
-    pub fn open_seat<D: 'static>(lp: &mut Loop<D>, path: &std::path::Path) -> io::Result<Devices> {
+    /// `manager`, seatd or logind, serves the drawer's devices: the broker
+    /// switches the VT when the drawer asks and watches it for a hangup,
+    /// and changes nothing of it. Nothing needs putting back after a
+    /// panic, since the seat manager restores the VT when the drawer's
+    /// seat closes.
+    pub fn open_seat<D: 'static>(
+        lp: &mut Loop<D>,
+        path: &std::path::Path,
+        manager: &'static str,
+    ) -> io::Result<Devices> {
         let (tty, num) = Tty::open(path)?;
         let holder = SeatHolder::start(lp, tty, num)?;
-        log::info!(target: "broker", "vtium's root process holds VT {num} to switch it for its drawing process, which takes its devices from seatd");
+        log::info!(target: "broker", "vtium's root process holds VT {num} to switch it for its drawing process, which takes its devices from {manager}");
         Ok(Devices {
             held: Held::Seat(holder),
+            manager,
             refusal_told: false,
         })
     }
@@ -121,7 +130,7 @@ impl Devices {
                     Request::OpenDevice { .. } | Request::TakeMaster { .. }
                 ) && !std::mem::replace(&mut self.refusal_told, true)
                 {
-                    log::warn!(target: "broker", "{}", super::words::SEAT_MODE_REFUSES);
+                    log::warn!(target: "broker", "{}", super::words::seat_mode_refuses(self.manager));
                 }
                 holder.borrow_mut().serve(request)
             }

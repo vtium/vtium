@@ -375,6 +375,20 @@ VARIANTS["split-seatd"] = dict(SEAT, seat="seatd", seat_group=True,
                                checks=["seat", "drawer-status", "seat-devices", "split-switch",
                                        "drawer-kill"],
                                agent=True, probe=True)
+# split-logind runs the split under logind, on the same tree as split-seatd,
+# on seat mode's second unit, vtium-seat-split@.service, which vtium console
+# enable --seat --all chooses on that tree and guest/setup checks it chose
+# ("mode" seat-split). vtium's root
+# process has a worker open a logind greeter session of the account vtium
+# on tty2, whose drawing process takes its devices from that session. Its
+# checks are seat's, the session's (greeter-session), split-direct's three
+# with seat-devices, and login-session, which finds the login in a logind
+# session of its own (t3_split.CHECKS, t3_seat.CHECKS).
+VARIANTS["split-logind"] = dict(SEAT, seat="logind", mode="seat-split",
+                                tree_features=["libseat", "logind", "split"],
+                                checks=["seat", "greeter-session", "drawer-status", "seat-devices",
+                                        "login-session", "split-switch", "drawer-kill"],
+                                agent=True, probe=True)
 SEAT_VARIANTS = ["seat-seatd", "seat-logind", "direct-logind", "seat-seatd-wait",
                  "seat-seatd-stop", "panic-sysrq", "kmsg-notice"]
 
@@ -719,6 +733,15 @@ VARIANTS["split-survive"] = dict(VARIANTS["heads-survive"], tree_features=["spli
                                  policy="open", checks=["opened-survives"])
 VARIANTS["seat-logind-two"] = dict(VARIANTS["seat-logind-survive"],
                                    checks=["seat", "login-session", "two-logins"])
+# seat-logind-survive's checks under the split in seat mode under logind, on
+# vtium-seat-split@.service (split-logind): the login runs in a logind
+# session of its own, and survives a restart and a crash of vtium, whose
+# new root process opens a new greeter session for its drawing process.
+VARIANTS["split-logind-survive"] = dict(VARIANTS["seat-logind-survive"],
+                                        tree_features=["libseat", "logind", "split"],
+                                        mode="seat-split",
+                                        checks=["seat", "greeter-session", "login-session",
+                                                "session-survives"])
 SEAT_VARIANTS += ["seat-logind-survive", "seat-logind-two"]
 HEAD_VARIANTS = ["heads-two-heads", "heads-partly-open", "heads-closed-broken",
                  "heads-policy-typo", "heads-closed-unmatched", "heads-off", "heads-kiosk",
@@ -770,7 +793,8 @@ NOVT_VARIANTS = ["novt-closed-unmatched", "novt-closed-broken", "novt-open"]
 # Type=notify, only after vtium has sent READY=1 (ADR-1500 D7, "Ready
 # before the display manager"). A unit that never sends it stays
 # activating, and its variant fails.
-READY_LINES = ("Started vtium on tty2.", "Started vtium in seat mode on tty2.")
+READY_LINES = ("Started vtium on tty2.", "Started vtium in seat mode on tty2.",
+               "Started vtium in seat mode, split, on tty2.")
 
 
 def wait_ready(vm, lines, timeout=60):

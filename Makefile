@@ -330,7 +330,8 @@ minspec: ## Build the minspec binary for INSTALL_TARGET (default x86_64-unknown-
 # D4), with images in
 # FEATURES the picture gallery tool as vtium-gallery (ADR-1500 D8), and with
 # libseat and logind in FEATURES seat mode's unit vtium-seat@.service and the
-# PAM file /etc/pam.d/vtium (ADR-1400 D3), with split in FEATURES the sysusers
+# PAM file /etc/pam.d/vtium (ADR-1400 D3), with split as well seat mode's
+# second unit vtium-seat-split@.service, with split in FEATURES the sysusers
 # file that makes the accounts of the privilege split (ADR-1400 D4), the man
 # pages in /usr/share/man,
 # and the package data install-package-data names: the color schemes, their
@@ -363,7 +364,13 @@ FILTERS := $(filter filters,$(subst $(comma), ,$(FEATURES)))
 # and stage the PAM file /etc/pam.d/vtium, and only then. A console built
 # with libseat alone is for seatd: it opens no PAM session, and its logins
 # run as in the default build. PAM reads /etc/pam.d whatever PREFIX is.
+# With split in FEATURES as well, they generate seat mode's second unit,
+# vtium-seat-split@.service, with units.sh --split: vtium under the
+# privilege split in seat mode, whose root process opens the drawing
+# process's greeter session through the same PAM file (ADR-1400 D4, "Seat
+# mode under the split").
 PAM_SESSION := $(and $(filter libseat,$(subst $(comma), ,$(FEATURES))),$(filter logind,$(subst $(comma), ,$(FEATURES))))
+SEAT_UNITS := $(if $(PAM_SESSION), --seat$(if $(SPLIT), --split))
 # The font sets (frits) make install and make install-tree stage into
 # /etc/vtium/fonts, each in its category's folder, and the layers they add
 # in /etc/vtium/fonts/layers (ADR-1204 D9, ADR-1500 D8). Each set is
@@ -528,7 +535,7 @@ install-tree: font-files-check minspec config-release clipboard-release $(if $(I
 	$(call check-machine,$(DESTDIR)/usr/bin/vtium-clipboard)
 	$(call check-glibc,$(DESTDIR)/usr/bin/vtium-clipboard)
 	ln -sfn vtium-clipboard $(DESTDIR)/usr/bin/vticlip
-	tools/vt/units.sh --name vtium --exec /usr/bin/vtium --by 'make install-tree' --conflicts 'kmsconvt@%i.service'$(if $(PAM_SESSION), --seat) $(DESTDIR)/usr/lib/systemd/system
+	tools/vt/units.sh --name vtium --exec /usr/bin/vtium --by 'make install-tree' --conflicts 'kmsconvt@%i.service'$(SEAT_UNITS) $(DESTDIR)/usr/lib/systemd/system
 	install -dm755 $(DESTDIR)/usr/share/terminfo
 	tic -x -o $(DESTDIR)/usr/share/terminfo $(VTIUM_INSTALL)/xterm-vtium.ti
 	tic -x -o $(DESTDIR)/usr/share/terminfo $(VTIUM_INSTALL)/kmscon.ti
@@ -581,7 +588,8 @@ endif
 # in PREFIX/share/vtium with the schemes'
 # license texts in PKGNAME's license folder, and with libseat and logind in
 # FEATURES seat mode's unit vtium-seat@.service and the PAM file
-# /etc/pam.d/vtium (ADR-1400 D3), and with split in FEATURES the sysusers
+# /etc/pam.d/vtium (ADR-1400 D3), with split as well seat mode's second unit
+# vtium-seat-split@.service, and with split in FEATURES the sysusers
 # file vtium-split.conf in PREFIX/lib/sysusers.d, which makes the accounts of
 # the privilege split (ADR-1400 D4).
 # HWACCEL and DISPLAY_BUFFERS set the defaults of hwaccel and
@@ -711,7 +719,7 @@ ifneq ($(IMAGES),)
 	install -Dm644 $(MAN_DIR)/vtium-gallery.1 $(DESTDIR)$(PREFIX)/share/man/man1/vtium-gallery.1
 endif
 	$(call install-man,$(DESTDIR)$(PREFIX)/share/man)
-	tools/vt/units.sh --name vtium --exec $(PREFIX)/bin/vtium --by 'make install' --conflicts 'kmsconvt@%i.service'$(if $(PAM_SESSION), --seat) $(DESTDIR)$(UNITDIR)
+	tools/vt/units.sh --name vtium --exec $(PREFIX)/bin/vtium --by 'make install' --conflicts 'kmsconvt@%i.service'$(SEAT_UNITS) $(DESTDIR)$(UNITDIR)
 ifneq ($(PAM_SESSION),)
 	install -Dm644 $(VTIUM_INSTALL)/vtium.pam $(DESTDIR)/etc/pam.d/vtium
 endif

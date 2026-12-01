@@ -8,11 +8,13 @@
 //! refuses and never waits for the drawer.
 //! When the drawer ends, the broker puts the VT back and exits with the
 //! drawer's status, or with a failure when a signal killed the drawer or
-//! the VT hung up. vtium splits only when it starts as root, logind does
-//! not serve its seat, and the account `vtium` exists, as [`plan`]
+//! the VT hung up. vtium splits only when it starts as root, in no logind
+//! session of its own, and the account `vtium` exists, as [`plan`]
 //! decides. Otherwise it runs as one process. Where seatd serves the
-//! seat, the drawer takes its devices from seatd, and the broker holds the
-//! VT only to switch it.
+//! seat, the drawer takes its devices from seatd; on the split's seat
+//! unit, which names logind, the drawer takes them from logind, through a
+//! greeter session that the broker has opened for it ([`greeter`]). In
+//! both, the broker holds the VT only to switch it.
 //!
 //! This module is built only with the feature `split`, and there
 //! [`SPLIT`] is `true`. A build without the feature has no broker and
@@ -41,6 +43,7 @@
 
 pub mod descriptors;
 pub mod devices;
+pub mod greeter;
 pub mod kmsg;
 pub mod outbox;
 pub mod refusals;
@@ -86,7 +89,7 @@ pub use turns::run;
 /// The internal switch that turns the privilege split on. It is on in
 /// every build with the feature `split`, the only builds that carry this
 /// module. vtium then splits whenever [`plan`] says so: when it starts as
-/// root, logind does not serve its seat, and the account `vtium` exists.
+/// root, in no logind session of its own, and the account `vtium` exists.
 /// The packages install that account with the sysusers file
 /// `vtium-split.conf`.
 ///
@@ -185,6 +188,11 @@ fn broker(args: &[OsString], account: &Account, mode: Mode) -> io::Result<u8> {
     let env = begun.env.clone();
     let kernel = begun.kernel(&lp);
     let mut processes = begun.processes(&lp);
+    if mode == Mode::Logind {
+        processes
+            .sessions
+            .on_logind_seat(Box::new(vtium::app::login_scope));
+    }
     processes.listen(&lp)?;
     processes.name_kept();
     // The broker holds the VT before it says it is ready and before the
@@ -205,14 +213,16 @@ fn broker(args: &[OsString], account: &Account, mode: Mode) -> io::Result<u8> {
         }
         None => None,
     };
-    let devices = match mode {
-        Mode::Direct => devices::Devices::open(&mut lp, &path)?,
-        Mode::Seatd => devices::Devices::open_seat(&mut lp, &path)?,
+    let devices = match mode.manager() {
+        None => devices::Devices::open(&mut lp, &path)?,
+        Some(manager) => devices::Devices::open_seat(&mut lp, &path, manager)?,
     };
     let mut served = Served {
         devices,
         jobs: Jobs { processes },
         watchdog,
+        greeter: None,
+        greeter_ended: false,
     };
     let mut restore = served.devices.give_back();
     let (link, theirs) = descriptors::link()?;
@@ -224,6 +234,21 @@ fn broker(args: &[OsString], account: &Account, mode: Mode) -> io::Result<u8> {
     // the drawer starts.
     if let Err(e) = vtium::survive::notify::ready(&env) {
         log::warn!(target: "broker", "vtium cannot tell systemd that it is ready: {e}");
+    }
+    // Under logind the drawer takes its seat from a greeter session of its
+    // account, which a worker opens and leads, so the broker stays in its
+    // unit's control group.
+    if mode == Mode::Logind {
+        let greeter = greeter::Greeter::open(&arg0, vt, &env, START_BOUND)
+            .map_err(|e| io::Error::other(words::no_greeter(&e.to_string())))?;
+        greeter.watch(&lp)?;
+        log::info!(
+            target: "broker",
+            "vtium's drawing process takes its seat from logind session {}, which process {} opened for the account {ACCOUNT}",
+            greeter.id().unwrap_or("?"),
+            greeter.leader()
+        );
+        served.greeter = Some(greeter);
     }
     // The drawer runs with the environment of its own account, and with
     // the folder of the GPU driver's shader cache, which the broker makes
@@ -240,8 +265,10 @@ fn broker(args: &[OsString], account: &Account, mode: Mode) -> io::Result<u8> {
     }
     let home = start::home(ACCOUNT).unwrap_or_else(|| std::path::PathBuf::from("/"));
     program.as_account(ACCOUNT, &home, gpu.as_deref().ok(), &env);
-    if mode == Mode::Seatd {
-        program.seatd(&env);
+    match (mode, &served.greeter) {
+        (Mode::Seatd, _) => program.seatd(&env),
+        (Mode::Logind, Some(greeter)) => program.logind(greeter.env()),
+        _ => {}
     }
     if served.watchdog.is_some()
         && let Some(interval) = interval

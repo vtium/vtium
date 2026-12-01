@@ -4065,18 +4065,33 @@ class DevicesTest(unittest.TestCase):
         # The run's setup links the template back to the getty, as Arch's
         # systemd package has it, then gives vtium every VT as a user does,
         # with vtium console enable --direct --all, or --seat --all for a
-        # variant in seat mode, and fails the install when that fails. No
-        # vtium unit is named for kmscon.
+        # variant in seat mode or seat-split, and fails the install when
+        # that fails. vtium console chooses the split's seat unit on a tree
+        # built with split, so for seat-split setup checks that the template
+        # names that unit, and for seat it links the template and each VT's
+        # link back to vtium-seat@.service. No vtium unit is named for
+        # kmscon.
         with open(os.path.join(t3_common.GUEST, "setup")) as f:
             setup = f.read()
-        enable = 'vtium console enable --"$mode" --all'
+        enable = 'vtium console enable --"$console_mode" --all'
         getty = ("ln -sfn /usr/lib/systemd/system/getty@.service "
                  "/etc/systemd/system/autovt@.service\n")
         self.assertIn(getty, setup)
         self.assertLess(setup.index(getty), setup.index(enable))
+        self.assertIn("console_mode=${mode%-split}\n", setup)
         self.assertIn("if ! out=$(" + enable + " 2>&1); then\n"
                       "    printf 'TIER3-INSTALL-FAIL vtium console enable --%s --all: %s\\n' "
-                      "\"$mode\" \"$out\" > /dev/ttyS0\n    exit 1\nfi\n", setup)
+                      "\"$console_mode\" \"$out\" > /dev/ttyS0\n    exit 1\nfi\n", setup)
+        chose = ('if [ "$(readlink /etc/systemd/system/autovt@.service)" != '
+                 '/usr/lib/systemd/system/vtium-seat-split@.service ]; then\n')
+        self.assertLess(setup.index(enable), setup.index(chose))
+        back = ("ln -sfn /usr/lib/systemd/system/vtium-seat@.service "
+                "/etc/systemd/system/autovt@.service\n")
+        self.assertLess(setup.index(enable), setup.index(back))
+        self.assertIn('if [ "$mode" = seat ] && '
+                      '[ -f /usr/lib/systemd/system/vtium-seat-split@.service ]; then\n', setup)
+        self.assertNotIn("ln -sfn /usr/lib/systemd/system/vtium-seat-split@.service", setup)
+        self.assertIn('[ "$mode" != seat-split ] || unit=vtium-seat-split@.service\n', setup)
         self.assertLess(setup.index("tar -xpf"), setup.index(enable))
         self.assertIn("mode=direct\n", setup)
         self.assertIn('[ "$mode" != seat ] || unit=vtium-seat@.service\n', setup)
@@ -4445,8 +4460,13 @@ class HeadsTest(unittest.TestCase):
                       '"getty@$vt.service")', agent)
         self.assertIn("vtium_unit=vtium@$vt.service\n", agent)
         self.assertIn("*/vtium-seat@.service) vtium_unit=vtium-seat@$vt.service ;;\n", agent)
+        self.assertIn("*/vtium-seat-split@.service) vtium_unit=vtium-seat-split@$vt.service ;;\n",
+                      agent)
         self.assertEqual(t3_heads.unit({"units": {t3_heads.SEAT_UNIT: {"active": "active"}}},
                                        t3_heads.VTIUM_UNIT), {"active": "active"})
+        self.assertEqual(t3_heads.unit({"units": {t3_heads.SEAT_SPLIT_UNIT: {"active": "active"}}},
+                                       t3_heads.VTIUM_UNIT), {"active": "active"})
+        self.assertIn("Started vtium in seat mode, split, on tty2.", t3_scenario.READY_LINES)
         self.assertEqual(t3_heads.unit({"units": {t3_heads.SEAT_UNIT: {"active": "active"}}},
                                        t3_heads.GETTY_UNIT), {})
         self.assertIn('gettys=("%s" "%s")' % tuple(u.replace("tty2", "$vt")
@@ -8690,11 +8710,102 @@ class SplitTest(unittest.TestCase):
         self.assertIn('if [ -f "$disc"/seat-group ]; then', setup)
         self.assertIn("printf 'm vtium seat\\n' > /usr/lib/sysusers.d/vtium-seatd.conf", setup)
 
+    def test_under_logind_only_the_drawing_process_holds_devices(self):
+        # Under logind no seatd runs, and the greeter-session check judges
+        # where the devices came from.
+        answer = ["drawer /dev/dri/card0", "drawer /dev/input/event0", "seatd inactive 0"]
+        self.assertIsNone(t3_split.judge_devices(t3_split.parse_devices(answer), "logind"))
+        self.assertIn("root process holds /dev/dri/card0", t3_split.judge_devices(
+            t3_split.parse_devices(answer + ["root /dev/dri/card0"]), "logind") or "")
+        self.assertIn("does not run", t3_split.judge_devices(t3_split.parse_devices(answer)) or "")
+
+    # The agent's answer to `greeter` as the split's seat unit should give
+    # it: the root process in its unit, the worker in the greeter session's
+    # scope, and the drawing process held to that session.
+    GREETER = ["unit vtium-seat-split@tty2.service",
+               "root 401 /system.slice/system-vtium\\x2dseat\\x2dsplit.slice/"
+               "vtium-seat-split@tty2.service",
+               "worker 405 0 /user.slice/user-969.slice/session-c2.scope",
+               "drawer 406 /system.slice/system-vtium\\x2dseat\\x2dsplit.slice/"
+               "vtium-seat-split@tty2.service LIBSEAT_BACKEND=logind XDG_SESSION_ID=c2",
+               "session c2 Name=vtium Class=greeter Seat=seat0 VTNr=2 Active=yes Leader=405",
+               "session 3 Name=tester Class=user Seat= VTNr=0 Active=no Leader=520"]
+
+    def test_the_greeter_session_is_the_workers_and_the_drawers(self):
+        self.assertIsNone(t3_split.judge_greeter(t3_split.parse_greeter(self.GREETER)))
+        g = self.GREETER
+        for lines, why in (
+                ([g[0], g[1].replace("vtium-seat-split@tty2.service",
+                                     "session-c2.scope"), *g[2:]], "opened a session itself"),
+                ([*g[:2], g[2].replace("405 0", "405 969"), *g[3:]], "not a root child"),
+                ([*g[:2], g[2].replace("405", "401"), *g[3:]], "not a root child"),
+                ([*g[:3], g[3].replace("LIBSEAT_BACKEND=logind", "LIBSEAT_BACKEND=seatd"),
+                  *g[4:]], "not held to a logind session"),
+                ([*g[:3], g[3].replace("c2", "c9"), *g[4:]], "lists no session c9"),
+                ([*g[:4], g[4].replace("Class=greeter", "Class=user"), g[5]], "'Class': 'user'"),
+                ([*g[:4], g[4].replace("Active=yes", "Active=no"), g[5]], "'Active': 'no'"),
+                ([*g[:4], g[4].replace("Leader=405", "Leader=401"), g[5]], "'Leader': '401'"),
+                ([*g[:2], g[2].replace("session-c2.scope", "session-c3.scope"), *g[3:]],
+                 "not in its scope"),
+                (g[:2], "no root process, worker or drawing process")):
+            with self.subTest(why):
+                self.assertIn(why, t3_split.judge_greeter(t3_split.parse_greeter(lines)) or "")
+
+    def test_the_line_back_on_vt_2_is_typed_once_after_the_input_is_open(self):
+        class Vm:
+            def __init__(self):
+                self.calls = []
+
+            def wait_serial(self, marker, timeout, since=0):
+                self.calls.append(("serial", marker, since))
+
+            def type(self, text):
+                self.calls.append(("type", text))
+
+            def wait_event(self, marker, timeout):
+                self.calls.append(("event", marker))
+
+        vm = Vm()
+        t3_split.type_back(vm, 1234)
+        self.assertEqual(vm.calls, [
+            ("serial", t3_split.INPUT_OPEN, 1234),
+            ("type", "echo T3-BACK > /dev/ttyS1\n"),
+            ("event", "T3-BACK"),
+        ])
+
+    def test_the_logind_variants(self):
+        v = t3_scenario.VARIANTS["split-logind"]
+        self.assertTrue(v["agent"] and v["probe"])
+        self.assertEqual((v["seat"], v["mode"]), ("logind", "seat-split"))
+        self.assertEqual(v["tree_features"], ["libseat", "logind", "split"])
+        self.assertEqual(v["checks"], ["seat", t3_split.GREETER, t3_split.STATUS, t3_split.DEVICES,
+                                       "login-session", t3_split.SWITCH, t3_split.KILL])
+        survive = t3_scenario.VARIANTS["split-logind-survive"]
+        self.assertEqual(survive["mode"], "seat-split")
+        self.assertEqual(survive["checks"], ["seat", t3_split.GREETER, "login-session",
+                                             "session-survives"])
+        for check in v["checks"] + survive["checks"]:
+            self.assertIn(check, t3_scenario.CHECK_RUNS)
+        self.assertIn(t3_split.GREETER, t3_evaluate.NO_GOLDEN)
+        self.assertEqual(t3_evaluate.GOLDENS_OF["split-logind"], "2d-potato-min")
+        # logind gives the VT back as the root process does in direct mode.
+        self.assertFalse(t3_split.seatd(v))
+
+    def test_a_login_under_the_split_is_checked_against_the_workers_session(self):
+        # Under the split the worker, not the unit's main process, leads
+        # the greeter session.
+        logins = ["vtium 401", "greeter 405",
+                  "session c2 User=969 Seat=seat0 VTNr=2 Class=greeter Active=yes TTY=tty2 "
+                  "Leader=405", *SeatTest.LOGINS[2:]]
+        self.assertIsNone(t3_seat.login_verdict(t3_seat.parse_logins(logins)))
+        self.assertIn("leads 0 logind sessions", t3_seat.login_verdict(
+            t3_seat.parse_logins([logins[0], "greeter 406", *logins[2:]])) or "")
+
     def test_the_agent_answers_the_split_requests(self):
         with open(os.path.join(t3_common.GUEST, "t3-agent")) as f:
             agent = f.read()
         for request in ("drawer)", '"kill-drawer KILL")', "hold-vt)", "vt-after)", "vt-now)",
-                        "unhold-vt)", "take-master)", "seat-devices)"):
+                        "unhold-vt)", "take-master)", "seat-devices)", "greeter)"):
             self.assertIn("\n        %s" % request, agent)
         self.assertIn("Restart=no\\nTTYReset=no\\nTTYVHangup=no\\nTTYVTDisallocate=no", agent)
 

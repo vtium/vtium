@@ -296,9 +296,11 @@ struct Unused {
 /// it has none.
 pub type LoginScope = Box<dyn FnMut(&str, u32) -> Result<String, String>>;
 
-/// Asks systemd's manager for the child's scope (ADR-1400 D3).
+/// Asks systemd's manager for the child's scope (ADR-1400 D3). vtium in
+/// one process asks for it on a seat that libseat's logind backend opened,
+/// and vtium's root process under the split in seat mode under logind.
 #[cfg(feature = "logind")]
-fn login_scope(place: &str, pid: u32) -> Result<String, String> {
+pub fn login_scope(place: &str, pid: u32) -> Result<String, String> {
     use vtium_platform::logind::scope;
     let unit = scope::unit_name(place, pid);
     scope::start(&unit, pid)
@@ -308,7 +310,7 @@ fn login_scope(place: &str, pid: u32) -> Result<String, String> {
 
 /// A build without sd-bus cannot ask systemd's manager for the scope.
 #[cfg(not(feature = "logind"))]
-fn login_scope(_: &str, _: u32) -> Result<String, String> {
+pub fn login_scope(_: &str, _: u32) -> Result<String, String> {
     Err("this vtium is built without the logind feature, which asks systemd for it".to_owned())
 }
 

@@ -1,7 +1,8 @@
 //! The privilege split's lines in the journal that a person reads after a
 //! start: why vtium runs as one process where it would split, why the root
-//! process refuses a request of the drawing process in seat mode, and why
-//! the drawing process stops when seatd does not answer it.
+//! process refuses a request of the drawing process in seat mode, why the
+//! drawing process stops when its seat manager does not answer it, and why
+//! the drawing process's greeter session does not open under logind.
 
 /// The journal line of a vtium started as root on a machine without the
 /// system account `account`, which runs as one process.
@@ -20,9 +21,72 @@ pub fn seatd_unreachable(account: &str) -> String {
 
 /// The journal line, written once, when the drawing process asks the root
 /// process in seat mode to open a device or to take DRM master, which
-/// seatd serves there.
-pub const SEAT_MODE_REFUSES: &str = "In seat mode vtium's root process opens no device and takes no DRM master, because seatd serves them, so it refuses the drawing process's request.";
+/// `manager`, seatd or logind, serves there.
+pub fn seat_mode_refuses(manager: &str) -> String {
+    format!(
+        "In seat mode vtium's root process opens no device and takes no DRM master, because {manager} serves them, so it refuses the drawing process's request."
+    )
+}
 
-/// The journal line of a drawing process in seat mode that seatd does not
-/// answer, which stops, so the root process exits with a failure.
-pub const NO_SEATD: &str = "seatd does not answer vtium's drawing process, so the drawing process cannot take its seat and stops.";
+/// The journal line of a drawing process in seat mode that `manager`,
+/// seatd or logind, does not answer, which stops, so the root process
+/// exits with a failure.
+pub fn no_seat_manager(manager: &str) -> String {
+    format!(
+        "{manager} does not answer vtium's drawing process, so the drawing process cannot take its seat and stops."
+    )
+}
+
+/// The journal line of a vtium started as root in a logind session of its
+/// own, as seat mode's unit for one process, `vtium-seat@.service`, opens
+/// it. That session serves its seat, and vtium runs as one process.
+pub const ONE_PROCESS_SEAT_UNIT: &str = "vtium runs in a logind session of its own, as on seat mode's unit vtium-seat@.service, so it takes its seat from that session and runs as one process, as root. On vtium-seat-split@.service, vtium runs in seat mode as a root process and a drawing process.";
+
+/// Why the drawing process's greeter session did not open: the worker
+/// that opens it gave no answer in time.
+pub const GREETER_NO_ANSWER: &str =
+    "the process that opens the drawing process's logind session gave no answer";
+
+/// Why the drawing process's greeter session did not open: the worker's
+/// answer was not one vtium reads.
+pub const GREETER_GARBLED: &str =
+    "the process that opens the drawing process's logind session gave an answer vtium cannot read";
+
+/// Why the drawing process's greeter session did not open: PAM refused it,
+/// as `why` says.
+pub fn greeter_refused(why: &str) -> String {
+    format!("PAM did not open the drawing process's logind session: {why}")
+}
+
+/// The journal line of the worker that opens the greeter session, started
+/// without a VT's number or without its socket.
+pub const GREETER_NO_VT: &str = "vtium's greeter worker needs a VT's number and its socket to vtium's root process, which vtium's root process gives it; it is not run by hand.";
+
+/// The journal line of a root process whose drawing process's greeter
+/// session does not open, `why`, which then exits with a failure.
+pub fn no_greeter(why: &str) -> String {
+    format!(
+        "vtium cannot open the logind session its drawing process takes the seat from, so vtium stops: {why}"
+    )
+}
+
+/// The journal line of a root process whose drawing process's greeter
+/// session ended while the drawing process ran, which then stops the
+/// drawing process and exits with a failure.
+pub const GREETER_ENDED: &str = "The logind session that vtium's drawing process takes the seat from has ended, so vtium stops its drawing process.";
+
+/// The log's line for a session on `place` that runs in the scope `unit`,
+/// as vtium in one process writes it.
+pub fn in_scope(place: &str, unit: &str) -> String {
+    format!("The session on {place} runs in the systemd scope {unit}.")
+}
+
+/// The log's line for a session on `place` that the root process cannot
+/// move into a scope of its own, because of `why`. The session then
+/// starts in vtium's unit, outside every logind session, where
+/// `pam_systemd` still gives it a logind session of its own.
+pub fn no_scope(place: &str, why: &str) -> String {
+    format!(
+        "The session on {place} starts without a systemd scope of its own: vtium cannot move it into one, because {why}. It starts in vtium's unit, where logind still gives it a logind session of its own."
+    )
+}
