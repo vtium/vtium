@@ -58,6 +58,9 @@ Two programs run inside a vtium console. vtium-clipboard(1), also called `vticli
 = `SIGTERM`, `SIGINT`
 End vtium, with status 0.
 
+= `SIGHUP`
+Reloads vtium.conf and the batch while every session runs on. vtium applies what it can at once and logs each changed setting that waits for a console's next session or a restart. A file that cannot apply changes nothing, and the log says why. Under the privilege split, the root process takes the signal, and the drawing process ignores it.
+
 = `SIGRTMIN+1`
 Turns off vtium's displays now, as `vtium blank` does.
 

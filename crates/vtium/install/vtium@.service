@@ -65,6 +65,14 @@ ConditionPathExists=/dev/tty0
 # fails its start, which Restart= and OnFailure= treat as any failure.
 Type=notify
 ExecStart=/usr/bin/vtium --vt=%I --no-switchvt
+# systemctl reload asks vtium to read vtium.conf again and apply it while
+# every session runs on (ADR-1406 D1). vtium reload asks the vtium on the VT
+# over its control socket and waits for its answer, so the reload ends once
+# vtium has applied the file, and fails when vtium refuses it. It never
+# sends a signal, so a vtium too old to reload is left running. vtium itself
+# reloads on SIGHUP, and tells systemd RELOADING=1 when a reload begins and
+# READY=1 when it ends, whatever started it.
+ExecReload=/usr/bin/vtium reload --vt=%I
 UtmpIdentifier=%I
 TTYPath=/dev/%I
 TTYReset=yes

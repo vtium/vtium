@@ -12,8 +12,8 @@
 #
 # It writes OUTDIR/NAME@.service, which is vtium@.service with these
 # changes (ADR-1500 D3, D4): for a NAME other than vtium, its name and
-# OnFailure= naming NAME-getty@.service; ExecStart= running PATH in place of
-# /usr/bin/vtium; for each --conflicts
+# OnFailure= naming NAME-getty@.service; ExecStart= and ExecReload= running
+# PATH in place of /usr/bin/vtium; for each --conflicts
 # UNIT, a Conflicts=UNIT line and an After=UNIT line just above OnFailure=,
 # below the shipped unit's own Conflicts= and After= for the getty, so that
 # starting the unit on a VT stops UNIT there first, as it stops the getty;
@@ -127,14 +127,16 @@ header() {
 body() { awk 'started || /^\[/ { started = 1; print }' "$1"; }
 
 # unit_body NAME CONFLICTS SERVICE: the shipped vtium@.service from its first
-# section on, as the unit NAME@.service: ExecStart= running PATH, OnFailure=
-# naming the getty fallback of --name, a Conflicts= and an After= line for
-# each unit in CONFLICTS just above OnFailure=, the lines SERVICE in place of
-# KillMode= when SERVICE is not empty, and the refused DefaultInstance= in
-# place of the shipped one, at the end of [Install], the unit's last
-# section. The units and the lines reach awk through the environment.
+# section on, as the unit NAME@.service: ExecStart= and ExecReload= running
+# PATH, OnFailure= naming the getty fallback of --name, a Conflicts= and an
+# After= line for each unit in CONFLICTS just above OnFailure=, the lines
+# SERVICE in place of KillMode= when SERVICE is not empty, and the refused
+# DefaultInstance= in place of the shipped one, at the end of [Install], the
+# unit's last section. The units and the lines reach awk through the
+# environment.
 unit_body() {
 	sed -e "s|^ExecStart=/usr/bin/vtium |ExecStart=$exec_path |" \
+		-e "s|^ExecReload=/usr/bin/vtium |ExecReload=$exec_path |" \
 		-e "s|^OnFailure=vtium-getty@%i\\.service\$|OnFailure=$name-getty@%i.service|" \
 		-e '/^DefaultInstance=/d' <(body "$src/vtium@.service") |
 		UNITS_CONFLICTS="$2" UNITS_NAME="$1" UNITS_SERVICE="$3" awk '
@@ -169,7 +171,7 @@ for c in "${conflicts[@]}"; do
 done
 {
 	header crates/vtium/install/vtium@.service "${renamed[@]}" \
-		"ExecStart runs $exec_path" "${changes[@]}" "DefaultInstance=name-a-VT/$name@ttyN, which is no VT"
+		"ExecStart and ExecReload run $exec_path" "${changes[@]}" "DefaultInstance=name-a-VT/$name@ttyN, which is no VT"
 	cat <<EOF
 # vtium on one VT of seat0, in place of its getty. The instance is the VT's
 # name, as getty@.service's is.
@@ -249,7 +251,7 @@ if [ -n "$seat" ]; then
 $seat_lines"
 	{
 		header "crates/vtium/install/vtium@.service and vtium-libseat.conf" "the name, $name-seat@" \
-			"Description=vtium in seat mode on %I" "ExecStart runs $exec_path" "${changes[@]}" \
+			"Description=vtium in seat mode on %I" "ExecStart and ExecReload run $exec_path" "${changes[@]}" \
 			"Conflicts= and After= $name@%i.service" \
 			"User=root, PAMName=vtium and KillMode=mixed from vtium-libseat.conf in place of KillMode=process" \
 			"DefaultInstance=name-a-VT/$name-seat@ttyN, which is no VT"
@@ -293,7 +295,7 @@ $split_lines
 KillMode=process"
 	{
 		header "crates/vtium/install/vtium@.service and vtium-seat-split.conf" "the name, $name-seat-split@" \
-			"Description=vtium in seat mode, split, on %I" "ExecStart runs $exec_path" "${changes[@]}" \
+			"Description=vtium in seat mode, split, on %I" "ExecStart and ExecReload run $exec_path" "${changes[@]}" \
 			"Conflicts= and After= $name@%i.service $name-seat@%i.service" \
 			"User=root and Environment=LIBSEAT_BACKEND=logind from vtium-seat-split.conf above KillMode=process" \
 			"DefaultInstance=name-a-VT/$name-seat-split@ttyN, which is no VT"
@@ -329,6 +331,9 @@ directives() { grep -v '^[[:space:]]*\(#\|$\)' "$1"; }
 	directives "$tmp/$unit" | grep -qF "ExecStart=$exec_path " &&
 	grep -q '^ExecStart=/usr/bin/vtium ' "$src/vtium@.service" ||
 	die "the shipped vtium@.service has no one ExecStart=/usr/bin/vtium line to change"
+[ "$(directives "$tmp/$unit" | grep -c '^ExecReload=')" = 1 ] &&
+	directives "$tmp/$unit" | grep -qF "ExecReload=$exec_path reload " ||
+	die "the shipped vtium@.service has no one ExecReload=/usr/bin/vtium reload line to change"
 for c in "${conflicts[@]}"; do
 	directives "$tmp/$unit" | grep -qxF "Conflicts=$c" && directives "$tmp/$unit" | grep -qxF "After=$c" ||
 		die "the generated $unit has no Conflicts= and After= line for $c"
