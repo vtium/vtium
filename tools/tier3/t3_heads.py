@@ -50,9 +50,11 @@ HEADS = os.path.join(GUEST, "heads")
 # The units of VT 2, as the agent reports them: vtium's, its fallback's and
 # the getty the fallback starts.
 VTIUM_UNIT = "vtium@tty2.service"
-# vtium's unit in seat mode, which the agent reports in VTIUM_UNIT's place on
-# a guest in seat mode (guest/setup, ADR-1400 D3).
+# vtium's units in seat mode, which the agent reports in VTIUM_UNIT's place on
+# a guest in seat mode (guest/setup, ADR-1400 D3), the second under the
+# privilege split (ADR-1400 D4).
 SEAT_UNIT = "vtium-seat@tty2.service"
+SEAT_SPLIT_UNIT = "vtium-seat-split@tty2.service"
 FALLBACK_UNIT = "vtium-getty@tty2.service"
 GETTY_UNIT = "getty@tty2.service"
 # The gettys the guest could start on tty2, whose last exit from their
@@ -336,10 +338,11 @@ def parse_state(lines):
 
 def unit(state, name):
     """The agent's reading of unit `name`, {} when it gave none. vtium's
-    unit is VTIUM_UNIT, or SEAT_UNIT on a guest in seat mode."""
+    unit is VTIUM_UNIT, or SEAT_UNIT or SEAT_SPLIT_UNIT on a guest in seat
+    mode."""
     units = state["units"]
     if name == VTIUM_UNIT and name not in units:
-        return units.get(SEAT_UNIT, {})
+        return units.get(SEAT_UNIT) or units.get(SEAT_SPLIT_UNIT, {})
     return units.get(name, {})
 
 

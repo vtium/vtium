@@ -235,12 +235,18 @@ if [ "$mode" = seat-split ]; then
         exit 1
     fi
     ln -sfn /usr/lib/systemd/system/vtium-seat-split@.service /etc/systemd/system/autovt@.service
-    for w in /etc/systemd/system/getty.target.wants/vtium-seat@tty*.service; do
-        [ -e "$w" ] || [ -L "$w" ] || continue
-        n=${w##*/vtium-seat@}
-        rm -f "$w"
-        ln -sfn /usr/lib/systemd/system/vtium-seat-split@.service \
-            /etc/systemd/system/getty.target.wants/vtium-seat-split@"$n"
+    # Each other link the enable step made to vtium-seat@.service: a VT's
+    # own autovt@ttyN.service, which keeps its name, and each VT's want,
+    # which takes the split unit's name.
+    find /etc/systemd/system -type l -lname '*vtium-seat@.service' | while read -r w; do
+        case ${w##*/} in
+        vtium-seat@*)
+            rm -f "$w"
+            ln -sfn /usr/lib/systemd/system/vtium-seat-split@.service \
+                "${w%/*}/vtium-seat-split@${w##*/vtium-seat@}"
+            ;;
+        *) ln -sfn /usr/lib/systemd/system/vtium-seat-split@.service "$w" ;;
+        esac
     done
 fi
 systemctl daemon-reload

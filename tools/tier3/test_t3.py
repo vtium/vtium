@@ -4452,8 +4452,13 @@ class HeadsTest(unittest.TestCase):
                       '"getty@$vt.service")', agent)
         self.assertIn("vtium_unit=vtium@$vt.service\n", agent)
         self.assertIn("*/vtium-seat@.service) vtium_unit=vtium-seat@$vt.service ;;\n", agent)
+        self.assertIn("*/vtium-seat-split@.service) vtium_unit=vtium-seat-split@$vt.service ;;\n",
+                      agent)
         self.assertEqual(t3_heads.unit({"units": {t3_heads.SEAT_UNIT: {"active": "active"}}},
                                        t3_heads.VTIUM_UNIT), {"active": "active"})
+        self.assertEqual(t3_heads.unit({"units": {t3_heads.SEAT_SPLIT_UNIT: {"active": "active"}}},
+                                       t3_heads.VTIUM_UNIT), {"active": "active"})
+        self.assertIn("Started vtium in seat mode, split, on tty2.", t3_scenario.READY_LINES)
         self.assertEqual(t3_heads.unit({"units": {t3_heads.SEAT_UNIT: {"active": "active"}}},
                                        t3_heads.GETTY_UNIT), {})
         self.assertIn('gettys=("%s" "%s")' % tuple(u.replace("tty2", "$vt")

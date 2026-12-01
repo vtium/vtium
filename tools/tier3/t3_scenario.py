@@ -792,7 +792,8 @@ NOVT_VARIANTS = ["novt-closed-unmatched", "novt-closed-broken", "novt-open"]
 # Type=notify, only after vtium has sent READY=1 (ADR-1500 D7, "Ready
 # before the display manager"). A unit that never sends it stays
 # activating, and its variant fails.
-READY_LINES = ("Started vtium on tty2.", "Started vtium in seat mode on tty2.")
+READY_LINES = ("Started vtium on tty2.", "Started vtium in seat mode on tty2.",
+               "Started vtium in seat mode, split, on tty2.")
 
 
 def wait_ready(vm, lines, timeout=60):
