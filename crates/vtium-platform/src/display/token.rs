@@ -220,7 +220,8 @@ impl Token {
     ///
     /// References:
     /// - ADR-1515: code that only tests name stays out of the shipped build.
-    #[cfg(all(any(test, feature = "test-hooks"), feature = "gpu"))]
+    #[cfg(any(test, feature = "test-hooks"))]
+    #[cfg(feature = "gpu")]
     pub fn new_dma_buf(id: DisplayId, age: u32, buffer: Arc<DmaBuf>) -> Token {
         let (width, height) = buffer.size();
         Token {

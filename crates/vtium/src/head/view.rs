@@ -126,7 +126,7 @@ impl Job {
     /// that lends the display's own buffer as a dma-buf has no memory for
     /// the CPU to write: the GPU path draws the frame straight into it,
     /// the overlay with it, and a frame the GPU path does not draw there
-    /// goes back undrawn ([`Job::compose_straight`]).
+    /// goes back undrawn.
     pub fn compose(self, gpu: OnGpu<'_>) -> Composed {
         #[cfg(not(feature = "gpu"))]
         let _ = gpu;
