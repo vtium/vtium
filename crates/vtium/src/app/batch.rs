@@ -67,14 +67,15 @@ impl App {
     /// References:
     /// - ADR-1205 D4, its note of 2026-11-19: the batch is read again at each new login, where vtium reads the font settings again.
     pub(super) fn reread_batch(&mut self, ended: Option<usize>) -> bool {
-        self.batch_changed();
+        self.batch_changed(false);
         ended.is_some_and(|h| self.catch_up(h))
     }
 
     /// Reads the batch again, and when it changed brings the console's
     /// font helpers, glyphs, color schemes, heads' palettes and pointer file
-    /// up to it.
-    fn batch_changed(&mut self) {
+    /// up to it. With `now`, as at a reload, a console whose session runs
+    /// takes its head's new palette at once.
+    pub(super) fn batch_changed(&mut self, now: bool) {
         let before = font::gate();
         let (places, rule) = &self.batch_places;
         let Some(found) = font::load_batch(places, &self.font_sources.trust, rule.clone()) else {
@@ -105,7 +106,7 @@ impl App {
         for h in 0..self.heads.len() {
             let config = self.head_config(h);
             if let Some(head) = self.heads.get_mut(h) {
-                head.repalette(&config, top.clone());
+                head.repalette(&config, top.clone(), now);
             }
         }
     }

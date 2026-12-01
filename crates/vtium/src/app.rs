@@ -155,6 +155,9 @@ mod output_hold;
 mod pointers;
 #[cfg(test)]
 mod rapid;
+pub mod reload;
+#[cfg(test)]
+mod reload_tests;
 mod sessions;
 mod survive;
 pub(crate) mod trial;
@@ -162,6 +165,7 @@ pub(crate) mod trial;
 mod trial_tests;
 mod turn;
 mod window_ops;
+mod words;
 
 pub use devices::open_video;
 pub use drawing::render_timer_line;
@@ -489,9 +493,15 @@ pub struct App {
     /// card's render node: a test's GPU.
     gpu_source: Option<crate::painter::GpuSource>,
     /// Reads the configuration again as the start read it, for the font
-    /// keys a session's end returns its console to (ADR-1201 D11); with
-    /// none, the configuration vtium started with stands.
+    /// keys a session's end returns its console to (ADR-1201 D11) and for
+    /// a reload; with none, the configuration vtium started with stands.
     reread: Option<Reread>,
+    /// The bytes of the vtium.conf that runs, which a reload compares the
+    /// file it reads with to find the keys that changed; empty where no
+    /// file runs.
+    running_file: Vec<u8>,
+    /// A reload was asked for, which the turn's end runs.
+    reload_due: bool,
     /// The glyph helper's program, opened at the start, which every helper
     /// starts from; why not, when it cannot be.
     launcher: Result<helper::Launcher, String>,
@@ -722,6 +732,8 @@ impl App {
             font_sources: font::Sources::configured(&config),
             gpu_source: None,
             reread: None,
+            running_file: Vec::new(),
+            reload_due: false,
             launcher: helper::Launcher::configured(&config)
                 .map(|l| l.with_locale(&locale(&inherited))),
             batch_places: (
@@ -782,7 +794,10 @@ impl App {
             rules,
             report,
             vt,
+            bytes,
+            ..
         } = start;
+        self.running_file = bytes;
         let rules = route::in_force(rules, &self.config);
         // The heads of this VT (D2), or the default head alone where the
         // policy table gives the built-in default (D3), or with no VT the
@@ -997,8 +1012,8 @@ impl App {
     }
 
     /// How the configuration is read again at a session's end, for its
-    /// font keys (ADR-1201 D11): `main` gives the reader it starts with,
-    /// on the same command line and seat.
+    /// font keys (ADR-1201 D11), and at a reload: `main` gives the reader
+    /// it starts with, on the same command line and seat.
     pub fn set_config_reader(&mut self, read: Reread) {
         self.reread = Some(read);
     }

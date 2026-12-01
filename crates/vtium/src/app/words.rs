@@ -1,0 +1,39 @@
+//! Words the seat logs for a reload of vtium.conf: why a reload changed
+//! nothing, each changed key that waits, and the keymap a reload could not
+//! compile.
+
+/// The log line of a reload that changed nothing because vtium.conf has
+/// an error that drops something. The lines before it name the error.
+pub const RELOAD_INVALID: &str = "vtium.conf was not reloaded: the file has an error that drops part of it, so the running configuration stays. The lines above name the error.";
+
+/// The log line of a reload that changed nothing because vtium cannot
+/// read vtium.conf or does not trust it. The lines before it say why.
+pub const RELOAD_UNTRUSTED: &str = "vtium.conf was not reloaded: vtium cannot read the file or does not trust it, so the running configuration stays. The lines above say why.";
+
+/// The log line of a reload that changed nothing because vtium.conf is
+/// gone.
+pub const RELOAD_MISSING: &str =
+    "vtium.conf was not reloaded: there is no such file, so the running configuration stays.";
+
+/// The log line of a reload that changed nothing because vtium.conf
+/// states an open policy while a closed one runs.
+pub const RELOAD_CLOSED_POLICY: &str = "vtium.conf was not reloaded: the file states an open policy while a closed one runs, and only a restart of vtium moves from closed to open.";
+
+/// The log line of a reload that applied vtium.conf.
+pub const RELOADED: &str = "vtium.conf was reloaded.";
+
+/// The log line of a reload whose `xkb-*` keys name a keymap that does
+/// not compile.
+pub const KEYMAP_KEPT: &str = "The keyboard layout stays as it was: the xkb keys in vtium.conf name a keymap that does not compile.";
+
+/// The log line for the key `key`, which a reload changed, and which
+/// takes effect at each console's next session.
+pub fn waits_for_next_session(key: &str) -> String {
+    format!("{key} changed and takes effect at each console's next session.")
+}
+
+/// The log line for the key `key`, which a reload changed, and which
+/// takes effect only when vtium starts again.
+pub fn waits_for_restart(key: &str) -> String {
+    format!("{key} changed and takes effect only when vtium starts again.")
+}

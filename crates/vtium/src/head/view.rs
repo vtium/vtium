@@ -768,6 +768,12 @@ impl View {
     }
 
     /// The pointer's arrow, as the renderer draws it.
+    /// Draws the pointer from the pointer file `store` from now on, as a
+    /// reload that changes the head's pointer theme or its size gives it.
+    pub(crate) fn set_pointer_file(&mut self, store: PointerFile) {
+        self.pointer_file = store;
+    }
+
     pub fn arrow(&self) -> &Arrow {
         &self.arrow
     }
