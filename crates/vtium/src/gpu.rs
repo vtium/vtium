@@ -145,7 +145,9 @@ impl PlatformGl {
     }
 
     /// How many textures, targets and programs the context holds, for the
-    /// tests of what a head gives back at a VT release.
+    /// tests of what a head gives back at a VT release. Only the test's GPU
+    /// reads it, so the shipped build leaves it out.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn live(&self) -> (usize, usize, usize) {
         self.ledger.live()
     }
