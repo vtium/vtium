@@ -23,12 +23,13 @@
 //! file: vtium-settings reads the file into a [`Cube`], and [`Map::cube`]
 //! makes the filter from it.
 //!
-//! [`PLANNED`] declares the spatial filters vtium knows by name:
+//! [`SPATIAL`] declares the spatial filters vtium knows by name:
 //! `scanlines`, `sharpen`, `mask`, `curvature`, `glow` and `crt`. A reader
 //! without the shader folders checks a section that names one against its
-//! declaration here, and draws nothing for it. With the folders, each
-//! filter but `crt` is a shader file whose header gives the same
-//! parameters.
+//! declaration here. With the folders, each filter but `crt` is a shader
+//! file whose header gives the same parameters. `crt` has no shader file,
+//! so its declaration here is the only one, and vtium draws a vtlook
+//! without it.
 //!
 //! [`CpuSpatial`] holds the CPU path's versions of the packaged scanlines
 //! and mask, which the renderer runs on each pixel it writes before the
@@ -40,7 +41,7 @@
 //! - ADR-1304 D8: the first color filters, `levels` among them.
 //! - ADR-1304 D9: the `cube` filter, a color table from a file.
 //! - ADR-1304 D10: the color filters live here, behind the `filters` feature.
-//! - ADR-1304 D3, its note of 2026-11-28: a planned filter reads in a vtlook and does nothing until its slice builds it.
+//! - ADR-1304 D3, its note of 2026-11-28: a filter with no shader file reads in a vtlook and does nothing.
 //! - ADR-1304 D3, the maintainer's decision of 2026-11-30: the CPU path draws scanlines and the mask.
 
 use std::sync::Arc;
@@ -51,14 +52,14 @@ mod cube;
 mod gamma;
 mod levels;
 mod math;
-mod planned;
+mod named;
 mod slot;
 mod spatial;
 mod table;
 mod tint;
 
 pub use cube::{Cube, SIDES_3D, SIZES_1D, Shape};
-pub use planned::{PLANNED, planned};
+pub use named::{SPATIAL, spatial};
 pub(crate) use slot::{Colored, Spatial};
 pub(crate) use spatial::Chain;
 pub use spatial::{CpuSpatial, MaskKind};

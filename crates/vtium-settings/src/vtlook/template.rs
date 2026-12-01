@@ -64,7 +64,7 @@ const COMMENT_COLUMN: usize = 20;
 
 /// The template for the color filters `color` and the spatial filters
 /// `spatial`. vtium's own are [`vtium_render::filter::COLOR`] and
-/// [`vtium_render::filter::PLANNED`].
+/// [`vtium_render::filter::SPATIAL`].
 pub fn template(color: &[&Declaration], spatial: &[&Declaration]) -> String {
     let mut out = String::from(HEAD);
     for (paragraph, list) in [(SPATIAL, spatial), (COLOR, color)] {
@@ -153,7 +153,7 @@ mod tests {
 
     /// The spatial filters the template is generated from: vtium's own.
     fn spatial() -> &'static [&'static Declaration] {
-        vtium_render::filter::PLANNED
+        vtium_render::filter::SPATIAL
     }
 
     // The committed template is what the declarations give, so a
