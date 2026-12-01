@@ -293,9 +293,7 @@ impl App {
                 head.kept_for_sessions = false;
                 old.push((h, head));
             } else if runs && head.consoles().any(|c| c.running()) {
-                if !head.kept_for_sessions {
-                    log::info!("{}", words::waits_for_sessions_end(head.name()));
-                }
+                // the reload's log and answer named it
                 head.kept_for_sessions = true;
                 kept.push((h, head));
             } else {
