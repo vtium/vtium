@@ -1054,6 +1054,48 @@ fn a_keyboard_the_seat_manager_is_not_ready_for_is_retried_from_the_loop() {
     );
 }
 
+/// A wake-up whose keyboard the seat manager is not ready for logs its
+/// line only once the retry timer opened the keyboard, so tier 3, which
+/// types after the line, never types into a keyboard that is not open yet.
+// covers: platform.libseat
+#[test]
+fn the_wake_ups_line_waits_for_a_keyboard_the_seat_manager_is_not_ready_for() {
+    let server = StandIn::new();
+    server
+        .0
+        .borrow_mut()
+        .device_answers
+        .insert(PathBuf::from(KEYBOARD), [Errno::BUSY].into());
+    let (mut lp, mut data) = start(&server, None, tries(50, 20));
+    run_until(&mut lp, &mut data, |d, _| vt(d).is_active());
+    let (mut input, _node) = keyboard_input(&mut data, true);
+    input.insert(&lp.handle(), |d: &mut Data| d.input.as_mut());
+    let id = input
+        .add(Path::new(KEYBOARD))
+        .unwrap_or_else(|| panic!("the keyboard is kept asleep"));
+    let opened = || {
+        logs::at_least(log::Level::Info)
+            .into_iter()
+            .filter(|l| l.starts_with(crate::input::OPEN_LINE))
+            .collect::<Vec<_>>()
+    };
+    logs::capture();
+    input.wake_up();
+    assert!(input.waiting(id));
+    assert_eq!(opened(), Vec::<String>::new(), "the keyboard waits");
+    data.input = Some(input);
+    run_until(&mut lp, &mut data, |d, _| {
+        d.input.as_ref().is_some_and(|i| !i.waiting(id))
+    });
+    assert_eq!(
+        opened(),
+        [format!(
+            "{} (keyboards: 1, devices: 1)",
+            crate::input::OPEN_LINE
+        )]
+    );
+}
+
 /// A keyboard the seat manager keeps refusing is dropped after its tries,
 /// as one that cannot be opened directly is.
 #[test]
