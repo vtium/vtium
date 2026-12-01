@@ -1,7 +1,11 @@
-//! drm2d: a DRM card's displays, drawn on the CPU into dumb buffers.
+//! drm2d: a DRM card's displays, drawn on the CPU into dumb buffers, or,
+//! in a build with `gpu`, by the head's GL context into buffers the GPU
+//! draws into.
 //!
-//! Each display has one, two or three dumb buffers in XRGB8888, which its
-//! buffer source makes ([`buffers`]), as many as [`Buffers`] says. The
+//! Each display has one, two or three buffers in XRGB8888, which its
+//! buffer source makes ([`buffers`]), as many as [`Buffers`] says: dumb
+//! buffers, or, where its owner asks (`Drm2d::set_gpu_buffers`), buffer
+//! objects that libgbm makes on the card, lent as dma-bufs. The
 //! display lends the back one in a [`Token`], the head's render thread
 //! draws into it, and [`Drm2d::swap`] takes the token back and flips to the
 //! buffer with a non-blocking commit that asks for a completion event; the
@@ -39,6 +43,8 @@ mod scan;
 mod source;
 mod staging;
 mod wake;
+#[cfg(feature = "gpu")]
+mod words;
 
 use std::cell::RefCell;
 use std::io;
@@ -595,6 +601,58 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         self.output(id).is_some_and(Output::holds_tall)
     }
 
+    /// Asks display `id` for buffers the GPU draws into, or, with `false`,
+    /// for dumb buffers again, which the CPU path draws into. The owner
+    /// asks for them while the display's head draws on the GPU path, so
+    /// that the head draws each frame straight into the buffer shown, and
+    /// for dumb buffers when the head goes to the CPU path.
+    ///
+    /// Where the buffers it holds differ from those asked for, a modeset
+    /// makes new ones, and [`Event::Redraw`] follows; while the displays
+    /// are blanked, the input that ends the blank runs that modeset. Each
+    /// buffer is a buffer object the card makes through libgbm, with the
+    /// framebuffer over it, and each token the display lends then carries
+    /// it as a dma-buf ([`Token::dma_buf`]) and no memory. Where the card
+    /// cannot make them, the display keeps dumb buffers, logged once, until
+    /// the owner asks again. A display that makes buffers taller than its
+    /// screen keeps dumb buffers, since only the CPU path pans.
+    ///
+    /// References:
+    /// - ADR-1401 D2, "The GPU path keeps no shadow either": the display's
+    ///   GBM buffer, imported and drawn into by the render thread.
+    /// - ADR-1303 D9: a head on the CPU path has its displays take dumb
+    ///   buffers through a modeset.
+    #[cfg(feature = "gpu")]
+    pub fn set_gpu_buffers(&mut self, id: DisplayId, on: bool) -> io::Result<()> {
+        let awake = self.awake;
+        let Some(o) = self.outputs.iter_mut().find(|o| o.id == id) else {
+            return Ok(());
+        };
+        if o.gpu.asked == on {
+            return Ok(());
+        }
+        o.gpu.asked = on;
+        o.gpu.refused = false;
+        let stale = o.online && !o.holds_kind();
+        if !(stale && awake) {
+            return Ok(());
+        }
+        if self.blanked {
+            self.owed = true;
+            return Ok(());
+        }
+        self.request_modeset(false)
+    }
+
+    /// Whether display `id` holds buffers the GPU draws into, so that each
+    /// token it lends carries a dma-buf.
+    #[cfg(feature = "gpu")]
+    pub fn gpu_buffers(&self, id: DisplayId) -> bool {
+        self.output(id)
+            .and_then(|o| o.buffers.first())
+            .is_some_and(Buffer::gpu)
+    }
+
     /// Whether a frame swapped is still waiting to reach the screen, or a
     /// frame the card refused as busy waits for the display's next vblank.
     pub fn is_flipping(&self, id: DisplayId) -> bool {
@@ -628,7 +686,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     }
 
     /// The bits a pixel of the display's buffers holds: 32, since every
-    /// dumb buffer vtium makes is XRGB8888. `None` for a display that is
+    /// buffer vtium makes for a display is XRGB8888. `None` for a display that is
     /// not online.
     pub fn buffer_bits(&self, id: DisplayId) -> Option<u8> {
         self.output(id).map(|_| 32)
@@ -761,6 +819,8 @@ impl<K: Kms, S: Source<K>> Drop for Drm2d<K, S> {
         }
     }
 }
+#[cfg(all(test, feature = "gpu"))]
+mod gpu_tests;
 #[cfg(all(test, feature = "split"))]
 mod keeper_tests;
 #[cfg(test)]

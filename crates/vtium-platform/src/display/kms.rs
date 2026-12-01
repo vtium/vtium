@@ -91,6 +91,20 @@ pub(crate) struct Dumb {
     pub(crate) size: u64,
 }
 
+/// A buffer the GPU draws into and the card shows, with the card's handle
+/// on it and the buffer as a dma-buf, which a display lends the head's
+/// render thread to draw into.
+#[cfg(feature = "gpu")]
+pub(crate) struct Scanout {
+    /// The card's handle on the buffer, which a framebuffer is made over.
+    pub(crate) handle: u32,
+    /// The buffer as a dma-buf: its planes, format and modifier.
+    pub(crate) dma_buf: super::DmaBuf,
+    /// What keeps the buffer allocated, as a GBM buffer object: dropping
+    /// it frees the buffer and the card's handle on it.
+    pub(crate) object: Box<dyn std::any::Any>,
+}
+
 /// An atomic request: property values for objects, in the order set.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Request {
@@ -304,6 +318,15 @@ pub(crate) trait Kms {
         height: u32,
         format: u32,
     ) -> io::Result<u32>;
+    /// A `width` by `height` buffer in `format`, a fourcc, that the GPU
+    /// draws into and the card shows, its layout the driver's choice.
+    /// Fails where the card cannot make one, as where libgbm is missing.
+    #[cfg(feature = "gpu")]
+    fn create_scanout(&self, width: u32, height: u32, format: u32) -> io::Result<Scanout>;
+    /// A framebuffer over `scanout`, in `format`, with each of its planes
+    /// and its layout's modifier.
+    #[cfg(feature = "gpu")]
+    fn add_scanout_fb(&self, scanout: &Scanout, format: u32) -> io::Result<u32>;
     fn rm_fb(&self, id: u32) -> io::Result<()>;
     fn create_blob(&self, data: &[u8]) -> io::Result<u32>;
     fn destroy_blob(&self, id: u32) -> io::Result<()>;

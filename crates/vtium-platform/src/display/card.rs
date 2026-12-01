@@ -19,6 +19,8 @@ use rustix::fs::{Mode as FileMode, OFlags, open};
 use rustix::io::Errno;
 
 use super::Mode;
+#[cfg(feature = "gpu")]
+use super::kms::Scanout;
 use super::kms::{
     ConnectorRead, CrtcEvent, Dumb, Encoder, Kms, Object, Request, Resources, SetCrtc,
 };
@@ -35,6 +37,11 @@ pub struct Card {
     fd: Rc<OwnedFd>,
     /// An ioctl answered ENODEV: the kernel removed the card.
     removed: Cell<bool>,
+    /// The GBM device over the card that makes the buffers the GPU draws
+    /// into, made at the first such buffer, or why it could not be made,
+    /// so libgbm is opened once.
+    #[cfg(feature = "gpu")]
+    gbm: std::cell::OnceCell<Result<crate::gpu::Gbm, String>>,
 }
 
 impl Card {
@@ -46,6 +53,8 @@ impl Card {
         Ok(Card {
             fd: Rc::new(fd),
             removed: Cell::new(false),
+            #[cfg(feature = "gpu")]
+            gbm: std::cell::OnceCell::new(),
         })
     }
 
@@ -59,6 +68,8 @@ impl Card {
         Ok(Card {
             fd: Rc::new(fd),
             removed: Cell::new(false),
+            #[cfg(feature = "gpu")]
+            gbm: std::cell::OnceCell::new(),
         })
     }
 
@@ -322,6 +333,77 @@ impl Kms for Card {
                 &[0; 4],
                 &[0; 4],
                 0,
+            )?;
+            Ok(info.fb_id)
+        })
+    }
+
+    /// The GBM device is made over a copy of the card's descriptor, which
+    /// shares the card's open file, so the handle of each buffer it makes
+    /// is a handle on this card.
+    #[cfg(feature = "gpu")]
+    fn create_scanout(&self, width: u32, height: u32, format: u32) -> io::Result<Scanout> {
+        use crate::gpu::{Gbm, Usage};
+        let gbm = self.gbm.get_or_init(|| {
+            self.fd
+                .try_clone()
+                .map_err(|e| e.to_string())
+                .and_then(Gbm::new)
+        });
+        let gbm = gbm
+            .as_ref()
+            .map_err(|e| io::Error::new(io::ErrorKind::Unsupported, e.clone()))?;
+        let bo = self.noted(|| gbm.allocate(width, height, format, Usage::Scanout))?;
+        let dma_buf = bo.export()?;
+        Ok(Scanout {
+            handle: bo.handle(),
+            dma_buf,
+            object: Box::new(bo),
+        })
+    }
+
+    /// Every plane is made over the buffer's one handle: a GBM buffer
+    /// object is one buffer on the card, and its planes are places in it.
+    /// The modifier goes with the framebuffer where the driver named one.
+    #[cfg(feature = "gpu")]
+    fn add_scanout_fb(&self, scanout: &Scanout, format: u32) -> io::Result<u32> {
+        use super::MODIFIER_INVALID;
+        let (width, height) = scanout.dma_buf.size();
+        let modifier = scanout.dma_buf.modifier();
+        let (mut handles, mut pitches, mut offsets, mut modifiers) =
+            ([0u32; 4], [0u32; 4], [0u32; 4], [0u64; 4]);
+        for (i, (_, offset, stride)) in scanout.dma_buf.planes().enumerate().take(4) {
+            let (Some(h), Some(p), Some(o), Some(m)) = (
+                handles.get_mut(i),
+                pitches.get_mut(i),
+                offsets.get_mut(i),
+                modifiers.get_mut(i),
+            ) else {
+                break;
+            };
+            (*h, *p, *o) = (scanout.handle, stride, offset);
+            *m = if modifier == MODIFIER_INVALID {
+                0
+            } else {
+                modifier
+            };
+        }
+        let flags = if modifier == MODIFIER_INVALID {
+            0
+        } else {
+            drm_ffi::DRM_MODE_FB_MODIFIERS
+        };
+        self.noted(|| -> io::Result<u32> {
+            let info = drm_ffi::mode::add_fb2(
+                self.raw(),
+                width,
+                height,
+                format,
+                &handles,
+                &pitches,
+                &offsets,
+                &modifiers,
+                flags,
             )?;
             Ok(info.fb_id)
         })

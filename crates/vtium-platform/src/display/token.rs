@@ -16,9 +16,9 @@
 //! buffer, so the render thread never writes into memory that is gone.
 //! On the GPU path, with the `gpu` feature, the token carries the buffer as
 //! a [`DmaBuf`], which the head's render thread imports into its GL context
-//! as an EGL image and draws into (ADR-1303 D7). No display lends one yet:
-//! the displays' GBM buffers come with the work that chooses the path
-//! (ADR-1303 D11, part 6).
+//! as an EGL image and draws into (ADR-1303 D7). A DRM display lends one
+//! where its owner asked it for buffers the GPU draws into, and it keeps
+//! the buffer allocated while the token is out, as it keeps memory mapped.
 //!
 //! A display records each token it lends as a [`Loan`]. The token holds a
 //! ticket the loan watches, so the display knows when its token is still
@@ -39,7 +39,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError, Weak};
 
-#[cfg(all(test, feature = "gpu"))]
+#[cfg(feature = "gpu")]
 use super::DmaBuf;
 use super::{Canvas, DisplayId};
 
@@ -150,14 +150,14 @@ pub struct Token {
     revoked: Arc<AtomicBool>,
 }
 
-/// What a token lends: the buffer's memory, or, in a test of the GPU path,
-/// the buffer as a dma-buf.
+/// What a token lends: the buffer's memory, or, on the GPU path, the
+/// buffer as a dma-buf.
 enum Lent {
     Memory {
         stride: u32,
         memory: Arc<Memory>,
     },
-    #[cfg(all(test, feature = "gpu"))]
+    #[cfg(feature = "gpu")]
     DmaBuf(Arc<DmaBuf>),
 }
 
@@ -335,7 +335,7 @@ impl Token {
     pub fn draw<R>(&mut self, draw: impl FnOnce(Canvas<'_>) -> R) -> Option<R> {
         let (stride, memory) = match &self.lent {
             Lent::Memory { stride, memory } => (*stride, memory),
-            #[cfg(all(test, feature = "gpu"))]
+            #[cfg(feature = "gpu")]
             Lent::DmaBuf(_) => return None,
         };
         let len = usize::try_from(u64::from(stride).checked_mul(u64::from(self.height))?).ok()?;
@@ -357,8 +357,12 @@ impl Token {
     }
 
     /// The buffer as a dma-buf, for the GPU path to import; `None` for a
-    /// token that lends memory.
-    #[cfg(all(test, feature = "gpu"))]
+    /// token that lends memory. The display keeps the buffer allocated
+    /// while the token is out, and frees it once the token is back and the
+    /// display has let go of it, so an import made from it must not
+    /// outlive the token's lease ([`Token::lease`]) and its buffer
+    /// ([`Token::buffer`]): a display given new buffers takes a new lease.
+    #[cfg(feature = "gpu")]
     pub fn dma_buf(&self) -> Option<&DmaBuf> {
         match &self.lent {
             Lent::DmaBuf(buffer) => Some(buffer),
@@ -371,7 +375,7 @@ impl Token {
     pub(crate) fn memory(&self) -> Option<&Memory> {
         match &self.lent {
             Lent::Memory { memory, .. } => Some(memory),
-            #[cfg(all(test, feature = "gpu"))]
+            #[cfg(feature = "gpu")]
             Lent::DmaBuf(_) => None,
         }
     }
@@ -441,6 +445,49 @@ impl Loan {
             #[cfg(feature = "scroll-pan")]
             turned: false,
             lent: Lent::Memory { stride, memory },
+            ticket,
+            revoked,
+        };
+        (token, loan)
+    }
+
+    /// Lends `dma_buf`, buffer `buffer` of display `id`, at `age` under
+    /// `lease`. Its size is the dma-buf's.
+    #[cfg(feature = "gpu")]
+    pub(crate) fn lend_dma_buf(
+        id: DisplayId,
+        buffer: usize,
+        age: u32,
+        lease: u64,
+        dma_buf: Arc<DmaBuf>,
+    ) -> (Token, Loan) {
+        let ticket = Arc::new(());
+        let revoked = Arc::new(AtomicBool::new(false));
+        // A dma-buf lends no memory. The loan holds memory that is already
+        // gone, which a revoke counts as revoked: only a framebuffer
+        // revokes its token, and a framebuffer lends memory.
+        let none: Arc<Memory> = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let loan = Loan {
+            buffer,
+            lease,
+            ticket: Arc::downgrade(&ticket),
+            revoked: Arc::clone(&revoked),
+            memory: Arc::downgrade(&none),
+        };
+        let (width, height) = dma_buf.size();
+        let token = Token {
+            id,
+            buffer,
+            age,
+            lease,
+            width,
+            height,
+            screen: (width, height),
+            #[cfg(feature = "scroll-pan")]
+            window: 0,
+            #[cfg(feature = "scroll-pan")]
+            turned: false,
+            lent: Lent::DmaBuf(dma_buf),
             ticket,
             revoked,
         };
