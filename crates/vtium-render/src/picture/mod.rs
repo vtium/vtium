@@ -384,6 +384,9 @@ pub(crate) struct Pictures {
     last: BTreeMap<PlacementKey, Drawn>,
     /// A line of a picture scaled for one frame.
     line: Vec<u32>,
+    /// The buffers a scaled copy is made in, kept from one copy to the
+    /// next.
+    scratch: scale::Scratch,
     /// Runs of display pixels drawn, for [`PictureCounts::lines`].
     lines: u64,
 }
@@ -400,6 +403,7 @@ impl Pictures {
             row: 0,
             last: BTreeMap::new(),
             line: Vec::new(),
+            scratch: scale::Scratch::default(),
             lines: 0,
         }
     }
@@ -621,10 +625,29 @@ impl Pictures {
         if self.copies.place(&key) {
             pic.how = How::Copy;
         } else if self.copies.room(&key, key.bytes()) {
-            let copy = scale::turned_copy(&src, (sw, sh), key.size, self.orientation);
+            // a copy the cache let go to make room lends the new one its
+            // buffer, so a picture replaced every frame, as a video's is,
+            // is scaled into the memory the copy it replaces held; the
+            // other copies let go are freed, as the CPU path's copies are
+            // its own memory
+            let mut copy = self
+                .copies
+                .take_gone()
+                .into_iter()
+                .max_by_key(Vec::capacity)
+                .unwrap_or_default();
+            if copy.capacity() >= usize::try_from(key.bytes() / 4).unwrap_or(usize::MAX) {
+                self.copies.reused();
+            }
+            scale::turned_copy_into(
+                &src,
+                (sw, sh),
+                key.size,
+                self.orientation,
+                pic.opaque,
+                (&mut self.scratch, &mut copy),
+            );
             self.copies.keep(key, copy, key.bytes());
-            // the CPU path's copies are its own memory, freed as they go
-            drop(self.copies.take_gone());
             pic.how = How::Copy;
         } else {
             drop(self.copies.take_gone());
@@ -814,6 +837,14 @@ mod tests {
     /// A 40x30 picture placed at column 1, row 1, 3 and 5 pixels into its
     /// cell, on a screen of 10 by 4 cells of 8x16.
     fn placements() -> Vec<FramePlacement> {
+        video(1).pop().expect("one frame")
+    }
+
+    /// The placements of `n` frames of a video in one store: each frame a
+    /// new opaque 40x30 picture, its pixels its own, placed over the last
+    /// at column 1, row 1, 3 and 5 pixels into its cell, on a screen of 10
+    /// by 4 cells of 8x16.
+    fn video(n: u32) -> Vec<Vec<FramePlacement>> {
         let keys: Vec<LineKey> = (1..=4).map(LineKey::new).collect();
         let rows = Rows {
             screen: &keys,
@@ -825,33 +856,40 @@ mod tests {
         };
         let mut store = Store::new();
         store.set_limit(1 << 24);
-        let pixels = (0..30u32)
-            .flat_map(|y| {
-                (0..40u32).map(move |x| {
-                    0xff00_0000 | x.wrapping_mul(6) << 16 | y.wrapping_mul(8) << 8 | x ^ y
-                })
+        (0..n)
+            .map(|k| {
+                let pixels = (0..30u32)
+                    .flat_map(|y| {
+                        (0..40u32).map(move |x| {
+                            0xff00_0000
+                                | x.wrapping_mul(6) << 16
+                                | y.wrapping_mul(8) << 8
+                                | (x ^ y).wrapping_add(k)
+                        })
+                    })
+                    .collect();
+                let new = NewImage {
+                    protocol: Protocol::SIXEL,
+                    width: 40,
+                    height: 30,
+                    pixels,
+                    id: 0,
+                    number: 0,
+                    transient: false,
+                    opaque: None,
+                };
+                let image = store.add_image(new, None, screens).expect("stored");
+                let place = Place {
+                    col: 1,
+                    row: 1,
+                    x: 3,
+                    y: 5,
+                    ..Place::default()
+                };
+                store.place(image, place, screens, 10).expect("placed");
+                store.frame(rows, 10)
             })
-            .collect();
-        let new = NewImage {
-            protocol: Protocol::SIXEL,
-            width: 40,
-            height: 30,
-            pixels,
-            id: 0,
-            number: 0,
-            transient: false,
-            opaque: None,
-        };
-        let image = store.add_image(new, None, screens).expect("stored");
-        let place = Place {
-            col: 1,
-            row: 1,
-            x: 3,
-            y: 5,
-            ..Place::default()
-        };
-        store.place(image, place, screens, 10).expect("placed");
-        store.frame(rows, 10)
+            .collect()
     }
 
     /// Grid areas on a display the grid's size exactly, turned as `o` says,
@@ -938,6 +976,66 @@ mod tests {
                 assert_eq!((k.kept, k.uncached), (u64::from(!own), 0), "{o:?} {cell:?}");
                 assert_eq!((n.kept, n.uncached), (0, u64::from(!own)), "{o:?} {cell:?}");
             }
+        }
+    }
+
+    /// Plans and draws `placed` on a screen of 10 by 4 cells of `cell`,
+    /// upright, and ends the frame; the key of its one picture.
+    fn draw(p: &mut Pictures, placed: &[FramePlacement], cell: (u32, u32)) -> Key {
+        let grid = (
+            i64::from(cell.0).saturating_mul(10),
+            i64::from(cell.1).saturating_mul(4),
+        );
+        p.plan(placed, cell, grid, 4, 0, display(Orientation::Normal, grid));
+        lines(p);
+        let key = p.pic(0).expect("one picture").key;
+        p.end_frame();
+        key
+    }
+
+    // ADR-1100 D5: a picture drawn at another size is scaled once, and the
+    // copy is drawn again frame after frame until the picture's frame or
+    // the size it is drawn at changes
+    #[test]
+    fn a_kept_copy_is_drawn_again_until_its_frame_or_its_size_changes() {
+        let frames = video(2);
+        let (first, second) = (frames.first(), frames.get(1));
+        let (first, second) = (first.expect("a frame"), second.expect("a frame"));
+        let mut p = Pictures::new();
+        p.display(1000, 1000, Orientation::Normal);
+        let scaled = |p: &Pictures| p.counts().scaled;
+        draw(&mut p, first, (12, 24));
+        assert_eq!(scaled(&p), 1);
+        for _ in 0..3 {
+            draw(&mut p, first, (12, 24));
+        }
+        assert_eq!(scaled(&p), 1, "the copy is drawn again");
+        draw(&mut p, first, (16, 32));
+        assert_eq!(scaled(&p), 2, "drawn at another size");
+        draw(&mut p, second, (16, 32));
+        assert_eq!(scaled(&p), 3, "the next frame");
+        draw(&mut p, second, (16, 32));
+        assert_eq!(scaled(&p), 3);
+    }
+
+    // ADR-1100 D5: a kept copy counts against the display's bound at 4
+    // bytes a pixel, as the image store counts a picture's pixels, and a
+    // video's next frame is scaled into the memory of the copy it evicts,
+    // so the copies hold no more than the bound and a frame takes no new
+    // memory for its copy
+    #[test]
+    fn a_kept_copy_counts_against_the_bound_and_the_next_frame_reuses_its_buffer() {
+        let frames = video(4);
+        let mut p = Pictures::new();
+        // 40x40 pixels: a bound of 12,800 bytes, room for one 60x45 copy
+        p.display(40, 40, Orientation::Normal);
+        for (k, placed) in (0u64..).zip(&frames) {
+            let key = draw(&mut p, placed, (12, 24));
+            let c = p.counts();
+            assert_eq!((c.kept, c.copies), (k + 1, 1), "frame {k}");
+            assert_eq!(c.bytes, 60 * 45 * 4, "frame {k}");
+            assert_eq!((c.evicted, c.reused), (k, k), "frame {k}");
+            assert_eq!(p.copies.get(&key).map(Vec::len), Some(60 * 45));
         }
     }
 }
