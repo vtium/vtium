@@ -905,7 +905,7 @@ fn in_seat_mode_the_broker_refuses_devices_and_master_and_only_switches() {
         [(
             Order::Device {
                 device: 1,
-                opened: Err(Errno(libc::EINVAL as u16))
+                opened: Err(Errno(u16::try_from(libc::EINVAL).unwrap()))
             },
             false
         )]
