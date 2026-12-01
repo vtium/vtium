@@ -584,8 +584,10 @@ impl Head {
     /// Takes the keys of `config`, the head's configuration, that a reload
     /// applies at once and that the head reads once: the notices' words
     /// and colors, the look's cell, the ligatures, and each console's
-    /// terminal permissions. The image keys reach the consoles the head
-    /// opens from now on. `changed` names the keys the reload changed: a
+    /// terminal permissions. The image keys reach every console: the
+    /// budget and the switches at the head's next image turn, and the
+    /// largest picture and the color registers here, where they changed.
+    /// `changed` names the keys the reload changed: a
     /// console takes the blink phases or the hold of mode 2026 again only
     /// where its keys changed, so a reload that leaves them restarts no
     /// blink and ends no hold. Every display draws again with the
@@ -605,9 +607,10 @@ impl Head {
         self.look_cell = crate::head::look_cell(config);
         self.ligatures = config.font_ligatures();
         #[cfg(feature = "images")]
-        {
+        let limits = {
             self.image_settings = crate::head::images::Settings::read(config);
-        }
+            crate::head::images::limits(&self.image_settings)
+        };
         let blink = changed(&keys::BLINK) || changed(&keys::BLINK_TEXT);
         let sync = changed(&keys::SYNC_TIMEOUT);
         let timeout = Duration::from_millis(config.number(&keys::SYNC_TIMEOUT).unwrap_or(200));
@@ -626,6 +629,10 @@ impl Head {
                 term.terminal.set_sync_enabled(!timeout.is_zero());
                 term.sync = crate::sync::Sync::new(timeout, term.terminal.sync_frames());
             }
+            // vtium-term keeps a program's color registers and modes
+            // where the limits stay as they were
+            #[cfg(feature = "images")]
+            term.terminal.set_image_limits(limits);
         }
         self.refont = true;
     }

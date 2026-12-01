@@ -349,6 +349,13 @@ impl Messages {
         Messages { kernel, deferral }
     }
 
+    /// Who shows the messages from now on, as a reload of vtium.conf's
+    /// `kernel-messages` sets it. A message read before stays as it was
+    /// shown or held back.
+    pub fn set_deferral(&mut self, deferral: Deferral) {
+        self.deferral = deferral;
+    }
+
     /// The messages that arrived since the last call and that vtium
     /// shows now, oldest first. Under `after-plymouth`, while Plymouth
     /// runs, vtium reads the messages and shows none of them, so a message
