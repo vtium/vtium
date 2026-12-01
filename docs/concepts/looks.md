@@ -46,7 +46,9 @@ vtium installs eleven vtlooks in `/usr/share/vtium/looks`. Three are phosphor pr
 
 The built-in vtlook, `default`, holds no filter and changes no pixel. vtium-config calls it No filter. A head whose look names no vtlook draws it, and so does every head whose vtlook fails. A vtlook fails on an error in its file, or when a color map it reads is missing or not active. vtium then logs why. No file can take the name `default`, so the vtlook that every failure falls back to never fails itself.
 
-vtium-config's Effects tab lists No filter, the presets and your own vtlooks, then the color maps and the shaders, and last every filter, each built or planned. Beside a highlighted vtlook, it shows the vtlook's chain of filters and a picture of a sample screen through the vtlook, and leaves the live console alone.
+vtium-config's Effects tab lists No filter, the presets and your own vtlooks, then the color maps and the shaders, and last every filter. Each filter shows which paths draw it. Both paths draw the color filters. The GPU path draws every spatial filter that has a shader file, and the CPU path draws only scanlines and the mask. A shader's detail shows its help, its license and its parameters, as the file's header declares them.
+
+Beside a highlighted vtlook, the tab shows the vtlook's chain of filters and a picture of a sample screen through the vtlook, and leaves the live console alone. vtium-config draws that picture on your computer's GPU, spatial filters included, or on Mesa's software renderer where the GPU cannot. Where neither works, the picture shows what the console's CPU path draws, and the line under it names the filters it leaves out.
 
 ## How vtium draws a frame through a vtlook
 

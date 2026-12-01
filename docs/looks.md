@@ -108,7 +108,7 @@ The table holds 33 steps in each of red, green and blue, and vtium blends betwee
 
 ## Planned spatial filters
 
-A spatial filter reads the pixels around each pixel, as scanlines or sharpening do. vtium does not draw any spatial filter yet. A vtlook can still name a planned one in a `[spatial FILTER]` section, so a vtlook you write today keeps working once the filter is built. vtium reads the section and checks its values, as it checks a color filter's. It then draws the vtlook's color filters and does nothing with the planned ones. vtium logs one line for each head whose vtlook names a planned filter, and `vtium check-config` prints a note for each one. A planned filter is not an error. vtium-config's Effects tab lists the built and the planned filters in its Filters group, and marks each planned one "planned: vtium reads it and does nothing yet".
+A spatial filter reads the pixels around each pixel, as scanlines or sharpening do. vtium does not draw any spatial filter yet. A vtlook can still name a planned one in a `[spatial FILTER]` section, so a vtlook you write today keeps working once the filter is built. vtium reads the section and checks its values, as it checks a color filter's. It then draws the vtlook's color filters and does nothing with the planned ones. vtium logs one line for each head whose vtlook names a planned filter, and `vtium check-config` prints a note for each one. A planned filter is not an error. vtium-config's Effects tab lists every filter in its Filters group, with the paths that draw it, and marks a filter with no shader file "no file".
 
 | Filter | Parameters, with their defaults | What it will do |
 |---|---|---|
