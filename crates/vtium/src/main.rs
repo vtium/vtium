@@ -100,9 +100,9 @@ fn main() -> ExitCode {
     vtium::logger::init(log::Level::Info);
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     // The privilege split, in a build with the `split` feature, whose
-    // switch `broker::SPLIT` is on there: a drawer takes its word and its
-    // VT's number off the arguments, and holds its link to the broker for
-    // the rest of the run.
+    // switch `broker::SPLIT` is on there: a drawer takes its word, its
+    // VT's number and its mode off the arguments, and holds its link to
+    // the broker for the rest of the run.
     #[cfg(feature = "split")]
     let mut args = args;
     #[cfg(feature = "split")]
@@ -175,9 +175,9 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     log::info!(target: "log", "{}", vtium::logger::revision());
-    // As root with the account `vtium`, and with no seat manager serving
-    // the seat, this process becomes the broker and runs the rest of vtium
-    // as the drawer.
+    // As root with the account `vtium`, and with logind not serving the
+    // seat, this process becomes the broker and runs the rest of vtium as
+    // the drawer.
     #[cfg(feature = "split")]
     if broker::SPLIT
         && drawer.is_none()
@@ -206,11 +206,11 @@ fn main() -> ExitCode {
     // root process holds, which it opens no tty for.
     let vt = path.as_deref().and_then(vtium::getty::vt_number);
     #[cfg(feature = "split")]
-    let vt = drawer.as_ref().map_or(vt, |(_, vt)| Some(*vt));
+    let vt = drawer.as_ref().map_or(vt, |(_, vt, _)| Some(*vt));
     let heads = vtium::head::rules(&loaded.path, &loaded.file).on_vt(vt);
     #[cfg(feature = "split")]
-    if let Some((link, vt)) = drawer {
-        return leave(run_drawer(config, reread, start, heads, link, vt));
+    if let Some((link, vt, mode)) = drawer {
+        return leave(run_drawer(config, reread, start, heads, link, vt, mode));
     }
     // Before the loop and the VT, so a failure opening either under a
     // closed policy still leaves the marker that keeps the getty off.
@@ -266,10 +266,11 @@ fn main() -> ExitCode {
 }
 
 /// Runs the drawing process under the privilege split, on VT `vt`, which
-/// its root process at the other end of `link` holds, and returns its
-/// exit status. The root process writes the getty marker before it opens
-/// the VT, keeps the sessions through a restart and tells systemd that
-/// vtium is ready, so the drawing process does none of those jobs.
+/// its root process at the other end of `link` holds, reaching its seat as
+/// `mode` says, and returns its exit status. The root process writes the
+/// getty marker before it opens the VT, keeps the sessions through a
+/// restart and tells systemd that vtium is ready, so the drawing process
+/// does none of those jobs.
 #[cfg(feature = "split")]
 fn run_drawer(
     config: config::Config,
@@ -278,10 +279,68 @@ fn run_drawer(
     heads: vtium::head::Start,
     link: vtium_broker_protocol::Link,
     vt: u16,
+    mode: broker::start::Mode,
 ) -> u8 {
     let env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
-    let role = Role::Drawer { link, vt };
+    let role = Role::Drawer { link, vt, mode };
     status_of(run(config, reread, start, heads, env, role))
+}
+
+/// The drawing process's courier to its root process at the other end of
+/// `link`, and its VT `vt` as `mode` says: through the root process in
+/// direct mode, and in seat mode through libseat, with the switches
+/// through the root process.
+///
+/// References:
+/// - ADR-1400 D4, "Seat mode under the split": the drawer takes the cards,
+///   the input devices and the switch signals from libseat, and asks the
+///   broker for VT switches and every process job.
+#[cfg(feature = "split")]
+fn drawer_vt(
+    lp: &mut Loop<App>,
+    link: vtium_broker_protocol::Link,
+    vt: u16,
+    mode: broker::start::Mode,
+) -> io::Result<(Rc<vtium_broker_protocol::Courier>, Box<dyn SeatVt>)> {
+    match mode {
+        broker::start::Mode::Direct => {
+            let (courier, vt) = vtium::app::broker::through_broker(link, vt);
+            Ok((courier, Box::new(vt)))
+        }
+        broker::start::Mode::Seatd => seatd_vt(lp, link, vt),
+    }
+}
+
+/// The drawing process's seat from seatd on VT `vt`, with its courier to
+/// the root process at the other end of `link`. A drawing process that
+/// seatd does not answer cannot take its seat, so it stops.
+#[cfg(all(feature = "split", feature = "libseat"))]
+fn seatd_vt(
+    lp: &mut Loop<App>,
+    link: vtium_broker_protocol::Link,
+    vt: u16,
+) -> io::Result<(Rc<vtium_broker_protocol::Courier>, Box<dyn SeatVt>)> {
+    use vtium_platform::seat::{Chosen, DrawerSeat};
+    let courier = Rc::new(vtium_broker_protocol::Courier::new(link));
+    let started =
+        DrawerSeat::start_through_broker(lp, Rc::clone(&courier), vt, |app: &mut App| {
+            app.vt.get::<DrawerSeat>()
+        })?;
+    match started {
+        Chosen::Seat(seat) => Ok((courier, Box::new(seat))),
+        Chosen::Kernel(_) => Err(io::Error::other(broker::words::NO_SEATD)),
+    }
+}
+
+/// A build without libseat cannot take a seat from seatd, and its root
+/// process never splits in seat mode, since it cannot find seatd.
+#[cfg(all(feature = "split", not(feature = "libseat")))]
+fn seatd_vt(
+    _lp: &mut Loop<App>,
+    _link: vtium_broker_protocol::Link,
+    _vt: u16,
+) -> io::Result<(Rc<vtium_broker_protocol::Courier>, Box<dyn SeatVt>)> {
+    Err(io::Error::other(broker::words::NO_SEATD))
 }
 
 /// The exit status of a run that returned `status`, its error logged.
@@ -424,16 +483,20 @@ enum Role {
         open: Open,
     },
     /// The drawing process under the privilege split, on VT `vt`, which
-    /// its root process at the other end of `link` holds.
+    /// its root process at the other end of `link` holds, reaching its
+    /// seat as `mode` says.
     ///
     /// References:
     /// - ADR-1400 D4, "What the broker does": the broker holds the VT,
     ///   opens the devices, starts every process vtium runs, keeps the
     ///   pty masters and passes `vtium blank` on.
+    /// - ADR-1400 D4, "Seat mode under the split": under seatd, the
+    ///   drawer takes its devices from libseat.
     #[cfg(feature = "split")]
     Drawer {
         link: vtium_broker_protocol::Link,
         vt: u16,
+        mode: broker::start::Mode,
     },
 }
 
@@ -475,10 +538,9 @@ fn run(
         // its font as orders, so the drawing process listens for none of
         // them itself.
         #[cfg(feature = "split")]
-        Role::Drawer { link, vt } => {
-            let (to_root, vt) = vtium::app::broker::through_broker(link, vt);
+        Role::Drawer { link, vt, mode } => {
+            let (to_root, vt) = drawer_vt(&mut lp, link, vt, mode)?;
             courier = Some(to_root);
-            let vt: Box<dyn SeatVt> = Box::new(vt);
             (vt, Kept::default(), None)
         }
     };
@@ -524,6 +586,12 @@ fn run(
     match start.input(&system) {
         Some(mut input) => {
             input.insert(&lp.handle(), |app: &mut App| app.input.as_mut());
+            // The drawing process in seat mode opens its keyboards and
+            // pointers through the seat manager that gave it the seat.
+            #[cfg(all(feature = "split", feature = "libseat"))]
+            if let Some(seat) = app.vt.get::<vtium_platform::seat::DrawerSeat>() {
+                input.open_through(seat.input());
+            }
             app.set_input(input);
         }
         None => log::error!("no keymap, so vtium cannot read the keyboard"),
@@ -703,6 +771,7 @@ mod tests {
         let role = super::Role::Drawer {
             link: Link::passed(theirs).unwrap(),
             vt: 7,
+            mode: super::broker::start::Mode::Direct,
         };
         let status = super::run(loaded.config, reread, start, heads, Vec::new(), role).unwrap();
         assert_eq!(

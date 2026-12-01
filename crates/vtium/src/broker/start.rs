@@ -38,6 +38,40 @@ pub const ACCOUNT: &str = "vtium";
 /// that tells vtium it runs as the drawer.
 pub const DRAWER: &str = "drawer";
 
+/// How the drawer reaches its seat, which the broker names on the drawer's
+/// command line after the VT's number. The mode is fixed before the
+/// drawer starts, and the drawer needs it before it opens anything, to
+/// choose how it takes its devices.
+///
+/// References:
+/// - ADR-1400 D4, "Seat mode under the split": the drawer learns its mode
+///   from an argument at its exec.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// The broker holds the VT, opens the devices and holds DRM master.
+    Direct,
+    /// seatd serves the drawer's devices and the VT's switch signals
+    /// through libseat, and the broker switches VTs when the drawer asks.
+    Seatd,
+}
+
+impl Mode {
+    /// The mode's word on the drawer's command line.
+    pub fn word(self) -> &'static str {
+        match self {
+            Mode::Direct => "direct",
+            Mode::Seatd => "seatd",
+        }
+    }
+
+    /// The mode whose word is `word`.
+    pub fn from_word(word: &std::ffi::OsStr) -> Option<Mode> {
+        [Mode::Direct, Mode::Seatd]
+            .into_iter()
+            .find(|m| word == m.word())
+    }
+}
+
 /// An account, resolved before the fork: its user id, its group id, and
 /// its supplementary groups, which only a broker running as root sets.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -303,11 +337,16 @@ impl Program {
     /// vtium's own binary, through `/proc/self/exe`, so the drawer is the
     /// same build as the broker even when a newer vtium has replaced the
     /// file since. It runs with [`DRAWER`], the number of the VT the
-    /// broker holds, and then the broker's own arguments. The drawer
-    /// takes the VT's number from there and finds no VT of its own, so
-    /// both processes always work on the same VT.
-    pub fn vtium(arg0: OsString, vt: u16, args: &[OsString]) -> Program {
-        let mut all = vec![OsString::from(DRAWER), OsString::from(vt.to_string())];
+    /// broker holds, the word of the drawer's `mode`, and then the
+    /// broker's own arguments. The drawer takes the VT's number and its
+    /// mode from there and finds no VT of its own, so both processes
+    /// always work on the same VT.
+    pub fn vtium(arg0: OsString, vt: u16, mode: Mode, args: &[OsString]) -> Program {
+        let mut all = vec![
+            OsString::from(DRAWER),
+            OsString::from(vt.to_string()),
+            OsString::from(mode.word()),
+        ];
         all.extend(args.iter().cloned());
         Program {
             path: PathBuf::from("/proc/self/exe"),
@@ -368,6 +407,25 @@ impl Program {
 }
 
 impl Program {
+    /// Holds a drawer that takes its seat from seatd to seatd's backend of
+    /// libseat, `LIBSEAT_BACKEND=seatd`, and passes on the `SEATD_SOCK`
+    /// of `broker`, the broker's own environment, when it names one, so
+    /// the drawer finds the socket the broker found. The drawer is in no
+    /// logind session of its own, and libseat's logind backend would take
+    /// another session there, such as a user's login on another VT.
+    ///
+    /// References:
+    /// - ADR-1400 D3, the note on direct mode under logind: outside a
+    ///   session of its own, vtium holds libseat to seatd.
+    pub fn seatd(&mut self, broker: &[(OsString, OsString)]) {
+        self.env
+            .retain(|(k, _)| k != "LIBSEAT_BACKEND" && k != "SEATD_SOCK");
+        self.env.push(("LIBSEAT_BACKEND".into(), "seatd".into()));
+        if let Some((k, v)) = broker.iter().find(|(k, _)| k == "SEATD_SOCK") {
+            self.env.push((k.clone(), v.clone()));
+        }
+    }
+
     /// Gives the drawer the interval of systemd's watchdog, which watches
     /// the broker, under [`vtium::survive::notify::DRAWER_WATCHDOG`], so
     /// the drawer's loop tells the broker at half of it that it turns.
@@ -449,16 +507,54 @@ pub fn begin() -> io::Result<Link> {
 mod tests {
     use super::*;
 
-    /// The drawer's command line is [`DRAWER`], the VT's number and then
-    /// the broker's own arguments, run from `/proc/self/exe`.
+    /// The drawer's command line is [`DRAWER`], the VT's number, the
+    /// drawer's mode and then the broker's own arguments, run from
+    /// `/proc/self/exe`.
     #[test]
     fn the_drawer_runs_vtiums_own_binary_with_the_brokers_arguments() {
-        let program = Program::vtium("vtium".into(), 3, &["--vt=tty3".into()]);
-        assert_eq!(program.path, PathBuf::from("/proc/self/exe"));
-        assert_eq!(
-            program.args,
-            [OsString::from("drawer"), "3".into(), "--vt=tty3".into()]
-        );
+        for (mode, word) in [(Mode::Direct, "direct"), (Mode::Seatd, "seatd")] {
+            let program = Program::vtium("vtium".into(), 3, mode, &["--vt=tty3".into()]);
+            assert_eq!(program.path, PathBuf::from("/proc/self/exe"));
+            assert_eq!(
+                program.args,
+                [
+                    OsString::from("drawer"),
+                    "3".into(),
+                    word.into(),
+                    "--vt=tty3".into()
+                ]
+            );
+            assert_eq!(Mode::from_word(std::ffi::OsStr::new(word)), Some(mode));
+        }
+        for bad in ["", "logind", "Seatd", "--vt=tty3"] {
+            assert_eq!(Mode::from_word(std::ffi::OsStr::new(bad)), None, "{bad}");
+        }
+    }
+
+    /// A drawer that takes its seat from seatd is held to seatd's backend
+    /// of libseat, since it is in no logind session of its own, and keeps
+    /// the broker's `SEATD_SOCK`, so it finds the socket the broker found.
+    /// A drawer in direct mode gets neither.
+    #[test]
+    fn a_drawer_under_seatd_is_held_to_seatd() {
+        let mut broker = ROOT_SHELL.to_vec();
+        broker.extend([
+            ("SEATD_SOCK", "/run/other-seatd.sock"),
+            ("LIBSEAT_BACKEND", "logind"),
+        ]);
+        let mut program = Program::vtium("vtium".into(), 3, Mode::Seatd, &[]);
+        program.as_account("vtium", Path::new("/"), None, &os_env(&broker));
+        program.seatd(&os_env(&broker));
+        let env = seen(&program, &broker);
+        let value = |name: &str| env.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
+        assert_eq!(value("LIBSEAT_BACKEND"), Some("seatd"));
+        assert_eq!(value("SEATD_SOCK"), Some("/run/other-seatd.sock"));
+        let mut program = Program::vtium("vtium".into(), 3, Mode::Direct, &[]);
+        program.as_account("vtium", Path::new("/"), None, &os_env(&broker));
+        let env = seen(&program, &broker);
+        let value = |name: &str| env.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
+        assert_eq!(value("LIBSEAT_BACKEND"), None);
+        assert_eq!(value("SEATD_SOCK"), None);
     }
 
     /// The user running the tests, as the drawer's account.
@@ -594,7 +690,7 @@ mod tests {
             ("TERM", "linux"),
             ("VK_ICD_FILENAMES", "/usr/share/vulkan/icd.d/intel_icd.json"),
         ];
-        let mut program = Program::vtium("vtium".into(), 3, &[]);
+        let mut program = Program::vtium("vtium".into(), 3, Mode::Direct, &[]);
         program.as_account(
             "vtium",
             Path::new("/"),
@@ -611,7 +707,7 @@ mod tests {
         ]));
         want.sort();
         assert_eq!(seen(&program, &ROOT_SHELL), want);
-        let mut program = Program::vtium("vtium".into(), 3, &[]);
+        let mut program = Program::vtium("vtium".into(), 3, Mode::Direct, &[]);
         program.as_account("vtium", Path::new("/"), None, &os_env(&ROOT_SHELL));
         let mut want = pairs(&kept);
         want.extend(pairs(&[
@@ -637,7 +733,7 @@ mod tests {
     fn a_watched_drawer_learns_the_interval_under_vtiums_own_name() {
         let mut broker = ROOT_SHELL.to_vec();
         broker.extend([("WATCHDOG_USEC", "30000000"), ("WATCHDOG_PID", "1")]);
-        let mut program = Program::vtium("vtium".into(), 3, &[]);
+        let mut program = Program::vtium("vtium".into(), 3, Mode::Direct, &[]);
         program.as_account("vtium", Path::new("/"), None, &os_env(&broker));
         program.watched(std::time::Duration::from_secs(30));
         let env = seen(&program, &broker);

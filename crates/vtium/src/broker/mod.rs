@@ -8,9 +8,11 @@
 //! refuses and never waits for the drawer.
 //! When the drawer ends, the broker puts the VT back and exits with the
 //! drawer's status, or with a failure when a signal killed the drawer or
-//! the VT hung up. vtium splits only when it starts as root, no seat
-//! manager serves its seat, and the account `vtium` exists, as [`plan`]
-//! decides. Otherwise it runs as one process.
+//! the VT hung up. vtium splits only when it starts as root, logind does
+//! not serve its seat, and the account `vtium` exists, as [`plan`]
+//! decides. Otherwise it runs as one process. Where seatd serves the
+//! seat, the drawer takes its devices from seatd, and the broker holds the
+//! VT only to switch it.
 //!
 //! This module is built only with the feature `split`, and there
 //! [`SPLIT`] is `true`. A build without the feature has no broker and
@@ -55,6 +57,7 @@ mod begun;
 mod serve;
 mod split_plan;
 mod turns;
+pub mod words;
 
 pub use vtium_broker_protocol as protocol;
 
@@ -66,7 +69,7 @@ use std::time::{Duration, Instant};
 use vtium_platform::event_loop::{Loop, Signal};
 
 use protocol::Link;
-use start::{ACCOUNT, Account, DRAWER, Program};
+use start::{ACCOUNT, Account, DRAWER, Mode, Program};
 use watch::Seen;
 
 pub use begun::Begun;
@@ -77,13 +80,13 @@ pub use serve::{Processes, Serve, Unserved};
 pub use split_plan::plan;
 pub use split_plan::split;
 #[cfg(test)]
-pub use split_plan::{Facts, Plan, Seat};
+pub use split_plan::{Facts, Plan, Seat, may_connect};
 pub use turns::run;
 
 /// The internal switch that turns the privilege split on. It is on in
 /// every build with the feature `split`, the only builds that carry this
 /// module. vtium then splits whenever [`plan`] says so: when it starts as
-/// root, no seat manager serves its seat, and the account `vtium` exists.
+/// root, logind does not serve its seat, and the account `vtium` exists.
 /// The packages install that account with the sysusers file
 /// `vtium-split.conf`.
 ///
@@ -121,22 +124,24 @@ impl Default for Bounds {
 }
 
 /// When the drawer is running as the drawer, its first step: it takes
-/// [`DRAWER`] and the VT's number off the front of `args`, so the rest of
-/// vtium reads the broker's own arguments, and returns its link to the
-/// broker and the number of the VT the broker holds. Any other run
-/// returns `None` and leaves `args` as they are.
-pub fn drawer(args: &mut Vec<OsString>) -> io::Result<Option<(Link, u16)>> {
+/// [`DRAWER`], the VT's number and its mode off the front of `args`, so
+/// the rest of vtium reads the broker's own arguments, and returns its
+/// link to the broker, the number of the VT the broker holds, and how it
+/// reaches its seat. Any other run returns `None` and leaves `args` as
+/// they are.
+pub fn drawer(args: &mut Vec<OsString>) -> io::Result<Option<(Link, u16, Mode)>> {
     let Some(vt) = drawers_vt(args) else {
         return Ok(None);
     };
-    let vt = vt?;
-    start::begin().map(|link| Some((link, vt)))
+    let (vt, mode) = vt?;
+    start::begin().map(|link| Some((link, vt, mode)))
 }
 
-/// Takes [`DRAWER`] and the VT's number off the front of `args`: `None`
-/// when the run is not the drawer's, and an error when the number is
-/// missing or is not a VT's.
-fn drawers_vt(args: &mut Vec<OsString>) -> Option<io::Result<u16>> {
+/// Takes [`DRAWER`], the VT's number and the drawer's mode off the front
+/// of `args`: `None` when the run is not the drawer's, and an error when
+/// the number is missing or is not a VT's, or the mode is missing or is
+/// not one vtium knows.
+fn drawers_vt(args: &mut Vec<OsString>) -> Option<io::Result<(u16, Mode)>> {
     if args.first().is_none_or(|a| a != DRAWER) {
         return None;
     }
@@ -145,8 +150,16 @@ fn drawers_vt(args: &mut Vec<OsString>) -> Option<io::Result<u16>> {
         .then(|| args.remove(0))
         .and_then(|n| n.to_str().and_then(|n| n.parse::<u16>().ok()))
         .filter(|&n| (1..=u16::from(protocol::VT_MAX)).contains(&n));
-    Some(vt.ok_or_else(|| {
-        io::Error::other("vtium's root process gave its drawing process no VT number")
+    let Some(vt) = vt else {
+        return Some(Err(io::Error::other(
+            "vtium's root process gave its drawing process no VT number",
+        )));
+    };
+    let mode = (!args.is_empty())
+        .then(|| args.remove(0))
+        .and_then(|w| Mode::from_word(&w));
+    Some(mode.map(|mode| (vt, mode)).ok_or_else(|| {
+        io::Error::other("vtium's root process gave its drawing process no mode it knows")
     }))
 }
 
@@ -158,7 +171,7 @@ fn now() -> Instant {
     Instant::now()
 }
 
-fn broker(args: &[OsString], account: &Account) -> io::Result<u8> {
+fn broker(args: &[OsString], account: &Account, mode: Mode) -> io::Result<u8> {
     // Before the loop blocks any signal, since a holder of the pty masters
     // started here inherits the mask.
     let mut begun = Begun::read(args);
@@ -192,8 +205,12 @@ fn broker(args: &[OsString], account: &Account) -> io::Result<u8> {
         }
         None => None,
     };
+    let devices = match mode {
+        Mode::Direct => devices::Devices::open(&mut lp, &path)?,
+        Mode::Seatd => devices::Devices::open_seat(&mut lp, &path)?,
+    };
     let mut served = Served {
-        devices: devices::Devices::open(&mut lp, &path)?,
+        devices,
         jobs: Jobs { processes },
         watchdog,
     };
@@ -211,7 +228,7 @@ fn broker(args: &[OsString], account: &Account) -> io::Result<u8> {
     // The drawer runs with the environment of its own account, and with
     // the folder of the GPU driver's shader cache, which the broker makes
     // for that account at each start.
-    let mut program = Program::vtium(arg0, vt, args);
+    let mut program = Program::vtium(arg0, vt, mode, args);
     let cache = start::cache_root(&env);
     let gpu = start::gpu_cache(&cache, 0, account);
     if let Err(e) = &gpu {
@@ -223,6 +240,9 @@ fn broker(args: &[OsString], account: &Account) -> io::Result<u8> {
     }
     let home = start::home(ACCOUNT).unwrap_or_else(|| std::path::PathBuf::from("/"));
     program.as_account(ACCOUNT, &home, gpu.as_deref().ok(), &env);
+    if mode == Mode::Seatd {
+        program.seatd(&env);
+    }
     if served.watchdog.is_some()
         && let Some(interval) = interval
     {
