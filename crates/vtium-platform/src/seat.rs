@@ -1266,8 +1266,9 @@ impl<M: Manager, C: Console> Vt for LibseatVt<M, C> {
     }
 
     /// A card of vtium's drawing process under the privilege split keeps
-    /// master through [`SeatMaster`]; vtium in one process takes and drops
-    /// it itself, as root.
+    /// master through the seat manager, which sets and drops it on the
+    /// card's open file, so its keeper asks the kernel for nothing; vtium in
+    /// one process takes and drops master itself, as root.
     #[cfg(feature = "split")]
     fn master_keeper(&self, path: &Path) -> Option<Box<dyn crate::vt::MasterKeeper>> {
         let _ = path;
