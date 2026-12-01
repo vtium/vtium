@@ -406,10 +406,9 @@ pub(crate) struct Loan {
     pub(crate) lease: u64,
     ticket: Weak<()>,
     revoked: Arc<AtomicBool>,
-    /// The memory it lent, which a revoke locks, `None` for a dma-buf.
-    /// Weak, so the loan never keeps a buffer alive or counts as a holder
-    /// of it.
-    memory: Option<Weak<Memory>>,
+    /// The memory it lent, which a revoke locks. Weak, so the loan never
+    /// keeps a buffer alive or counts as a holder of it.
+    memory: Weak<Memory>,
 }
 
 impl Loan {
@@ -431,7 +430,7 @@ impl Loan {
             lease,
             ticket: Arc::downgrade(&ticket),
             revoked: Arc::clone(&revoked),
-            memory: Some(Arc::downgrade(&memory)),
+            memory: Arc::downgrade(&memory),
         };
         let token = Token {
             id,
@@ -464,12 +463,16 @@ impl Loan {
     ) -> (Token, Loan) {
         let ticket = Arc::new(());
         let revoked = Arc::new(AtomicBool::new(false));
+        // A dma-buf lends no memory. The loan holds memory that is already
+        // gone, which a revoke counts as revoked: only a framebuffer
+        // revokes its token, and a framebuffer lends memory.
+        let none: Arc<Memory> = Arc::new(Mutex::new(Vec::<u8>::new()));
         let loan = Loan {
             buffer,
             lease,
             ticket: Arc::downgrade(&ticket),
             revoked: Arc::clone(&revoked),
-            memory: None,
+            memory: Arc::downgrade(&none),
         };
         let (width, height) = dma_buf.size();
         let token = Token {
@@ -506,11 +509,9 @@ impl Loan {
     /// where no render thread draws now, and revokes the token under it.
     /// Returns whether the token is revoked; `false` where the lock is busy
     /// and `wait` is false. A token whose memory is gone writes nothing,
-    /// and counts as revoked. Only a framebuffer revokes its token, and a
-    /// framebuffer lends memory, so a token that lends a dma-buf, which
-    /// the CPU never writes, counts as revoked too.
+    /// and counts as revoked.
     pub(crate) fn revoke(&self, wait: bool) -> bool {
-        let Some(memory) = self.memory.as_ref().and_then(Weak::upgrade) else {
+        let Some(memory) = self.memory.upgrade() else {
             return true;
         };
         let guard = if wait {
@@ -602,10 +603,7 @@ mod tests {
     fn a_loan_whose_memory_is_gone_counts_as_revoked() {
         let (token, loan) = Loan::lend(DisplayId(1), 0, 0, 0, (2, 2), 8, memory(16));
         drop(token);
-        assert!(
-            loan.memory.as_ref().and_then(Weak::upgrade).is_none(),
-            "the memory is gone"
-        );
+        assert!(loan.memory.upgrade().is_none(), "the memory is gone");
         assert!(loan.revoke(true));
         assert!(loan.revoke(false));
     }
