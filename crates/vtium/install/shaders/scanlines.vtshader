@@ -1,0 +1,39 @@
+// scanlines.vtshader: dark lines across the picture, as a CRT's beam left
+// a dark gap between the lines it drew.
+//
+// Part of vtium, under the MIT license.
+//
+// This is the smallest of vtium's shaders, so it doubles as the example of
+// the format. The file is GLSL ES 3.00. The lines before the first line of
+// code are its header, and each #pragma vtium line declares one thing:
+// the format's version, a line of help and the license, how far from the
+// pixel it writes the shader reads (its reach, in pixels) and how many
+// pixels it reads for each one (its reads), and its parameters. A
+// parameter line gives the name, the kind and range, the default and a
+// line of help. A vtlook sets the parameters in its [spatial scanlines]
+// section, and vtium checks each value against this header.
+//
+// vtium copies the shader into a GPU program, where the code reads each
+// parameter by its bare name, `-` written `_`. The code defines apply(),
+// which gives the color of the pixel whose center is the place `at`, in
+// pixels of the picture from its top left corner, so the pixel in column
+// 3 of row 5 lies at (3.5, 5.5). SPATIAL_IN(at) reads the picture's pixel
+// at a place, and vtium keeps every read within the declared reach.
+#pragma vtium shader 1
+#pragma vtium help "Darkens the last row of every period rows of the picture."
+#pragma vtium license MIT
+#pragma vtium reach 0
+#pragma vtium reads 1
+#pragma vtium param period integer 2 8 3 "Rows from one dark line to the next."
+#pragma vtium param strength number 0 1 0.3 "How much each line darkens: 0 leaves it, 1 makes it black."
+
+vec4 apply(vec2 at) {
+    vec4 c = SPATIAL_IN(at);
+    // The picture is upright, before vtium turns it onto a rotated
+    // display, so the lines run along the rows of text either way.
+    int row = int(floor(at.y));
+    if (row % period == period - 1) {
+        c.rgb *= 1.0 - strength;
+    }
+    return c;
+}
