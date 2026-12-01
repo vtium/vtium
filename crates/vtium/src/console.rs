@@ -71,6 +71,11 @@ const LOGIND_VTS: u16 = 6;
 const VTIUM: &str = "vtium";
 /// The packaged vtium's unit in seat mode, `vtium-seat@.service`.
 const SEAT: &str = "vtium-seat";
+/// The packaged vtium's second unit in seat mode, `vtium-seat-split@.service`,
+/// on which vtium runs as a root process and a drawing process (ADR-1400
+/// D4, "Seat mode under the split"). `vtium console enable` does not turn
+/// it on yet; its getty fallback is the one both modes share.
+const SEAT_SPLIT: &str = "vtium-seat-split";
 /// The packaged vtium's units, one for each mode.
 const VTIUMS: [&str; 2] = [VTIUM, SEAT];
 /// The development install's unit (ADR-1500 D4).

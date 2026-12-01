@@ -14,10 +14,9 @@
 //! queued, or is enabled, linked, an alias, enabled indirectly or
 //! generated holds the getty back: then vtium starts nothing,
 //! says why, and the VT is left without a console. vtium's own units on VT
-//! N, `vtium@ttyN`, `vtium-seat@ttyN` and `vtium-dev@ttyN`, do not hold it
-//! back: the getty takes the VT in their place, which is what the fallback
-//! is for. When
-//! vtium cannot ask the manager, it cannot tell what the start would stop,
+//! N, `vtium@ttyN`, `vtium-seat@ttyN`, `vtium-seat-split@ttyN` and
+//! `vtium-dev@ttyN`, do not hold it back: the getty takes the VT in their
+//! place, which is what the fallback is for. When vtium cannot ask the manager, it cannot tell what the start would stop,
 //! so it starts nothing either.
 //!
 //! It starts the getty in systemd's default job mode, `replace`, so the
@@ -32,7 +31,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{DEV, GETTY, Run, SEAT, Step, Stop, VTIUM, text};
+use super::{DEV, GETTY, Run, SEAT, SEAT_SPLIT, Step, Stop, VTIUM, text};
 use crate::ordered;
 
 /// A unit's state, from `systemctl show -p Id -p ActiveState -p
@@ -81,6 +80,7 @@ impl Run<'_, '_, '_> {
         let ours = [
             format!("{VTIUM}@tty{n}.service"),
             format!("{SEAT}@tty{n}.service"),
+            format!("{SEAT_SPLIT}@tty{n}.service"),
             format!("{DEV}@tty{n}.service"),
         ];
         let show = self

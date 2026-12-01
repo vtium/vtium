@@ -4408,6 +4408,16 @@ class Package(Case):
                                        ["session", "required", "pam_unix.so"],
                                        ["-session", "optional", "pam_systemd.so", "class=greeter"],
                                        ["-session", "optional", "pam_elogind.so", "class=greeter"]])
+        # With split as well, the split's seat unit is staged beside it, and
+        # without split it is not.
+        for features, want in (("libseat logind split", True), ("libseat,logind", False)):
+            with self.subTest(features=features):
+                shutil.rmtree(self.dest, ignore_errors=True)
+                self.built("/usr/bin/vtium-font-helper")
+                p = self.make("install", f"DESTDIR={self.dest}", "PREFIX=/usr", f"INSTALL_TARGET_DIR={self.build}",
+                              f"FEATURES={features}")
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                self.assertEqual("usr/lib/systemd/system/vtium-seat-split@.service" in self.staged(), want)
         # Without both the unit opens no PAM session: libseat alone is a
         # console for seatd.
         for features in ("", "images logind gpu bidi", "libseat", "images,libseat,gpu"):
@@ -4842,6 +4852,47 @@ class Package(Case):
                             out=os.path.join(self.s.tmp, "no-seat"))
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertNotIn("vtium-seat@.service", os.listdir(out))
+
+    def test_units_makes_the_split_seat_unit_only_with_seat_and_split(self):
+        # ADR-1400 D4, "Seat mode under the split": --split adds seat mode's
+        # second unit, vtium-seat-split@.service, which is the generated
+        # vtium@.service under its own name with the lines of
+        # vtium-seat-split.conf above the shipped KillMode=process, which it
+        # keeps, no PAMName=, and a conflict with both other units on the
+        # same VT. vtium-seat@.service stays as --seat alone makes it.
+        out, p = self.units("--name", "vtium", "--exec", "/usr/bin/vtium", "--by", "a test",
+                            "--conflicts", "kmsconvt@%i.service", "--seat", "--split",
+                            out=os.path.join(self.s.tmp, "split"))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(sorted(os.listdir(out)), ["vtium-getty@.service", "vtium-seat-split@.service",
+                                                   "vtium-seat@.service", "vtium@.service"])
+        direct = read(os.path.join(out, "vtium@.service")).splitlines()
+        split = read(os.path.join(out, "vtium-seat-split@.service")).splitlines()
+        swap = {"Description=vtium on %I": ["Description=vtium in seat mode, split, on %I"],
+                "OnFailure=vtium-getty@%i.service": ["Conflicts=vtium@%i.service", "After=vtium@%i.service",
+                                                     "Conflicts=vtium-seat@%i.service",
+                                                     "After=vtium-seat@%i.service",
+                                                     "OnFailure=vtium-getty@%i.service"],
+                "KillMode=process": ["User=root", "Environment=LIBSEAT_BACKEND=logind", "KillMode=process"],
+                "DefaultInstance=name-a-VT/vtium@ttyN": ["DefaultInstance=name-a-VT/vtium-seat-split@ttyN"]}
+        want = [w for l in body(direct) if l and not l.startswith("#") for w in swap.get(l, [l])]
+        self.assertEqual([l for l in body(split) if l and not l.startswith("#")], want)
+        comment = "\n".join(split[:split.index("[Unit]")])
+        self.assertIn("#   systemctl enable --now vtium-seat-split@tty3.service\n", comment)
+        self.assertIn("# Enabling vtium-seat-split@.service with no VT named fails", comment)
+        seat_only, p = self.units("--name", "vtium", "--exec", "/usr/bin/vtium", "--by", "a test",
+                                  "--conflicts", "kmsconvt@%i.service", "--seat",
+                                  out=os.path.join(self.s.tmp, "seat-only"))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        strip = lambda u: [l for l in body(read(u).splitlines()) if l and not l.startswith("#")]
+        self.assertEqual(strip(os.path.join(out, "vtium-seat@.service")),
+                         strip(os.path.join(seat_only, "vtium-seat@.service")))
+        # --split needs --seat, and writes nothing without it.
+        out, p = self.units("--name", "vtium", "--exec", "/usr/bin/vtium", "--by", "a test", "--split",
+                            out=os.path.join(self.s.tmp, "split-alone"))
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("needs --seat", p.stderr)
+        self.assertFalse(os.path.exists(out))
 
     def test_the_units_are_ready_once_vtium_holds_its_vt_and_before_the_display_manager(self):
         # ADR-1500 D7, "Ready before the display manager": systemd starts the

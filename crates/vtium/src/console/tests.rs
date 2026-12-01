@@ -2946,6 +2946,40 @@ fn the_fallback_passes_by_vtium_in_seat_mode() {
     );
 }
 
+/// The split's seat unit is vtium's own too, so a failed vtium there
+/// does not hold the getty back (ADR-1400 D4, "Seat mode under the
+/// split").
+#[test]
+fn the_fallback_passes_by_vtium_on_the_split_seat_unit() {
+    let mut m = Machine::new("fallback-seat-split");
+    m.fake.shows(
+        "getty@tty3.service",
+        &[
+            ("Conflicts", ""),
+            ("ConflictedBy", "vtium-seat-split@tty3.service"),
+        ],
+    );
+    m.fake.shows(
+        "vtium-seat-split@tty3.service",
+        &[
+            ("Id", "vtium-seat-split@tty3.service"),
+            ("ActiveState", "failed"),
+            ("UnitFileState", "enabled"),
+            ("Job", ""),
+        ],
+    );
+    let (status, out, err) = m.console(&["fallback", "3"]);
+    assert_eq!((status, err.as_str()), (0, ""), "{out}");
+    assert!(
+        m.fake
+            .calls
+            .iter()
+            .any(|c| c == "--no-block start getty@tty3.service"),
+        "{:?}",
+        m.fake.calls
+    );
+}
+
 #[test]
 fn a_move_on_loginds_reserved_vt_waits_while_the_other_mode_runs_there() {
     // logind starts autovt@tty6 at every switch to VT 6, so a move there
