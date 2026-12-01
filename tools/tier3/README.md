@@ -36,6 +36,8 @@ tools/tier3/showcase.sh      # the showcase: fetch its fonts, run showcase-1920x
 
 Host needs: `qemu-system-x86_64` with `/dev/kvm`, `qemu-img`, `xorriso`, `gpg`, `curl`, `tic`, `git` and Python 3.12 or later, standard library only, and `zstd` for the showcase's fonts. Everything runs as the invoking user; nothing needs root. QEMU runs headless, one VM per variant with the vCPUs and memory the variant names, and the driver stops every VM it starts by the PID it started. The GL variant also needs the host's render node (`T3_RENDERNODE`, default `/dev/dri/renderD128`); no variant opens a card node.
 
+The schedule, `.github/workflows/schedule.yml`, runs `make tier3-minimal` once a day on main, on a GitHub runner's KVM, with the guest image cached under the base image's name. The run's report is its artifact `tier3-report`. A run that fails also keeps `tier3-run`, each variant's PNG captures, serial log and event log.
+
 ## What is pinned
 
 | Piece | Pin |
