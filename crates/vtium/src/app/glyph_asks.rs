@@ -405,8 +405,10 @@ impl App {
     /// The helper's answer to frit `name`'s cell query at `height`, which
     /// came after the console stopped waiting for it (ADR-1200 D17, the
     /// maintainer, 2026-11-03). It takes the place of a missing answer
-    /// alone, a timeout or no answer at all, and is then logged in one
-    /// line, so a refusal holds as one in time does. A cell is missing
+    /// alone, a timeout or no answer at all, so a refusal holds as one in
+    /// time does, and is then logged in one line. The line names a set's
+    /// strike and the height it draws at, as the line of an answer in time
+    /// does, since a strike draws in the cell of the head's height. A cell is missing
     /// where [`Frit::answer_at`] finds no answer in time for it: for a
     /// bitmap first source's cell, at any height, and otherwise at
     /// `height`. An answer the frit already holds, as when an OSC 50 switch
@@ -445,6 +447,11 @@ impl App {
             return;
         }
         match &answer {
+            Ok(helper::OwnCell::Bitmap(cell)) if struck => log::info!(
+                "the font set {name}'s {}x{} strike at {height} pixels came after the wait: it draws it from the next frame",
+                cell.width,
+                cell.height
+            ),
             Ok(helper::OwnCell::Bitmap(cell)) => log::info!(
                 "the frit {name}'s own {}x{} cell came after the wait: it draws in it from the next frame",
                 cell.width,

@@ -3942,43 +3942,60 @@ fn a_frame_owed_to_coalescing_is_drawn_at_the_wake_up_the_loop_is_told() {
 
 /// Output of 16 KiB or more a turn draws at most once a refresh: the
 /// app asks coalescing before it draws for output.
+///
+/// Each turn here finds at least 16 KiB parsed. A pty may hold less than
+/// that unread, so how much of a long write one read finds depends on how
+/// far the child got before the seat read, which a loaded machine
+/// decides; a turn that finds less and drains the pty is a short write,
+/// which draws at once. The test therefore reads the pty with no turn in
+/// between until a turn's worth is parsed, as the loop does when the child
+/// writes faster than the seat reads. The loop moves the seat's clock by
+/// each wait it is told, at most 10 ms, as [`Harness::sleep_turn`] does.
 #[test]
 fn a_long_write_draws_at_most_once_a_refresh() {
     // 20 Hz, the slowest refresh coalescing takes: 50 ms a frame.
+    let refresh = Duration::from_millis(50);
     let slow = Memory {
         refresh_mhz: 20_000,
         ..Memory::default()
     };
+    let (_dir, go, wait) = gate("long-write");
+    let script = format!("{wait}; head -c 1700000 /dev/zero | tr '\\0' x; echo; echo done; read y");
     let mut h = Harness::build(
-        &[
-            "--no-blink",
-            "--login",
-            "--",
-            "/bin/sh",
-            "-c",
-            "read x; i=0; while [ $i -lt 100 ]; do head -c 17000 /dev/zero | tr '\\0' x; sleep 0.01; i=$((i+1)); done; echo; echo done; read y",
-        ],
+        &["--no-blink", "--login", "--", "/bin/sh", "-c", &script],
         FakeVt::new(),
         Box::new(slow),
     );
     assert!(h.until(BOUND, |a| a.vt.is_active()));
     h.shown();
     h.settled();
+    let parsed = |h: &Harness| h.app.term().expect("the session's terminal").parsed;
+    let done = |h: &Harness| h.app.screen_text().iter().any(|l| l == "done");
     let before = h.memory().frames;
     let start = h.at();
-    h.type_str("\r");
-    // The seat's clock moves by each wait the loop is told, at most 10 ms.
-    let end = now() + Duration::from_secs(30);
-    while !h.app.screen_text().iter().any(|l| l == "done") {
-        assert!(now() < end, "the write ended");
-        h.sleep_turn(Duration::from_millis(10));
+    std::fs::write(&go, b"").expect("the go file");
+    let end = now() + BOUND;
+    let mut written = false;
+    while !written {
+        let from = parsed(&h);
+        while parsed(&h) - from < vtium::sync::COALESCE_BYTES as u64 && !done(&h) {
+            assert!(now() < end, "the write read");
+            h.lp.dispatch(Some(Duration::from_millis(20)), &mut h.app)
+                .expect("dispatch");
+        }
+        written = done(&h);
+        let asked = h.app.next_wake(h.at());
+        h.skip_turn(asked.map_or(Duration::from_millis(10), |w| {
+            w.min(Duration::from_millis(10))
+        }));
     }
     let elapsed = h.at() - start;
     let frames = h.memory().frames - before;
-    // A frame each 50 ms of the seat's clock, less a fifth for the
-    // timing, and a few for the key and the end; drawn each turn, it is a
-    // frame each burst.
-    let most = u32::try_from(elapsed.as_millis() / 40).unwrap_or(u32::MAX) + 4;
+    // The long writes present a refresh apart on the seat's clock, the
+    // first a refresh after the frame shown before the go, and the end of
+    // the write, a short one, draws at once. Drawn each turn, it is a
+    // frame each turn: at least five each refresh.
+    let most = u32::try_from(elapsed.as_millis() / refresh.as_millis()).unwrap_or(u32::MAX) + 1;
     assert!(frames <= most, "{frames} frames in {elapsed:?}");
 }
 

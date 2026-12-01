@@ -9439,16 +9439,29 @@ class FontSourcesTest(unittest.TestCase):
         # the reference set's cell comes from its own line after the switch
         log = self.DISPLAY % (18, 40) + self.OUTLINE % ("cullet-alone", 17, 40, 40)
         self.assertEqual(cell(log, "cullet-alone", "font-probe-alone"), (17, 40))
-        # a late strike names no display cell, until a display line does
-        late_strike = ("vtium[7]: the frit terminus's own 16x32 cell came after the wait: it "
-                       "draws in it from the next frame\n")
+        # a late strike names the strike, not the cell: Terminus's 16x32
+        # strike draws in the 16x40 cell at 40 pixels, which the display
+        # line after it names, as after a strike that came in time
+        late_strike = ("vtium[7]: the font set terminus's 16x32 strike at 40 pixels came after "
+                       "the wait: it draws it from the next frame\n")
         log = self.WAITED % ("terminus", 40) + self.DISPLAY % (8, 40) + late_strike
+        self.assertEqual(cell(log + self.DISPLAY % (16, 40), "terminus", "font-probe"), (16, 40))
         with self.assertRaisesRegex(RuntimeError, "^the console drew font-probe after the font "
                                     "set terminus's cell changed, and no line names the cell it "
-                                    "draws in now. vtium logged: vtium\\[7\\]: the frit terminus's "
-                                    "own 16x32 cell came after the wait"):
+                                    "draws in now. vtium logged: vtium\\[7\\]: the font set "
+                                    "terminus's 16x32 strike at 40 pixels came after the wait"):
             cell(log, "terminus", "font-probe")
-        self.assertEqual(cell(log + self.DISPLAY % (16, 40), "terminus", "font-probe"), (16, 40))
+        # a bitmap set's own cell that comes late names no display cell
+        # either, until a display line does
+        late_own = ("vtium[7]: the frit cp437's own 8x16 cell came after the wait: it draws in "
+                    "it from the next frame\n")
+        log = self.WAITED % ("cp437", 16) + self.DISPLAY % (8, 8) + late_own
+        with self.assertRaisesRegex(RuntimeError, "^the console drew font-probe after the font "
+                                    "set cp437's cell changed, and no line names the cell it "
+                                    "draws in now. vtium logged: vtium\\[7\\]: the frit cp437's "
+                                    "own 8x16 cell came after the wait"):
+            cell(log, "cp437", "font-probe")
+        self.assertEqual(cell(log + self.DISPLAY % (8, 16), "cp437", "font-probe"), (8, 16))
         strike = "vtium[7]: the font set terminus draws its 16x32 strike at 40 pixels\n"
         self.assertEqual(cell(strike + self.DISPLAY % (16, 40), "terminus", "font-probe"),
                          (16, 40))

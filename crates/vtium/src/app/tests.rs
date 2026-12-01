@@ -2713,10 +2713,11 @@ fn a_late_cell_lays_out_only_the_heads_that_take_it() {
 }
 
 // ADR-1200 D17 and ADR-1303 D10: a late answer for a font set with
-// strikes names the strike's cell, which is not the cell the display
-// draws in at the head's height, so the display line of each display
-// that takes the answer follows it and names the cell the display draws
-// in from the next frame. It follows when that cell is the one drawn
+// strikes names the strike and the height it draws at, as the line of an
+// answer in time does, and not a cell the set draws in: a strike draws in
+// the cell of the head's height. The display line of each display that
+// takes the answer follows it and names the cell the display draws in
+// from the next frame. It follows when that cell is the one drawn
 // before, as when Terminus's 16x32 strike comes late at 40 pixels and
 // takes the 16x40 cell the built-in font drew in, and it follows once
 // when the cell moves.
@@ -2761,7 +2762,7 @@ fn a_late_strike_logs_the_display_line_of_each_display_that_takes_it() {
             lines,
             [
                 format!(
-                    "the frit t's own {}x{height} cell came after the wait: it draws in it from the next frame",
+                    "the font set t's {}x{height} strike at {at} pixels came after the wait: it draws it from the next frame",
                     strike.width
                 ),
                 display((strike.width, height)),
