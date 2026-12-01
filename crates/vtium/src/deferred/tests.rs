@@ -450,7 +450,7 @@ fn the_store_keys_a_glyph_by_its_script() {
 // and the glyphs the store holds never reach it.
 #[test]
 fn a_notice_and_the_mark_draw_from_the_built_in_fonts_alone() {
-    use crate::term::{Overlay, OverlayColors};
+    use crate::head::view::{Overlay, OverlayColors};
     use vtium_render::{Canvas, Config as RenderConfig, Mark, Orientation, Renderer};
     let chars = ['f', 'p', 's', '\u{25cf}'];
     let generated = Shared::default();

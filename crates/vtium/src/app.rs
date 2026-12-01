@@ -82,7 +82,7 @@
 //!   the buffer its display lends, and the thread composes the frame
 //!   straight into that buffer; no copy is kept. At the next turn's
 //!   start, after the VT's events, the loop gives the buffer back to the
-//!   display, which presents it ([`crate::term::View::present`]).
+//!   display, which presents it ([`crate::head::view::View::present`]).
 //! - **Exit.** A request (SIGTERM, SIGINT, a hangup, the policy) switches
 //!   back to the VT shown at the start and serves the loop for up to
 //!   [`LEAVE_WAIT`] while the switch is pending.
@@ -1127,7 +1127,7 @@ impl App {
         self.heads
             .iter()
             .find_map(|head| head.views.values().next())
-            .map(crate::term::View::font_policy)
+            .map(crate::head::view::View::font_policy)
     }
 
     /// Each display's font cell, head by head in the head file's order,

@@ -24,7 +24,7 @@ use std::sync::Arc;
 use vtium::config::keys::Scheme;
 use vtium::deferred::Shown;
 use vtium::head::NOTICES_MAX;
-use vtium::term::OverlayColors;
+use vtium::head::view::OverlayColors;
 use vtium_font::set::{Set, SetFace};
 use vtium_font::{Cell, Face, Font, Glyph, Psf, Style as FontStyle, Unifont};
 use vtium_render::filter::{Given, Map, Table};
@@ -510,7 +510,7 @@ pub struct Overlay {
 impl Overlay {
     /// The console's overlay of this one, built as a head builds its own,
     /// refused past the [`NOTICES_MAX`] notices a head shows.
-    pub fn console(&self) -> Result<vtium::term::Overlay, String> {
+    pub fn console(&self) -> Result<vtium::head::view::Overlay, String> {
         if self.notices.len() > NOTICES_MAX {
             return Err(format!(
                 "{} notices, where a head shows at most {NOTICES_MAX}",
@@ -525,7 +525,7 @@ impl Overlay {
             .collect::<Result<Vec<_>, _>>()?;
         let notices: Vec<&str> = notices.iter().map(String::as_str).collect();
         let colors = self.scheme.map(OverlayColors::scheme).unwrap_or_default();
-        Ok(vtium::term::Overlay::new(
+        Ok(vtium::head::view::Overlay::new(
             line.as_deref(),
             &notices,
             self.mark,
@@ -1268,7 +1268,7 @@ impl Display {
     fn draw_over<F: Face>(
         &mut self,
         r: &mut Renderer<F>,
-        overlay: &vtium::term::Overlay,
+        overlay: &vtium::head::view::Overlay,
         (grid, orientation): ((usize, usize), Orientation),
     ) -> Vec<vtium_render::Rect> {
         let front = self.back ^ 1;
@@ -1501,11 +1501,13 @@ pub(crate) fn feed_next(term: &mut Terminal, next: &[u8]) -> Result<(), String> 
 
 /// What the console draws over `screen`'s last frame: a head's overlay or
 /// a notice alone.
-pub(crate) fn console_overlay(screen: &Screen) -> Result<Option<vtium::term::Overlay>, String> {
+pub(crate) fn console_overlay(
+    screen: &Screen,
+) -> Result<Option<vtium::head::view::Overlay>, String> {
     match (screen.overlay, screen.alone) {
         (Some(_), Some(_)) => Err("a head's overlay and a notice alone on one screen".to_owned()),
         (Some(overlay), None) => Ok(Some(overlay.console()?)),
-        (None, Some(notice)) => Ok(Some(vtium::term::Overlay::alone(
+        (None, Some(notice)) => Ok(Some(vtium::head::view::Overlay::alone(
             notice()?,
             OverlayColors::default(),
         ))),

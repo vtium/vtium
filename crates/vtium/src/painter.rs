@@ -7,7 +7,7 @@
 //!
 //! The loop sends a [`Job`] and takes back a [`Composed`] at its next
 //! turn, woken by the thread. Each display has at most one frame on its
-//! way at a time ([`crate::term::View::prepare`]); a draw asked for
+//! way at a time ([`crate::head::view::View::prepare`]); a draw asked for
 //! meanwhile waits on the loop's side and is taken from the screen as it
 //! is when the frame comes back, so a newer frame always replaces the
 //! one pending and none queues behind another. Both channels hold
@@ -66,7 +66,8 @@ use std::time::{Duration, Instant};
 
 use vtium_platform::display::DisplayId;
 
-use crate::term::{Composed, EchoFigures, Job};
+use crate::head::view::{Composed, Job};
+use crate::term::EchoFigures;
 
 /// The render thread's stack, in bytes: the vtium tests compose in 64 KiB
 /// in a debug build and in 16 KiB optimised.

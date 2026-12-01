@@ -305,17 +305,17 @@ impl Head {
     /// while a notice is in it, and the on-screen display's dot, in the
     /// colors vtium.conf sets. The notice screen draws its notice alone,
     /// its report as a report.
-    pub(crate) fn overlay(&self, timer: Option<&str>) -> crate::term::Overlay {
+    pub(crate) fn overlay(&self, timer: Option<&str>) -> super::view::Overlay {
         if let Some(text) = self.notice().filter(|_| self.notice_only) {
             let notice = match &self.report {
                 Some(report) => vtium_render::Notice::report(report.clone()),
                 None => vtium_render::Notice::new(text),
             };
-            return crate::term::Overlay::alone(notice, self.overlay_colors);
+            return super::view::Overlay::alone(notice, self.overlay_colors);
         }
         let notices: Vec<&str> = self.notice().into_iter().collect();
         let lines: Vec<&str> = self.status.as_deref().into_iter().chain(timer).collect();
         let status = (!lines.is_empty()).then(|| lines.join("\n"));
-        crate::term::Overlay::new(status.as_deref(), &notices, self.mark, self.overlay_colors)
+        super::view::Overlay::new(status.as_deref(), &notices, self.mark, self.overlay_colors)
     }
 }

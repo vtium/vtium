@@ -25,6 +25,7 @@ use vtium_platform::display::{
     DisplayId, Dpms, Event, Memory, Rect, SwapError, Swapped, Tall, Token,
 };
 use vtium_render::{Config as RenderConfig, DrawState, Orientation};
+use vtium_term::Terminal;
 
 use crate::font::DisplayFace;
 use crate::pointer_file::Store as PointerFile;
@@ -32,6 +33,9 @@ use crate::video::Video;
 
 use super::scroll::{Way, tall_for};
 use super::*;
+use crate::blink::Blink;
+use crate::sync::Sync;
+use crate::term::Clock;
 
 const ID: DisplayId = DisplayId(1);
 /// What a lent buffer holds before the frame, so that the pixels the frame

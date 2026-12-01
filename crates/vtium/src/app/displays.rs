@@ -11,10 +11,10 @@ use vtium_render::{Config as RenderConfig, Orientation};
 
 use crate::config::keys;
 use crate::font;
+use crate::head::view::View;
 use crate::head::{Head, place_display};
 use crate::layout;
 use crate::painter::Painter;
-use crate::term::View;
 use crate::video::Video;
 
 use super::App;

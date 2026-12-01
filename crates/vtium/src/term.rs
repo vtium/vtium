@@ -1,15 +1,19 @@
-//! The terminal of a head's session: the terminal state the child's
+//! The terminal of a console's session: the terminal state the child's
 //! output drives, when it presents (mode 2026 and coalescing), the blink
-//! phases, and a [`View`] per display of the head that draws it.
+//! phases, and the times from a key to the frame that shows its echo.
 //!
-//! A view's frame is drawn in three steps (ADR-1401 D2): the loop takes
-//! it, with the buffer token the display lends ([`View::prepare`]); the
-//! head's render thread composes it straight into that buffer, writing
-//! only ([`Job::compose`]); and the loop gives the token back to the
-//! display, which presents the buffer with the frame's damage
-//! ([`View::present`]). The display's device, its buffers, its cursor
-//! plane and its flips stay with the loop, and no view keeps a copy of
-//! its display's frame.
+//! This module is the session side of the seam between the terminal and
+//! the drawing. The displays read the screen from it as a [`Snapshot`],
+//! and give back plain values: whether a display still owes the finished
+//! frame of a synchronized update ([`Term::drawn`]), how many rows of
+//! history above the screen their frames hold, and when a frame that
+//! carries a key's echo was presented. The module names nothing of the
+//! drawing side, so that the session can later run in a process of its
+//! own.
+//!
+//! References:
+//! - ADR-1400 D4, "One process for each session": what crosses between a session and the compositor.
+//! - ADR-1513 D4: the card that keeps the session side apart from the drawing side.
 
 use std::process::ExitStatus;
 use std::rc::Rc;
@@ -21,15 +25,9 @@ use vtium_term::{Age, CursorStyle, GridRequest, Terminal};
 use crate::blink::Blink;
 use crate::sync::{Action, Coalesce, Sync};
 
-mod overlay;
-mod scroll;
 mod snapshot;
-mod view;
 
-pub use overlay::{Overlay, OverlayColors};
-pub use scroll::ScrollDraw;
 pub use snapshot::Snapshot;
-pub use view::{Composed, Drawing, Job, OnGpu, OnGpuFrame, Prepared, Presented, View};
 
 /// The clock the terminal reads while it parses: the loop's, or a test's.
 pub type Clock = Rc<dyn Fn() -> Instant>;
@@ -44,7 +42,7 @@ pub struct Term {
     /// D3).
     #[cfg(feature = "images")]
     pub animation: crate::animation::AnimationClock,
-    clock: Clock,
+    pub(crate) clock: Clock,
     /// The pty holds output the last input call left.
     pub unparsed: bool,
     /// Output changed the screen this turn: a cell, a picture or the
@@ -85,7 +83,7 @@ pub struct Term {
     /// The keys sent to the program when its output last changed the
     /// screen. The output parsed after a key answers that key, so a frame
     /// that carries the output carries the key's echo.
-    answered: u64,
+    pub(crate) answered: u64,
     /// The time from each key to the present of the frame that carries its
     /// echo.
     echoes: Echoes,
@@ -170,7 +168,7 @@ impl Term {
     /// Notes the count of rows above the screen that a view asks its
     /// frames to hold, which the view keeps up to date in `ask`.
     #[cfg(feature = "scroll-pan")]
-    fn ask_rows_above(&mut self, ask: &Rc<std::cell::Cell<usize>>) {
+    pub(crate) fn ask_rows_above(&mut self, ask: &Rc<std::cell::Cell<usize>>) {
         self.asks.retain(|w| w.strong_count() > 0);
         if !self
             .asks
@@ -196,12 +194,15 @@ impl Term {
 
     /// A key went to the program. It opens a key's window on each display:
     /// every change the program's output makes to the screen draws at once
-    /// until the display's next flip completes ([`View::flipped`],
-    /// ADR-1401 D2).
+    /// until the display's next flip completes, which each display tells
+    /// from [`Term::keys`].
     ///
     /// The term also notes when the key was sent, so the display that
     /// presents the key's echo can measure the time in between
     /// ([`Term::echoes`]).
+    ///
+    /// References:
+    /// - ADR-1401 D2: a key's window, and when it closes.
     pub fn key_sent(&mut self) {
         self.keys = self.keys.wrapping_add(1);
         let at = (self.clock)();
@@ -216,7 +217,7 @@ impl Term {
     /// after `seen`, or every key it answered is older than the keys kept.
     /// A key sent after the last answer is never returned, because a frame
     /// taken now does not carry its echo.
-    fn first_key_after(&self, seen: u64) -> Option<Instant> {
+    pub(crate) fn first_key_after(&self, seen: u64) -> Option<Instant> {
         // Key numbers wrap, so each test measures a distance from `seen`.
         let answered = self.answered.wrapping_sub(seen);
         if answered == 0 {
@@ -276,12 +277,12 @@ impl Term {
             || (self.terminal.replies_held() && self.terminal.replies_full()))
     }
 
-    /// The turn drew what it could of `views`, the head's displays: once
-    /// none of them still owes the finished frame of a synchronized update,
-    /// the terminal takes the child's output again.
-    pub fn drawn<'a>(&mut self, views: impl IntoIterator<Item = &'a View>) {
+    /// The turn drew what it could of the head's displays, and `owed` says
+    /// whether any of them still owes the finished frame of a synchronized
+    /// update. Once none does, the terminal takes the child's output again.
+    pub fn drawn(&mut self, owed: bool) {
         if self.unshown {
-            self.unshown = views.into_iter().any(|v| v.unshown);
+            self.unshown = owed;
         }
     }
 
@@ -326,7 +327,7 @@ impl Term {
 
 /// A frame that carries the echo of a key sent at `key` was presented
 /// now, as `clock` reads it: `term` records the time in between.
-fn echoed(term: &mut Term, key: Option<Instant>, clock: &dyn Fn() -> Instant) {
+pub(crate) fn echoed(term: &mut Term, key: Option<Instant>, clock: &dyn Fn() -> Instant) {
     if let Some(key) = key {
         term.echoes.add(clock().saturating_duration_since(key));
     }
@@ -335,14 +336,6 @@ fn echoed(term: &mut Term, key: Option<Instant>, clock: &dyn Fn() -> Instant) {
 /// Where a term keeps key number `key`'s send time.
 fn kept_slot(key: u64) -> usize {
     usize::try_from(key.checked_rem(KEYS_KEPT as u64).unwrap_or(0)).unwrap_or(0)
-}
-
-/// The earlier of two send times, either of which may be missing.
-fn earliest(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
-    }
 }
 
 /// What a frame shows of the screen before an input call or a key, to
@@ -403,25 +396,5 @@ impl Consumer for Term {
     }
 }
 
-/// Why a display draws.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reason {
-    /// The child's output changed the screen: coalescing may wait.
-    Output,
-    /// A key, the blink, the pointer or a frame end: at once.
-    Now,
-}
-
-#[cfg(all(test, feature = "scroll-pan"))]
-mod pan_tests;
-
 #[cfg(test)]
-#[expect(
-    clippy::arithmetic_side_effects,
-    clippy::disallowed_methods,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "a test's sizes are small, its clock is the host's, and a test fails by panicking"
-)]
 mod tests;
