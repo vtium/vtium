@@ -591,8 +591,8 @@ struct Held {
     index: Option<Vec<(u64, usize)>>,
 }
 
-/// The bytes a held record's key covers: the row's header and the first
-/// of its cells.
+/// How many of a record's first bytes its key hashes: the row's header
+/// and the first of its cells.
 const KEY_BYTES: usize = 64;
 
 /// The most held records one record is compared with: the two guesses

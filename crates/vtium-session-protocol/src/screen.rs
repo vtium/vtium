@@ -480,7 +480,7 @@ impl ScreenFile {
     /// `frame` names them, out of the file into `into` with one read, and
     /// checks them no further, as [`ScreenFile::copy_rows`] says. Their
     /// bytes lie within the slots of their span.
-    pub fn copy_rows_above(&self, frame: &Frame, into: &mut Vec<u8>) -> Result<(), Refusal> {
+    fn copy_rows_above(&self, frame: &Frame, into: &mut Vec<u8>) -> Result<(), Refusal> {
         let (first, end) = (frame.above_first, frame.above_end);
         if first > end || end > frame.above || frame.above > ABOVE_MAX {
             return Err(Refusal::Field("rows above changed"));
