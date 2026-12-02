@@ -10,6 +10,12 @@
 //! vtium-term's checked constructor. Only once every part of the frame
 //! passed does it take any of them, so a frame it refuses changes nothing.
 //!
+//! The mirror keeps the record each row's line was built from. A record
+//! that a frame sends again, byte for byte, as a scroll sends each line
+//! that only moved, is the same checked line, so the mirror takes that
+//! line again and checks none of it twice. Every other record is checked
+//! whole, and the records must take exactly the bytes the frame names.
+//!
 //! The mirror keeps damage ages of its own, which mark each row a frame
 //! sent and everything when the palette, reverse video or the overlay
 //! row changed. A display draws from the [`Snapshot`] the mirror builds,
@@ -114,6 +120,11 @@ pub struct Mirror {
     #[cfg(feature = "bidi")]
     order: vtium_term::Order,
     damage: Damage,
+    /// The record each row's line was built from, or none for a row no
+    /// frame sent yet.
+    records: Vec<Vec<u8>>,
+    /// The copy of the newest frame's records, kept for its room.
+    copy: Vec<u8>,
     palette: Palette,
     cursor: Cursor,
     reverse: bool,
@@ -131,6 +142,9 @@ pub struct Mirror {
     asked: usize,
     /// The id the next line built takes.
     next_line: u64,
+    /// How many rows the mirror built a line from, for the tests.
+    #[cfg(test)]
+    pub(crate) built: usize,
 }
 
 impl Mirror {
@@ -147,6 +161,8 @@ impl Mirror {
             #[cfg(feature = "bidi")]
             order: vtium_term::Order::default(),
             damage: Damage::new(cols, rows),
+            records: vec![Vec::new(); rows],
+            copy: Vec::new(),
             palette: Palette::default(),
             cursor: Cursor::default(),
             reverse: false,
@@ -162,6 +178,8 @@ impl Mirror {
             #[cfg(feature = "scroll-pan")]
             asked: 0,
             next_line: 0,
+            #[cfg(test)]
+            built: 0,
         };
         mirror.lines = (0..rows).map(|_| mirror.blank()).collect();
         mirror
@@ -225,22 +243,19 @@ impl Mirror {
         if !frame.fits(&layout) {
             return Err(Refused::Field("rows"));
         }
-        // the rows the frame sent, each a checked line
-        let rows = file.rows(frame)?;
-        let mut lines = Vec::with_capacity(rows.len());
-        #[cfg(feature = "bidi")]
-        let mut orders = self.orders.clone();
-        let mut selection = self.selection.clone();
-        for (row, r) in rows.iter().zip(usize::from(frame.first)..) {
-            lines.push(self.line(row)?);
+        // the rows the frame sent, each a checked line: one built from a
+        // record the mirror already holds is that record's line again, and
+        // any other is built from its record once the record is checked
+        let mut copy = std::mem::take(&mut self.copy);
+        let read = self.read_rows(file, frame, &mut copy);
+        self.copy = copy;
+        let Read {
+            sources,
+            records,
+            selection,
             #[cfg(feature = "bidi")]
-            if let Some(slot) = orders.get_mut(r) {
-                *slot = row.order.as_ref().map(order_from);
-            }
-            if let Some(slot) = selection.get_mut(r) {
-                *slot = range(&row.selection);
-            }
-        }
+            orders,
+        } = read?;
         #[cfg(feature = "bidi")]
         let order = vtium_term::Order::from_parts(orders.clone(), usize::from(layout.cols))?;
         let palette = match frame.palette {
@@ -281,11 +296,7 @@ impl Mirror {
         let cursor = cursor_from(&frame.cursor);
         // every part passed: the frame is taken whole
         let first = usize::from(frame.first);
-        for (line, r) in lines.into_iter().zip(first..) {
-            if let Some(slot) = self.lines.get_mut(r) {
-                *slot = line;
-            }
-        }
+        self.take_rows(sources, &records, first);
         self.damage.mark_rows(first..usize::from(frame.end));
         if let Some(palette) = palette
             && palette != self.palette
@@ -319,6 +330,112 @@ impl Mirror {
         Ok(())
     }
 
+    /// The rows `frame` sends, copied out of `file` into `copy` and each
+    /// checked: a record the mirror holds already is the line it built
+    /// from it, and any other record is read and built into a line. The
+    /// records must take exactly the bytes the frame names. Nothing of the
+    /// mirror changes but the ids its lines take.
+    fn read_rows(
+        &mut self,
+        file: &ScreenFile,
+        frame: &Frame,
+        copy: &mut Vec<u8>,
+    ) -> Result<Read, Refused> {
+        file.copy_rows(frame, copy)?;
+        let span = usize::from(frame.first)..usize::from(frame.end);
+        let mut read = Read {
+            sources: Vec::with_capacity(span.len()),
+            records: Vec::with_capacity(span.len()),
+            selection: self.selection.clone(),
+            #[cfg(feature = "bidi")]
+            orders: self.orders.clone(),
+        };
+        let mut held = Held::default();
+        let mut at = 0usize;
+        for r in span {
+            let rest = copy.get(at..).unwrap_or_default();
+            let len = match held.find(&self.records, rest, r) {
+                Some(k) => {
+                    #[cfg(feature = "bidi")]
+                    if let (Some(slot), Some(order)) = (read.orders.get_mut(r), self.orders.get(k))
+                    {
+                        slot.clone_from(order);
+                    }
+                    if let (Some(slot), Some(s)) =
+                        (read.selection.get_mut(r), self.selection.get(k))
+                    {
+                        slot.clone_from(s);
+                    }
+                    read.sources.push(Source::Held(k));
+                    self.records.get(k).map_or(0, Vec::len)
+                }
+                None => {
+                    let (row, len) = file.read_row(rest)?;
+                    #[cfg(feature = "bidi")]
+                    if let Some(slot) = read.orders.get_mut(r) {
+                        *slot = row.order.as_ref().map(order_from);
+                    }
+                    if let Some(slot) = read.selection.get_mut(r) {
+                        *slot = range(&row.selection);
+                    }
+                    read.sources.push(Source::Built(self.line(row)?));
+                    len
+                }
+            };
+            read.records.push(at..at.saturating_add(len));
+            at = at.saturating_add(len);
+        }
+        // the records take exactly the bytes the frame names
+        if at != copy.len() {
+            return Err(Refused::Protocol(protocol::Refusal::Field("row bytes")));
+        }
+        Ok(read)
+    }
+
+    /// Takes the lines of `sources` as the rows from `first` on, with the
+    /// records they were built from: a built row's record is its bytes in
+    /// the copy of the frame, at `records`. A held line that only one row
+    /// takes, from a row the frame sent again, moves to that row with its
+    /// record; any other held line and record are copied.
+    fn take_rows(&mut self, sources: Vec<Source>, records: &[Range<usize>], first: usize) {
+        let span = first..first.saturating_add(sources.len());
+        let mut uses = vec![0u16; self.lines.len()];
+        for s in &sources {
+            if let Source::Held(k) = s
+                && let Some(n) = uses.get_mut(*k)
+            {
+                *n = n.saturating_add(1);
+            }
+        }
+        let held = std::mem::take(&mut self.lines)
+            .into_iter()
+            .zip(std::mem::take(&mut self.records));
+        let mut old: Vec<Option<(Line, Vec<u8>)>> = held.map(Some).collect();
+        let mut taken: Vec<Option<(Line, Vec<u8>)>> = sources
+            .into_iter()
+            .zip(records)
+            .map(|(s, bytes)| match s {
+                Source::Built(line) => {
+                    let record = self.copy.get(bytes.clone()).unwrap_or_default();
+                    Some((line, record.to_vec()))
+                }
+                Source::Held(k) if span.contains(&k) && uses.get(k) == Some(&1) => {
+                    old.get_mut(k).and_then(Option::take)
+                }
+                Source::Held(k) => old.get(k).cloned().flatten(),
+            })
+            .collect();
+        let rows = old.into_iter().enumerate().map(|(r, row)| {
+            let new = r
+                .checked_sub(first)
+                .and_then(|i| taken.get_mut(i))
+                .and_then(Option::take);
+            new.or(row)
+                .unwrap_or_else(|| (Line::new(LineId::new(0), 0), Vec::new()))
+        });
+        (self.lines, self.records) = rows.unzip();
+    }
+
     /// The rows above the screen once `frame`'s changed span of them is
     /// read out of `file` over those the mirror holds.
     #[cfg(feature = "scroll-pan")]
@@ -340,17 +457,17 @@ impl Mirror {
         #[cfg(feature = "bidi")]
         orders.resize(held, None);
         let first = usize::from(frame.above_first);
-        for (row, r) in file.rows_above(frame)?.iter().zip(first..) {
-            let line = self.line(row)?;
-            if let Some(slot) = lines.get_mut(r) {
-                *slot = line;
-            }
+        for (row, r) in file.rows_above(frame)?.into_iter().zip(first..) {
             if let Some(slot) = selection.get_mut(r) {
                 *slot = range(&row.selection);
             }
             #[cfg(feature = "bidi")]
             if let Some(slot) = orders.get_mut(r) {
                 *slot = row.order.as_ref().map(order_from);
+            }
+            let line = self.line(row)?;
+            if let Some(slot) = lines.get_mut(r) {
+                *slot = line;
             }
         }
         // the orders are checked as the screen's are
@@ -382,12 +499,16 @@ impl Mirror {
 
     /// The line `row` holds, once vtium-term's checks pass. A row drawn in
     /// another order is refused in a build that draws only logical order.
-    fn line(&mut self, row: &protocol::Row) -> Result<Line, Refused> {
+    fn line(&mut self, row: protocol::Row) -> Result<Line, Refused> {
         #[cfg(not(feature = "bidi"))]
         if row.order.is_some() {
             return Err(Refused::Field("order"));
         }
         let parts = parts_from(row)?;
+        #[cfg(test)]
+        {
+            self.built = self.built.saturating_add(1);
+        }
         let id = self.line_id();
         Ok(Line::from_parts(id, parts)?)
     }
@@ -429,6 +550,91 @@ impl Mirror {
             #[cfg(feature = "bidi")]
             order: above.order.clone(),
         }
+    }
+}
+
+/// Where the line of one row a frame sends comes from.
+enum Source {
+    /// The line the mirror built for this row of its own, from the same
+    /// record.
+    Held(usize),
+    /// A line built from the row's record now.
+    Built(Line),
+}
+
+/// The rows a frame sends, read and checked, before the mirror takes them.
+struct Read {
+    sources: Vec<Source>,
+    /// Where each row's record lies in the copy of the frame's records.
+    records: Vec<Range<usize>>,
+    /// The screen's selection and orders with the rows taken.
+    selection: Vec<Range<usize>>,
+    #[cfg(feature = "bidi")]
+    orders: Vec<Option<vtium_term::RowOrderParts>>,
+}
+
+/// How the mirror finds, for each record a frame sends, a row whose line
+/// it built from the same bytes: the same bytes make the same checked
+/// line, so that line needs no second check. Within one frame it tries
+/// first the row the last match suggests, as a scroll moves every row by
+/// the same count, then the row itself, then the first rows whose records
+/// start with the same bytes. It compares a record with at most
+/// [`TRIES`] held records, so a session process that sends records which
+/// start alike costs the compositor at most that many times the bytes of
+/// its frame.
+#[derive(Default)]
+struct Held {
+    /// The row the next record most likely held, one past the last match.
+    next: Option<usize>,
+    /// Each held record's first bytes, hashed, and its row, sorted; made
+    /// the first time the two guesses miss.
+    index: Option<Vec<(u64, usize)>>,
+}
+
+/// How many of a record's first bytes its key hashes: the row's header
+/// and the first of its cells.
+const KEY_BYTES: usize = 64;
+
+/// The most held records one record is compared with: the two guesses
+/// and two of those whose first bytes are the same.
+const TRIES: usize = 4;
+
+fn key(bytes: &[u8]) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    bytes.get(..KEY_BYTES)?.hash(&mut h);
+    Some(h.finish())
+}
+
+impl Held {
+    /// The row of `records` whose record `rest` starts with, for the
+    /// record of row `r`.
+    fn find(&mut self, records: &[Vec<u8>], rest: &[u8], r: usize) -> Option<usize> {
+        let starts = |k: usize| {
+            records
+                .get(k)
+                .is_some_and(|h| !h.is_empty() && rest.starts_with(h))
+        };
+        let guess = self.next.filter(|&k| starts(k));
+        let found = guess.or_else(|| starts(r).then_some(r)).or_else(|| {
+            let wanted = key(rest)?;
+            let index = self.index.get_or_insert_with(|| {
+                let mut index: Vec<_> = (0..records.len())
+                    .filter_map(|k| Some((key(records.get(k)?)?, k)))
+                    .collect();
+                index.sort_unstable();
+                index
+            });
+            let from = index.partition_point(|(h, _)| *h < wanted);
+            let same = index.get(from..).unwrap_or_default();
+            same.iter()
+                .take_while(|(h, _)| *h == wanted)
+                .take(TRIES.saturating_sub(2))
+                .map(|&(_, k)| k)
+                .find(|&k| starts(k))
+        });
+        self.next = found.map(|k| k.saturating_add(1));
+        found
     }
 }
 
@@ -514,13 +720,13 @@ fn run_from(r: &protocol::SizedRun) -> Result<vtium_term::SizedRun, Refused> {
 }
 
 /// vtium-term's parts of the line `row` holds, before vtium-term checks
-/// them as a whole.
-fn parts_from(row: &protocol::Row) -> Result<LineParts, Refused> {
+/// them as a whole. The links and the arena move over as they are.
+fn parts_from(row: protocol::Row) -> Result<LineParts, Refused> {
     Ok(LineParts {
         cells: row.cells.iter().map(cell_from).collect::<Result<_, _>>()?,
         styles: row.styles.iter().map(style_from).collect(),
-        links: row.links.clone(),
-        arena: row.arena.clone(),
+        links: row.links,
+        arena: row.arena,
         runs: row.runs.iter().map(run_from).collect::<Result<_, _>>()?,
         fill: vtium_term::StyleIndex::new(row.fill),
         size: match row.size {

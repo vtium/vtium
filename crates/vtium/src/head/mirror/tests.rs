@@ -404,12 +404,15 @@ fn read_row(link: &mut Link, row: &protocol::Row) -> Result<(), Refused> {
     let layout = link.mirror.layout();
     // a file of its own, written as a session process that crafted its
     // rows would
-    let raw = protocol::ScreenWriter::new(layout).unwrap();
-    raw.write_row(0, row).unwrap();
+    let mut raw = protocol::ScreenWriter::new(layout).unwrap();
+    let mut span = raw.span(0);
+    span.push(row).unwrap();
+    let bytes = span.finish().unwrap();
     let file = ScreenFile::open(raw.as_fd().try_clone_to_owned().unwrap(), layout).unwrap();
     let frame = protocol::Frame {
         first: 0,
         end: 1,
+        bytes,
         ..protocol::Frame::default()
     };
     link.mirror.read(
@@ -483,4 +486,205 @@ fn a_row_vtium_term_would_not_build_is_refused() {
     assert!(matches!(read_row(&mut link, &row), Err(Refused::Parts(_))));
     let (after, _) = link.mirror.snapshot();
     assert_draws_alike(&before, &after, "after a refused row");
+}
+
+/// Steps that move the screen's lines and change some of them between
+/// two frames, each with what it does: a session keeps the record of each
+/// row, and the mirror the record of each line it built, and each must
+/// write or take again only what is still the same.
+const MOVES: &[(&str, &str)] = &[
+    (
+        "a row written as the row below it",
+        "\x1b[3;1Hfour\x1b[K\x1b[5;1Hz\x1b[K\x1b[6;1H",
+    ),
+    ("one row up", "\r\n\x1b[32mnew row one\x1b[0m"),
+    (
+        "three rows up",
+        "\r\nx\r\n\x1b[1mbold\x1b[0m\r\n\u{4E2D}\u{6587} wide",
+    ),
+    ("a row up and a row edited", "\r\nlast\x1b[3;2Hedited"),
+    (
+        "a row edited and a row up",
+        "\x1b[2;1Hchanged\x1b[6;1H\r\nafter",
+    ),
+    ("one row down", "\x1b[1;1H\x1bMtop row"),
+    ("two rows down", "\x1b[1;1H\x1bM\x1bMtop\r\nsecond"),
+    (
+        "more rows up than the screen",
+        "\r\n1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\x1b[6;1H",
+    ),
+    (
+        "the same text on every row",
+        "\r\nsame\r\nsame\r\nsame\r\nsame\r\nsame\r\nsame",
+    ),
+    ("the same rows one up", "\r\nsame"),
+    (
+        "a row of the same rows changed",
+        "\x1b[3;1Hx\x1b[K\x1b[6;1H",
+    ),
+    (
+        "the row the same as the others again",
+        "\x1b[3;1Hsame\x1b[6;1H",
+    ),
+    (
+        "a row up inside margins",
+        "\x1b[2;5r\x1b[5;1H\r\ninside\x1b[r\x1b[6;1H",
+    ),
+    (
+        "clusters one up",
+        "\r\ne\u{301} \u{1F468}\u{200D}\u{1F469} \x1b]66;s=2;S\x1b\\",
+    ),
+    ("the alternate screen", "\x1b[?1049halt\r\nscreen"),
+    ("the main screen again", "\x1b[?1049l"),
+    (
+        "right-to-left one up",
+        "\r\n\u{5E9}\u{5DC}\u{5D5}\u{5DD} ab\r\nend",
+    ),
+];
+
+// Each frame of a screen whose lines move and change draws as the
+// terminal's own, though the session writes again the record it kept for
+// a line that only moved, and the mirror takes again the line it built
+// from the same record. The view scrolled back, and a selection that
+// moves with its lines and then changes, draw so too.
+#[test]
+fn lines_that_moved_cross_from_the_records_kept_for_them() {
+    let mut term = Terminal::new(20, 6, 100);
+    term.screen_mut().set_scrollback_max(100);
+    let mut link = Link::new(&term);
+    feed(
+        &mut term,
+        "\x1b[31mone\r\n\x1b[42mtwo\x1b[K\r\n\x1b[0mthree\r\nfour\r\nfive\r\nsix",
+    );
+    let check = |link: &mut Link, term: &mut Terminal, what: &str| {
+        link.cross(term).unwrap();
+        let (got, _) = link.mirror.snapshot();
+        let want = taken(
+            term,
+            #[cfg(feature = "scroll-pan")]
+            0,
+        );
+        assert_draws_alike(&want, &got, what);
+    };
+    check(&mut link, &mut term, "the first frame");
+    for &(what, step) in MOVES {
+        feed(&mut term, step);
+        check(&mut link, &mut term, what);
+    }
+    // a selection moves with its lines, and changes on the same lines
+    term.screen_mut().select_start(1, 2);
+    term.screen_mut().select_to(6, 3);
+    check(&mut link, &mut term, "a selection");
+    feed(&mut term, "\r\nselected one up");
+    check(&mut link, &mut term, "a selection one up");
+    term.screen_mut().select_to(3, 2);
+    check(&mut link, &mut term, "a selection changed");
+    term.screen_mut().clear_selection();
+    check(&mut link, &mut term, "no selection");
+    // the view scrolled back and forth moves the lines it shows
+    for (what, up) in [("the view up two", 2), ("the view up one more", 1)] {
+        term.screen_mut().scroll_view_up(up);
+        check(&mut link, &mut term, what);
+    }
+    term.screen_mut().scroll_view_down(3);
+    check(&mut link, &mut term, "the view back down");
+}
+
+// The records of a frame's rows take exactly the bytes its message names,
+// whether the mirror built their lines before or builds them now.
+#[test]
+fn rows_whose_records_take_other_bytes_are_refused() {
+    let mut term = Terminal::new(12, 4, 100);
+    term.screen_mut().set_scrollback_max(100);
+    let mut link = Link::new(&term);
+    feed(&mut term, "one\r\ntwo\r\nthree\r\nfour");
+    let first = link.cross(&mut term).unwrap();
+    let (before, _) = link.mirror.snapshot();
+    // the same frame again: every record is one the mirror holds
+    for bytes in [first.bytes - 1, first.bytes + 1] {
+        let other = protocol::Frame { bytes, ..first };
+        let got = link.mirror.read(
+            &link.file,
+            &other,
+            #[cfg(feature = "images")]
+            &link.store,
+        );
+        assert!(got.is_err(), "{bytes} of {} bytes", first.bytes);
+        let (after, _) = link.mirror.snapshot();
+        assert_draws_alike(&before, &after, "after a refused frame");
+    }
+    // a frame of rows that only moved, and one new row
+    feed(&mut term, "\r\nfive");
+    let moved = link.cross(&mut term).unwrap();
+    assert_eq!((moved.first, moved.end), (0, 4), "every row moved");
+    let (before, _) = link.mirror.snapshot();
+    let more = protocol::Frame {
+        bytes: moved.bytes + 1,
+        ..moved
+    };
+    let got = link.mirror.read(
+        &link.file,
+        &more,
+        #[cfg(feature = "images")]
+        &link.store,
+    );
+    assert_eq!(
+        got,
+        Err(Refused::Protocol(protocol::Refusal::Field("row bytes")))
+    );
+    let (after, _) = link.mirror.snapshot();
+    assert_draws_alike(&before, &after, "after a frame of a byte more");
+}
+
+// A frame after a scroll converts, and the mirror builds, only the rows
+// whose lines are new or changed in place: every other row crosses as the
+// record kept for its line, on both sides.
+#[test]
+fn a_scroll_converts_and_builds_only_its_new_rows() {
+    let mut term = Terminal::new(20, 6, 100);
+    term.screen_mut().set_scrollback_max(100);
+    let mut link = Link::new(&term);
+    feed(&mut term, "one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix");
+    link.cross(&mut term).unwrap();
+    assert_eq!((link.encoder.converted, link.mirror.built), (6, 6));
+    for (what, step, new) in [
+        ("one row up", "\r\nseven", 1),
+        ("three rows up", "\r\n8\r\n9\r\n10", 3),
+        ("one row down", "\x1b[1;1H\x1bMtop", 1),
+        (
+            "a row edited and one up",
+            "\x1b[3;1Hedit\x1b[6;1H\r\nend",
+            2,
+        ),
+        ("a row edited in place", "\x1b[2;1Hx", 1),
+        (
+            "a row up inside margins",
+            "\x1b[2;4r\x1b[4;1H\r\nin\x1b[r\x1b[6;1H",
+            1,
+        ),
+        ("a line deleted", "\x1b[2;1H\x1b[M\x1b[6;1H", 1),
+        ("a line inserted", "\x1b[3;1H\x1b[Lnew\x1b[6;1H", 1),
+        (
+            "more rows up than the screen",
+            "\r\n1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7",
+            6,
+        ),
+    ] {
+        let before = (link.encoder.converted, link.mirror.built);
+        feed(&mut term, step);
+        link.cross(&mut term).unwrap();
+        let after = (link.encoder.converted, link.mirror.built);
+        assert_eq!(
+            (after.0 - before.0, after.1 - before.1),
+            (new, new),
+            "{what}"
+        );
+        let (got, _) = link.mirror.snapshot();
+        let want = taken(
+            &mut term,
+            #[cfg(feature = "scroll-pan")]
+            0,
+        );
+        assert_draws_alike(&want, &got, what);
+    }
 }

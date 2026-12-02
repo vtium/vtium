@@ -185,6 +185,11 @@ impl<'a> In<'a> {
         }
     }
 
+    /// How many bytes the reader has taken.
+    pub(crate) fn taken(&self) -> usize {
+        self.at
+    }
+
     /// The value, once every byte past the fields is checked to be zero.
     pub(crate) fn end<T>(self, value: T) -> Result<T, Refusal> {
         let rest = self.bytes.get(self.at..).unwrap_or_default();

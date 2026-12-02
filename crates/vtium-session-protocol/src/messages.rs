@@ -54,12 +54,13 @@ pub enum FromSession {
 
 /// One frame, in one message: the changed rows, the cursor, what of the
 /// screen file's other areas to read again, and what the compositor
-/// decides from the program's modes. Its 45 bytes past the kind are:
+/// decides from the program's modes. Its 53 bytes past the kind are:
 /// `first` and `end` (two `u16`s), the cursor (12 bytes), `reverse`,
 /// `palette`, `placements` (a `u16`), `hovered` (a flag and a `u16`),
 /// `pointer`, `tracking`, `captures_shift`, `alternate` (a byte each),
 /// `answered` (a `u64`), then `above`, `above_first`, `above_end`,
-/// `above_placements` and `hints` (five `u16`s).
+/// `above_placements` and `hints` (five `u16`s), then `bytes` and
+/// `above_bytes` (two `u32`s).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Frame {
     /// The first changed row.
@@ -109,18 +110,36 @@ pub struct Frame {
     /// How many labels of link hints the screen file's table holds, 0 to
     /// [`HINTS_MAX`]; 0 while link hints are off.
     pub hints: u16,
+    /// The bytes the records of the changed rows take, one after another
+    /// from the slot of row `first`: at most the slots of the rows from
+    /// `first` to `end`. 0 when no row changed.
+    pub bytes: u32,
+    /// The bytes the records of the changed rows above take, one after
+    /// another from the slot of row `above_first` above the screen: at
+    /// most the slots of the rows from `above_first` to `above_end`.
+    pub above_bytes: u32,
+}
+
+/// The most bytes the records of `rows` rows take: as many slots of the
+/// widest screen. The reader holds a frame to these, and the compositor
+/// to the slots of its own screen file's width with [`Frame::fits`] and
+/// [`crate::ScreenFile::rows_above`].
+fn span_max(rows: u16) -> u64 {
+    let slot = u64::try_from(crate::Row::slot_bytes(COLUMNS_MAX)).unwrap_or(u64::MAX);
+    u64::from(rows).saturating_mul(slot)
 }
 
 impl Frame {
     /// Whether the frame fits `layout`, the layout of the newest screen
-    /// file: its rows and its cursor inside the grid. The reader checks
-    /// only the largest grid, so the compositor checks this before it
-    /// reads a row.
+    /// file: its rows and its cursor inside the grid, and its rows' bytes
+    /// within the slots of its rows. The reader checks only the largest
+    /// grid, so the compositor checks this before it reads a row.
     pub fn fits(&self, layout: &Layout) -> bool {
         self.first <= self.end
             && self.end <= layout.rows
             && self.cursor.row < layout.rows
             && self.cursor.col < layout.cols
+            && u64::from(self.bytes) <= layout.span_bytes(self.end.saturating_sub(self.first))
     }
 
     /// Whether the frame answers no more keys than `sent`, the keys the
@@ -316,6 +335,8 @@ impl FromSession {
                 o.u16(f.above_end);
                 o.u16(f.above_placements);
                 o.u16(f.hints);
+                o.u32(f.bytes);
+                o.u32(f.above_bytes);
             }
             FromSession::Picture { id, width, height } => {
                 o = Out::message(PICTURE);
@@ -384,6 +405,18 @@ impl FromSession {
                 // its start
                 let above_first = r.u16("rows above changed")?;
                 let above_end = r.u16_in(above_first, above, "rows above changed")?;
+                let above_placements = r.u16_in(0, PLACEMENTS_MAX, "placements above")?;
+                let hints = r.u16_in(0, HINTS_MAX, "link hints")?;
+                // each span's records fit as many slots of the widest
+                // screen
+                let bytes = r.u32("row bytes")?;
+                if u64::from(bytes) > span_max(end.saturating_sub(first)) {
+                    return Err(Refusal::Field("row bytes"));
+                }
+                let above_bytes = r.u32("rows above's bytes")?;
+                if u64::from(above_bytes) > span_max(above_end.saturating_sub(above_first)) {
+                    return Err(Refusal::Field("rows above's bytes"));
+                }
                 FromSession::Frame(Frame {
                     first,
                     end,
@@ -400,8 +433,10 @@ impl FromSession {
                     above,
                     above_first,
                     above_end,
-                    above_placements: r.u16_in(0, PLACEMENTS_MAX, "placements above")?,
-                    hints: r.u16_in(0, HINTS_MAX, "link hints")?,
+                    above_placements,
+                    hints,
+                    bytes,
+                    above_bytes,
                 })
             }
             PICTURE => {

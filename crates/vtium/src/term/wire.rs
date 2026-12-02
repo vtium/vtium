@@ -17,6 +17,13 @@
 //! exactly the rows that changed since the frame before. A new encoder
 //! names every row.
 //!
+//! The encoder keeps the record it wrote for each row of the screen. A row
+//! whose line only moved since the last frame, as a scroll moves every
+//! line, is written again from the record kept for that line, with no
+//! second conversion. The moves that the screen's damage records, of the
+//! whole screen and of a range of its rows, say where each line went, and
+//! which rows still changed once the lines moved.
+//!
 //! References:
 //! - ADR-1400 D4, "The third slice's design": the screen's memory file, written with the changed rows, and one fixed-size message for each frame.
 //! - ADR-1400 D4, the note of 2026-12-02 on a row, the palette and the placements: each row keeps vtium-term's layout of a line, and the code on each side converts between the two.
@@ -26,7 +33,8 @@ use std::os::fd::{AsFd, BorrowedFd};
 
 use vtium_session_protocol as protocol;
 use vtium_term::{
-    Age, Attrs, Color, Content, LineParts, LineSize, Script, Style, Terminal, UnderlineStyle, Width,
+    Age, Attrs, Color, Content, LineId, LineParts, LineSize, Script, Style, Terminal,
+    UnderlineStyle, Width,
 };
 
 pub use protocol::{Frame, Layout};
@@ -78,6 +86,25 @@ pub struct Encoder {
     /// frame to hold.
     #[cfg(feature = "scroll-pan")]
     above: usize,
+    /// The row each line is converted into before it is written, kept
+    /// from row to row for the room its tables have.
+    row: protocol::Row,
+    /// The record written for each row of the screen at the last frame.
+    held: Vec<Held>,
+    /// How many lines the encoder converted into rows, for the tests.
+    #[cfg(test)]
+    pub(crate) converted: usize,
+}
+
+/// The record a frame wrote for one row of the screen, and what it was
+/// written from.
+#[derive(Default)]
+struct Held {
+    /// The line it holds, or `None` when the record is not one to write
+    /// again.
+    line: Option<LineId>,
+    selection: std::ops::Range<usize>,
+    record: Vec<u8>,
 }
 
 /// Why a frame does not fit the screen file: the protocol's bound that
@@ -104,6 +131,10 @@ impl Encoder {
             palette: None,
             #[cfg(feature = "scroll-pan")]
             above: 0,
+            row: protocol::Row::default(),
+            held: (0..layout.rows).map(|_| Held::default()).collect(),
+            #[cfg(test)]
+            converted: 0,
         })
     }
 
@@ -172,7 +203,10 @@ impl Encoder {
             .map_or(first, |r| r.saturating_add(1));
         #[cfg(feature = "bidi")]
         let orders = frame.order().to_parts();
-        for r in first..end {
+        // each kept record goes with its line to the row the line moved to
+        follow(&mut self.held, frame.moves());
+        let row = &mut self.row;
+        for (r, held) in self.held.iter_mut().enumerate().take(end).skip(first) {
             let line = frame.line(r).ok_or_else(|| unfit("row"))?;
             #[cfg(feature = "bidi")]
             let order = orders.get(r).and_then(Option::as_ref).map(order_to);
@@ -180,17 +214,46 @@ impl Encoder {
             let order: Option<io::Result<protocol::RowOrder>> = None;
             let order = order.transpose()?;
             let selection = frame.selection().get(r).cloned().unwrap_or(0..0);
-            let row = row_to(&line.to_parts(), order, selection)?;
-            self.writer.write_row(n16(r, "row")?, &row)?;
+            // a line that only moved, with the same selection, writes the
+            // record kept for it; a row drawn in another order is written
+            // whole, since its order names the rows of its paragraph
+            let kept = held.line == Some(line.id())
+                && held.selection == selection
+                && order.is_none()
+                && !frame.row_changed_after_moves(r);
+            if !kept {
+                held.line = order.is_none().then(|| line.id());
+                held.selection = selection.clone();
+                row_to(row, &line.to_parts(), order, selection)?;
+                #[cfg(test)]
+                {
+                    self.converted = self.converted.saturating_add(1);
+                }
+                held.record.clear();
+                if !row.encode_into(&mut held.record) {
+                    held.line = None;
+                    return Err(unfit("row"));
+                }
+            }
         }
+        let records: Vec<&[u8]> = self
+            .held
+            .get(first..end)
+            .unwrap_or_default()
+            .iter()
+            .map(|h| h.record.as_slice())
+            .collect();
+        let bytes = self.writer.write_records(n16(first, "row")?, &records)?;
         // the rows above the screen, all of them, since vtium-term keeps
         // no change ages for them
         #[cfg(feature = "scroll-pan")]
-        let above = {
+        let (above, above_bytes) = {
             let lines = frame.lines_above();
             let selection = frame.selection_beyond().0;
             #[cfg(feature = "bidi")]
             let orders = frame.order_beyond().0.to_parts();
+            let row = &mut self.row;
+            let mut span = self.writer.span_above(0);
             for (i, line) in lines.iter().enumerate() {
                 #[cfg(feature = "bidi")]
                 let order = orders.get(i).and_then(Option::as_ref).map(order_to);
@@ -198,13 +261,13 @@ impl Encoder {
                 let order: Option<io::Result<protocol::RowOrder>> = None;
                 let order = order.transpose()?;
                 let selected = selection.get(i).cloned().unwrap_or(0..0);
-                let row = row_to(&line.to_parts(), order, selected)?;
-                self.writer.write_row_above(n16(i, "rows above")?, &row)?;
+                row_to(row, &line.to_parts(), order, selected)?;
+                span.push(row)?;
             }
-            n16(lines.len(), "rows above")?
+            (n16(lines.len(), "rows above")?, span.finish()?)
         };
         #[cfg(not(feature = "scroll-pan"))]
-        let above = 0;
+        let (above, above_bytes) = (0, 0);
         #[cfg(feature = "images")]
         let (placements, above_placements) = {
             let on_screen: Vec<_> = frame
@@ -265,11 +328,50 @@ impl Encoder {
             above_end: above,
             above_placements,
             hints,
+            bytes,
+            above_bytes,
         };
         drop(frame);
         self.palette = Some(wire_palette);
         self.since = terminal.screen_mut().checkpoint();
         Ok(message)
+    }
+}
+
+/// Moves each kept record in `held` with its line, by each of `moves` in
+/// turn, the moves of rows since the last frame: a move of `n` rows up
+/// inside a range makes the record of row `r + n` row `r`'s, and one down
+/// counts `n` negative. A row that a move brought in new keeps no record,
+/// and nor does any row when the record of moves cannot say where the
+/// lines went.
+fn follow(held: &mut [Held], moves: Option<vtium_term::Moves<'_>>) {
+    let forget = |held: &mut [Held]| {
+        for h in held {
+            h.line = None;
+        }
+    };
+    let Some(moves) = moves else {
+        forget(held);
+        return;
+    };
+    for m in moves {
+        let Some(range) = held.get_mut(m.rows()) else {
+            forget(held);
+            return;
+        };
+        let (height, by) = (range.len(), m.n.unsigned_abs());
+        let new = match m.n {
+            _ if by >= height => 0..height,
+            n if n > 0 => {
+                range.rotate_left(by);
+                height.saturating_sub(by)..height
+            }
+            _ => {
+                range.rotate_right(by);
+                0..by
+            }
+        };
+        forget(range.get_mut(new).unwrap_or_default());
     }
 }
 
@@ -381,36 +483,39 @@ fn order_to(o: &vtium_term::RowOrderParts) -> io::Result<protocol::RowOrder> {
     })
 }
 
-/// The row the screen file carries for a line of `parts`, drawn in
-/// `order` when it is not drawn in logical order, with the columns of
-/// `selection` selected.
+/// Makes `row` the row the screen file carries for a line of `parts`,
+/// drawn in `order` when it is not drawn in logical order, with the
+/// columns of `selection` selected. The row's tables keep their room from
+/// the row it held before.
 fn row_to(
+    row: &mut protocol::Row,
     parts: &LineParts,
     order: Option<protocol::RowOrder>,
     selection: std::ops::Range<usize>,
-) -> io::Result<protocol::Row> {
-    Ok(protocol::Row {
-        cells: parts.cells.iter().copied().map(cell_to).collect(),
-        styles: parts.styles.iter().map(style_to).collect(),
-        links: parts.links.clone(),
-        runs: parts
-            .runs
-            .iter()
-            .copied()
-            .map(run_to)
-            .collect::<io::Result<_>>()?,
-        order,
-        arena: parts.arena.clone(),
-        fill: parts.fill.get(),
-        size: match parts.size {
-            LineSize::Single => protocol::LineSize::Single,
-            LineSize::DoubleWidth => protocol::LineSize::DoubleWidth,
-            LineSize::DoubleHeightTop => protocol::LineSize::DoubleTop,
-            LineSize::DoubleHeightBottom => protocol::LineSize::DoubleBottom,
-        },
-        wrapped: parts.wrapped,
-        selection: n16(selection.start, "selection")?..n16(selection.end, "selection")?,
-    })
+) -> io::Result<()> {
+    row.runs.clear();
+    for run in &parts.runs {
+        row.runs.push(run_to(*run)?);
+    }
+    row.selection = n16(selection.start, "selection")?..n16(selection.end, "selection")?;
+    row.cells.clear();
+    row.cells.extend(parts.cells.iter().copied().map(cell_to));
+    row.styles.clear();
+    row.styles.extend(parts.styles.iter().map(style_to));
+    row.links.clear();
+    row.links.extend_from_slice(&parts.links);
+    row.arena.clear();
+    row.arena.extend_from_slice(&parts.arena);
+    row.order = order;
+    row.fill = parts.fill.get();
+    row.size = match parts.size {
+        LineSize::Single => protocol::LineSize::Single,
+        LineSize::DoubleWidth => protocol::LineSize::DoubleWidth,
+        LineSize::DoubleHeightTop => protocol::LineSize::DoubleTop,
+        LineSize::DoubleHeightBottom => protocol::LineSize::DoubleBottom,
+    };
+    row.wrapped = parts.wrapped;
+    Ok(())
 }
 
 /// The cursor as the frame message carries it, on a screen of `rows`
