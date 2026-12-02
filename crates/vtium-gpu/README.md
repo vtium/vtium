@@ -16,6 +16,8 @@ The crate forbids unsafe code and denies the determinism lints, as vtium-render 
 | `src/chain.rs` | With `filters`: `chain`, a vtlook's spatial filters as the pipeline's chain at one display's size. |
 | `src/words.rs` | What the crate says: the reason the adapter refuses a texture, and the errors of a chain. |
 | `examples/boing_bench.rs` | The Boing benchmark: a frame shaped like vtium-demo's Boing, a new opaque kitty picture each frame scaled over a grid of text, drawn on the GPU path on llvmpipe. It prints the time a frame takes, the part spent inside the GL and the renderer's own, and the draws and quads it sent. `make boing-bench` runs it. |
+| `examples/scroll_bench.rs` | The GPU scroll benchmark: the frame after a scroll, a scroll inside margins or on the alternate screen, IL, DL, and one or every row rewritten, drawn on the GPU path on llvmpipe at 1024×768 and 1920×1080. It prints the time a frame takes, the part spent inside the GL and the renderer's own, and the draws and quads it sent. `make gpu-scroll-bench` runs it. |
+| `examples/timed/mod.rs` | The GL wrapper both benchmarks use to time each call and count the draws and quads. |
 
 The feature `test-hooks` adds `PlatformGl::ledger`, which the console's tests read to count what the context holds. Only a dev-dependency turns it on.
 
