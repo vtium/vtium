@@ -52,6 +52,9 @@ impl<F: Face> Renderer<F> {
         let Some(row) = p.screen_row(row) else {
             return self.above_changed(frame, p.at(row));
         };
+        if self.ring.after_moves() {
+            return frame.row_changed_after_moves(row);
+        }
         if self.ring.in_place() {
             return frame.row_changed_in_place(row);
         }
@@ -94,6 +97,9 @@ impl<F: Face> Renderer<F> {
         let Some(row) = p.screen_row(row) else {
             return self.above_changed(frame, p.at(row));
         };
+        if self.ring.after_moves() {
+            return frame.changed_after_moves(row, col);
+        }
         if self.ring.in_place() {
             return frame.changed_in_place(row, col);
         }
