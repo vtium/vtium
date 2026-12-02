@@ -202,7 +202,7 @@ A run with no GL reports each of these as `not-run`, with the reason. The shader
 
 ### The frame clock
 
-Roll and afterglow draw on the frame clock, so their screens draw several frames at ticks the screen sets, with no clock at all, and every picture repeats (ADR-1305, Verification, "Tier 2"). Before each frame, `src/gpu.rs` sets the frame's tick on the pipeline through `Pipeline::set_tick`, as the head does, and reads back the picture the display shows after it. The screen's picture is its frames stacked from the top, with a gray band 4 pixels high between two frames. Each screen is a `screens::GPU_ONLY` screen judged `Judge::Clock`, and gives two cases:
+Roll and afterglow draw on the frame clock. Their screens draw several frames at ticks the screen sets, with no clock at all, so every picture repeats (ADR-1305, Verification, "Tier 2"). Before each frame, `src/gpu.rs` sets the frame's tick on the pipeline through `Pipeline::set_tick`, as the head does, and reads back the picture the display shows after it. The screen's picture is its frames stacked from the top, with a gray band 4 pixels high between two frames. Each screen is a `screens::GPU_ONLY` screen judged `Judge::Clock`, and gives two cases:
 
 | Case | Judged against |
 |---|---|
@@ -214,9 +214,9 @@ Roll and afterglow draw on the frame clock, so their screens draw several frames
 | `clock-roll` | roll at its defaults over 40 by 12 cells in unifont, at time 0 and frame 0, 0.5 s and frame 30, and 3599.9 s and frame 4294967295 |
 | `clock-afterglow` | afterglow at its defaults over 32 by 4 cells in unifont, through 8 frames at 60 frames a second from an empty history, a line of text in the first two and erased before the third |
 
-vtium-settings's vtlook reader knows a spatial filter by a declaration built into vtium-render or by its shader file in a folder on disk, and roll and afterglow declare themselves only in their files' headers. So `src/clock.rs` builds each screen's vtlook from the shader file's header, with every parameter at its declared default, as the reader would from a folder that holds the file.
+vtium-settings's vtlook reader knows a spatial filter by a declaration built into vtium-render, or by its shader file in a folder on disk. Roll and afterglow declare themselves only in their files' headers. So `src/clock.rs` builds each screen's vtlook from the shader file's header, with every parameter at its declared default, as the reader would from a folder that holds the file.
 
-Afterglow takes the larger of its input and its faded last frame, so its frames are the same whether an empty history reads as the current frame or as zero. `tests/clock.rs` therefore draws a shader that draws only its last frame through afterglow's frames: from an empty history every frame shows the first frame's input, and a version that reads zero from an empty history fails (ADR-1305 D2).
+Afterglow takes the larger of its input and its faded last frame, so its frames are the same whether an empty history reads as the current frame or as zero. `tests/clock.rs` therefore draws a shader that draws only its last frame, through afterglow's frames. From an empty history every frame shows the first frame's input, and a version that reads zero from an empty history fails (ADR-1305 D2).
 
 ## vtium's goldens
 
