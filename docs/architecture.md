@@ -59,6 +59,8 @@ vtium-image-helper (binary, `vtium-image`)   the sandboxed program that reads an
 
 vtium-clipboard (binary, `vticlip`)   copies text to the console's clipboard from the command line
 └── vtium-term       the clipboard's size bound
+
+vtium-session-protocol   the messages between the compositor and a session process, and the socket and memory files that carry them (std and rustix only); no crate uses it yet
 ```
 
 The tree shows the workspace as it is built today. vtium-term takes vtium-image as an optional dependency, behind vtium-term's `images` feature. vtium-image depends on vtium-parse alone. It names a line of the screen by an opaque key, so it never needs vtium-term (ADR-1100 D1, D10). vtium-render, vtium-platform and the binary also take vtium-image, each behind its own `images` feature. vtium-render reads from it the placements of the images a frame draws. The binary uses it to send the image helper its requests and to check the helper's replies. It also uses it to work out the `auto` budget for image storage, and to pick the frame each animated image shows. The minspec build, the default and smallest build, links none of the image code.
