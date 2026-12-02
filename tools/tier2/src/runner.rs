@@ -112,14 +112,13 @@ fn goldens_in(dir: &Path) -> Result<BTreeSet<String>, String> {
 pub fn not_run(cases: &[GpuOnly], why: &str) -> Vec<CaseReport> {
     cases
         .iter()
-        .map(|c| {
-            let mut r = CaseReport::new(
-                &crate::screens::gpu_only_name(c.screen.name),
-                Status::NotRun,
-            );
-            r.description = Some(c.screen.desc.to_owned());
-            r.note = Some(format!("not run: {why}"));
-            r
+        .flat_map(|c| {
+            crate::screens::gpu_only_names(c).into_iter().map(|name| {
+                let mut r = CaseReport::new(&name, Status::NotRun);
+                r.description = Some(c.screen.desc.to_owned());
+                r.note = Some(format!("not run: {why}"));
+                r
+            })
         })
         .collect()
 }

@@ -1,8 +1,11 @@
 //! Tier 2's own Rust versions of the spatial filters whose formulas cost
-//! little to write twice and that only the GPU path draws: today sharpen.
-//! The GPU path's drawing of a [`crate::screens::Judge::Reference`] screen
-//! is judged against [`apply`] of its vtlook to the CPU path's drawing of
-//! the same screen with no vtlook.
+//! little to write twice and that only the GPU path draws: sharpen, and
+//! the two shaders that draw on the frame clock, roll and afterglow. The
+//! GPU path's drawing of a [`crate::screens::Judge::Reference`] screen is
+//! judged against [`apply`] of its vtlook to the CPU path's drawing of the
+//! same screen with no vtlook, and a [`crate::screens::Judge::Clock`]
+//! screen's frames against [`roll`] or [`afterglow`] run through the same
+//! ticks (`crate::clock`).
 //!
 //! Each version works a pixel out as the GPU does: each 8-bit channel of
 //! the frame it reads as a 32-bit float from 0 to 1, the shader's
@@ -12,6 +15,7 @@
 //!
 //! References:
 //! - ADR-1304, Verification, "Tier 2 judges each filter": sharpen, which the CPU path does not draw, judged against tier 2's own Rust version of its formula applied to the CPU path's drawing.
+//! - ADR-1305, Verification, "Tier 2": roll and afterglow judged against tier 2's own Rust versions of their formulas, run through the same ticks and the same sequence of frames.
 
 use vtium_render::filter::Fixed;
 use vtium_settings::vtlook::{Value, Vtlook};
@@ -38,7 +42,7 @@ pub fn apply(look: &Vtlook, base: &Image) -> Result<Image, String> {
 
 /// The number parameter `name` among `values`, as the GPU reads it: the
 /// vtlook's fixed-point value as a 32-bit float.
-fn number(values: &[(&str, Value)], name: &str) -> Result<f32, String> {
+pub fn number(values: &[(&str, Value)], name: &str) -> Result<f32, String> {
     match values.iter().find(|(n, _)| *n == name) {
         #[expect(
             clippy::cast_precision_loss,
@@ -74,6 +78,77 @@ pub fn sharpen(img: &Image, amount: f32) -> Image {
         }
     }
     Image::new(w, h, out).expect("the same size as its input")
+}
+
+/// An 8-bit channel as the GPU reads it from a texture: the byte times
+/// the 32-bit float nearest 1/255, which differs from the byte divided by
+/// 255 in the last place for some bytes.
+fn read(v: u8) -> f32 {
+    f32::from(v) * (1.0 / 255.0)
+}
+
+/// `roll.vtshader`'s formula at the time `time`, in seconds, as the shader
+/// reads `vtTime`: each channel of a pixel lifted by `strength` at the
+/// middle of a bar whose middle lies at `fract(time / period)` of the
+/// picture's height from the top, the lift falling off smoothly to nothing
+/// half of `height` away, measured around the screen so the bar leaving the
+/// bottom enters at the top, and clamped to 1. A pixel's place is its
+/// center, half a pixel below its row's top edge.
+pub fn roll(img: &Image, time: f32, period: f32, height: f32, strength: f32) -> Image {
+    let (w, h) = (img.width(), img.height());
+    let bar = fract(time / period);
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a display's height is far below 2^24"
+    )]
+    let size = h as f32;
+    let mut out = Vec::with_capacity(img.rgb().len());
+    for y in 0..h {
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a row's place is far below 2^24"
+        )]
+        let at = y as f32 + 0.5;
+        let d = (at / size - bar).abs();
+        let d = d.min(1.0 - d);
+        let lift = strength * (1.0 - smoothstep(0.0, 0.5 * height, d));
+        for &v in img.row(y) {
+            out.push(level((read(v) + lift).min(1.0)));
+        }
+    }
+    Image::new(w, h, out).expect("the same size as its input")
+}
+
+/// `afterglow.vtshader`'s formula: each channel of a pixel the larger of
+/// this frame's input and the previous frame's output times `decay`, less
+/// one level and never below 0. `prev` is the shader's output of the frame
+/// before; `None` on the first frame from an empty history, which reads as
+/// this frame's own input.
+pub fn afterglow(input: &Image, prev: Option<&Image>, decay: f32) -> Image {
+    let prev = prev.unwrap_or(input);
+    let rgb = input
+        .rgb()
+        .iter()
+        .zip(prev.rgb())
+        .map(|(&c, &p)| {
+            let faded = (read(p) * decay - 1.0 / 255.0).max(0.0);
+            level(read(c).max(faded))
+        })
+        .collect();
+    Image::new(input.width(), input.height(), rgb).expect("the same size as its input")
+}
+
+/// GLSL's `fract`: `x` less the largest whole number not above it.
+fn fract(x: f32) -> f32 {
+    x - x.floor()
+}
+
+/// GLSL's `smoothstep` from `edge0` to `edge1`: 0 below `edge0`, 1 above
+/// `edge1`, and the cubic `t * t * (3 - 2 * t)` between, as the GLSL ES
+/// 3.00 specification defines it.
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// `x`, from 0 to 1, as the 8-bit level the GPU writes for it: `x` times
@@ -122,5 +197,39 @@ mod tests {
         let ramp = gray(3, 1, |x, _| [40, 80, 120][x as usize]);
         let out = sharpen(&ramp, 1.0);
         assert_eq!(out.row(0)[0], 30);
+    }
+
+    #[test]
+    fn roll_lifts_the_rows_around_the_bar_and_wraps_it_round_the_screen() {
+        let black = gray(1, 100, |_, _| 0);
+        let lift = |img: &Image, y: u32| img.row(y)[0];
+        // at time 0 the bar's middle is the top edge: the first rows and
+        // the last are lifted alike, the middle not at all
+        let out = roll(&black, 0.0, 8.0, 0.1, 0.06);
+        assert_eq!(lift(&out, 0), lift(&out, 99));
+        assert!(lift(&out, 0) > 10, "{}", lift(&out, 0));
+        assert_eq!(lift(&out, 50), 0);
+        // half a period later the bar's middle is half way down
+        let out = roll(&black, 4.0, 8.0, 0.1, 0.06);
+        assert_eq!((lift(&out, 0), lift(&out, 50) > 10), (0, true));
+        // five pixels from the middle, the bar's height away, no lift
+        assert_eq!(lift(&out, 44), 0);
+        // a lit channel is clamped at white
+        let white = gray(1, 4, |_, _| 255);
+        assert_eq!(roll(&white, 0.0, 8.0, 0.1, 0.06), white);
+    }
+
+    #[test]
+    fn afterglow_keeps_the_brighter_and_fades_the_last_frame() {
+        let lit = gray(2, 1, |x, _| [255, 40][x as usize]);
+        let dark = gray(2, 1, |_, _| 0);
+        // the first frame reads its own input: it draws the input
+        assert_eq!(afterglow(&lit, None, 0.6), lit);
+        // then the input goes, and the last frame fades: 255 * 0.6 - 1
+        // is 152, and 40 * 0.6 - 1 is 23
+        let once = afterglow(&dark, Some(&lit), 0.6);
+        assert_eq!(once.row(0)[..6], [152, 152, 152, 23, 23, 23]);
+        // a frame of black stays black
+        assert_eq!(afterglow(&dark, Some(&dark), 0.6), dark);
     }
 }

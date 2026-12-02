@@ -244,7 +244,8 @@ fn render(opts: &[(String, String)]) -> ExitCode {
 }
 
 /// Draws each screen only the GPU path draws on Mesa's llvmpipe into
-/// `out`, under the screen's own name, as its golden would hold it.
+/// `out`, under the screen's own name, as its golden would hold it: a
+/// screen drawn on the frame clock as its frames stacked from the top.
 #[cfg(feature = "gpu")]
 fn render_gpu_only(out: &Path) -> Result<(), String> {
     use vtium_tier2::gpu;
@@ -252,7 +253,7 @@ fn render_gpu_only(out: &Path) -> Result<(), String> {
     let mut failed = Vec::new();
     for case in GPU_ONLY {
         let s = &case.screen;
-        match gpu::draw_only(s, &mut gl, gpu::SHADERS, None) {
+        match gpu::draw_only(case, &mut gl, gpu::SHADERS, None) {
             Ok(img) => {
                 let path = out.join(format!("{}.ppm", s.name));
                 std::fs::write(&path, img.to_ppm())

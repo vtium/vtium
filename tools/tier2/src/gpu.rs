@@ -23,11 +23,17 @@
 //! their screens are judged as the others are. The screens only the GPU
 //! path draws, [`GpuOnly`], are judged by [`only_reports`]: against tier
 //! 2's own Rust version of the formula ([`crate::reference`]), against a
-//! golden of their own, or against their drawing in one tile.
+//! golden of their own, or against their drawing in one tile. A screen
+//! drawn on the frame clock draws its frames at the ticks its
+//! [`Clock`] gives, set on the pipeline as the head sets them, and is
+//! judged against its golden and against tier 2's Rust version of its
+//! shader's formula ([`crate::clock`]).
 //!
 //! References:
 //! - ADR-1304 D3: the spatial filters' chain, and scanlines and the mask on the CPU path.
 //! - ADR-1304, Verification, "Tier 2 judges each filter" and "The reach holds across tiles".
+//! - ADR-1305 D5: the head sets each frame's tick on the pipeline.
+//! - ADR-1305, Verification, "Tier 2": roll at fixed ticks and afterglow through a fixed sequence of frames.
 
 use std::fs;
 use std::path::Path;
@@ -36,7 +42,7 @@ use std::sync::Arc;
 use vtium_font::{Face, Font};
 use vtium_render::gpu::{
     Batch, Config as GpuConfig, Draw, DrawTarget, Error, Fence, Format, Gl, Limits, PictureStep,
-    Pipeline, Program, Size, Source, Spatial, Texture,
+    Pipeline, Program, Size, Source, Spatial, Texture, Tick,
 };
 use vtium_render::{Canvas, Config, Depth, Orientation, Picture, Placed, Rect, Renderer, Surface};
 use vtium_term::{Age, Terminal};
@@ -46,7 +52,7 @@ use crate::draw::{self, Paint, Screen};
 use crate::ppm::Image;
 use crate::report::{CaseReport, Status};
 use crate::runner::{self, Judged as GoldenJudged};
-use crate::screens::{GpuOnly, Judge, gpu_only_name};
+use crate::screens::{Clock, GpuOnly, Judge, formula_name, gpu_only_name};
 use crate::tol::Tolerance;
 
 /// The shader files vtium ships, in `crates/vtium/install/shaders`, by
@@ -72,6 +78,14 @@ pub const SHADERS: &[(&str, &str)] = &[
     (
         "glow",
         include_str!("../../../crates/vtium/install/shaders/glow.vtshader"),
+    ),
+    (
+        "roll",
+        include_str!("../../../crates/vtium/install/shaders/roll.vtshader"),
+    ),
+    (
+        "afterglow",
+        include_str!("../../../crates/vtium/install/shaders/afterglow.vtshader"),
     ),
 ];
 
@@ -114,6 +128,19 @@ pub fn spatial(
         .map_err(|failure| format!("the vtlook's chain at {width}x{height}: {failure:?}"))
 }
 
+/// The chain of a screen drawn on `clock`, on a display whose upright
+/// frame is `width` by `height`: the clock's one shader, at its defaults,
+/// joined by vtium-gpu's `chain` as the console joins a display's chain.
+pub fn clock_spatial(
+    clock: &Clock,
+    shaders: &[(&str, &str)],
+    (width, height): (u32, u32),
+) -> Result<Spatial, String> {
+    let look = crate::clock::look(clock, shaders)?;
+    vtium_gpu::chain(&look, width, height)
+        .map_err(|failure| format!("the clock's chain at {width}x{height}: {failure:?}"))
+}
+
 /// The size of the upright frame of a display of `width` by `height`
 /// turned as `orientation` says: its sides swap at a quarter turn.
 fn upright(orientation: Orientation, (width, height): (u32, u32)) -> (u32, u32) {
@@ -141,10 +168,13 @@ pub fn waits(screen: &Screen) -> Option<&'static str> {
 
 /// The GPU path on the GL `gl`, drawing pictures at another size by
 /// `step`, and a vtlook's spatial filters with the shader files `shaders`.
+/// With a `clock`, it draws the screen's frames on the frame clock instead,
+/// through the clock's shader, and gives them stacked.
 pub struct Gpu<'g, G: Gl> {
     pub gl: &'g mut G,
     pub step: PictureStep,
     pub shaders: &'g [(&'static str, &'static str)],
+    pub clock: Option<&'static Clock>,
 }
 
 /// A display of two buffers the GL made, each knowing the frame it holds,
@@ -282,6 +312,9 @@ impl<G: Gl> Gpu<'_, G> {
         pipeline: &mut Pipeline,
         buffers: &mut Buffers,
     ) -> Result<Image, String> {
+        if let Some(clock) = self.clock {
+            return self.draw_clock(screen, clock, make_font, config, pipeline, buffers);
+        }
         let gl = &mut *self.gl;
         let font = make_font();
         let made = draw::picture_cell(screen, font.cell());
@@ -325,6 +358,64 @@ impl<G: Gl> Gpu<'_, G> {
         }
         read(gl, &buffers.targets[buffers.back ^ 1])
     }
+
+    /// Draws `screen`'s frames on the frame clock, one at each of
+    /// `clock`'s ticks, set on the pipeline before the frame as the head
+    /// sets them, and gives the picture shown after each, stacked from the
+    /// top by `clock::stack`. The screen's second part is fed before the frame that says so.
+    /// The clock stops after the last frame, which frees the history.
+    fn draw_clock<F: Face>(
+        &mut self,
+        screen: &Screen,
+        clock: &Clock,
+        make_font: &impl Fn() -> Font<F>,
+        config: Config,
+        pipeline: &mut Pipeline,
+        buffers: &mut Buffers,
+    ) -> Result<Image, String> {
+        let gl = &mut *self.gl;
+        let font = make_font();
+        let (mut term, w, h) = draw::prepare(screen, &font)?;
+        let mut r = draw::renderer(screen, font, (w, h), draw::screen_config(screen, config))?;
+        r.set_spatial_cpu(&[]);
+        let mut since = Age::NEVER;
+        let mut before: Option<u64> = None;
+        let mut drawn = Vec::with_capacity(clock.ticks.len());
+        for t in clock.ticks {
+            if t.next {
+                let next = screen.next.ok_or("a frame feeds a second part, and none")?;
+                draw::feed_next(&mut term, next)?;
+            }
+            // the delta is the time since the frame before, 0 on the first
+            let delta = before.map_or(0, |b| t.nanos.saturating_sub(b));
+            before = Some(t.nanos);
+            pipeline
+                .set_tick(gl, Some(Tick::new(t.nanos, t.frame, delta)))
+                .map_err(|e| format!("the GPU path: {e}"))?;
+            let shown = buffers.swaps;
+            frame(
+                gl,
+                pipeline,
+                &mut r,
+                buffers,
+                (&mut term, &mut since, screen.phase, screen.arrow),
+                &[],
+            )?;
+            // every frame on the clock presents the whole buffer, an idle
+            // screen's included
+            if buffers.swaps == shown {
+                return Err(format!(
+                    "the frame at {} ns, frame {}, presented nothing",
+                    t.nanos, t.frame
+                ));
+            }
+            drawn.push(read(gl, &buffers.targets[buffers.back ^ 1])?);
+        }
+        pipeline
+            .set_tick(gl, None)
+            .map_err(|e| format!("the GPU path: {e}"))?;
+        crate::clock::stack(&drawn)
+    }
 }
 
 impl<G: Gl> Paint for Gpu<'_, G> {
@@ -339,7 +430,11 @@ impl<G: Gl> Paint for Gpu<'_, G> {
             (w, h)
         };
         let size = Size::new(w, h);
-        let chain = spatial(screen, self.shaders, upright(screen.orientation, (w, h)))?;
+        let size_upright = upright(screen.orientation, (w, h));
+        let chain = match self.clock {
+            Some(clock) => clock_spatial(clock, self.shaders, size_upright)?,
+            None => spatial(screen, self.shaders, size_upright)?,
+        };
         let gl = &mut *self.gl;
         let slots = GpuConfig {
             spatial: chain.clone(),
@@ -455,6 +550,7 @@ fn judge_by<G: Gl>(
             gl,
             step,
             shaders: SHADERS,
+            clock: None,
         },
     )?;
     let comparison = compare(&cpu, &image, &tolerance)?;
@@ -680,18 +776,32 @@ impl<G: Gl> Gl for Limited<'_, G> {
     }
 }
 
-/// Draws the screen only the GPU path draws, `screen`, on `gl` with the
+/// Draws the screen only the GPU path draws, `case`'s, on `gl` with the
 /// shader files `shaders`, with the largest texture held to `largest`
-/// pixels a side when it is set.
+/// pixels a side when it is set. A screen drawn on the frame clock gives
+/// its frames stacked from the top.
 pub fn draw_only<G: Gl>(
-    screen: &Screen,
+    case: &GpuOnly,
     gl: &mut G,
     shaders: &[(&'static str, &'static str)],
     largest: Option<u32>,
 ) -> Result<Image, String> {
     let step = PictureStep::Scale;
+    let screen = &case.screen;
+    let clock = match case.judge {
+        Judge::Clock(clock) => Some(clock),
+        _ => None,
+    };
     match largest {
-        None => draw::draw_on(screen, &mut Gpu { gl, step, shaders }),
+        None => draw::draw_on(
+            screen,
+            &mut Gpu {
+                gl,
+                step,
+                shaders,
+                clock,
+            },
+        ),
         Some(texture) => {
             let mut limited = Limited { gl, texture };
             draw::draw_on(
@@ -700,6 +810,7 @@ pub fn draw_only<G: Gl>(
                     gl: &mut limited,
                     step,
                     shaders,
+                    clock,
                 },
             )
         }
@@ -716,6 +827,10 @@ pub enum OnlyJudged {
     /// Against its golden, which [`only_reports`] judges as the run
     /// judges every golden.
     Golden(Image),
+    /// A screen drawn on the frame clock: against its golden, which
+    /// [`only_reports`] judges, and against tier 2's Rust version of its
+    /// shader's formula, within the sidecar.
+    Clock { golden: Image, formula: Judged },
 }
 
 /// Draws `case` on `gl` with the shader files `shaders` and judges it as
@@ -728,7 +843,26 @@ pub fn judge_only<G: Gl>(
 ) -> Result<OnlyJudged, String> {
     let screen = &case.screen;
     let (want, largest) = match case.judge {
-        Judge::Golden => return draw_only(screen, gl, shaders, None).map(OnlyJudged::Golden),
+        Judge::Golden => return draw_only(case, gl, shaders, None).map(OnlyJudged::Golden),
+        Judge::Clock(clock) => {
+            if screen.orientation != Orientation::Normal {
+                return Err("a Rust reference of a turned display".to_owned());
+            }
+            let want = crate::clock::expected(screen, clock, shaders)?;
+            let tolerance = sidecar(root, screen.name)?;
+            let image = draw_only(case, gl, shaders, None)?;
+            let comparison = compare(&want, &image, &tolerance)?;
+            let formula = Judged {
+                comparison,
+                tolerance,
+                image: image.clone(),
+                area: u64::from(want.width()) * u64::from(want.height()),
+            };
+            return Ok(OnlyJudged::Clock {
+                golden: image,
+                formula,
+            });
+        }
         Judge::Reference => {
             if screen.orientation != Orientation::Normal {
                 return Err("a Rust reference of a turned display".to_owned());
@@ -740,10 +874,10 @@ pub fn judge_only<G: Gl>(
             })?;
             (crate::reference::apply(&look, &plain)?, None)
         }
-        Judge::OneTile { largest } => (draw_only(screen, gl, shaders, None)?, Some(largest)),
+        Judge::OneTile { largest } => (draw_only(case, gl, shaders, None)?, Some(largest)),
     };
     let tolerance = sidecar(root, screen.name)?;
-    let image = draw_only(screen, gl, shaders, largest)?;
+    let image = draw_only(case, gl, shaders, largest)?;
     let comparison = compare(&want, &image, &tolerance)?;
     Ok(OnlyJudged::Drawn(Judged {
         comparison,
@@ -770,7 +904,9 @@ pub struct OnlyRun<'a> {
 /// drawn on `gl` with the shader files `shaders`: pass, near or fail
 /// against its Rust reference or its drawing in one tile, as its sidecar
 /// says; against its golden as the run judges every golden, provisional
-/// until reviewed; an error when it did not draw. With no GL, `gl` is the
+/// until reviewed; an error when it did not draw. A screen drawn on the
+/// frame clock gives two cases: its frames against its golden, then the
+/// same frames against its Rust reference. With no GL, `gl` is the
 /// reason, and each case is not run, never a pass.
 pub fn only_reports<G: Gl>(
     cases: &[GpuOnly],
@@ -782,47 +918,81 @@ pub fn only_reports<G: Gl>(
         Ok(gl) => gl,
         Err(why) => return runner::not_run(cases, &why),
     };
-    cases
-        .iter()
-        .map(|c| {
-            let name = gpu_only_name(c.screen.name);
-            let description = format!(
-                "{} Drawn on the GPU path alone and judged {}.",
-                c.screen.desc,
-                c.judge.name()
-            );
-            match judge_only(c, run.root, gl, shaders) {
-                Ok(OnlyJudged::Golden(img)) => {
-                    let mut r = CaseReport::new(&name, Status::Error);
-                    r.description = Some(description);
-                    let golden = run.goldens.join(format!("{}.ppm", c.screen.name));
-                    r.golden = Some(golden.display().to_string());
-                    let actual = run.actual_dir.join(format!("{name}.ppm"));
-                    if fs::write(&actual, img.to_ppm()).is_ok() {
-                        r.actual = Some(actual.display().to_string());
-                    }
-                    if golden.exists() {
-                        let judged = GoldenJudged {
-                            screen: c.screen.name,
-                            golden: &golden,
-                            provisional: run.provisional,
-                            diff_dir: run.diff_dir,
-                            root: run.rel,
-                        };
-                        runner::judge_golden(&mut r, &judged, &img);
-                    } else {
-                        r.status = Status::Missing;
-                        r.note = Some("no golden".to_owned());
-                    }
-                    r
-                }
-                Ok(OnlyJudged::Drawn(j)) => {
-                    report(&name, description, Ok(j), (run.actual_dir, run.diff_dir))
-                }
-                Err(e) => report(&name, description, Err(e), (run.actual_dir, run.diff_dir)),
+    let mut out = Vec::new();
+    for c in cases {
+        let name = gpu_only_name(c.screen.name);
+        let description = format!(
+            "{} Drawn on the GPU path alone and judged {}.",
+            c.screen.desc,
+            c.judge.name()
+        );
+        match judge_only(c, run.root, gl, shaders) {
+            Ok(OnlyJudged::Golden(img)) => {
+                out.push(golden_report(c, &name, description, &img, run))
             }
-        })
-        .collect()
+            Ok(OnlyJudged::Clock { golden, formula }) => {
+                out.push(golden_report(c, &name, description.clone(), &golden, run));
+                out.push(report(
+                    &formula_name(c.screen.name),
+                    description,
+                    Ok(formula),
+                    (run.actual_dir, run.diff_dir),
+                ));
+            }
+            Ok(OnlyJudged::Drawn(j)) => {
+                out.push(report(
+                    &name,
+                    description,
+                    Ok(j),
+                    (run.actual_dir, run.diff_dir),
+                ));
+            }
+            Err(e) => {
+                for n in crate::screens::gpu_only_names(c) {
+                    out.push(report(
+                        &n,
+                        description.clone(),
+                        Err(e.clone()),
+                        (run.actual_dir, run.diff_dir),
+                    ));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The report's case `name` for `case`'s drawing `img`, judged against
+/// its golden as the run judges every golden, provisional until reviewed.
+fn golden_report(
+    case: &GpuOnly,
+    name: &str,
+    description: String,
+    img: &Image,
+    run: &OnlyRun<'_>,
+) -> CaseReport {
+    let mut r = CaseReport::new(name, Status::Error);
+    r.description = Some(description);
+    let golden = run.goldens.join(format!("{}.ppm", case.screen.name));
+    r.golden = Some(golden.display().to_string());
+    let actual = run.actual_dir.join(format!("{name}.ppm"));
+    if fs::write(&actual, img.to_ppm()).is_ok() {
+        r.actual = Some(actual.display().to_string());
+    }
+    if golden.exists() {
+        let judged = GoldenJudged {
+            screen: case.screen.name,
+            golden: &golden,
+            provisional: run.provisional,
+            diff_dir: run.diff_dir,
+            root: run.rel,
+        };
+        runner::judge_golden(&mut r, &judged, img);
+    } else {
+        r.status = Status::Missing;
+        r.note = Some("no golden".to_owned());
+    }
+    r
 }
 
 /// vtium's GL on Mesa's llvmpipe, which needs no device: the context
