@@ -203,6 +203,87 @@ fn a_text_font_the_console_left_out_gives_no_cell_and_says_why() {
     );
 }
 
+// ADR-1200 D15, its note of 2026-12-02: once the console asks, the
+// helper says as it begins each source it reads, in the frit's order,
+// and when the read is over, before the frit's warnings and the answer,
+// so the console sees a slow first read as work under way. A source left
+// out gives no frame, and a frit read once gives none again. Without the
+// request, as vtium-config sends none, no such frame comes.
+#[test]
+fn the_helper_says_as_it_reads_each_source_once_the_console_asks() {
+    let text =
+        "source=builtin:unifont\nsource=kbd:no-such-font-anywhere\nsource=builtin:unscii-8\n";
+    let query = query_at(frit(text), 16).encode();
+    let answer = |reading: bool, leave: u32| {
+        let mut bytes = if reading {
+            reading_request()
+        } else {
+            Vec::new()
+        };
+        bytes.extend(leave_out_request(leave));
+        bytes.extend_from_slice(&query);
+        bytes.extend_from_slice(&query);
+        let mut out = Vec::new();
+        let status = serve(
+            std::io::Cursor::new(bytes),
+            &mut out,
+            &Paths::default(),
+            Duration::from_secs(5),
+        );
+        assert_eq!(status, 0);
+        frames(&out)
+    };
+    let kinds = |frames: &[(u32, Vec<u8>)]| frames.iter().map(|f| f.0).collect::<Vec<_>>();
+    let all = answer(true, 0);
+    assert_eq!(
+        kinds(&all),
+        [
+            FRAME_READING,
+            FRAME_READING,
+            FRAME_READING,
+            FRAME_READ,
+            FRAME_WARNING,
+            FRAME_OWN_CELL,
+            FRAME_OWN_CELL
+        ],
+        "{all:?}"
+    );
+    let places: Vec<u32> = all
+        .iter()
+        .filter(|f| f.0 == FRAME_READING)
+        .map(|f| u32::from_le_bytes(f.1[..].try_into().unwrap()))
+        .collect();
+    assert_eq!(places, [0, 1, 2]);
+    // the missing font is the second source: left out, it gives no frame
+    let two = answer(true, 0b010);
+    let places: Vec<u32> = two
+        .iter()
+        .filter(|f| f.0 == FRAME_READING)
+        .map(|f| u32::from_le_bytes(f.1[..].try_into().unwrap()))
+        .collect();
+    assert_eq!(places, [0, 2], "{two:?}");
+    assert_eq!(
+        kinds(&two),
+        [
+            FRAME_READING,
+            FRAME_READING,
+            FRAME_READ,
+            FRAME_OWN_CELL,
+            FRAME_OWN_CELL
+        ]
+    );
+    let quiet = answer(false, 0);
+    assert_eq!(
+        kinds(&quiet),
+        [FRAME_WARNING, FRAME_OWN_CELL, FRAME_OWN_CELL],
+        "{quiet:?}"
+    );
+    assert_eq!(
+        read_request(&mut &reading_request()[..]),
+        Ok(Some(Request::Reading))
+    );
+}
+
 // a leave-out request reads back, and one with a bit past the sixteen
 // sources a frit holds is refused before anything else is read
 #[test]
@@ -3383,6 +3464,7 @@ fn a_stop_ends_its_cells_fill_and_a_fill_replaces_it() {
         gate: Gate::Open,
         engines: BTreeMap::new(),
         left_out: 0,
+        tells_reading: false,
         console: None,
         asks: VecDeque::new(),
         fills: VecDeque::new(),

@@ -44,6 +44,10 @@ pub(super) const COVERAGE: u32 = 8;
 pub(super) const ACTIVE: u32 = 10;
 /// The sources the helper leaves out, a bit for each `source=` line.
 pub(super) const LEAVE_OUT: u32 = 12;
+/// The request that the helper say as it reads each source of the frit,
+/// which the console sends first to each helper it starts, with no body
+/// ([`FRAME_READING`], [`FRAME_READ`]).
+pub(super) const READING: u32 = 14;
 /// The most bytes the paths of the active fonts hold together, the
 /// helper's bound. The request carries every path of the merged batch,
 /// batch.conf's and the lists', so the bound is the merged batch's: a
@@ -70,9 +74,21 @@ pub(super) const FRAME_SOURCES: u32 = 11;
 pub(super) const FRAME_DRAWS_NOTHING: u32 = 12;
 pub(super) const FRAME_SANDBOX: u32 = 14;
 pub(super) const FRAME_COVERAGE: u32 = 15;
+/// The helper begins to read a source of the frit: the source's place
+/// among the frit's `source=` lines, the first 0.
+pub(super) const FRAME_READING: u32 = 20;
+/// The helper has read the frit's sources.
+pub(super) const FRAME_READ: u32 = 21;
 /// What glyphs a request is about besides their cell: their variant, a
 /// style and a script, and their double size, `None` for the normal size.
 pub(super) type Kind = (Variant, Option<Doubled>);
+
+/// The request that the helper say as it reads each source ([`READING`]).
+pub(super) fn reading_request() -> Vec<u8> {
+    let mut out = REQUEST_MAGIC.to_vec();
+    put32(&mut out, READING);
+    out
+}
 
 pub(super) fn put32(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_le_bytes());
@@ -321,6 +337,11 @@ pub(crate) enum Event {
     /// The parts of the helper's sandbox in force, as [`FRAME_SANDBOX`]'s
     /// bits.
     Sandbox(u32),
+    /// The helper begins to read the frit's source at this place among its
+    /// `source=` lines ([`FRAME_READING`]).
+    Reading(u32),
+    /// The helper has read the frit's sources ([`FRAME_READ`]).
+    Read,
     /// A coverage query's answer: the letters asked that the frit covers,
     /// and an installed font that covers the most of the rest, empty when
     /// none does.
@@ -446,7 +467,8 @@ pub(crate) fn frame(r: &mut impl Read) -> Option<Event> {
     };
     let max = match kind {
         FRAME_GLYPHS | FRAME_FILL => FRAME_BYTES_MAX,
-        FRAME_DONE => 0,
+        FRAME_DONE | FRAME_READ => 0,
+        FRAME_READING => 4,
         FRAME_FILLED | FRAME_STOPPED => 16,
         FRAME_OWN_CELL | FRAME_OUTLINE_CELL => 8,
         FRAME_SANDBOX => 4,
@@ -547,6 +569,11 @@ pub(crate) fn frame(r: &mut impl Read) -> Option<Event> {
             Some(parts) => Event::Sandbox(parts),
             _ => Event::Malformed("a sandbox report without its parts".to_owned()),
         },
+        FRAME_READING => match word(&payload, 0) {
+            Some(source) => Event::Reading(source),
+            _ => Event::Malformed("a source being read without its place".to_owned()),
+        },
+        FRAME_READ => Event::Read,
         FRAME_COVERAGE => coverage_answer(&payload),
         FRAME_SOURCES => Event::Sources(String::from_utf8_lossy(&payload).into_owned()),
         FRAME_DRAWS_NOTHING => Event::DrawsNothing(String::from_utf8_lossy(&payload).into_owned()),

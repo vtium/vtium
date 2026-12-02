@@ -7,7 +7,8 @@ use super::search::leave_out_request;
 use super::wire::{
     ACTIVE, ACTIVE_BYTES_MAX, FRAME_COVERAGE, FRAME_DONE, FRAME_DRAWS_NOTHING, FRAME_FAILED,
     FRAME_FILL, FRAME_FILLED, FRAME_GLYPHS, FRAME_NO_OWN_CELL, FRAME_OUTLINE_CELL, FRAME_OWN_CELL,
-    FRAME_SANDBOX, FRAME_SOURCES, FRAME_STOPPED, FRAME_WARNING, OTHER_BUILD, encode, len32,
+    FRAME_READ, FRAME_READING, FRAME_SANDBOX, FRAME_SOURCES, FRAME_STOPPED, FRAME_WARNING,
+    OTHER_BUILD, encode, len32,
 };
 use super::*;
 use crate::pointer_file::FRAME_POINTER;
@@ -481,7 +482,27 @@ fn each_helper_is_told_the_active_fonts_first() {
     assert_eq!(answers.len(), 1);
     assert_eq!(
         std::fs::read(s.dir.join("answer.ask")).unwrap(),
-        [active, ask].concat()
+        [active.clone(), ask.clone()].concat()
+    );
+    // a launcher that asks the helper to say what it reads asks first,
+    // before the active fonts and anything that reads the frit
+    let reading = super::wire::reading_request();
+    let script = format!(
+        "head -c {} >\"$1.ask\"; cat \"$1\"; cat >/dev/null",
+        reading.len() + active.len() + ask.len()
+    );
+    let mut s = StandIn::new("reading-first", &script, &fixture);
+    s.helper.launcher = s
+        .helper
+        .launcher
+        .clone()
+        .with_active(1000, &batch)
+        .telling_reads();
+    s.helper.ask(CELL, Band::NONE, &shown(&['A']), now);
+    assert_eq!(s.run(now).len(), 1);
+    assert_eq!(
+        std::fs::read(s.dir.join("answer.ask")).unwrap(),
+        [reading, active, ask].concat()
     );
 }
 
@@ -3967,6 +3988,253 @@ fn a_cell_question_that_holds_output_is_due_within_the_short_bound() {
     );
 }
 
+/// A frame that says the helper begins to read the source at `place`.
+fn reading_frame(place: u32) -> Vec<u8> {
+    frame_bytes(FRAME_READING, &place.to_le_bytes())
+}
+
+/// A stand-in that sends `first` at once, and `rest` once the test
+/// creates `$1.go`: a helper that says what it reads, then reads slowly.
+fn reads_then_answers(name: &str, text: &str, first: &[u8], rest: &[u8]) -> StandIn {
+    let s = StandIn::of(
+        name,
+        "cat \"$1.first\"; while [ ! -e \"$1.go\" ]; do sleep 0.01; done; cat \"$1\"; exec cat >/dev/null",
+        rest,
+        (64 << 20, text),
+    );
+    std::fs::write(s.dir.join("answer.first"), first).unwrap();
+    s
+}
+
+/// The lines logged since the last call that say `what`.
+fn logged_saying(what: &str) -> Vec<String> {
+    crate::getty::tests::logged()
+        .into_iter()
+        .filter(|l| l.contains(what))
+        .collect()
+}
+
+// The first switch to a large font set on a slow machine: the helper
+// says it reads the second source, Unifont, and the read takes longer
+// than the short bound while a console's output waits for the cell.
+// That is work under way, so the helper is not ended at the short
+// bound, its answer is due within the general bound from the frame,
+// and when the answer comes every source is still in use. Time is given
+// to the helper, never read from the clock.
+//
+// References:
+// - ADR-1200 D15, its note of 2026-12-02: a source being read is given
+//   the general bound, even while a console's output waits.
+#[test]
+fn a_helper_slow_to_read_a_font_while_output_waits_is_not_taken_for_hung() {
+    let mut first = reading_frame(0);
+    first.extend(reading_frame(1));
+    let mut rest = frame_bytes(FRAME_READ, &[]);
+    rest.extend(cell_frame(FRAME_OWN_CELL, 8, 16));
+    let text = "source=builtin:unscii-8\nsource=builtin:unifont\n";
+    let mut s = reads_then_answers("slow-read", text, &first, &rest);
+    let start = t0();
+    let short = Duration::from_millis(20);
+    assert!(s.helper.own_cell(16, short, &|| start).unwrap_err().late);
+    s.helper.holds_output(true, start);
+    crate::getty::tests::logged();
+    s.until(start, |h| h.load == Load::Reading(1));
+    assert_eq!(s.helper.load, Load::Reading(1));
+    let due = s.helper.deadline().unwrap();
+    assert!(
+        due >= after(start, Duration::from_millis(ANSWER_MS)),
+        "due {:?} after the frame",
+        due - start
+    );
+    // past the short bound, twice over: the read goes on
+    let later = after(start, Duration::from_millis(2 * CELL_ANSWER_MS + 1));
+    let _ = s.helper.poll(later);
+    assert_eq!(logged_saying("gave no answer"), Vec::<String>::new());
+    assert_eq!(s.helper.restarts(), 0);
+    std::fs::write(s.dir.join("answer.go"), b"").unwrap();
+    s.until(later, |h| !h.kept.is_empty());
+    assert_eq!(
+        s.helper.late_cells(),
+        [(16, Ok(OwnCell::Bitmap(CELL)))],
+        "the answer comes from the helper that read every source"
+    );
+    assert_eq!(s.helper.load, Load::Done);
+    assert_eq!(s.helper.restarts(), 0);
+    assert_eq!(s.helper.left_out(), 0, "no source is left out");
+    assert_eq!(logged_saying("leaves out"), Vec::<String>::new());
+    assert!(s.helper.failed().is_none());
+}
+
+// A helper that has said its read is over and then sends nothing, while
+// a console's output waits for its cell, is ended within the short
+// bound from that frame, as a helper that says nothing at all is. One
+// that stops in the middle of reading a source is ended within the
+// general bound from its last frame.
+//
+// References:
+// - Decision 185 of 2026-11-30 (vtium/vtium#477): about 2 s for a cell
+//   question that holds a console's output.
+// - ADR-1200 D15, its note of 2026-12-02: the general bound for a source
+//   being read, counted from the helper's last frame.
+#[test]
+fn a_helper_that_stops_after_or_during_its_read_is_still_ended() {
+    let text = "source=builtin:unscii-8\nsource=builtin:unifont\n";
+    for (name, read_over) in [("stops-after-read", true), ("stops-in-read", false)] {
+        let mut first = reading_frame(0);
+        first.extend(reading_frame(1));
+        if read_over {
+            first.extend(frame_bytes(FRAME_READ, &[]));
+        }
+        let mut s = reads_then_answers(name, text, &first, &[]);
+        let start = t0();
+        let short = Duration::from_millis(20);
+        assert!(s.helper.own_cell(16, short, &|| start).unwrap_err().late);
+        s.helper.holds_output(true, start);
+        crate::getty::tests::logged();
+        let read = if read_over {
+            Load::Done
+        } else {
+            Load::Reading(1)
+        };
+        s.until(start, |h| h.load == read);
+        assert_eq!(s.helper.load, read, "{name}");
+        let bound = Duration::from_millis(if read_over { CELL_ANSWER_MS } else { ANSWER_MS });
+        let due = s.helper.deadline().unwrap();
+        assert_eq!(due, after(start, bound), "{name}");
+        let _ = s.helper.poll(due);
+        let said = format!("gave no answer for {} s", bound.as_secs());
+        assert_eq!(
+            logged_saying(&said).len(),
+            1,
+            "{name}: ended once, at {said}"
+        );
+        assert!(s.helper.failed().is_none(), "{name}");
+    }
+}
+
+// A search after a crash starts the helper again with the font set's
+// sources added one at a time. Each start that reads Unifont reads it
+// slowly, past the short bound, while a console's output waits. Those
+// slow reads are work under way, so the search blames no source, and
+// every source is still in use when it ends.
+//
+// References:
+// - ADR-1200 D14, its note of 2026-11-21: the search for the source that
+//   made the helper fail.
+// - ADR-1200 D15, its note of 2026-12-02: a source being read is given
+//   the general bound, even while a console's output waits.
+#[test]
+fn a_search_blames_no_font_that_is_only_slow_to_read() {
+    // the first start crashes; each later start says what it reads, and
+    // waits before it reads Unifont, the second source, until the test
+    // creates $1.go<start>
+    let script = "r=$(head -c 16 | od -An -tx1 | tr -d ' \\n')
+case \"$r\" in
+56545653524551410c000000*) m=${r#????????????????????????} ;;
+*) m=00000000 ;;
+esac
+lo=${m%??????}; hi=${m#??}; hi=${hi%????}
+b=$((0x$hi$lo))
+echo \"$b\" >>\"$1.masks\"
+k=$(grep -c '' \"$1.masks\")
+if [ \"$k\" = 1 ]; then kill -SEGV $$; fi
+if [ $((b & 1)) = 0 ]; then cat \"$1.r0\"; fi
+if [ $((b & 2)) = 0 ]; then
+  cat \"$1.r1\"
+  while [ ! -e \"$1.go$k\" ]; do sleep 0.01; done
+fi
+if [ $((b & 4)) = 0 ]; then cat \"$1.r2\"; fi
+cat \"$1.read\" \"$1\"; exec cat >/dev/null";
+    let mut fixture = frame_bytes(FRAME_GLYPHS, &set(CELL, &['A']));
+    fixture.extend(frame_bytes(FRAME_DONE, &[]));
+    let text = "source=builtin:unscii-8\nsource=builtin:unifont\nsource=kbd:third\n";
+    let mut s = StandIn::of("search-slow-read", script, &fixture, (64 << 20, text));
+    for (name, bytes) in [
+        ("r0", reading_frame(0)),
+        ("r1", reading_frame(1)),
+        ("r2", reading_frame(2)),
+        ("read", frame_bytes(FRAME_READ, &[])),
+    ] {
+        std::fs::write(s.dir.join(format!("answer.{name}")), bytes).unwrap();
+    }
+    let masks = s.dir.join("answer.masks");
+    let starts = || std::fs::read_to_string(&masks).map_or(0, |m| m.lines().count());
+    crate::getty::tests::logged();
+    let start = t0();
+    s.helper.ask(CELL, Band::NONE, &shown(&['A']), start);
+    s.helper.holds_output(true, start);
+    let mut now = start;
+    // the fourth start reads Unifont as a start of the search, and the
+    // fifth, the last start, reads it as the helper vtium keeps
+    for k in [4, 5] {
+        s.until(now, |h| h.load == Load::Reading(1) && starts() == k);
+        assert_eq!(s.helper.load, Load::Reading(1), "start {k}");
+        assert_eq!(s.helper.search.is_some(), k == 4, "start {k}");
+        now = after(now, Duration::from_millis(2 * CELL_ANSWER_MS + 1));
+        let _ = s.helper.poll(now);
+        assert_eq!(
+            logged_saying("gave no answer"),
+            Vec::<String>::new(),
+            "start {k}"
+        );
+        std::fs::write(s.dir.join(format!("answer.go{k}")), b"").unwrap();
+    }
+    s.until(now, |h| !h.busy() || h.failed().is_some());
+    assert!(s.helper.failed().is_none(), "{:?}", s.helper.failed());
+    assert!(s.held('A'));
+    assert_eq!(s.helper.left_out(), 0, "no source is left out");
+    assert_eq!(logged_saying("leaves out"), Vec::<String>::new());
+    assert_eq!(
+        std::fs::read_to_string(s.dir.join("answer.masks")).unwrap(),
+        "0\n7\n6\n4\n0\n"
+    );
+}
+
+// The helper reads each source once a start, in the frit's order, so a
+// frame that names a source out of that order, a source the frit does
+// not have, or a read after the read is over is refused, and the helper
+// is given up as for any answer that was not asked. A helper cannot
+// put its answer off without end by saying it reads.
+#[test]
+fn a_read_out_of_the_font_sets_order_is_refused() {
+    let text = "source=builtin:unscii-8\nsource=builtin:unifont\n";
+    let cases: [(&str, Vec<u8>); 4] = [
+        (
+            "read-backwards",
+            [reading_frame(1), reading_frame(0)].concat(),
+        ),
+        ("read-twice", [reading_frame(0), reading_frame(0)].concat()),
+        ("read-past", reading_frame(2)),
+        (
+            "read-after",
+            [
+                reading_frame(0),
+                frame_bytes(FRAME_READ, &[]),
+                reading_frame(1),
+            ]
+            .concat(),
+        ),
+    ];
+    for (name, frames) in cases {
+        let mut s = reads_then_answers(name, text, &frames, &[]);
+        let start = t0();
+        assert!(
+            s.helper
+                .own_cell(16, Duration::from_millis(20), &|| start)
+                .unwrap_err()
+                .late
+        );
+        s.until(start, |h| h.failed().is_some());
+        assert!(
+            s.helper
+                .failed()
+                .is_some_and(|why| why.contains("out of the font set's order")),
+            "{name}: {:?}",
+            s.helper.failed()
+        );
+    }
+}
+
 // A query at 16 pixels is answered late, as when a program switches
 // with OSC 50 to a font set whose cell comes after the wait. The
 // program switches back and to the same font set again within the
@@ -4313,6 +4581,8 @@ fn a_configured_helper_is_told_the_active_fonts() {
     ))];
     let config = crate::config::load(&args, &mut |_: &Path| Ok(None)).config;
     let launcher = Launcher::configured(&config).unwrap();
+    // and is asked to say as it reads each source of the frit
+    assert!(launcher.tells_reads);
     let active = launcher.active.unwrap();
     let me = rustix::process::geteuid().as_raw();
     assert_eq!(&active[..8], b"VTVSREQA");

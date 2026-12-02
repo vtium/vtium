@@ -16,14 +16,49 @@ use crate::deferred::{Shown, Text};
 use super::cells::part_of;
 use super::cells::{Answer, Bits, Fill, codepoints};
 use super::sandbox::{SANDBOX_LOGGED, failure, log_sandbox_once, sandbox_notice};
-use super::search::{Open, chance, no_chance_left};
+use super::search::{Open, bit, chance, no_chance_left};
 use super::wire::{ASK, Event, FILL, Kind, OWN_CELL, cell_answer};
-use super::{ASKS_MAX, BOLD_EARLY, CLUSTERS_LACKED_MAX, Helper, WARNINGS_MAX, after};
+use super::{ASKS_MAX, BOLD_EARLY, CLUSTERS_LACKED_MAX, Helper, Load, WARNINGS_MAX, after};
 
 /// `SIGXCPU`, which an exhausted `RLIMIT_CPU` sends.
 const SIGXCPU: i32 = 24;
 
 impl Helper {
+    /// Takes the helper's word that it begins to read the frit's source at
+    /// the place `source` among its `source=` lines, or with `None` that
+    /// it has read the frit's sources. Each is a sign that the helper is
+    /// working, so an answer already due is due within the bound from now:
+    /// [`super::ANSWER_MS`] while it reads a source, since the first read
+    /// of a large font set can take seconds on a slow machine, and the
+    /// usual bound once the read is over. The helper reads the sources
+    /// once a start, in the frit's order, so a place that does not follow
+    /// the last one, a source the frit does not have or this start leaves
+    /// out, or a read after the read is over is refused. A helper therefore cannot put its answer
+    /// off for longer than one bound for each source.
+    ///
+    /// References:
+    /// - ADR-1200 D15, its note of 2026-12-02: a source being read is
+    ///   given the general bound, even while a console's output waits.
+    pub(super) fn reading(&mut self, source: Option<u32>, now: Instant) -> Result<(), String> {
+        // a source of the frit that this start of the helper reads
+        let leave = self.leave_out();
+        let known = |n: u32| {
+            usize::try_from(n).is_ok_and(|i| i < self.sources.len() && leave & bit(i) == 0)
+        };
+        self.load = match (self.load, source) {
+            (Load::NotBegun, Some(n)) if known(n) => Load::Reading(n),
+            (Load::Reading(last), Some(n)) if n > last && known(n) => Load::Reading(n),
+            (Load::NotBegun | Load::Reading(_), None) => Load::Done,
+            _ => {
+                return Err("the helper said it read a font out of the font set's order".to_owned());
+            }
+        };
+        if self.due.is_some() {
+            self.due = Some(after(now, self.answer_within()));
+        }
+        Ok(())
+    }
+
     /// Asks the helper, starting it first, the cell queries that waited
     /// for it, each answered late.
     pub(super) fn send_deferred(&mut self, now: Instant) {
@@ -150,6 +185,7 @@ impl Helper {
                 }
                 continue;
             }
+            let read = matches!(event, Event::Reading(_) | Event::Read);
             let result = match event {
                 Event::Glyphs {
                     fill,
@@ -205,6 +241,10 @@ impl Helper {
                     self.sandboxed(parts);
                     continue;
                 }
+                // a read of the frit answers nothing either, and moves
+                // the answer's due time
+                Event::Reading(source) => self.reading(Some(source), now),
+                Event::Read => self.reading(None, now),
                 Event::Coverage(..) | Event::Sources(_) | Event::DrawsNothing(_) => {
                     Err("the helper answered a coverage or sources query not made".to_owned())
                 }
@@ -228,6 +268,9 @@ impl Helper {
             if let Err(why) = result {
                 self.fail(&why);
                 break;
+            }
+            if read {
+                continue;
             }
             self.settle(now);
             self.due =

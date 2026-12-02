@@ -382,6 +382,19 @@ impl Helper {
                 self.sandboxed(parts);
                 return false;
             }
+            // a helper of the search reads the sources it is given as
+            // every helper does, and a slow read is not a hang
+            read @ (Event::Reading(_) | Event::Read) => {
+                let source = match read {
+                    Event::Reading(n) => Some(n),
+                    _ => None,
+                };
+                if let Err(why) = self.reading(source, now) {
+                    self.restart(&format!("sent an answer vtium refused ({why})"), now);
+                    return true;
+                }
+                return false;
+            }
             Event::Malformed(why) => {
                 self.restart(&format!("sent an answer vtium refused ({why})"), now);
                 return true;

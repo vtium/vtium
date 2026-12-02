@@ -673,6 +673,51 @@ class Walk(Case):
         # The words are names, never shell code.
         self.assertFalse(os.path.exists(marker))
 
+    def answer_waits(self, **extra):
+        """How many seconds the walk waits for each answer it asks the
+        terminal for, as accept.sh passes them to read -t, read from a
+        stand-in read that BASH_ENV defines and that logs its -t before it
+        reads; no clock is read."""
+        log = os.path.join(self.tmp, "waits")
+        if os.path.exists(log):
+            os.remove(log)
+        shim = os.path.join(self.tmp, "read-shim.sh")
+        # the walk asks with IFS empty, so the shim looks at each word
+        write(shim, 'read() {\n'
+                    '\tlocal a prev= asks=\n'
+                    '\tfor a; do [ "$a" != -rsd ] || asks=1; done\n'
+                    '\tfor a; do [ -z "$asks" ] || [ "$prev" != -t ] || '
+                    f'printf "%s\\n" "$a" >>{log!r}; prev=$a; done\n'
+                    '\tbuiltin read "$@"\n}\n')
+        d = self.walk(self.env(BASH_ENV=shim, **extra))
+        d.wait_for(b"press a key to start the pass")
+        d.send(b"q")
+        self.assertEqual(d.finish(), 0)
+        return read(log).split()
+
+    def test_the_walk_waits_a_second_for_each_answer_unless_told_otherwise(self):
+        # unset, as before the setting: a second for the DA1 answer and
+        # the font OSC 50's query names
+        waits = self.answer_waits()
+        self.assertGreaterEqual(len(waits), 2, waits)
+        self.assertEqual(set(waits), {"1"})
+        waits = self.answer_waits(ACCEPT_ANSWER_WAIT="7.5")
+        self.assertGreaterEqual(len(waits), 2, waits)
+        self.assertEqual(set(waits), {"7.5"})
+
+    def test_an_answer_wait_that_is_not_a_number_above_0_refuses_the_pass(self):
+        for wait in ("0", "0.0", "-1", "abc", "1s", "$(touch x)", ""):
+            with self.subTest(wait=wait):
+                p = subprocess.run(["/bin/bash", ACCEPT_SH], env=self.env(ACCEPT_ANSWER_WAIT=wait),
+                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=WAIT_BOUND)
+                if wait == "":
+                    # empty is unset: the default of one second
+                    self.assertNotIn("ACCEPT_ANSWER_WAIT", p.stderr)
+                    continue
+                self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+                self.assertIn("accept: ACCEPT_ANSWER_WAIT is how many seconds", p.stderr)
+                self.assertFalse(os.path.exists(self.passes))
+
     def test_check_lists_the_chosen_pages_and_starts_nothing(self):
         p = subprocess.run(["/bin/bash", ACCEPT_SH, "--check"], env=self.env(ACCEPT_ONLY="40, 10-one"),
                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=WAIT_BOUND)
