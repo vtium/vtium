@@ -2141,6 +2141,7 @@ dependencies = [
  "vtium",
  "vtium-font",
  "vtium-font-helper",
+ "vtium-gpu",
  "vtium-platform",
  "vtium-render",
  "vtium-settings",

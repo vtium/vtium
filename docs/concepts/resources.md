@@ -53,6 +53,18 @@ vtium also uses the list of a fresh install when `batch.conf` fails the owner ch
 
 Once `batch.conf` exists, vtium uses the paths it lists, and the lists in the two folders add to them. vtium-config writes the file the first time you save or install a change to what is active. It starts from the list of a fresh install and applies your change, so the default fonts stay active. A file you write by hand replaces that list, so list the fonts, color schemes and pointer file that vtium installs too. vtium-config never copies a package's list into `batch.conf`. To deactivate a path that a list names, it writes a `-` line for that path. [Active fonts](../fonts.md#active-fonts) shows the commands.
 
+## After an upgrade
+
+An upgrade can install new resources, such as a shader and the preset vtlooks that use it. While `batch.conf` does not exist, vtium uses them at once, because the list of a fresh install reads the package's folders. Once `batch.conf` exists, it lists only what was active when it was written. So after each upgrade the package runs `vtium-config activate-shipped` as root, which adds to `batch.conf` each file the new version ships and the one before did not.
+
+A resource you deactivated stays inactive: it was shipped before, so the upgrade does not count it as new. A path that `batch.conf` turns off with a `-` line stays off too. The new lines go at the end of the file, under a comment that names the version. The earlier file is kept as `/etc/vtium/batch.conf.bak`, so you can undo the change:
+
+```
+# cp /etc/vtium/batch.conf.bak /etc/vtium/batch.conf
+```
+
+To tell what is new, vtium-config keeps the list of the files the package shipped in `/var/lib/vtium/shipped.conf`. On a machine upgraded from 0.1.0-alpha.13 or earlier, which has no such list, the files 0.1.0-alpha.13 shipped count as known, and the shaders that came later are added.
+
 ## The trust rule
 
 Listing a file is not enough. vtium also opens each resource under the trust rule, which asks four things:

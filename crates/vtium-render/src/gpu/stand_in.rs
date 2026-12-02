@@ -13,9 +13,16 @@
 //! frame past it. A test can raise a GL error, which the next
 //! [`Gl::check`] reports, as GL's error flag does, and can make a call of
 //! one kind fail as a driver would, the next one or one later.
+//!
+//! A test can also give the stand-in a GPU's time ([`StandIn::time_gpu`]):
+//! each draw costs what the test says, and only a [`Gl::finish`] does the
+//! work queued before it and moves the test's clock on by its cost, so a
+//! frame timed without a finish around it is timed short.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Mutex, PoisonError};
+use std::fmt;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use super::compose::{CELL_FRAG, INK, OVER};
 use super::gl::{
@@ -53,6 +60,8 @@ pub enum Call {
     Submit,
     /// A wait on a fence, which frees it.
     Wait,
+    /// A wait for the GPU to do every command before it, `glFinish`.
+    Finish,
     Read(Rect),
 }
 
@@ -89,18 +98,76 @@ pub struct StandIn {
     pixels: BTreeMap<u32, (Size, Vec<u32>)>,
     /// The fragment shader of each live program, by its name.
     programs: BTreeMap<u32, String>,
+    /// The GPU's time, where a test gave one.
+    time: Option<GpuTime>,
+}
+
+/// What a draw costs the stand-in's GPU, as a test says from what the
+/// stand-in saw of it.
+type Cost = Box<dyn FnMut(&Seen) -> Duration + Send>;
+
+/// The stand-in's GPU time: the work queued since the last finish, what
+/// each draw costs, and the clock a finish moves on.
+struct GpuTime {
+    queued: Duration,
+    cost: Cost,
+    clock: GpuClock,
+}
+
+impl fmt::Debug for GpuTime {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GpuTime")
+            .field("queued", &self.queued)
+            .field("clock", &self.clock)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The clock of a stand-in's GPU time, which a test hands the code it
+/// times: it reads the time the finishes have reached, from 0, and moves
+/// only at a finish.
+#[derive(Clone, Debug, Default)]
+pub struct GpuClock(Arc<Mutex<Duration>>);
+
+impl GpuClock {
+    /// The time the finishes have reached.
+    pub fn now(&self) -> Duration {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Moves the clock on by `by`.
+    fn advance(&self, by: Duration) {
+        let mut now = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        *now = now.saturating_add(by);
+    }
+}
+
+#[cfg(feature = "filters")]
+impl super::measure::Clock for GpuClock {
+    fn now(&mut self) -> Duration {
+        GpuClock::now(self)
+    }
 }
 
 /// What the stand-in saw of one draw past what [`Call::Draw`] records: the
-/// name of its target, the values of its `ivec4` inputs, and its textures
-/// with their filters.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// name of its target, the values of its `ivec4`, `uvec4`, `vec2` and
+/// `bool` inputs, and its textures with their filters.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Seen {
     /// The name of the framebuffer the draw went to.
     pub target: u32,
     /// Each `ivec4` input the draw set, by its name in the shader, with
     /// its value.
     pub ivec4: Vec<(&'static str, [i32; 4])>,
+    /// Each `uvec4` input the draw set, by its name in the shader, with
+    /// its value.
+    pub uvec4: Vec<(&'static str, [u32; 4])>,
+    /// Each `vec2` input the draw set, by its name in the shader, with its
+    /// value.
+    pub vec2: Vec<(&'static str, [f32; 2])>,
+    /// Each `bool` input the draw set, by its name in the shader, with its
+    /// value.
+    pub bools: Vec<(&'static str, bool)>,
     /// Each texture input the draw set, 3D textures included, by its name
     /// in the shader, with the texture's name.
     pub textures: Vec<(&'static str, u32)>,
@@ -136,7 +203,23 @@ impl StandIn {
             texels: BTreeMap::new(),
             pixels: BTreeMap::new(),
             programs: BTreeMap::new(),
+            time: None,
         }
+    }
+
+    /// Gives the stand-in a GPU's time, and the clock it moves: each draw
+    /// from now on queues `cost` of what the stand-in saw of it, and each
+    /// finish does the work queued and moves the clock on by its cost. A
+    /// submit and a wait move nothing, so only a frame timed between two
+    /// finishes is timed in full.
+    pub fn time_gpu(&mut self, cost: impl FnMut(&Seen) -> Duration + Send + 'static) -> GpuClock {
+        let clock = GpuClock::default();
+        self.time = Some(GpuTime {
+            queued: Duration::ZERO,
+            cost: Box::new(cost),
+            clock: clock.clone(),
+        });
+        clock
     }
 
     /// The pixels of the upright frame named `name`, `0x00RRGGBB`, as its
@@ -172,9 +255,17 @@ impl StandIn {
     }
 
     /// What the stand-in saw of each [`Call::Draw`] in [`StandIn::calls`],
-    /// in the same order: its target, and its `ivec4` inputs' values.
+    /// in the same order: its target, its textures, and its vector inputs' values.
     pub fn seen(&self) -> &[Seen] {
         &self.seen
+    }
+
+    /// The names of the frames [`Gl::create_frame`] made that are live, in
+    /// the order of their names: the upright frame's tiles, intermediate
+    /// frames and a history's textures. A frame's texture and its target
+    /// share the name.
+    pub fn live_frames(&self) -> Vec<u32> {
+        self.pixels.keys().copied().collect()
     }
 
     /// How many textures, targets and programs are live.
@@ -507,13 +598,37 @@ impl Gl for StandIn {
 
     fn draw(&mut self, draw: &Draw<'_>) -> Result<(), Error> {
         let checked = self.ledger.draw(draw)?;
-        self.seen.push(Seen {
+        let seen = Seen {
             target: checked.target.name,
             ivec4: checked
                 .inputs
                 .iter()
                 .filter_map(|(n, v)| match v {
                     Resolved::IVec4(v) => Some((interned(n), *v)),
+                    _ => None,
+                })
+                .collect(),
+            uvec4: checked
+                .inputs
+                .iter()
+                .filter_map(|(n, v)| match v {
+                    Resolved::UVec4(v) => Some((interned(n), *v)),
+                    _ => None,
+                })
+                .collect(),
+            vec2: checked
+                .inputs
+                .iter()
+                .filter_map(|(n, v)| match v {
+                    Resolved::Vec2(v) => Some((interned(n), *v)),
+                    _ => None,
+                })
+                .collect(),
+            bools: checked
+                .inputs
+                .iter()
+                .filter_map(|(n, v)| match v {
+                    Resolved::Bool(v) => Some((interned(n), *v)),
                     _ => None,
                 })
                 .collect(),
@@ -533,7 +648,11 @@ impl Gl for StandIn {
                     _ => None,
                 })
                 .collect(),
-        });
+        };
+        if let Some(t) = &mut self.time {
+            t.queued = t.queued.saturating_add((t.cost)(&seen));
+        }
+        self.seen.push(seen);
         self.draw_cells(
             &checked.inputs,
             checked.program,
@@ -563,6 +682,17 @@ impl Gl for StandIn {
             take_failure(failing, Op::Wait).map_or(Ok(()), Err)
         })?;
         self.calls.push(Call::Wait);
+        Ok(())
+    }
+
+    /// Does the work the draws queued, moving the test's clock on by its
+    /// cost, where the test gave the stand-in a GPU's time.
+    fn finish(&mut self) -> Result<(), Error> {
+        self.ledger.alive()?;
+        if let Some(t) = &mut self.time {
+            t.clock.advance(core::mem::take(&mut t.queued));
+        }
+        self.calls.push(Call::Finish);
         Ok(())
     }
 

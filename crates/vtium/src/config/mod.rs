@@ -26,6 +26,11 @@ mod cmdline;
 #[cfg(test)]
 mod doc;
 mod file;
+// The frame clock reads `look-clock`, and only the GPU path has one. Only
+// tests read `look-min-fps` until the measured frame rate reads it, which
+// `make unused` holds to.
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
+mod frames;
 pub mod keys;
 mod palette;
 mod value;
@@ -40,6 +45,10 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
+pub use frames::LookClock;
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
+pub use frames::MinFps;
 pub use keys::{KEYS, Key, Kind, Scope, TEXT_MAX};
 
 use vtium_render::DecoColor;
@@ -295,8 +304,14 @@ impl fmt::Display for Problem {
             Problem::NeedsValue(k) => write!(f, "{k} needs a value, ignored"),
             Problem::TakesNoValue(k) => write!(f, "{k} takes no value, ignored"),
             Problem::NotANumber { key, value } => {
+                // the words a number key takes beside the number: " or
+                // auto" for one, ", refresh, or off" for more
                 let or = match keys::find(key).map(|k| k.kind) {
-                    Some(Kind::Number { word: Some(w), .. }) => format!(" or {w}"),
+                    Some(Kind::Number { words: [one], .. }) => format!(" or {one}"),
+                    Some(Kind::Number {
+                        words: [rest @ .., last],
+                        ..
+                    }) => format!(", {}, or {last}", rest.join(", ")),
                     _ => String::new(),
                 };
                 write!(
@@ -760,6 +775,9 @@ pub struct Loaded {
     /// schemes a draft adds, replaces and removes, which the check counts
     /// in place of the administrator's palette folder's (ADR-1403 D8).
     pub draft_palettes: crate::check::DraftPalettes,
+    /// `check-config --with-active`: the resources a draft activates,
+    /// which the check counts as active beside the batch the system holds.
+    pub draft_active: Vec<PathBuf>,
     /// The vtium.conf read: the candidate, else `vtium.conf` in the
     /// configuration directory.
     pub path: PathBuf,
@@ -816,6 +834,7 @@ pub fn load(
         no_devices,
         draft_frits,
         draft_palettes,
+        draft_active,
     } = cmdline::parse(args, &mut reports);
 
     let mut config = Config::default();
@@ -876,6 +895,7 @@ pub fn load(
         no_devices,
         draft_frits,
         draft_palettes,
+        draft_active,
         path,
         file: found,
     }

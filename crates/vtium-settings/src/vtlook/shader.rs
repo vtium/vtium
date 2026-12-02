@@ -75,6 +75,7 @@ use super::read::{Value, integer, number};
 use super::report::quoted;
 use super::requires::{KEYS, Requires, list, needs as requires_needs};
 use crate::bounds::{ERRORS_MAX, SHADER_FILE_MAX};
+use crate::cullet::Check;
 use crate::cullet::Gate;
 use crate::split::BOM;
 
@@ -1552,8 +1553,16 @@ pub(super) enum Found {
     Unread { file: PathBuf, message: String },
     /// A listed file that holds faults, of the checking stage.
     Faults { file: PathBuf, faults: Faults },
-    /// No folder holds an active file of that name. The message says
-    /// why, for a name that no planned filter has.
+    /// A folder holds a file of that name that the batch does not list:
+    /// the first such file, which the error names with the command that
+    /// activates it.
+    Inactive(PathBuf),
+    /// A folder holds a file of that name that the batch lists and that
+    /// fails the trust rule: the refusal, which names the file and the
+    /// check it failed.
+    Refused(String),
+    /// No folder holds a file of that name. The message says so, for a
+    /// name that no planned filter has.
     Nowhere(String),
     /// The name cannot be a shader file's, an error of the checking
     /// stage.
@@ -1587,11 +1596,16 @@ pub(super) fn find_shader(name: &str, shaders: &Shaders) -> Found {
         };
     }
     // a file that is there and not active is named, so the person knows
-    // what to activate
-    if let Some(path) = paths.iter().find(|p| p.symlink_metadata().is_ok())
-        && let Err(refused) = shaders.gate.open(path)
-    {
-        return Found::Nowhere(refused.to_string());
+    // what to activate, and a filter is planned only where no folder
+    // holds a file of its name
+    if let Some(path) = paths.iter().find(|p| p.symlink_metadata().is_ok()) {
+        return match shaders.gate.open(path) {
+            Err(refused) if refused.check == Check::Inactive => Found::Inactive(path.clone()),
+            Err(refused) => Found::Refused(refused.to_string()),
+            // the gate opens only a file the batch lists, and the search
+            // above has read such a file already
+            Ok(_) => Found::Inactive(path.clone()),
+        };
     }
     let names: Vec<String> = shaders
         .folders
@@ -2046,7 +2060,8 @@ vec4 apply(vec2 at) {
                 "spatial filter 1 of 1, ../Glow: checking: found ../Glow, needs the name of a shader file: lowercase letters, digits and -"
             ]
         );
-        // a file that is there and not active is named, and why
+        // a file that is there and not active is named, with the command
+        // that activates it
         f.write("share/bloom.vtshader", MASK, 0o644);
         let Err(failure) = f.look("plan", "version = 1\n[spatial bloom]\n", &[]) else {
             panic!("bloom read");
@@ -2056,13 +2071,46 @@ vec4 apply(vec2 at) {
             .first()
             .map(|r| r.message.clone())
             .unwrap_or_default();
-        assert!(
-            said.starts_with(&format!(
-                "{}: vtium treats this file as missing, because it is not active",
-                f.share().join("bloom.vtshader").display()
-            )),
-            "{said}"
+        let file = f.share().join("bloom.vtshader").display().to_string();
+        assert_eq!(said, super::super::words::inactive_shader(&file));
+    }
+
+    // A planned filter's name whose shader file is installed and not
+    // active is an error that names the file and the command that
+    // activates it, and is not read as planned, so vtium does not say the
+    // filter does nothing yet. Once the batch lists the file, the filter
+    // reads from it.
+    #[test]
+    fn an_installed_shader_that_is_not_active_says_so_and_is_not_planned() {
+        let f = Fixture::new("shader-inactive");
+        f.write("share/sharpen.vtshader", MASK, 0o644);
+        let text = "version = 1\n[spatial sharpen]\n";
+        let Err(failure) = f.look("plan", text, &[]) else {
+            panic!("an inactive sharpen read");
+        };
+        let file = f.share().join("sharpen.vtshader").display().to_string();
+        let said: Vec<String> = failure
+            .reports
+            .iter()
+            .map(|r| format!("{}: {r}", r.at()))
+            .collect();
+        assert_eq!(
+            said,
+            [format!(
+                "{}:2: spatial filter 1 of 1, sharpen: reading: {}",
+                f.root.join("looks/plan.vtlook").display(),
+                super::super::words::inactive_shader(&file)
+            )]
         );
+        assert!(
+            said.iter()
+                .any(|l| l.contains(&format!("vtium-config activate {file} --install")))
+        );
+        let look = f
+            .look("plan", text, &["share/sharpen.vtshader"])
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(look.planned.is_empty());
+        assert_eq!(look.spatial.len(), 1);
     }
 
     // A vtlook's spatial section takes the header's parameters: a value

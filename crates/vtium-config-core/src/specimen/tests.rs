@@ -681,8 +681,8 @@ fn a_spatial_vtlook_draws_through_the_gpu_pipeline_on_llvmpipe() {
 }
 
 // Where no GL context opens, the picture is what the CPU path draws:
-// scanlines and the tint, within a level of what the GPU draws for the
-// same filters, and never a blank picture. The outcome names curvature,
+// scanlines and the tint, the same bytes the GPU draws for the same
+// filters, and never a blank picture. The outcome names curvature,
 // which only the GPU path draws, as left out because no GPU works here.
 #[test]
 fn with_no_gl_context_the_picture_is_the_cpu_path_s() {
@@ -712,7 +712,7 @@ fn with_no_gl_context_the_picture_is_the_cpu_path_s() {
         GlAt::Software,
     );
     assert_eq!(outcome, Outcome::Applied);
-    assert!(worst(&cpu, &gpu) <= 1, "{} levels off", worst(&cpu, &gpu));
+    assert_eq!(worst(&cpu, &gpu), 0, "levels off");
     // the CPU path draws every filter of lines, so it says nothing left out
     let mut lines = blocks();
     let outcome = draw_at(
@@ -727,10 +727,47 @@ fn with_no_gl_context_the_picture_is_the_cpu_path_s() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// The CPU path's picture works a channel out with GL's arithmetic, as the
+// console's CPU path does. White under a scanline at strength 0.3 is
+// 255 × 0.7 = 178.5 in 32-bit floats, and a half goes to the even level,
+// 178. A channel of 30 under a scanline at 0.35 is 19.5 when the byte is
+// read through the float nearest 1/255, which rounds to 20, and just under
+// 19.5 when the byte is divided by 255, which rounds to 19.
+#[test]
+fn the_cpu_path_s_picture_reads_and_rounds_a_channel_as_gl_does() {
+    let at = |strength: &str| {
+        format!("version = 1\n[spatial scanlines]\nperiod = 3\nstrength = {strength}\n")
+    };
+    let dir = spatial_folder("tie", &[("tie", &at("0.3")), ("read", &at("0.35"))]);
+    // one column of white and one of 30, three rows, so row 2 is a scanline
+    let column = || Picture {
+        width: 2,
+        height: 3,
+        rgba: [[255, 255, 255, 255], [30, 30, 30, 255]].repeat(3).concat(),
+    };
+    let mut tie = column();
+    let outcome = draw_at(&dir, vtlook(&dir, "tie"), &SHADERS, &mut tie, GlAt::Nowhere);
+    assert_eq!(outcome, Outcome::Applied);
+    assert_eq!(px(&tie, 0, 0), [255; 3], "a row that is not a scanline");
+    assert_eq!(px(&tie, 0, 2), [178; 3], "255 × 0.7 on the half");
+    let mut read = column();
+    let outcome = draw_at(
+        &dir,
+        vtlook(&dir, "read"),
+        &SHADERS,
+        &mut read,
+        GlAt::Nowhere,
+    );
+    assert_eq!(outcome, Outcome::Applied);
+    assert_eq!(px(&read, 1, 2), [20; 3], "30 × 0.65 read as GL reads it");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // crt has no shader file: a vtlook that names it reads, vtium declares
 // it, and the picture leaves it out, on the GPU and on the CPU path,
-// while it draws the rest. A shader that is not active counts as missing,
-// so scanlines reads as declared too and the picture leaves it out.
+// while it draws the rest. A shader file that is installed and not active
+// is an error of the vtlook that names the file, so with no active shader
+// the picture is not drawn.
 #[test]
 fn crt_reads_as_declared_and_the_picture_leaves_it_out() {
     let dir = spatial_folder("crt", &[("with-crt", WITH_CRT)]);
@@ -766,7 +803,7 @@ fn crt_reads_as_declared_and_the_picture_leaves_it_out() {
             no_gpu: false
         }
     );
-    assert!(worst(&cpu, &gpu) <= 1);
+    assert_eq!(worst(&cpu, &gpu), 0, "levels off");
     let mut none = blocks();
     let outcome = draw_at(
         &dir,
@@ -775,14 +812,59 @@ fn crt_reads_as_declared_and_the_picture_leaves_it_out() {
         &mut none,
         GlAt::Software,
     );
-    assert_eq!(
-        outcome,
-        Outcome::LeftOut {
-            left_out: vec!["crt".to_owned(), "scanlines".to_owned()],
-            no_gpu: false
-        }
+    let inactive = dir.join("shaders/scanlines.vtshader");
+    assert!(
+        matches!(&outcome, Outcome::Failed(why) if why.contains(&format!("{} is installed but not active", inactive.display()))),
+        "{outcome:?}"
     );
     assert_eq!(none, blocks());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A stand-in for the shader `roll`, which reads the time: a band of four
+/// brighter rows that rolls down the picture, at rows 0 to 3 at time 0.
+const ROLL: &str = "#pragma vtium shader 1\n#pragma vtium help \"A band of brighter rows rolls down the picture.\"\n#pragma vtium license MIT\n#pragma vtium reach 0\n#pragma vtium reads 1\n#pragma vtium time\n#pragma vtium param speed number 0 1000 60 \"Rows the band moves each second.\"\n\nvec4 apply(vec2 at) {\n    vec4 c = SPATIAL_IN(at);\n    if (mod(at.y - vtTime * speed, 64.0) < 4.0) c.rgb = min(c.rgb * 1.2 + 0.05, 1.0);\n    return c;\n}\n";
+
+// The picture of a vtlook that holds a shader that reads the time draws
+// on the GPU pipeline at time 0, the picture the console draws with its
+// clock stopped: the band of roll brightens the rows at the top, so the
+// picture is not the built-in vtlook's, and the outcome says the picture
+// shows the vtlook whole.
+#[test]
+fn a_vtlook_that_reads_the_time_draws_its_picture_at_time_0() {
+    let dir = spatial_folder(
+        "roll",
+        &[("rolling", "version = 1\n[spatial roll]\nspeed = 60\n")],
+    );
+    std::fs::write(dir.join("shaders/roll.vtshader"), ROLL).expect("the shader");
+    let mut active: Vec<&str> = SHADERS.to_vec();
+    active.push("shaders/roll.vtshader");
+    let mut rolling = blocks();
+    let outcome = draw_at(
+        &dir,
+        vtlook(&dir, "rolling"),
+        &active,
+        &mut rolling,
+        GlAt::Software,
+    );
+    assert_eq!(outcome, Outcome::Applied);
+    assert_ne!(rolling, blocks(), "the picture is the built-in vtlook's");
+    // the band covers rows 0 to 3 at time 0 and leaves the rows under it
+    let row = |p: &Picture, y: u32| {
+        let w = usize::try_from(p.width * 4).expect("a width");
+        let at = usize::try_from(y).expect("a row") * w;
+        p.rgba[at..at + w].to_vec()
+    };
+    let off = |y| {
+        row(&rolling, y)
+            .iter()
+            .zip(row(&blocks(), y))
+            .map(|(a, b)| a.abs_diff(b))
+            .max()
+            .unwrap_or(0)
+    };
+    assert!(off(1) > 8, "row 1 is {} levels off", off(1));
+    assert!(off(9) <= 1, "row 9 is {} levels off", off(9));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

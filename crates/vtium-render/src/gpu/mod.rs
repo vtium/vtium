@@ -10,7 +10,12 @@
 //! at another size, composition into the upright frame, color, spatial
 //! effects, and present into the display's buffer. In a build with
 //! `filters`, the spatial slot holds a vtlook's spatial filters as a
-//! `Chain` of `Piece`s. The renderer decides
+//! `Chain` of `Piece`s, and a chain whose shaders read the time takes
+//! each frame's `Tick` from `Pipeline::set_tick`. A chain with a shader
+//! that reads its previous frame keeps a history of two textures a tile
+//! while it draws on the frame clock. The `measure` module's run measures
+//! a vtlook's filters on a display against its frame-rate floor. The
+//! renderer decides
 //! what each frame draws, as on the CPU path, and draws it through the
 //! pipeline with `Renderer::draw_gpu`.
 
@@ -19,8 +24,12 @@ mod box_lines;
 pub(crate) mod compose;
 mod gl;
 pub(crate) mod glyphs;
+#[cfg(feature = "filters")]
+mod history;
 mod ink;
 mod ledger;
+#[cfg(feature = "filters")]
+pub mod measure;
 #[cfg(any(test, feature = "test-hooks"))]
 mod model;
 #[cfg(feature = "filters")]
@@ -33,6 +42,8 @@ mod region;
 mod spatial;
 #[cfg(any(test, feature = "test-hooks"))]
 mod stand_in;
+#[cfg(feature = "filters")]
+mod tick;
 mod tile;
 pub(crate) mod turn;
 #[cfg(feature = "filters")]
@@ -50,5 +61,7 @@ pub use pipeline::{Color, Config, Pipeline, Spatial};
 #[cfg(feature = "filters")]
 pub use spatial::{Chain, Param, Piece, Refused};
 #[cfg(any(test, feature = "test-hooks"))]
-pub use stand_in::{Call, Op, Seen, StandIn};
+pub use stand_in::{Call, GpuClock, Op, Seen, StandIn};
+#[cfg(feature = "filters")]
+pub use tick::Tick;
 pub use tile::{Tile, tiles};

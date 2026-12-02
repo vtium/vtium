@@ -990,11 +990,12 @@ impl Screen {
     /// goes back, up while it goes forward. Everything is marked instead
     /// when the record cannot state the move as every row moving by one
     /// count: the scrollback rewrapped lines as the view reached them, so
-    /// lines changed as well as moved, or the screen is in a state that
-    /// [`records_moves`](Self::records_moves) leaves out.
+    /// lines changed as well as moved, the alternate screen is shown, or
+    /// the screen is in a state that [`records_moves`](Self::records_moves)
+    /// leaves out.
     fn view_moved(&mut self, was: (usize, usize)) {
         let now = self.scrollback.offset();
-        if self.scrollback.len() != was.1 || !self.records_moves() {
+        if self.scrollback.len() != was.1 || self.flags.alternate || !self.records_moves() {
             self.damage.mark_all();
         } else if now > was.0 {
             self.damage.scroll_down(now.saturating_sub(was.0));
@@ -1003,17 +1004,16 @@ impl Screen {
         }
     }
 
-    /// Whether a move of every row in view can go into the scroll record.
-    /// It cannot on the alternate screen, nor while a selection, the
-    /// link's overlay row or the labels of link hints are shown, since
-    /// those stay where they are while the rows move, or change with them.
+    /// Whether a move of rows can go into the scroll record. It cannot
+    /// while a selection, the link's overlay row or the labels of link
+    /// hints are shown, since those stay where they are while the rows
+    /// move, or change with them.
     ///
     /// References:
     /// - ADR-1310 D2, "A scroll record in every build": the scrolls the
     ///   record leaves out and marks as before.
     fn records_moves(&self) -> bool {
-        !self.flags.alternate
-            && !self.selection.is_active()
+        !self.selection.is_active()
             && self.hover.overlay.is_none()
             && self.hover.hints.is_empty()
             && self.damage.rows() == self.rows
@@ -1644,24 +1644,51 @@ impl Screen {
 
     /// Marks the rows in `rows` after their lines moved `n` rows, up or
     /// down, as SU, SD, a line feed and a reverse index move them. A move
-    /// of every row on the main screen, with the view on the screen, goes
-    /// into the scroll record, which keeps each row's ages with its line
-    /// and marks every row by position. Any other move marks the rows as
-    /// `mark_rows` does: a region between the top and bottom margins, the
-    /// alternate screen, and the states that
-    /// [`records_moves`](Self::records_moves) leaves out.
+    /// up of every row on the main screen, with the view on the screen,
+    /// goes into the scroll record's count, which keeps each row's ages
+    /// with its line and marks every row by position: the lines that leave
+    /// the top go into the scrollback, so the rows above the screen move
+    /// with the rest. Every other move goes into the record as a move of a
+    /// range of rows, as [`mark_range_moved`](Self::mark_range_moved)
+    /// says: a move of a region between the top and bottom margins, any
+    /// move on the alternate screen, and a move down of every row, as a
+    /// reverse index on the top row or SD makes. A move down takes no line
+    /// out of the scrollback, so the rows above the screen stay where they
+    /// are, and counting it would tell a display that they moved down too.
     ///
     /// References:
     /// - ADR-1310 D2, "A scroll record in every build": which scrolls the
-    ///   record counts, and that the others mark every row they touch.
+    ///   count holds, and the note on a reverse index on the top row.
     fn mark_moved(&mut self, rows: Range<usize>, n: usize, up: bool) {
         let whole = rows.start == 0 && rows.end == self.rows;
-        if whole && self.scrollback.offset() == 0 && self.records_moves() {
-            if up {
-                self.damage.scroll_up(n);
-            } else {
-                self.damage.scroll_down(n);
-            }
+        if up
+            && whole
+            && !self.flags.alternate
+            && self.scrollback.offset() == 0
+            && self.records_moves()
+        {
+            self.damage.scroll_up(n);
+        } else {
+            self.mark_range_moved(rows, n, up);
+        }
+    }
+
+    /// Marks the rows in `rows` after their lines moved `n` rows, up or
+    /// down, while the rows outside them stayed: a region's scroll, any
+    /// scroll on the alternate screen, and IL and DL, which move the rows
+    /// from the cursor's row to the bottom margin. With the view on the
+    /// screen, the move goes into the scroll record, which moves each
+    /// row's ages with its line and marks the range's rows by position;
+    /// the count stays. While the view is back in the scrollback, or in a
+    /// state that [`records_moves`](Self::records_moves) leaves out, the
+    /// rows are marked whole instead, as `mark_rows` marks them.
+    ///
+    /// References:
+    /// - ADR-1310 D2, "Moves of a range of rows": the moves the record
+    ///   holds beside the count, IL and DL among them.
+    fn mark_range_moved(&mut self, rows: Range<usize>, n: usize, up: bool) {
+        if self.scrollback.offset() == 0 && self.records_moves() {
+            self.damage.move_rows(rows, n, up);
         } else {
             self.mark_rows(rows);
         }

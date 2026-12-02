@@ -63,9 +63,13 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+#[cfg(feature = "filters")]
+use std::time::Duration;
 
 use vtium_platform::display::{DisplayId, DmaBuf};
 use vtium_platform::gpu as platform;
+#[cfg(feature = "filters")]
+use vtium_render::gpu::measure::{self, Floor, Judged, Ticks};
 use vtium_render::gpu::{
     Config, DrawTarget, Error, ErrorKind, Gl, Limits, Pipeline, Size, Spatial,
 };
@@ -79,6 +83,42 @@ use crate::head::view::OnGpuFrame;
 #[cfg(any(test, feature = "test-hooks"))]
 use crate::painter::{Fault, SetUpFault, TestGpu};
 use crate::painter::{GpuSource, Note};
+
+/// A frame-rate floor's run that the loop asks the GPU path to make on a
+/// display, after the display's next frame: the floor to judge the run
+/// against, the display's refresh interval, and the ticks the run gives a
+/// shader that reads the time. The number comes back with what the run
+/// found, so the loop can tell the answer to its latest question apart
+/// from the answer to one it asked before.
+///
+/// References:
+/// - ADR-1304 D16: the floor, judged against the display's refresh rate.
+/// - ADR-1305 D4: the run's ticks, from time 0 a refresh apart, or time 0 under `look-clock=off`.
+#[cfg(feature = "filters")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FloorRun {
+    pub number: u64,
+    pub floor: Floor,
+    pub refresh: Duration,
+    pub ticks: Ticks,
+}
+
+/// A test's clock for the frame-rate floor's run: each reading is `step`
+/// after the one before, so each frame of the run takes `step`, the time
+/// the test gives.
+#[cfg(all(feature = "filters", any(test, feature = "test-hooks")))]
+struct Given {
+    at: Duration,
+    step: Duration,
+}
+
+#[cfg(all(feature = "filters", any(test, feature = "test-hooks")))]
+impl measure::Clock for Given {
+    fn now(&mut self) -> Duration {
+        self.at = self.at.saturating_add(self.step);
+        self.at
+    }
+}
 
 /// One display's frames on the GPU path: its pipeline, and the buffer in
 /// GL that each frame is presented into: the display's own buffers,
@@ -221,6 +261,18 @@ pub struct HeadGpu {
     /// The pipelines' notes for the log, which the loop has not taken,
     /// each with the display it is about.
     notes: Vec<Note>,
+    /// The tick of the frame [`HeadGpu::draw`] draws next, which the
+    /// frame's job gave, `None` for a frame off the frame clock.
+    #[cfg(feature = "filters")]
+    tick: Option<vtium_render::gpu::Tick>,
+    /// The frame-rate floor's run to make after the frame [`HeadGpu::draw`]
+    /// draws next, which the frame's job asked for.
+    #[cfg(feature = "filters")]
+    floor: Option<FloorRun>,
+    /// What the last run found, for its display, until the render thread
+    /// sends it back with the frame.
+    #[cfg(feature = "filters")]
+    judged: Option<((PathBuf, DisplayId), u64, Judged)>,
     /// The test watching the GPU path, which queues its faults and reads
     /// how many displays it keeps. Only tests set it, so the shipped build
     /// leaves it and each read of it out.
@@ -277,6 +329,12 @@ impl HeadGpu {
             trips: TripsBack::default(),
             lost: None,
             notes: Vec::new(),
+            #[cfg(feature = "filters")]
+            tick: None,
+            #[cfg(feature = "filters")]
+            floor: None,
+            #[cfg(feature = "filters")]
+            judged: None,
             #[cfg(any(test, feature = "test-hooks"))]
             test,
         })
@@ -332,6 +390,103 @@ impl HeadGpu {
         self.read = Vec::new();
         self.pixels = Vec::new();
         self.take_pipeline_notes();
+    }
+
+    /// Gives the next frame [`HeadGpu::draw`] draws the tick `tick`, its
+    /// job's: `Some` while its display draws on the frame clock, and
+    /// `None` for a frame off the clock.
+    #[cfg(feature = "filters")]
+    pub fn give_tick(&mut self, tick: Option<vtium_render::gpu::Tick>) {
+        self.tick = tick;
+    }
+
+    /// Asks for the frame-rate floor's run `run` after the next frame
+    /// [`HeadGpu::draw`] draws, its job's: `None` for a frame that asks
+    /// for none.
+    #[cfg(feature = "filters")]
+    pub fn give_floor(&mut self, run: Option<FloorRun>) {
+        self.floor = run;
+    }
+
+    /// What the frame-rate floor's run found for the display `key`, with
+    /// the number of the run the loop asked for, once a frame of the
+    /// display made the run.
+    #[cfg(feature = "filters")]
+    pub fn take_judged(&mut self, key: &(PathBuf, DisplayId)) -> Option<(u64, Judged)> {
+        if self.judged.as_ref().is_some_and(|(k, _, _)| k == key) {
+            return self.judged.take().map(|(_, n, judged)| (n, judged));
+        }
+        None
+    }
+
+    /// Makes the frame-rate floor's run `run` on the pipeline of the
+    /// display `key`, which just drew a frame, and keeps what it found
+    /// for [`HeadGpu::take_judged`]. The run reads the CPU's monotonic
+    /// clock, or, on a test's GPU, a clock on which each frame takes the
+    /// time the test gives, so no test reads the wall clock. An error is
+    /// GL's, which fails the frame as any GL error does.
+    ///
+    /// References:
+    /// - ADR-1304 D16: the run of 8 frames off-screen at the display's size, over the frame the head shows, timed between two `glFinish` calls.
+    #[cfg(feature = "filters")]
+    fn measure(&mut self, key: &(PathBuf, DisplayId), run: FloorRun) -> Result<(), Error> {
+        let Some(display) = self.displays.get_mut(key) else {
+            return Ok(());
+        };
+        #[cfg(any(test, feature = "test-hooks"))]
+        if let Some(test) = &self.test {
+            test.floor_runs
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let step = test.frame_time.lock().map(|t| *t).unwrap_or_default();
+            let judged = measure::run(
+                &mut self.gl,
+                &mut Given {
+                    at: Duration::ZERO,
+                    step,
+                },
+                &mut display.pipeline,
+                run.floor,
+                run.refresh,
+                run.ticks,
+            )?;
+            self.judged = Some((key.clone(), run.number, judged));
+            return Ok(());
+        }
+        let judged = measure::run(
+            &mut self.gl,
+            &mut measure::Monotonic::new(),
+            &mut display.pipeline,
+            run.floor,
+            run.refresh,
+            run.ticks,
+        )?;
+        self.judged = Some((key.clone(), run.number, judged));
+        Ok(())
+    }
+
+    /// The display `key` stopped drawing on the frame clock: its pipeline
+    /// frees its history at once, and the frame after draws whole at time
+    /// 0. An error freeing the history is the driver's to report at the
+    /// next check, as any free's.
+    ///
+    /// References:
+    /// - ADR-1305 D3: a display that stops drawing on the clock frees its history, and starts again with an empty one.
+    #[cfg(feature = "filters")]
+    pub fn stop_clock(&mut self, key: &(PathBuf, DisplayId)) {
+        if let Some(display) = self.displays.get_mut(key) {
+            let _ = display.pipeline.set_tick(&mut self.gl, None);
+        }
+        self.count();
+    }
+
+    /// Whether the pipeline of the display `key` dropped the chain of
+    /// spatial filters it was set up with, as when the driver refused to
+    /// compile it, so that the display draws the built-in vtlook's frame.
+    #[cfg(feature = "filters")]
+    pub fn dropped_chain(&self, key: &(PathBuf, DisplayId)) -> bool {
+        self.displays
+            .get(key)
+            .is_some_and(|d| *d.spatial != Spatial::None && *d.pipeline.spatial() == Spatial::None)
     }
 
     /// The notes for the log since the last call: the pipelines' notes,
@@ -416,6 +571,10 @@ impl HeadGpu {
         state: &DrawState,
     ) -> Option<OnGpuFrame> {
         let size = Size::new(size.0, size.1);
+        #[cfg(feature = "filters")]
+        let tick = self.tick.take();
+        #[cfg(feature = "filters")]
+        let floor = self.floor.take();
         if renderer.depth() == Depth::One || self.lost.is_some() {
             return None;
         }
@@ -445,6 +604,16 @@ impl HeadGpu {
             self.count();
             return said;
         }
+        // The tick before the frame: a clock frame draws whole at its
+        // time, and one off the clock frees the history and reads time 0.
+        #[cfg(feature = "filters")]
+        if let Some(display) = self.displays.get_mut(key)
+            && let Err(e) = display.pipeline.set_tick(&mut self.gl, tick)
+        {
+            let said = self.failed(key, &e);
+            self.count();
+            return Some(said);
+        }
         #[cfg(any(test, feature = "test-hooks"))]
         let lose_at_read = self.raise_a_queued_fault(key);
         #[cfg(not(any(test, feature = "test-hooks")))]
@@ -462,6 +631,17 @@ impl HeadGpu {
             // frame; the display takes buffers in memory instead
             Err(e) if e.kind == ErrorKind::Import => Some(OnGpuFrame::Unimported(e.to_string())),
             Ok((damage, stats)) => {
+                // The floor's run after the frame, over what the frame
+                // composed: its frames draw into a buffer no display
+                // shows.
+                #[cfg(feature = "filters")]
+                if let Some(run) = floor
+                    && let Err(e) = self.measure(key, run)
+                {
+                    let said = self.failed(key, &e);
+                    self.count();
+                    return Some(said);
+                }
                 self.frames.entry(key.clone()).or_default().frame(false);
                 #[cfg(any(test, feature = "test-hooks"))]
                 self.tell_drawn();

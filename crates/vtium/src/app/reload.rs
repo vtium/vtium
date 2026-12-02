@@ -551,11 +551,33 @@ impl App {
         };
         head.take_live(&config, changed);
         head.repalette(&config, top, true);
+        // the frame clock takes the new rate at the turn's end
+        #[cfg(all(feature = "gpu", feature = "filters"))]
+        {
+            head.look_clock = config.look_clock();
+        }
         #[cfg(feature = "filters")]
         {
             let chosen = crate::head::look::choose(head.name(), &config);
+            // A new floor, or a display that missed its floor, measures
+            // each display again: a display stays on the built-in vtlook
+            // only until vtium reads its configuration again.
+            #[cfg(feature = "gpu")]
+            let refloor = changed.contains(&crate::config::keys::LOOK_MIN_FPS.name)
+                || head
+                    .views
+                    .values()
+                    .any(crate::head::view::View::floor_missed);
+            #[cfg(not(feature = "gpu"))]
+            let refloor = false;
             if chosen != head.vtlook {
                 head.vtlook = chosen;
+                #[cfg(feature = "gpu")]
+                {
+                    head.look_changed = true;
+                }
+                self.give_colors_again(h);
+            } else if refloor {
                 self.give_colors_again(h);
             }
         }

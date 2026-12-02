@@ -168,6 +168,15 @@ pub struct TestGpu {
     /// What the last frame drawn straight into a display's own buffer left
     /// there, the whole buffer as RGBA rows from the top.
     pub straight: std::sync::Mutex<Vec<u8>>,
+    /// The time each frame of the frame-rate floor's run takes on this
+    /// GPU, which the run reads in place of the CPU's clock: the tests
+    /// give it, so no test reads the wall clock. No time when the test
+    /// gives none, so every display meets its floor.
+    #[cfg(feature = "filters")]
+    pub frame_time: std::sync::Mutex<std::time::Duration>,
+    /// The frame-rate floor's runs the GPU path made.
+    #[cfg(feature = "filters")]
+    pub floor_runs: std::sync::atomic::AtomicUsize,
 }
 
 /// A failure a test makes the GPU raise in a frame.
@@ -244,6 +253,10 @@ enum Message {
     /// The head's VT was released: the GPU path gives back its textures
     /// and keeps its context and programs.
     Release,
+    /// The display stopped drawing on the frame clock: its pipeline frees
+    /// its history.
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    StopClock((PathBuf, DisplayId)),
 }
 
 /// A note for the log from the GPU path about one of the head's displays,
@@ -403,6 +416,21 @@ impl Painter {
         }
     }
 
+    /// The display `key` stopped drawing on the frame clock. On the GPU
+    /// path the thread has its pipeline free its history once it has
+    /// composed the frames sent before, and the display's next frame
+    /// draws at time 0.
+    ///
+    /// References:
+    /// - ADR-1305 D3: a display that stops drawing on the clock frees its history.
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    pub fn stop_clock(&mut self, key: (PathBuf, DisplayId)) {
+        if self.may_hold_gpu() {
+            self.pending.push_back(Message::StopClock(key));
+            self.send_pending();
+        }
+    }
+
     /// Sends the messages a full queue has not taken, the oldest first,
     /// while the queue takes them. Gives whether none is left to send.
     fn send_pending(&mut self) -> bool {
@@ -554,10 +582,24 @@ fn draw_frames(
                 }
                 continue;
             }
+            #[cfg(feature = "filters")]
+            Message::StopClock(key) => {
+                if let Some(h) = &mut head {
+                    h.stop_clock(&key);
+                }
+                continue;
+            }
         };
         let mut frame = job.compose(head.as_mut());
         if let Some(h) = &mut head {
             send_notes(h, notes);
+            // the loop stops asking a display for clock frames whose chain
+            // the driver refused
+            #[cfg(feature = "filters")]
+            {
+                frame.chain_dropped = h.dropped_chain(&frame.key);
+                frame.floor = h.take_judged(&frame.key);
+            }
         }
         // ADR-1303 D9: the head stays on the CPU path until vtium restarts,
         // and the loop says so once. The frame goes back before the GL

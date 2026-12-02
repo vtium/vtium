@@ -30,7 +30,17 @@ pub(super) struct Shading<'a> {
     /// is on. Otherwise they draw on the CPU path, which skips every
     /// spatial filter but the package's scanlines and mask.
     pub(super) gpu: bool,
+    /// Gives the note on a vtlook's frame rate measured on the machine's
+    /// GPU, where check-config may reach one: `None` checks the file
+    /// alone.
+    #[cfg(feature = "gpu")]
+    pub(super) floors: Option<&'a FloorNote<'a>>,
 }
+
+/// What gives the note on a vtlook's frame rate measured on the machine's
+/// GPU, or nothing.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+pub(super) type FloorNote<'a> = dyn Fn(&vtium_settings::vtlook::Vtlook) -> Option<String> + 'a;
 
 /// What check-config says of the vtlooks a start would read: `top`, the
 /// one vtium.conf's top level or the command line names, with where it is
@@ -62,7 +72,9 @@ pub(super) struct Shading<'a> {
 /// file. The second list is notes: for each vtlook that reads, one note
 /// for each planned filter it names, which vtium reads and does nothing
 /// with yet, and, when the heads draw on the CPU path, one note for each
-/// spatial filter that path does not draw.
+/// spatial filter that path does not draw. Where `shading` reaches the
+/// machine's GPU, one more note for each vtlook gives its frame rate
+/// measured there.
 ///
 /// References:
 /// - ADR-1304 D4: vtium refuses a file named default.vtlook, and its note of 2026-11-19 gives the two folders and the administrator's file winning on a name.
@@ -109,6 +121,8 @@ pub(super) fn vtlook_findings(
                     if !shading.gpu {
                         notes.extend(cpu_skips(&look, shading.folders.last().copied()));
                     }
+                    #[cfg(feature = "gpu")]
+                    notes.extend(shading.floors.and_then(|floors| floors(&look)));
                     continue;
                 }
                 Err(failure) => failure,

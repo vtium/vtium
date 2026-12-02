@@ -184,13 +184,15 @@ pub fn parse_cell(text: &str) -> Option<(u32, u32)> {
 pub enum Kind {
     /// On or off: `name` turns it on and `no-name` off.
     Switch,
-    /// A whole number from `min` to `max`, in `unit`, or `word` in its
-    /// place where the key takes one.
+    /// A whole number from `min` to `max`, in `unit`, or one of `words` in
+    /// its place where the key takes words, as `look-clock` takes `refresh`
+    /// and `off`. A key that takes no word has none. No word is a number,
+    /// so a value is either a word or a number, never both.
     Number {
         min: u64,
         max: u64,
         unit: &'static str,
-        word: Option<&'static str>,
+        words: &'static [&'static str],
     },
     /// Text of at most [`TEXT_MAX`] bytes with no control character.
     Text,
@@ -505,7 +507,7 @@ pub const HEAD_CONSOLES_MAX: Key = Key {
         min: 1,
         max: CONSOLES_BOUND as u64,
         unit: "consoles",
-        word: None,
+        words: &[],
     },
     default: Default::Number(HEAD_CONSOLES_DEFAULT as u64),
     scope: Scope::Anywhere,
@@ -534,7 +536,7 @@ pub const OSD_TIMEOUT: Key = Key {
         min: 1,
         max: 600,
         unit: "s",
-        word: Some("never"),
+        words: &["never"],
     },
     default: Default::Number(3),
     scope: Scope::Anywhere,
@@ -688,7 +690,7 @@ pub const CONSOLES_MAX: Key = Key {
         min: 1,
         max: CONSOLES_BOUND as u64,
         unit: "consoles",
-        word: None,
+        words: &[],
     },
     default: Default::Number(CONSOLES_TOTAL_DEFAULT as u64),
     scope: Scope::Anywhere,
@@ -739,7 +741,7 @@ pub const SB_SIZE: Key = Key {
         min: 0,
         max: SB_SIZE_MAX as u64,
         unit: "lines",
-        word: None,
+        words: &[],
     },
     default: Default::Number(SB_SIZE_DEFAULT as u64),
     scope: Scope::Anywhere,
@@ -755,7 +757,7 @@ pub const SB_SIZE_CAP: Key = Key {
         min: 0,
         max: SB_SIZE_MAX as u64,
         unit: "lines",
-        word: None,
+        words: &[],
     },
     default: Default::Unset,
     scope: Scope::Anywhere,
@@ -772,7 +774,7 @@ pub const SB_MEMORY: Key = Key {
         min: SB_MEMORY_MIN as u64,
         max: SB_MEMORY_MAX as u64,
         unit: "bytes",
-        word: None,
+        words: &[],
     },
     default: Default::Number(SB_MEMORY_DEFAULT as u64),
     scope: Scope::Anywhere,
@@ -840,7 +842,7 @@ pub const SYNC_TIMEOUT: Key = Key {
         min: 0,
         max: 10_000,
         unit: "ms",
-        word: None,
+        words: &[],
     },
     default: Default::Number(200),
     scope: Scope::Anywhere,
@@ -856,7 +858,7 @@ pub const DPMS_TIMEOUT: Key = Key {
         min: 0,
         max: UINT_MAX,
         unit: "s",
-        word: None,
+        words: &[],
     },
     default: Default::Number(600),
     scope: Scope::Anywhere,
@@ -885,7 +887,7 @@ pub const DISPLAY_WAIT: Key = Key {
         min: 0,
         max: 600,
         unit: "s",
-        word: Some("forever"),
+        words: &["forever"],
     },
     default: Default::Number(10),
     scope: Scope::Anywhere,
@@ -1335,7 +1337,7 @@ pub const XKB_REPEAT_DELAY: Key = Key {
         min: 0,
         max: 999,
         unit: "ms",
-        word: None,
+        words: &[],
     },
     default: Default::Number(250),
     scope: Scope::Anywhere,
@@ -1351,7 +1353,7 @@ pub const XKB_REPEAT_RATE: Key = Key {
         min: 0,
         max: 999,
         unit: "ms",
-        word: None,
+        words: &[],
     },
     default: Default::Number(50),
     scope: Scope::Anywhere,
@@ -1418,7 +1420,7 @@ pub const POINTER_SIZE: Key = Key {
         min: 8,
         max: 64,
         unit: "pixels",
-        word: None,
+        words: &[],
     },
     default: Default::Unset,
     scope: Scope::Anywhere,
@@ -1446,7 +1448,7 @@ pub const POINTER_HIDE_TIMEOUT: Key = Key {
         min: 0,
         max: 86_400,
         unit: "s",
-        word: None,
+        words: &[],
     },
     default: Default::Number(20),
     scope: Scope::Anywhere,
@@ -1551,7 +1553,7 @@ pub const FONT_SIZE: Key = Key {
         min: 0,
         max: CELL_SIDE_MAX as u64,
         unit: "pt",
-        word: None,
+        words: &[],
     },
     default: Default::Number(0),
     scope: Scope::Anywhere,
@@ -1581,7 +1583,7 @@ pub const FONT_LINE_SPACING: Key = Key {
         min: 0,
         max: 100,
         unit: "%",
-        word: None,
+        words: &[],
     },
     default: Default::Unset,
     scope: Scope::Anywhere,
@@ -1601,7 +1603,7 @@ pub const FONT_LIGATURES: Key = Key {
     levels: TOP_LOOK,
     reload: Reload::InPlace,
     what: "Draw a programming font's ligatures, such as `->` and `!=`, across the character cells of their characters.\n\n\
-           Each character keeps its own cell. A ligature splits into its separate characters while the cursor is on one of them, while a selection covers only part of it, or when its characters differ in color or style. Bitmap fonts and the built-in fonts show no ligatures.",
+           [docs] Each character keeps its own cell. A ligature splits into its separate characters while the cursor is on one of them, while a selection covers only part of it, or when its characters differ in color or style. Bitmap fonts and the built-in fonts show no ligatures.",
 };
 
 pub const CELL: Key = Key {
@@ -1644,7 +1646,7 @@ pub const ALLOW_WINDOW_OPS: Key = Key {
     reload: Reload::InPlace,
     what: "Let programs set the size of the console's text area in rows and columns (xterm's window operation `CSI 8 ; ROWS ; COLUMNS t`).\n\n\
            vtium meets the request by changing the font size. It draws at the largest font size at which the displays hold that many rows and columns, and the console's grid becomes exactly that size. When the displays cannot hold the size even at the smallest font size, the grid gets as many rows and columns as they hold there. A number left out keeps that side as it is, and 0 fills the display on that side.\n\n\
-           The grid is exact, but a display may draw it in larger character cells than that font size gives, to fill more of the screen. A program that asks for the cell size, as with `CSI 16 t`, is told the cell of that font size.\n\n\
+           [docs] The grid is exact, but a display may draw it in larger character cells than that font size gives, to fill more of the screen. A program that asks for the cell size, as with `CSI 16 t`, is told the cell of that font size.\n\n\
            The size lasts until the session of the program that asked for it ends, or until you zoom. Then vtium returns to the size that `font-size` sets.\n\n\
            When off, vtium ignores the request. It is off by default, as xterm's `allowWindowOps` is. A program can ask for the size in any case, with `CSI 18 t`.",
 };
@@ -1830,7 +1832,7 @@ pub const DISPLAY_DPI: Key = Key {
         min: 20,
         max: 1000,
         unit: "dpi",
-        word: None,
+        words: &[],
     },
     default: Default::Unset,
     scope: Scope::Anywhere,
@@ -1853,6 +1855,56 @@ pub const VTLOOK: Key = Key {
     what: "The vtlook, a file of frame filters that change the picture before the display shows it, such as an amber tint.\n\n\
            The value names `NAME.vtlook` in `/etc/vtium/looks` or a preset such as `amber`. A look's own `vtlook` wins over this one. Unset or `default` is the built-in vtlook, which changes no pixel.\n\n\
            [docs] vtium looks for the file in `/etc/vtium/looks` and then in `/usr/share/vtium/looks`, where the package installs its presets, so a file in `/etc/vtium/looks` takes the place of a preset of the same name. When the vtlook has an error, the head draws the built-in vtlook, and vtium logs where the vtlook failed. A build without frame filters accepts this key, logs one line, and draws the built-in vtlook.",
+};
+
+/// The words `look-clock` takes beside a number of frames a second.
+///
+/// References:
+/// - ADR-1305 D4: the key's three kinds of value.
+pub const LOOK_CLOCK_WORDS: &[&str] = &["refresh", "off"];
+
+pub const LOOK_CLOCK: Key = Key {
+    name: "look-clock",
+    short: None,
+    kind: Kind::Number {
+        min: 1,
+        max: 1000,
+        unit: "fps",
+        words: LOOK_CLOCK_WORDS,
+    },
+    default: Default::Text("refresh"),
+    scope: Scope::Anywhere,
+    levels: TOP_HEAD,
+    reload: Reload::InPlace,
+    what: "How often an animated vtlook redraws each display.\n\n\
+           `refresh` redraws at the display's refresh rate, a number caps the frames a second, and `off` shows a still picture.\n\n\
+           [docs] A vtlook animates when one of its filters reads the time or its own previous frame, such as a bar that rolls down the screen. Each frame waits for the one before it to reach the screen, and a number at or above the refresh rate works as `refresh`. vtium redraws on this clock only while the head draws with the GPU, its VT is shown, and the displays are not blanked. Each frame costs GPU time and power, and a laptop's panel cannot enter its self-refresh mode. `off` and the screen blank (`dpms-timeout`) save that power.\n\n\
+           [docs] A head's value wins over the top level's. No shader that vtium ships reads the time yet, so only a shader added to `/etc/vtium/shaders` animates.",
+};
+
+/// The words `look-min-fps` takes beside a number of frames a second.
+///
+/// References:
+/// - ADR-1304 D16: the floor's values.
+pub const LOOK_MIN_FPS_WORDS: &[&str] = &["any", "refresh"];
+
+pub const LOOK_MIN_FPS: Key = Key {
+    name: "look-min-fps",
+    short: None,
+    kind: Kind::Number {
+        min: 1,
+        max: 1000,
+        unit: "fps",
+        words: LOOK_MIN_FPS_WORDS,
+    },
+    default: Default::Text("refresh"),
+    scope: Scope::Anywhere,
+    levels: TOP_HEAD,
+    reload: Reload::InPlace,
+    what: "The lowest frame rate a vtlook must reach on a display, or the display draws the built-in vtlook.\n\n\
+           `refresh` is the display's refresh rate, a number is frames a second, and `any` sets no floor.\n\n\
+           [docs] vtium measures the rate by drawing 8 frames of the vtlook off screen at the display's size, each time the vtlook loads or a display changes. A display that misses the floor draws the built-in vtlook, the head's other displays keep the vtlook, and vtium logs the rate it measured. The floor judges what the GPU can draw, not the rate that `look-clock` sets.\n\n\
+           [docs] A vtlook's own `min-fps` can raise the floor but never lower it. A head's value wins over the top level's. A head that draws without the GPU meets every floor. `vtium check-config` measures each vtlook on the machine's GPU at 1920×1080 and notes the rate.",
 };
 
 pub const RENDER_TIMER: Key = Key {
@@ -2126,7 +2178,7 @@ pub const IMAGE_STORAGE_LIMIT: Key = Key {
         min: 0,
         max: 1 << 40,
         unit: "bytes",
-        word: Some("auto"),
+        words: &["auto"],
     },
     default: Default::Text("auto"),
     scope: Scope::Anywhere,
@@ -2157,7 +2209,7 @@ pub const NUM_COLOR_REGISTERS: Key = Key {
         min: 2,
         max: 65_535,
         unit: "registers",
-        word: None,
+        words: &[],
     },
     default: Default::Number(1024),
     scope: Scope::Anywhere,
@@ -2254,7 +2306,7 @@ pub const LOGIN_IMAGE_ROWS: Key = Key {
         min: 1,
         max: 1000,
         unit: "rows",
-        word: None,
+        words: &[],
     },
     default: Default::Unset,
     scope: Scope::Anywhere,
@@ -2295,7 +2347,7 @@ pub const LOGIN_IMAGE_SCALE: Key = Key {
         min: 1,
         max: 100,
         unit: "%",
-        word: None,
+        words: &[],
     },
     default: Default::Number(100),
     scope: Scope::Anywhere,
@@ -2307,7 +2359,7 @@ pub const LOGIN_IMAGE_SCALE: Key = Key {
 
 /// Every key, in the order the generated files list them. A static, so
 /// each use reads the one table instead of a copy of it.
-pub static KEYS: [Key; 144] = [
+pub static KEYS: [Key; 146] = [
     CONFIGDIR,
     HELP,
     VERSION,
@@ -2439,6 +2491,8 @@ pub static KEYS: [Key; 144] = [
     DISPLAY_DEPTH,
     DISPLAY_DPI,
     VTLOOK,
+    LOOK_CLOCK,
+    LOOK_MIN_FPS,
     RENDER_TIMER,
     IMAGE_STORAGE_LIMIT,
     SIXEL,
@@ -2743,7 +2797,7 @@ pub const SECTIONS: [Section; 11] = [
             },
             Group {
                 title: "Frame filters",
-                keys: &[&VTLOOK],
+                keys: &[&VTLOOK, &LOOK_CLOCK, &LOOK_MIN_FPS],
             },
             Group {
                 title: "Frame timer",
@@ -2930,6 +2984,8 @@ mod tests {
             "strike-color",
             "force-decoration-colors",
             "vtlook",
+            "look-clock",
+            "look-min-fps",
             "soft-cursor",
             "focus-mark",
             "bell",
@@ -3204,7 +3260,13 @@ mod tests {
         );
         assert_eq!(
             names(Level::Head),
-            ["login", "scroll-draw", "smooth-scroll"]
+            [
+                "login",
+                "scroll-draw",
+                "smooth-scroll",
+                "look-clock",
+                "look-min-fps"
+            ]
         );
         for k in &KEYS {
             match k.scope {

@@ -420,6 +420,13 @@ impl App {
     /// logs each new answer once, so a check that gives the same answer
     /// logs nothing.
     ///
+    /// A display on the GPU path that takes the vtlook also asks for the
+    /// frame-rate floor's run, which the GPU path makes after the
+    /// display's next frame. The check is where the run is asked for, so
+    /// it runs at a load and at a change, never at each frame. A display
+    /// that misses its floor draws the built-in vtlook until the next
+    /// check ([`View::floor_judged`]).
+    ///
     /// The display's depth is its drawing's: 1 bit, gray, or for a color
     /// display the bits a pixel of its buffer holds, so a 16-bit
     /// framebuffer counts as 16. Its density comes from `display-dpi`,
@@ -429,6 +436,7 @@ impl App {
     /// - ADR-1304 D7: when vtium checks a display against the requirements, and how it judges depth, size, density and the path.
     /// - ADR-1304 D3: each display's reach is worked out at its size when vtium sets its pipeline up, and a head on the CPU path logs its skip once.
     /// - ADR-1304 D6: any error drops the whole head to the built-in vtlook.
+    /// - ADR-1304 D16: the run of 8 frames when a look loads or a display changes, and the fallback for one display.
     #[cfg(feature = "filters")]
     pub(super) fn give_colors(&mut self, h: usize, key: &(PathBuf, DisplayId)) {
         use vtium_settings::vtlook::Depth as Needs;
@@ -482,6 +490,8 @@ impl App {
             dpi,
             gpu: self.draws_on_gpu(h),
         };
+        #[cfg(feature = "gpu")]
+        let machine = self.head_config(h).look_min_fps();
         let Some(head) = self.heads.get_mut(h) else {
             return;
         };
@@ -519,6 +529,21 @@ impl App {
             true => head.vtlook.cpu_spatial(),
             false => Vec::new(),
         };
+        // A display on the GPU path that takes the vtlook is measured
+        // against its frame-rate floor; a 1-bit display draws on the CPU
+        // path, which counts the floor as met.
+        #[cfg(feature = "gpu")]
+        let floor = match display.gpu && meets && depth != Needs::One {
+            true => head.vtlook.floor_run(
+                &display,
+                machine,
+                head.views.get(key).and_then(|v| v.refresh),
+                head.look_clock,
+            ),
+            false => None,
+        };
+        #[cfg(feature = "gpu")]
+        let measures = floor.is_some();
         let Some(view) = head.views.get_mut(key) else {
             return;
         };
@@ -526,14 +551,21 @@ impl App {
         let moved = view.set_spatial_cpu(spatial_cpu);
         #[cfg(feature = "gpu")]
         view.set_spatial(spatial);
+        #[cfg(feature = "gpu")]
+        view.ask_floor(floor);
         if view.set_unmet(line.clone()).is_some()
             && let Some(said) = line.or(again)
         {
             log::info!(target: "look", "{said}");
         }
         // a head that just moved to the CPU path drew its last frame
-        // without the filters, and may have nothing to draw for a while
+        // without the filters, and may have nothing to draw for a while;
+        // the floor's run goes with the display's next frame
         if moved {
+            head.draw_now = true;
+        }
+        #[cfg(feature = "gpu")]
+        if measures {
             head.draw_now = true;
         }
     }
@@ -560,7 +592,7 @@ impl App {
     /// the path it is about to draw on. A head whose render thread could
     /// not start draws on the CPU path.
     #[cfg(feature = "filters")]
-    fn draws_on_gpu(&self, h: usize) -> bool {
+    pub(super) fn draws_on_gpu(&self, h: usize) -> bool {
         let Some(head) = self.heads.get(h) else {
             return false;
         };

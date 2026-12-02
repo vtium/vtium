@@ -1,0 +1,3 @@
+# the GPU path drawn in two tiles against its own drawing in one tile (ADR-1304, Verification, "The reach holds across tiles"). The chain reads smoothly in curvature and glow, through the GPU's linear filter, whose weights llvmpipe works out from each tile's own size, so a pixel may differ by 1 level: the bound ADR-1304 D18 sets on a smooth read, with the share of such pixels not bounded
+max_delta=1
+max_pixels=96768

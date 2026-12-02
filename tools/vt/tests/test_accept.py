@@ -10,6 +10,7 @@ does not.
     python3 -I tools/vt/tests/test_accept.py [-v] [TestCase.test_name ...]
 """
 
+import base64
 import fcntl
 import hashlib
 import math
@@ -2125,6 +2126,179 @@ class RenderPath(Case):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("\nthe render path differs, so a changed page may come from it:\n"
                       "  A: cpu, vtium run with --no-hwaccel\n  B: gpu, vtium run with --hwaccel\n", p.stdout)
+
+
+class Vtlook(Case):
+    """A pass with a vtlook, which make vt-accept LOOK=NAME runs (ADR-1304 D4, D5)."""
+
+    LINE = "- vtlook: crt, which the pass's vtium.conf names: vtlook = crt\n"
+
+    def one_pass(self, quit=False, **env):
+        return RenderPath.one_pass(self, quit, **env)
+
+    def test_the_record_names_the_vtlook_the_pass_ran_with(self):
+        d = self.one_pass(ACCEPT_LOOK="crt", ACCEPT_RENDER_PATH="gpu")
+        path, text = self.record()
+        self.assertIn("- render-path: gpu, vtium run with --hwaccel\n" + self.LINE, text)
+        self.assertIn(b"render path gpu, vtlook crt", d.seen)
+        self.assertEqual(self.feedback("--tsv", path).stdout.count("#vtlook\tcrt, "), 1)
+        os.unlink(path)
+        # a pass with no vtlook writes the record it always wrote
+        d = self.one_pass(ACCEPT_RENDER_PATH="gpu")
+        _, text = self.record()
+        self.assertNotIn("vtlook", text)
+        self.assertNotIn(b"vtlook", d.seen)
+
+    def test_the_pages_get_the_vtlook(self):
+        write(os.path.join(self.pages, "50-look.sh"),
+              "# look-for: the look\n# wrong-looks-like: none\nprintf 'look is [%s]\\n' \"$ACCEPT_LOOK\"\n")
+        d = self.walk(self.env(ACCEPT_LOOK="crt", ACCEPT_NOPROMPT="1"), "look")
+        d.wait_for(b"press a key")
+        d.send(b"q")
+        d.finish()
+        self.assertIn(b"look is [crt]", d.seen)
+
+    def test_a_name_vtium_would_not_take_is_refused(self):
+        for name in ("../crt", "crt amber", "a" * 65, "crt\n"):
+            with self.subTest(name=name):
+                p = subprocess.run(["bash", ACCEPT_SH, "--check"], env=self.env(ACCEPT_LOOK=name),
+                                   capture_output=True, text=True, timeout=WAIT_BOUND)
+                self.assertEqual(p.returncode, 2, p.stdout)
+                self.assertIn("ACCEPT_LOOK names a vtlook", p.stderr)
+
+    def test_a_pass_never_resumes_a_pass_of_another_vtlook(self):
+        # a pass with crt, quit part way, is resumed by crt alone: neither a
+        # pass with another vtlook nor one with none takes it up
+        self.one_pass(quit=True, ACCEPT_LOOK="crt", ACCEPT_RENDER_PATH="gpu")
+        for other in ({"ACCEPT_LOOK": "amber"}, {}):
+            with self.subTest(other=other):
+                d = self.walk(self.env(ACCEPT_RENDER_PATH="gpu", **other), "one", "two")
+                d.wait_for(b"press a key to start the pass")
+                d.send(b"q")
+                self.assertEqual(d.finish(), 0)
+                self.assertNotIn(b"r resume it", d.seen)
+        d = self.walk(self.env(ACCEPT_LOOK="crt", ACCEPT_RENDER_PATH="gpu"), "one", "two")
+        d.wait_for(b"r resume it")
+        d.send(b"q")
+        self.assertEqual(d.finish(), 0)
+        # and a pass with crt does not take up a pass that had none
+        for f in os.listdir(self.passes):
+            os.unlink(os.path.join(self.passes, f))
+        self.one_pass(quit=True, ACCEPT_RENDER_PATH="gpu")
+        d = self.walk(self.env(ACCEPT_LOOK="crt", ACCEPT_RENDER_PATH="gpu"), "one", "two")
+        d.wait_for(b"press a key to start the pass")
+        d.send(b"q")
+        self.assertEqual(d.finish(), 0)
+        self.assertNotIn(b"r resume it", d.seen)
+
+    def test_compare_names_a_changed_vtlook(self):
+        self.one_pass(ACCEPT_RENDER_PATH="gpu")
+        first, _ = self.record()
+        os.rename(first, os.path.join(self.tmp, "first.md"))
+        self.one_pass(ACCEPT_LOOK="crt", ACCEPT_RENDER_PATH="gpu")
+        p = self.feedback("--compare", os.path.join(self.tmp, "first.md"), self.record()[0])
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("\nthe vtlook differs, so a changed page may come from it:\n"
+                      "  A: (none)\n  B: crt, which the pass's vtium.conf names: vtlook = crt\n", p.stdout)
+        self.assertNotIn("render path differs", p.stdout)
+
+    def test_save_names_the_vtlook_after_the_render_path(self):
+        d = self.walk(self.env(label="vtium dev build v0.1.0-alpha.7-3-gabc1234", ACCEPT_LOOK="crt",
+                               ACCEPT_RENDER_PATH="gpu"), "one")
+        d.wait_for(b"press a key to start the pass")
+        d.send(b" ")
+        d.wait_for(ASK)
+        d.send(b"y")
+        d.wait_for(b"q exit")
+        d.send(b"q")
+        self.assertEqual(d.finish(), 0)
+        _, text = self.record()
+        into = os.path.join(self.tmp, "acceptance")
+        p = self.feedback("--save", "--into", into)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        started = re.search(r"^- started: (\d{4}-\d{2}-\d{2})T", text, re.M).group(1)
+        self.assertEqual(p.stdout, os.path.join(into, f"{started}-v0.1.0-alpha.7-3-gabc1234-gpu-crt.md") + "\n")
+
+
+VTLOOK_PAGE = os.path.join(SECTIONS, "63-vtlook.sh")
+VTLOOKS = ("", "default", "crt", "crt-afterglow", "sharpen", "amber", "green", "white", "protanopia",
+           "deuteranopia", "tritanopia", "night", "high-contrast", "dim", "x" * 64)
+
+
+class VtlookPage(Case):
+    """The page that judges a vtlook by eye, 63-vtlook."""
+
+    def page(self, look, path):
+        p = subprocess.run(["bash", VTLOOK_PAGE], capture_output=True, timeout=WAIT_BOUND, stdin=subprocess.DEVNULL,
+                           env={"PATH": os.environ["PATH"], "ACCEPT_LOOK": look, "ACCEPT_RENDER_PATH": path})
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stderr, b"")
+        return p.stdout.decode()
+
+    def test_the_page_names_the_vtlook_and_says_what_to_look_for(self):
+        out = self.page("crt", "gpu")
+        self.assertTrue(out.startswith("vtlook crt on the GPU path, which the pass's vtium.conf names.\n"), out)
+        look_for = re.search(r"^Look for: (.*?)\n┌", out, re.M | re.S).group(1).replace("\n", "")
+        for words in ("scanlines", "bowed", "glow", "stripes"):
+            self.assertIn(words, look_for)
+        # the CPU path draws scanlines and mask, and says it skips the rest
+        look_for = re.search(r"^Look for: (.*?)\n┌", self.page("crt", "cpu"), re.M | re.S).group(1)
+        self.assertIn("skips curvature and glow", look_for.replace("\n", ""))
+        # an animated look says what moves
+        look_for = re.search(r"^Look for: (.*?)\n┌", self.page("crt-afterglow", "gpu"), re.M | re.S).group(1)
+        self.assertIn("trail", look_for)
+        # with no vtlook, the card shows plain
+        out = self.page("", "gpu")
+        self.assertTrue(out.startswith("No vtlook on the GPU path: the pass's vtium.conf names none.\n"), out)
+        self.assertIn("no effect", out)
+
+    def test_every_vtlook_and_path_fits_the_pages_17_rows(self):
+        for look in VTLOOKS:
+            for path in ("gpu", "cpu", ""):
+                with self.subTest(look=look, path=path):
+                    lines = self.page(look, path).split("\n")[:-1]
+                    self.assertLessEqual(sum(max(1, -(-widest(l) // 80)) for l in lines), 17)
+                    for line in lines:
+                        self.assertLessEqual(widest(line), 80, line)
+
+    def test_the_block_moves_along_its_track(self):
+        out = self.page("crt-afterglow", "gpu")
+        # 4 rows up to the track, the block at column 10, then one column
+        # at a time to 37, then back down
+        self.assertIn("\x1b[4A\x1b[10G██\x1b[10G·\x1b[11G██", out)
+        self.assertIn("\x1b[36G·\x1b[37G██\x1b[4B\r", out)
+        self.assertNotIn("\x1b[37G·", out)
+
+    def test_a_build_without_pictures_draws_the_picture_in_cells(self):
+        out = self.page("crt", "gpu")
+        self.assertIn("Picture, in cells, since this build shows no pictures", out)
+        self.assertIn("███████████", out)
+        self.assertNotIn("\x1b_G", out)
+
+    def test_a_build_with_pictures_gets_the_picture_at_the_panels_pixels(self):
+        # with a cell 10 pixels wide and 20 tall, the panel of 31 by 9 cells
+        # is 310 by 180 pixels, sent as raw RGB at that size
+        answers = [(KITTY_QUERY, b"\x1b_Gi=31;OK\x1b\\" + DA1_PICTURES), (b"\x1b[c", DA1_PICTURES),
+                   (b"\x1b[16t", b"\x1b[6;20;10t")]
+        status, seen = responder_run(VTLOOK_PAGE, answers)
+        self.assertEqual(status, 0, seen[-500:])
+        self.assertIn(b"\x1b[10A\x1b[47G\x1b_Ga=T,i=63,q=2,C=1,f=24,s=310,v=180,m=1;", seen)
+        chunks = re.findall(rb"\x1b_G(?:a=T[^;]*|m=[01]);([A-Za-z0-9+/=]*)\x1b\\", seen)
+        self.assertEqual(seen.count(b"\x1b_Gm=0;"), 1)
+        raw = base64.b64decode(b"".join(chunks))
+        self.assertEqual(len(raw), 310 * 180 * 3)
+        px = lambda x, y: raw[(y * 310 + x) * 3:(y * 310 + x) * 3 + 3]
+        # a grid line, the black between lines, the disc's middle, and the
+        # ramp's two ends
+        self.assertEqual(px(16, 5), b"\xff\xff\xff")
+        self.assertEqual(px(8, 5), b"\x00\x00\x00")
+        self.assertEqual(px(155, 79), b"\xff\xff\xff")
+        self.assertEqual(px(0, 179), b"\x00\x00\x00")
+        self.assertEqual(px(309, 179), b"\xff\xff\xff")
+        self.assertIn(b"Picture: a grid of lines one pixel wide", seen)
+        rows, cols = extent(seen.decode(errors="replace"), top=3, cell=(10, 20))
+        self.assertLessEqual(rows, 3 + 17 - 1)
+        self.assertLessEqual(cols, 80)
 
 
 class Save(Case):

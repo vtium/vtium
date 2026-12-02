@@ -150,8 +150,13 @@ pub(crate) fn rule_line(line: &str) -> Result<(Kind, Match), Rejected> {
 pub(crate) enum Takes {
     /// One of these words or forms.
     Words(&'static [&'static str]),
-    /// A whole number from `min`, at most `max` where there is one.
-    Number { min: u32, max: Option<u32> },
+    /// A whole number from `min`, at most `max` where there is one, or
+    /// one of `words` in its place, as `look-clock` takes `refresh`.
+    Number {
+        min: u32,
+        max: Option<u32>,
+        words: &'static [&'static str],
+    },
     /// A duration of at most `max` seconds.
     Seconds { max: u32 },
     /// Any text but none.
@@ -167,7 +172,11 @@ pub(crate) fn takes(key: &str) -> Takes {
         "policy" => Takes::Words(&POLICY),
         "isolated" | "switch-on-enter" => Takes::Words(&YES_NO),
         "when-display-lost" => Takes::Words(&WHEN_DISPLAY_LOST),
-        "consoles" => Takes::Number { min: 1, max: None },
+        "consoles" => Takes::Number {
+            min: 1,
+            max: None,
+            words: &[],
+        },
         "look" | VTLOOK => Takes::Name,
         // a key of the key table a section sets takes the table's values
         _ => match keys::find(key).map(|k| k.kind) {
@@ -175,9 +184,12 @@ pub(crate) fn takes(key: &str) -> Takes {
             // every word a name key lists is itself a name by the rule, so
             // the rule alone says what the key takes
             Some(keys::Kind::Name(_)) => Takes::Name,
-            Some(keys::Kind::Number { min, max, .. }) => Takes::Number {
+            Some(keys::Kind::Number {
+                min, max, words, ..
+            }) => Takes::Number {
                 min: u32::try_from(min).unwrap_or(u32::MAX),
                 max: Some(u32::try_from(max).unwrap_or(u32::MAX)),
+                words,
             },
             _ => Takes::Text,
         },
@@ -208,7 +220,7 @@ pub(super) fn table_value(key: &'static Key, value: &str) -> Result<(), Problem>
         keys::Kind::Choice(words) if !words.contains(&value) => Err(bad()),
         keys::Kind::Name(words) if !keys::name(words, value) => Err(bad()),
         keys::Kind::Cell if keys::parse_cell(value).is_none() => Err(bad()),
-        keys::Kind::Number { word, .. } if word == Some(value) => Ok(()),
+        keys::Kind::Number { words, .. } if words.contains(&value) => Ok(()),
         keys::Kind::Number { min, max, unit, .. } => {
             // a byte count may end in K, M or G, powers of 1024
             let suffixed = |s: [char; 2], scale: u64| {

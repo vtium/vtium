@@ -16,20 +16,112 @@
 //! The GL is any [`Gl`]: Mesa's llvmpipe in every run, through
 //! vtium-platform's software context and the binary's adapter ([`llvmpipe`]),
 //! and the tests' stand-in, which draws nothing, in some self-tests.
+//!
+//! A screen whose vtlook holds spatial filters draws through the chain of
+//! the packaged shader files, [`SHADERS`], built as the console builds a
+//! display's chain. Scanlines and the mask draw on the CPU path too, so
+//! their screens are judged as the others are. The screens only the GPU
+//! path draws, [`GpuOnly`], are judged by [`only_reports`]: against tier
+//! 2's own Rust version of the formula ([`crate::reference`]), against a
+//! golden of their own, or against their drawing in one tile.
+//!
+//! References:
+//! - ADR-1304 D3: the spatial filters' chain, and scanlines and the mask on the CPU path.
+//! - ADR-1304, Verification, "Tier 2 judges each filter" and "The reach holds across tiles".
 
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
 use vtium_font::{Face, Font};
-use vtium_render::gpu::{Config as GpuConfig, DrawTarget, Gl, PictureStep, Pipeline, Size};
-use vtium_render::{Canvas, Config, Depth, Picture, Placed, Rect, Renderer, Surface};
+use vtium_render::gpu::{
+    Batch, Config as GpuConfig, Draw, DrawTarget, Error, Fence, Format, Gl, Limits, PictureStep,
+    Pipeline, Program, Size, Source, Spatial, Texture,
+};
+use vtium_render::{Canvas, Config, Depth, Orientation, Picture, Placed, Rect, Renderer, Surface};
 use vtium_term::{Age, Terminal};
 
 use crate::compare::{Comparison, Verdict, compare, diff_image};
 use crate::draw::{self, Paint, Screen};
 use crate::ppm::Image;
 use crate::report::{CaseReport, Status};
+use crate::runner::{self, Judged as GoldenJudged};
+use crate::screens::{GpuOnly, Judge, gpu_only_name};
 use crate::tol::Tolerance;
+
+/// The shader files vtium ships, in `crates/vtium/install/shaders`, by
+/// their filter's name, with their text: what a vtlook's spatial filters
+/// draw with on the GPU path.
+pub const SHADERS: &[(&str, &str)] = &[
+    (
+        "scanlines",
+        include_str!("../../../crates/vtium/install/shaders/scanlines.vtshader"),
+    ),
+    (
+        "sharpen",
+        include_str!("../../../crates/vtium/install/shaders/sharpen.vtshader"),
+    ),
+    (
+        "mask",
+        include_str!("../../../crates/vtium/install/shaders/mask.vtshader"),
+    ),
+    (
+        "curvature",
+        include_str!("../../../crates/vtium/install/shaders/curvature.vtshader"),
+    ),
+    (
+        "glow",
+        include_str!("../../../crates/vtium/install/shaders/glow.vtshader"),
+    ),
+];
+
+/// The chain of spatial filters `screen`'s vtlook draws with on a display
+/// whose upright frame is `width` by `height`: each filter read from its
+/// text in `shaders` by vtium-settings's shader reader, as vtium reads it
+/// from the package's shader folder, and joined by vtium-gpu's `chain`, as
+/// the console joins a display's chain. `Spatial::None` for a screen whose
+/// vtlook holds no spatial filter, or that has no vtlook. A filter with no
+/// text in `shaders` is an error, never left out.
+pub fn spatial(
+    screen: &Screen,
+    shaders: &[(&str, &str)],
+    (width, height): (u32, u32),
+) -> Result<Spatial, String> {
+    use vtium_settings::vtlook::{PACKAGE_SHADERS, SHADER_SUFFIX, read_shader};
+    let Some(mut look) = draw::vtlook(screen)? else {
+        return Ok(Spatial::None);
+    };
+    // the reader with no shader folder reads each spatial filter against
+    // the declaration of its name; its shader file joins it here
+    let named = std::mem::take(&mut look.spatial)
+        .into_iter()
+        .chain(std::mem::take(&mut look.planned));
+    for mut f in named {
+        let name = f.declaration.name;
+        let text = shaders
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, t)| *t)
+            .ok_or_else(|| format!("the vtlook names {name}, which has no shader file"))?;
+        let file = Path::new(PACKAGE_SHADERS).join(format!("{name}{SHADER_SUFFIX}"));
+        let shader = read_shader(name, &file, text.as_bytes())
+            .map_err(|faults| format!("{}: {faults:?}", file.display()))?;
+        f.declaration = shader.declaration();
+        f.shader = Some(Arc::new(shader));
+        look.spatial.push(f);
+    }
+    vtium_gpu::chain(&look, width, height)
+        .map_err(|failure| format!("the vtlook's chain at {width}x{height}: {failure:?}"))
+}
+
+/// The size of the upright frame of a display of `width` by `height`
+/// turned as `orientation` says: its sides swap at a quarter turn.
+fn upright(orientation: Orientation, (width, height): (u32, u32)) -> (u32, u32) {
+    match orientation {
+        Orientation::Right | Orientation::Left => (height, width),
+        Orientation::Normal | Orientation::UpsideDown => (width, height),
+    }
+}
 
 /// Why the GPU path does not draw `screen` yet, or `None` when it does.
 pub fn waits(screen: &Screen) -> Option<&'static str> {
@@ -48,10 +140,11 @@ pub fn waits(screen: &Screen) -> Option<&'static str> {
 }
 
 /// The GPU path on the GL `gl`, drawing pictures at another size by
-/// `step`.
+/// `step`, and a vtlook's spatial filters with the shader files `shaders`.
 pub struct Gpu<'g, G: Gl> {
     pub gl: &'g mut G,
     pub step: PictureStep,
+    pub shaders: &'g [(&'static str, &'static str)],
 }
 
 /// A display of two buffers the GL made, each knowing the frame it holds,
@@ -194,6 +287,9 @@ impl<G: Gl> Gpu<'_, G> {
         let made = draw::picture_cell(screen, font.cell());
         let (mut term, w, h) = draw::prepare(screen, &font)?;
         let mut r = draw::renderer(screen, font, (w, h), draw::screen_config(screen, config))?;
+        // the GPU path draws the vtlook's spatial filters in its chain, so
+        // the CPU path's own versions stay off, as on a head drawn there
+        r.set_spatial_cpu(&[]);
         let mut since = Age::NEVER;
         let mut step = |gl: &mut G, r: &mut Renderer<F>, term: &mut Terminal, o: &[Placed]| {
             frame(
@@ -243,9 +339,14 @@ impl<G: Gl> Paint for Gpu<'_, G> {
             (w, h)
         };
         let size = Size::new(w, h);
+        let chain = spatial(screen, self.shaders, upright(screen.orientation, (w, h)))?;
         let gl = &mut *self.gl;
-        let mut pipeline = Pipeline::new(gl, size, GpuConfig::default())
-            .map_err(|e| format!("the GPU path: {e}"))?;
+        let slots = GpuConfig {
+            spatial: chain.clone(),
+            ..GpuConfig::default()
+        };
+        let mut pipeline =
+            Pipeline::new(gl, size, slots).map_err(|e| format!("the GPU path: {e}"))?;
         pipeline.set_picture_step(self.step);
         pipeline.limit_picture_textures(screen.largest_texture);
         let made = (gl.create_frame(size), gl.create_frame(size));
@@ -265,7 +366,20 @@ impl<G: Gl> Paint for Gpu<'_, G> {
             back: 0,
             swaps: 0,
         };
-        let drawn = self.draw(screen, make_font, config, &mut pipeline, &mut buffers);
+        let drawn = self
+            .draw(screen, make_font, config, &mut pipeline, &mut buffers)
+            .and_then(|img| {
+                // a vtlook whose filters the driver refused draws the
+                // built-in vtlook, which no screen of a vtlook may pass as
+                let notes = pipeline.take_notes();
+                if pipeline.spatial() != &chain || !notes.is_empty() {
+                    return Err(format!(
+                        "the pipeline dropped the vtlook's filters: {}",
+                        notes.join("; ")
+                    ));
+                }
+                Ok(img)
+            });
         let gl = &mut *self.gl;
         let [a, b] = buffers.targets;
         let freed = gl
@@ -335,7 +449,14 @@ fn judge_by<G: Gl>(
     tolerance: Tolerance,
 ) -> Result<Judged, String> {
     let cpu = draw::draw(screen)?;
-    let image = draw::draw_on(screen, &mut Gpu { gl, step })?;
+    let image = draw::draw_on(
+        screen,
+        &mut Gpu {
+            gl,
+            step,
+            shaders: SHADERS,
+        },
+    )?;
     let comparison = compare(&cpu, &image, &tolerance)?;
     Ok(Judged {
         comparison,
@@ -455,6 +576,243 @@ fn report(
         }
     }
     r
+}
+
+/// A GL that passes every call to `gl` and reports a largest texture of
+/// `texture` pixels a side, or `gl`'s own when that is smaller: the
+/// pipeline then draws the upright frame, and each pass's intermediate
+/// frame, in tiles that small, as on a GPU whose textures are smaller than
+/// the display. The display's own buffers are still `gl`'s to make.
+pub struct Limited<'g, G: Gl> {
+    pub gl: &'g mut G,
+    pub texture: u32,
+}
+
+impl<G: Gl> Gl for Limited<'_, G> {
+    type Buffer = G::Buffer;
+
+    fn limits(&self) -> Limits {
+        let l = self.gl.limits();
+        Limits {
+            texture: l.texture.min(self.texture),
+            ..l
+        }
+    }
+
+    fn create_texture(&mut self, format: Format, size: Size) -> Result<Texture, Error> {
+        self.gl.create_texture(format, size)
+    }
+
+    fn fill_texture(
+        &mut self,
+        texture: &Texture,
+        rect: Rect,
+        pixels: &[u8],
+        stride: usize,
+    ) -> Result<(), Error> {
+        self.gl.fill_texture(texture, rect, pixels, stride)
+    }
+
+    fn create_volume(&mut self, side: u32, texels: &[u8]) -> Result<Texture, Error> {
+        self.gl.create_volume(side, texels)
+    }
+
+    fn free_texture(&mut self, texture: Texture) -> Result<(), Error> {
+        self.gl.free_texture(texture)
+    }
+
+    fn create_frame(&mut self, size: Size) -> Result<DrawTarget, Error> {
+        self.gl.create_frame(size)
+    }
+
+    fn import_buffer(&mut self, buffer: &Self::Buffer) -> Result<DrawTarget, Error> {
+        self.gl.import_buffer(buffer)
+    }
+
+    fn create_buffer(&mut self, size: Size) -> Result<DrawTarget, Error> {
+        self.gl.create_buffer(size)
+    }
+
+    fn free_target(&mut self, target: DrawTarget) -> Result<(), Error> {
+        self.gl.free_target(target)
+    }
+
+    fn compile(&mut self, source: &Source<'_>) -> Result<Program, Error> {
+        self.gl.compile(source)
+    }
+
+    fn free_program(&mut self, program: Program) -> Result<(), Error> {
+        self.gl.free_program(program)
+    }
+
+    fn clear(&mut self, target: &DrawTarget, rect: Rect, color: u32) -> Result<(), Error> {
+        self.gl.clear(target, rect, color)
+    }
+
+    fn draw(&mut self, draw: &Draw<'_>) -> Result<(), Error> {
+        self.gl.draw(draw)
+    }
+
+    fn submit(&mut self, target: &DrawTarget) -> Result<Fence, Error> {
+        self.gl.submit(target)
+    }
+
+    fn wait(&mut self, fence: Fence) -> Result<(), Error> {
+        self.gl.wait(fence)
+    }
+
+    fn check(&mut self, batch: Batch) -> Result<(), Error> {
+        self.gl.check(batch)
+    }
+
+    fn read(&mut self, target: &DrawTarget, rect: Rect, out: &mut [u8]) -> Result<(), Error> {
+        self.gl.read(target, rect, out)
+    }
+}
+
+/// Draws the screen only the GPU path draws, `screen`, on `gl` with the
+/// shader files `shaders`, with the largest texture held to `largest`
+/// pixels a side when it is set.
+pub fn draw_only<G: Gl>(
+    screen: &Screen,
+    gl: &mut G,
+    shaders: &[(&'static str, &'static str)],
+    largest: Option<u32>,
+) -> Result<Image, String> {
+    let step = PictureStep::Scale;
+    match largest {
+        None => draw::draw_on(screen, &mut Gpu { gl, step, shaders }),
+        Some(texture) => {
+            let mut limited = Limited { gl, texture };
+            draw::draw_on(
+                screen,
+                &mut Gpu {
+                    gl: &mut limited,
+                    step,
+                    shaders,
+                },
+            )
+        }
+    }
+}
+
+/// What a [`GpuOnly`] screen's drawing was judged against, and how it
+/// compared.
+#[derive(Debug)]
+pub enum OnlyJudged {
+    /// Against a picture this run drew: the Rust reference, or the frame
+    /// drawn in one tile, within the sidecar.
+    Drawn(Judged),
+    /// Against its golden, which [`only_reports`] judges as the run
+    /// judges every golden.
+    Golden(Image),
+}
+
+/// Draws `case` on `gl` with the shader files `shaders` and judges it as
+/// its [`Judge`] says, each sidecar read under `root`.
+pub fn judge_only<G: Gl>(
+    case: &GpuOnly,
+    root: &Path,
+    gl: &mut G,
+    shaders: &[(&'static str, &'static str)],
+) -> Result<OnlyJudged, String> {
+    let screen = &case.screen;
+    let (want, largest) = match case.judge {
+        Judge::Golden => return draw_only(screen, gl, shaders, None).map(OnlyJudged::Golden),
+        Judge::Reference => {
+            if screen.orientation != Orientation::Normal {
+                return Err("a Rust reference of a turned display".to_owned());
+            }
+            let look = draw::vtlook(screen)?.ok_or("a Rust reference of no vtlook")?;
+            let plain = draw::draw(&Screen {
+                vtlook: None,
+                ..*screen
+            })?;
+            (crate::reference::apply(&look, &plain)?, None)
+        }
+        Judge::OneTile { largest } => (draw_only(screen, gl, shaders, None)?, Some(largest)),
+    };
+    let tolerance = sidecar(root, screen.name)?;
+    let image = draw_only(screen, gl, shaders, largest)?;
+    let comparison = compare(&want, &image, &tolerance)?;
+    Ok(OnlyJudged::Drawn(Judged {
+        comparison,
+        tolerance,
+        image,
+        area: u64::from(want.width()) * u64::from(want.height()),
+    }))
+}
+
+/// Where [`only_reports`] reads the goldens and writes the drawings: the
+/// tool's root, where `gpu/` holds the sidecars; the goldens and those
+/// not yet reviewed; the drawings' and the differences' folders; and what
+/// the report's paths are relative to.
+pub struct OnlyRun<'a> {
+    pub root: &'a Path,
+    pub goldens: &'a Path,
+    pub provisional: &'a [String],
+    pub actual_dir: &'a Path,
+    pub diff_dir: &'a Path,
+    pub rel: &'a Path,
+}
+
+/// The report's case for each screen only the GPU path draws, `cases`,
+/// drawn on `gl` with the shader files `shaders`: pass, near or fail
+/// against its Rust reference or its drawing in one tile, as its sidecar
+/// says; against its golden as the run judges every golden, provisional
+/// until reviewed; an error when it did not draw. With no GL, `gl` is the
+/// reason, and each case is not run, never a pass.
+pub fn only_reports<G: Gl>(
+    cases: &[GpuOnly],
+    gl: Result<&mut G, String>,
+    shaders: &[(&'static str, &'static str)],
+    run: &OnlyRun<'_>,
+) -> Vec<CaseReport> {
+    let gl = match gl {
+        Ok(gl) => gl,
+        Err(why) => return runner::not_run(cases, &why),
+    };
+    cases
+        .iter()
+        .map(|c| {
+            let name = gpu_only_name(c.screen.name);
+            let description = format!(
+                "{} Drawn on the GPU path alone and judged {}.",
+                c.screen.desc,
+                c.judge.name()
+            );
+            match judge_only(c, run.root, gl, shaders) {
+                Ok(OnlyJudged::Golden(img)) => {
+                    let mut r = CaseReport::new(&name, Status::Error);
+                    r.description = Some(description);
+                    let golden = run.goldens.join(format!("{}.ppm", c.screen.name));
+                    r.golden = Some(golden.display().to_string());
+                    let actual = run.actual_dir.join(format!("{name}.ppm"));
+                    if fs::write(&actual, img.to_ppm()).is_ok() {
+                        r.actual = Some(actual.display().to_string());
+                    }
+                    if golden.exists() {
+                        let judged = GoldenJudged {
+                            screen: c.screen.name,
+                            golden: &golden,
+                            provisional: run.provisional,
+                            diff_dir: run.diff_dir,
+                            root: run.rel,
+                        };
+                        runner::judge_golden(&mut r, &judged, &img);
+                    } else {
+                        r.status = Status::Missing;
+                        r.note = Some("no golden".to_owned());
+                    }
+                    r
+                }
+                Ok(OnlyJudged::Drawn(j)) => {
+                    report(&name, description, Ok(j), (run.actual_dir, run.diff_dir))
+                }
+                Err(e) => report(&name, description, Err(e), (run.actual_dir, run.diff_dir)),
+            }
+        })
+        .collect()
 }
 
 /// vtium's GL on Mesa's llvmpipe, which needs no device: the context

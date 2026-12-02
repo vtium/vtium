@@ -23,3 +23,18 @@ rows-above-notice	new under ADR-1310 D10 (the rows of history above the screen i
 rows-above-blank	new under ADR-1310 D12 (partial-row), card B12: smooth scrolling on and partial-row = blank, the spare lines above the grid in the border's color
 rows-above-fade	new under ADR-1310 D12 (partial-row), card B12: smooth scrolling on and partial-row = fade, the row above fading into the border's color toward the display's top edge
 centred-bars	new under ADR-1310 D12 (the grid centred with smooth scrolling off), card B12: bars of the border's color on all four sides
+look-dim	the dim preset (crates/vtium/install/looks/dim.vtlook) on look-amber's screen; white becomes a gray of 160 and every hue stays; drawn on 2026-12-01 by tier2 render from feat/a14-shader-p1 at d7d9e280
+look-high-contrast	the high-contrast preset on look-amber's screen; a contrast of 1.5 around middle gray; drawn on 2026-12-01 by tier2 render from feat/a14-shader-p1 at d7d9e280
+look-night	the night preset on look-amber's screen; white becomes a warm peach of 255,180,110; drawn on 2026-12-01 by tier2 render from feat/a14-shader-p1 at d7d9e280
+look-protanopia	the protanopia preset on look-amber's screen; the reds gain blue and every gray stays; drawn on 2026-12-01 by tier2 render from feat/a14-shader-p1 at d7d9e280
+look-tritanopia	the tritanopia preset on look-amber's screen; blue turns lilac and every gray stays; drawn on 2026-12-01 by tier2 render from feat/a14-shader-p1 at d7d9e280
+shader-plain	the shader card with no vtlook, which every shader screen starts from; drawn on 2026-12-01 by tier2 render from feat/a14-shader-p1 at d7d9e280
+shader-scanlines	the scanlines shader at its defaults on the CPU path, every third pixel row at 70 per cent; drawn on 2026-12-01 by tier2 render from feat/a14-shader-p1 at d7d9e280
+shader-scanlines-dense	the scanlines shader at period 2 and strength 0.6 on the CPU path; drawn on 2026-12-01 by tier2 render from feat/a14-shader-p1 at d7d9e280
+shader-mask	the mask shader at its defaults on the CPU path, the aperture grille at 0.3; drawn on 2026-12-01 by tier2 render from feat/a14-shader-p1 at d7d9e280
+shader-mask-slot-right	the slot mask at 0.6, stripes two pixels wide, on a display turned right, on the CPU path; drawn on 2026-12-01 by tier2 render from feat/a14-shader-p1 at d7d9e280
+shader-curvature	the curvature shader at its defaults, drawn on the GPU path alone on llvmpipe; drawn on 2026-12-01 by tier2 render from feat/a14-shader-p1 at d7d9e280
+shader-curvature-strong	the curvature shader at 0.1 each way and a vignette of 0.6, drawn on the GPU path alone on llvmpipe; drawn on 2026-12-01 by tier2 render from feat/a14-shader-p1 at d7d9e280
+shader-glow	the glow shader at its defaults, drawn on the GPU path alone on llvmpipe; its 5 by 5 reads show as faint copies of bright edges, which the maintainer judges; drawn on 2026-12-01 by tier2 render from feat/a14-shader-p1 at d7d9e280
+shader-glow-wide	the glow shader at strength 0.8, radius 8 and threshold 0.2, drawn on the GPU path alone on llvmpipe; its reads 4 pixels apart show as copies of bright edges, which the maintainer judges; drawn on 2026-12-01 by tier2 render from feat/a14-shader-p1 at d7d9e280
+look-crt	the crt preset (crates/vtium/install/looks/crt.vtlook), scanlines, curvature, glow and the mask, drawn on the GPU path alone on llvmpipe; drawn on 2026-12-01 by tier2 render from feat/a14-shader-p1 at d7d9e280

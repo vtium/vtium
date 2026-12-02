@@ -478,6 +478,24 @@ pub trait Gl {
     /// frame.
     fn wait(&mut self, fence: Fence) -> Result<(), Error>;
 
+    /// Waits until the GPU has done every command sent before it, as
+    /// `glFinish` does. The frame-rate floor's run times each of its frames
+    /// on the CPU's clock between a finish before the frame and a finish
+    /// after it, on every driver, and never through GL's timer queries,
+    /// which a driver can report short.
+    ///
+    /// A context that cannot finish refuses the call, and the default does
+    /// so, so a GL that does not implement it never times a frame short.
+    ///
+    /// References:
+    /// - ADR-1304 D16: the run of 8 frames is timed with `glFinish` around each frame on every driver, because llvmpipe's timer query reported 8.7 ms for a frame that `glFinish` timed at 57.5 ms.
+    fn finish(&mut self) -> Result<(), Error> {
+        Err(Error::new(
+            ErrorKind::Misuse,
+            "this GL cannot wait for the GPU to finish its commands",
+        ))
+    }
+
     /// Reads GL's errors since the last check, for the batch that just
     /// ended. The error names the batch.
     fn check(&mut self, batch: Batch) -> Result<(), Error>;

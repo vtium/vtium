@@ -718,6 +718,66 @@ fn a_rule_change_moves_a_display_and_keeps_every_session_screen_and_scrollback()
     assert_eq!(both(&mut app), before);
 }
 
+// A reload that changes `look-clock` and `look-min-fps`, at the top level
+// and in a head's section, applies them at once: nothing waits, each head
+// reads its new values from its configuration, a head's own over the top
+// level's, and every console keeps its session, its screen and its
+// scrollback.
+//
+// References:
+// - ADR-1406 D3: the two keys are in the in-place class.
+// - ADR-1305 D4 and ADR-1304 D16: a head sets each key for itself.
+#[test]
+fn a_reload_applies_the_frame_clock_keys_at_once_for_each_head() {
+    use crate::config::{LookClock, MinFps};
+    use std::num::NonZeroU16;
+    let rate = |n| NonZeroU16::new(n).unwrap();
+    let dir = Scratch::new("reload-frame-keys");
+    let first = format!(
+        "look-clock = 30\n{}",
+        TWO.replace("[head b]", "[head b]\nlook-min-fps = any")
+    );
+    let (_lp, mut app) = seat_on(&dir, &first, &[(1, "A"), (2, "B")]);
+    let clocks = |app: &App| {
+        ["a", "b"].map(|name| {
+            let config = app.head_config(at(app, name));
+            (config.look_clock(), config.look_min_fps())
+        })
+    };
+    assert_eq!(
+        clocks(&app),
+        [
+            (LookClock::PerSecond(rate(30)), MinFps::Refresh),
+            (LookClock::PerSecond(rate(30)), MinFps::Any)
+        ]
+    );
+    let before = both(&mut app);
+    let second = format!(
+        "look-clock = off\nlook-min-fps = 50\n{}",
+        TWO.replace("[head a]", "[head a]\nlook-clock = 120\nlook-min-fps = any")
+    );
+    conf(&dir, &second);
+    assert_eq!(app.reload(), waits(&[]), "nothing waits");
+    assert_eq!(
+        clocks(&app),
+        [
+            (LookClock::PerSecond(rate(120)), MinFps::Any),
+            (LookClock::Off, MinFps::PerSecond(rate(50)))
+        ]
+    );
+    // each head's frame clock takes its new rate at the next turn
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    assert_eq!(
+        ["a", "b"].map(|name| app.heads[at(&app, name)].look_clock),
+        [LookClock::PerSecond(rate(120)), LookClock::Off]
+    );
+    assert_eq!(
+        both(&mut app),
+        before,
+        "every session, screen and scrollback"
+    );
+}
+
 // A reload that changes `mode` gives the card its new mode policy and
 // scans it, so the card sets each display's mode again under the master
 // it holds, and the console keeps its session, screen and scrollback.

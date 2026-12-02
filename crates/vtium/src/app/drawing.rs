@@ -311,6 +311,11 @@ impl App {
     /// gets its drawing back and, while the VT is ours and awake, shows
     /// its frame.
     pub(super) fn frames(&mut self, now: Instant) {
+        // whether each head draws on the GPU path, as its vtlook judges it
+        #[cfg(feature = "filters")]
+        let on_gpu: Vec<bool> = (0..self.heads.len())
+            .map(|h| self.draws_on_gpu(h))
+            .collect();
         let App {
             heads,
             videos,
@@ -333,6 +338,8 @@ impl App {
             }
             gpu_notes(head, videos, notes);
             for mut composed in frames {
+                #[cfg(all(feature = "gpu", feature = "filters"))]
+                let composed_key = composed.key.clone();
                 if let Some(why) = composed.left_gpu.take() {
                     left_gpu(head, videos, &why);
                 }
@@ -365,6 +372,19 @@ impl App {
                 if let Some(straight) = composed.straight {
                     tell_straight(view, video.as_ref(), composed.key.1, straight);
                 }
+                // A display whose pipeline dropped its chain draws the
+                // built-in vtlook, and stops asking for clock frames.
+                #[cfg(all(feature = "gpu", feature = "filters"))]
+                if composed.chain_dropped {
+                    view.spatial_dropped();
+                }
+                // A display that missed its frame-rate floor draws the
+                // built-in vtlook from its next frame.
+                #[cfg(all(feature = "gpu", feature = "filters"))]
+                let missed = match composed.floor.take() {
+                    Some((number, judged)) => floor_judged(view, number, &judged),
+                    None => false,
+                };
                 let shown = view.present(
                     composed,
                     &mut head.console.term,
@@ -375,20 +395,70 @@ impl App {
                 if shown.queued {
                     head.figures.frame(shown.compose, now);
                 }
+                #[cfg(all(feature = "gpu", feature = "filters"))]
+                if missed {
+                    head.draw_now = true;
+                }
+                // A frame that queued no flip and that the display does not
+                // keep for later gets no flip event, so the frame clock
+                // stops waiting for one.
+                #[cfg(all(feature = "gpu", feature = "filters"))]
+                if !shown.queued && !view.keeps_frame() {
+                    head.frame_clock.flipped(composed_key.clone());
+                }
             }
             if head.painter.as_ref().map(path) != Some(before) {
                 moved.push(h);
             }
         }
-        // A head that moved between the GPU path and the CPU path, or
-        // whose render thread first said which path draws it, has its
-        // displays checked against the `gpu` requirement of its vtlook.
+        // A head that moved between the GPU path and the CPU path, as its
+        // vtlook judges it, has its displays checked against the `gpu`
+        // requirement of its vtlook. Its render thread's first word on
+        // which path draws it moves nothing when the path is the one the
+        // head was judged on, so the displays' floors are not measured
+        // again.
         #[cfg(feature = "filters")]
         for h in moved {
-            self.give_colors_again(h);
+            if on_gpu.get(h) != Some(&self.draws_on_gpu(h)) {
+                self.give_colors_again(h);
+            }
         }
         #[cfg(not(feature = "filters"))]
         let _ = moved;
+    }
+}
+
+/// Takes into `view` the answer `judged` to its frame-rate floor's run
+/// numbered `number`, and logs the line for a display that missed its
+/// floor. Gives whether the display missed, so that it draws the built-in
+/// vtlook at once.
+///
+/// References:
+/// - ADR-1304 D16: one log line names the display, the measured rate and the floor, and the display's miss is not an error.
+#[cfg(all(feature = "gpu", feature = "filters"))]
+fn floor_judged(
+    view: &mut crate::head::view::View,
+    number: u64,
+    judged: &vtium_render::gpu::measure::Judged,
+) -> bool {
+    match view.floor_judged(number, judged) {
+        Some(said) => {
+            log::info!(target: "look", "{said}");
+            true
+        }
+        None => {
+            if let Some(measured) = judged.measured() {
+                log::debug!(
+                    target: "look",
+                    "display {}: the vtlook's filters measured {} mHz at {}x{}",
+                    view.id.0,
+                    measured.millihertz(),
+                    measured.size().width,
+                    measured.size().height
+                );
+            }
+            false
+        }
     }
 }
 
@@ -433,11 +503,18 @@ fn draw_head(
         Some(p) if p.may_hold_gpu() => Some(ScrollDraw::Redraw),
         _ => Some(head.scroll_draw),
     };
+    // the displays the head's frame clock asks for a frame
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    let clock_asks = head.frame_clock.asks(now);
     for ((key, view), overlay) in head.views.iter_mut().zip(&overlays) {
         let Some(video) = videos.get_mut(&key.0) else {
             continue;
         };
-        let draws = view.draws(term, video.as_ref(), now_all, frame_end, holding, now);
+        #[cfg(all(feature = "gpu", feature = "filters"))]
+        let asked = now_all || clock_asks.contains(key);
+        #[cfg(not(all(feature = "gpu", feature = "filters")))]
+        let asked = now_all;
+        let draws = view.draws(term, video.as_ref(), asked, frame_end, holding, now);
         // A frame the display kept from a busy swap goes out once its flip
         // ends, unless this pass composes a newer frame, which is drawn
         // over it and carries it.
@@ -475,7 +552,11 @@ fn draw_head(
         }
         #[cfg(feature = "gpu")]
         ask_gpu_buffers(head.painter.as_ref(), view, video.as_mut(), key.1);
-        let Prepared::Job(job) = view.prepare(
+        #[cfg_attr(
+            not(all(feature = "gpu", feature = "filters")),
+            expect(unused_mut, reason = "no frame clock")
+        )]
+        let Prepared::Job(mut job) = view.prepare(
             key,
             term,
             &mut snapshot,
@@ -486,10 +567,19 @@ fn draw_head(
         ) else {
             continue;
         };
+        // Every frame of a display on the clock takes the clock's tick,
+        // whatever asked for it.
+        #[cfg(all(feature = "gpu", feature = "filters"))]
+        if head.frame_clock.runs(key.clone()) {
+            job.set_tick(head.frame_clock.take(key.clone(), now));
+        }
         match &mut head.painter {
             Some(painter) => {
                 if let Some(job) = painter.send(job) {
                     view.refused(*job, video.as_mut());
+                    // the frame is not on its way, so no flip ends it
+                    #[cfg(all(feature = "gpu", feature = "filters"))]
+                    head.frame_clock.flipped(key.clone());
                 }
             }
             None => {

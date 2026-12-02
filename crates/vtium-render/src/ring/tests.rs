@@ -7,9 +7,13 @@
 //! the window at rest; an overlay drawn over the window goes with its
 //! lines, also over a frame that changes nothing and in random runs; a
 //! joined syllable changed in one cell during a scroll draws every piece;
-//! and, at 1366×768, a one-line scroll draws only the rows that
-//! came in while a screen rewritten in place writes no more than the
-//! redraw way.
+//! the moves of a range of rows, inside margins, on the alternate screen,
+//! IL and DL, alone or between scrolls of the whole screen, show what the
+//! redraw draws, with the ink across the range's edges and pictures inside
+//! the range or cut by it; and, at 1366×768, a one-line scroll draws only
+//! the rows that came in, a move of a range of rows draws one row in the
+//! copy, and a screen rewritten in place writes no more than the redraw
+//! way.
 #![expect(
     clippy::arithmetic_side_effects,
     clippy::cast_possible_truncation,
@@ -156,6 +160,15 @@ fn renderer(o: Orientation, s: Shape) -> Renderer<Unifont> {
 /// A console's lines, the view over them, and what the next frame shows.
 struct Term {
     lines: Vec<Line>,
+    /// The key each line of `lines` anchors its pictures by: a line keeps
+    /// its key as a move of a range of rows carries it.
+    keys: Vec<u64>,
+    /// The number the next new line is made with, and the key it takes
+    /// one past it.
+    next: usize,
+    /// The alternate screen's lines while it shows, which hold no picture
+    /// and have no history above them.
+    alt: Option<Vec<Line>>,
     /// Makes the line with the given number.
     make: fn(usize) -> Line,
     top: usize,
@@ -197,6 +210,32 @@ enum Step {
     /// now on, as after `CSI 3 J` clears the scrollback, with no change
     /// to the screen's cells.
     Held(usize),
+    /// The screen's rows from the first row given to the second move this
+    /// many rows up, or down when negative, while the rows outside them
+    /// stay, as a scroll inside the top and bottom margins does and any
+    /// scroll on the alternate screen; new lines come in at the range's
+    /// other edge. On the main screen the view stands at the newest
+    /// output.
+    Region(usize, usize, i64),
+    /// IL: this many lines are inserted at a row, which moves the rows
+    /// from there to the bottom down.
+    Insert(usize, usize),
+    /// DL: this many lines are deleted at a row, which moves the rows
+    /// below them up to it.
+    Delete(usize, usize),
+    /// A reverse index on the main screen's top row, or SD with the
+    /// margins at the screen's edges, moves every row of the screen down
+    /// this many rows: new lines come in at the top and the bottom lines
+    /// go. No line comes out of the history, so the rows above the screen
+    /// stay, and the screen records it as a move of the range of every
+    /// row, which leaves the count as it was. The view stands at the
+    /// newest output.
+    Reverse(usize),
+    /// The alternate screen shows, with new lines, or the main screen
+    /// shows again: every cell changes.
+    Alternate(bool),
+    /// The steps in turn, in one frame.
+    Many(&'static [Step]),
     /// Nothing changes.
     Still,
 }
@@ -215,6 +254,23 @@ fn line(n: usize) -> Line {
         .collect();
     for (col, &c) in text.iter().enumerate().take(COLS) {
         l.write(col, Glyph::Char(c), Width::Narrow, &style, None);
+    }
+    l
+}
+
+/// A line of [`plain_line`]'s letters, with a letter whose ink reaches
+/// into the rows above and below on every third line only, so that a line
+/// that leaves a range of rows, one that comes in and the lines beside the
+/// range's edges each may or may not send ink across.
+fn sparse_line(n: usize) -> Line {
+    let mut l = plain_line(n);
+    if n.is_multiple_of(3) {
+        let style = Style {
+            fg: Color::Rgb(Rgb::new(0x30, 0xe0, (n * 50) as u8)),
+            bg: Color::Rgb(Rgb::new((n * 23) as u8, 0x10, 0x20)),
+            ..Style::DEFAULT
+        };
+        l.write(n % COLS, Glyph::Char(TALL), Width::Narrow, &style, None);
     }
     l
 }
@@ -256,6 +312,9 @@ impl Term {
         }
         Term {
             lines: (0..ROWS).map(make).collect(),
+            keys: (1..=ROWS as u64).collect(),
+            next: ROWS,
+            alt: None,
             make,
             top: 0,
             palette: Palette::new(colors, Rgb::new(0xc0, 0xc0, 0xc0), Rgb::new(0, 0, 0x30)),
@@ -321,10 +380,63 @@ impl Term {
     /// first.
     #[cfg(feature = "images")]
     fn keys(&self) -> (Vec<vtium_image::LineKey>, Vec<vtium_image::LineKey>) {
-        let key = |i: usize| vtium_image::LineKey::new(i as u64 + 1);
+        let key = |i: usize| vtium_image::LineKey::new(self.keys[i]);
         let screen = (self.top..self.top + ROWS).map(key).collect();
         let above = (0..self.top).rev().map(key).collect();
         (screen, above)
+    }
+
+    /// A new line, and the key it anchors its pictures by.
+    fn new_line(&mut self) -> (Line, u64) {
+        let n = self.next;
+        self.next += 1;
+        ((self.make)(n), n as u64 + 1)
+    }
+
+    /// Moves the screen's rows from `top` to `bottom` by `n` rows, up when
+    /// positive, as [`Step::Region`] says, marking the move in `d`.
+    fn move_rows(&mut self, (top, bottom): (usize, usize), n: i64, d: &mut Damage) {
+        let k = (n.unsigned_abs() as usize).min(bottom + 1 - top);
+        let mut fresh: Vec<(Line, u64)> = (0..k).map(|_| self.new_line()).collect();
+        match &mut self.alt {
+            Some(alt) => {
+                let rows = &mut alt[top..=bottom];
+                match n > 0 {
+                    true => rows.rotate_left(k),
+                    false => rows.rotate_right(k),
+                }
+                let at = if n > 0 { bottom + 1 - k } else { top };
+                for (i, (l, _)) in fresh.drain(..).enumerate() {
+                    alt[at + i] = l;
+                }
+            }
+            None => {
+                assert_eq!(
+                    self.top + ROWS,
+                    self.lines.len(),
+                    "a move of a range of rows on the main screen with the view at the newest output"
+                );
+                let (a, b) = (self.top + top, self.top + bottom);
+                match n > 0 {
+                    true => {
+                        self.lines[a..=b].rotate_left(k);
+                        self.keys[a..=b].rotate_left(k);
+                    }
+                    false => {
+                        self.lines[a..=b].rotate_right(k);
+                        self.keys[a..=b].rotate_right(k);
+                    }
+                }
+                let at = if n > 0 { b + 1 - k } else { a };
+                for (i, (l, key)) in fresh.drain(..).enumerate() {
+                    self.lines[at + i] = l;
+                    self.keys[at + i] = key;
+                }
+            }
+        }
+        // the scroll record moves the range's ages with its lines, and
+        // logs the move beside the count, as the screen does
+        d.move_rows(top..bottom + 1, k, n > 0);
     }
 
     /// Applies `step`, marking in `d` what it changes; returns the lines
@@ -332,11 +444,14 @@ impl Term {
     fn apply(&mut self, step: Step, d: &mut Damage) -> (i64, bool) {
         match step {
             Step::Scroll(n) => {
+                assert!(self.alt.is_none(), "the view scrolls on the main screen");
                 let top = (self.top as i64 + n).max(0) as usize;
                 let n = top as i64 - self.top as i64;
                 self.top = top;
                 while self.lines.len() < self.top + ROWS {
-                    self.lines.push((self.make)(self.lines.len()));
+                    let (l, key) = self.new_line();
+                    self.lines.push(l);
+                    self.keys.push(key);
                 }
                 // the scroll record moves the view's ages with its lines
                 // and marks the rows that came in, as the screen's view does
@@ -353,7 +468,10 @@ impl Term {
                     bg: Color::Rgb(Rgb::new(0x40, 0, (col * 30) as u8)),
                     ..Style::DEFAULT
                 };
-                let l = &mut self.lines[self.top + row];
+                let l = match &mut self.alt {
+                    Some(alt) => &mut alt[row],
+                    None => &mut self.lines[self.top + row],
+                };
                 l.write(col, Glyph::Char(c), Width::Narrow, &style, None);
                 d.mark_cell(row, col);
             }
@@ -374,12 +492,46 @@ impl Term {
                 let _ = row;
             }
             Step::Held(n) => self.above = n,
+            Step::Region(top, bottom, n) => self.move_rows((top, bottom), n, d),
+            Step::Insert(row, n) => self.move_rows((row, ROWS - 1), -(n as i64), d),
+            Step::Delete(row, n) => self.move_rows((row, ROWS - 1), n as i64, d),
+            Step::Reverse(n) => self.move_rows((0, ROWS - 1), -(n as i64), d),
+            Step::Alternate(on) => {
+                self.alt = match on {
+                    true => Some((0..ROWS).map(|_| self.new_line().0).collect()),
+                    false => None,
+                };
+                d.mark_all();
+                return (0, true);
+            }
+            Step::Many(steps) => {
+                let (mut scrolled, mut whole) = (0, false);
+                for &step in steps {
+                    let (n, w) = self.apply(step, d);
+                    scrolled += n;
+                    whole |= w;
+                }
+                return (scrolled, whole);
+            }
             Step::Still => {}
         }
         (0, false)
     }
 
     fn frame<'a>(&'a self, d: &'a Damage, since: Age) -> Frame<'a> {
+        if let Some(alt) = &self.alt {
+            // the alternate screen holds no picture here, and no row of
+            // history lies above it
+            let f = Frame::new(
+                alt.iter().collect(),
+                d,
+                &self.palette,
+                since,
+                self.cursor,
+                false,
+            );
+            return f.with_rows_beyond(Vec::new(), Vec::new());
+        }
         let lines = self.lines[self.top..self.top + ROWS].iter().collect();
         let f = Frame::new(lines, d, &self.palette, since, self.cursor, false);
         #[cfg(feature = "images")]
@@ -397,7 +549,7 @@ impl Term {
         let f = f.with_rows_beyond(self.lines[first..self.top].iter().collect(), Vec::new());
         #[cfg(feature = "images")]
         let f = {
-            let key = |i: usize| vtium_image::LineKey::new(i as u64 + 1);
+            let key = |i: usize| vtium_image::LineKey::new(self.keys[i]);
             let held: Vec<_> = (first..self.top + ROWS).map(key).collect();
             let above: Vec<_> = (0..first).rev().map(key).collect();
             let rows = vtium_image::Rows {
@@ -528,6 +680,7 @@ fn steps() -> Vec<Step> {
             ))));
         }
     }
+    s.extend(range_moves());
     s.extend([
         Step::Scroll(2),
         Step::Scroll(-1),
@@ -574,7 +727,63 @@ fn steps() -> Vec<Step> {
         s.push(Step::Scroll(1));
     }
     s.extend([Step::Scroll(-1); 7]);
+    // pictures in a range of rows that moves: wholly inside it, so that
+    // the picture moves with its rows, and cut by its edge; then a reverse
+    // index on the top row moves them down with every row of the screen
+    s.extend([
+        Step::Scroll(7),
+        Step::Picture(1),
+        Step::Region(0, 2, 1),
+        Step::Region(0, 2, -1),
+        Step::Picture(2),
+        Step::Region(1, 3, 1),
+        Step::Region(0, 1, 1),
+        Step::Insert(1, 1),
+        Step::Delete(0, 2),
+        Step::Reverse(1),
+    ]);
     s
+}
+
+/// Moves of a range of rows on the main screen with the view at the
+/// newest output: scrolls inside margins up and down, with the top margin
+/// on the screen's top row and below it, IL and DL, a move that brings in
+/// every row of its range, a move with a write in the same frame, moves
+/// between scrolls of the whole screen in one frame, a reverse index on
+/// the top row and SD of every row, alone, with a write, and before and
+/// after line feeds in one frame; then the alternate
+/// screen, its scrolls of every row and of a range, IL and DL there, and
+/// back to the main screen.
+fn range_moves() -> Vec<Step> {
+    vec![
+        Step::Region(1, 2, 1),
+        Step::Region(0, 2, 1),
+        Step::Region(1, 3, -1),
+        Step::Region(0, 2, -2),
+        Step::Insert(1, 1),
+        Step::Delete(2, 1),
+        Step::Insert(0, 2),
+        Step::Delete(0, 1),
+        Step::Region(1, 2, 2),
+        Step::Many(&[Step::Region(1, 2, 1), Step::Write(1, 2, 'R')]),
+        Step::Many(&[Step::Scroll(1), Step::Region(0, 2, 1), Step::Scroll(1)]),
+        Step::Many(&[Step::Region(1, 3, -1), Step::Scroll(1), Step::Delete(1, 1)]),
+        Step::Reverse(1),
+        Step::Many(&[Step::Scroll(1), Step::Reverse(1)]),
+        Step::Many(&[Step::Reverse(1), Step::Scroll(1)]),
+        Step::Many(&[Step::Reverse(1), Step::Write(0, 1, 'v')]),
+        Step::Reverse(2),
+        Step::Many(&[Step::Scroll(2), Step::Reverse(1), Step::Scroll(1)]),
+        Step::Alternate(true),
+        Step::Region(0, 3, 1),
+        Step::Region(0, 3, -2),
+        Step::Write(1, 1, 'q'),
+        Step::Region(1, 2, 1),
+        Step::Insert(1, 1),
+        Step::Delete(0, 2),
+        Step::Many(&[Step::Region(0, 3, 1), Step::Region(1, 3, 1)]),
+        Step::Alternate(false),
+    ]
 }
 
 /// What a run saw besides the frames it compared.
@@ -625,6 +834,11 @@ fn inside_damage(writes: &[(u32, u32, u32)], damage: &[crate::Rect]) -> Result<(
 fn run_above(o: Orientation, s: Shape, buffers: usize, steps: &[Step], above: usize) -> Seen {
     let mut term = Term::new();
     term.above = above;
+    run_term(term, o, s, buffers, steps)
+}
+
+/// Runs `steps` on `term` as [`run_above`] does.
+fn run_term(mut term: Term, o: Orientation, s: Shape, buffers: usize, steps: &[Step]) -> Seen {
     let mut pan = renderer(o, s);
     let mut copy = renderer(o, s);
     let mut pans = Buffers::new(buffers, pan.pan_buffer_size());
@@ -673,14 +887,14 @@ fn run_above(o: Orientation, s: Shape, buffers: usize, steps: &[Step], above: us
         let _ = (before, after);
         if n == 0 {
             // the frames hold what the test means them to: ink that passes
-            // its cells, and a picture
+            // its cells, and a picture where the console holds one
             assert!(
                 pan.compose.cache.reaching(),
                 "{o:?}: a glyph's ink reaches past its cell"
             );
             #[cfg(feature = "images")]
             assert!(
-                !frame.placements().is_empty(),
+                term.pictures == 0 || !frame.placements().is_empty(),
                 "{o:?}: the frame shows a picture"
             );
         }
@@ -800,6 +1014,37 @@ fn the_ways_match(above: usize) {
                     (true, true),
                     "{o:?} {s:?}, {buffers} buffers: a picture shows while the window passes the ring's end, scrolling up and down"
                 );
+            }
+        }
+    }
+}
+
+// ADR-1310, Verification, "The copy applies moves": a move of a range of
+// rows changes which lines stand next to each other at its edges, and
+// where its carried lines meet the rows that came in. The ink that crosses
+// those edges is drawn again, whether the line that left, the line that
+// came in or the lines beside the edges send it, so the pan and the copy
+// show what the redraw draws.
+#[test]
+fn the_ink_across_a_moved_range_s_edges_is_drawn_again() {
+    let mut steps = vec![Step::Whole];
+    // each move three times, so that lines with and without ink reach
+    // each edge
+    for _ in 0..3 {
+        steps.extend(
+            range_moves()
+                .into_iter()
+                .filter(|s| !matches!(s, Step::Many(_))),
+        );
+    }
+    for above in [0, 6] {
+        for o in TURNS {
+            for s in [TIGHT, WIDE] {
+                for buffers in [0, 1, 3] {
+                    let mut term = Term::with(sparse_line);
+                    term.above = above;
+                    run_term(term, o, s, buffers, &steps);
+                }
             }
         }
     }
@@ -1177,6 +1422,30 @@ impl Big {
             l.write(col, Glyph::Char(c), Width::Narrow, &style, None);
         }
         d.mark_cells(row, 0..self.cols);
+    }
+
+    /// The screen's rows from `top` to `bottom` move `n` rows up, or down
+    /// when negative, while the rows outside them stay, and new lines come
+    /// in at the range's other edge, as a scroll inside margins, a scroll
+    /// on the alternate screen, IL and DL move them. The view stands at the
+    /// newest output.
+    fn move_rows(&mut self, d: &mut Damage, (top, bottom): (usize, usize), n: i64) {
+        let k = n.unsigned_abs() as usize;
+        let (a, b) = (self.top + top, self.top + bottom);
+        let at = match n > 0 {
+            true => {
+                self.lines[a..=b].rotate_left(k);
+                b + 1 - k
+            }
+            false => {
+                self.lines[a..=b].rotate_right(k);
+                a
+            }
+        };
+        for i in 0..k {
+            self.lines[at + i] = self.line(self.lines.len() + i);
+        }
+        d.move_rows(top..bottom + 1, k, n > 0);
     }
 
     fn frame<'a>(&'a self, d: &'a Damage, since: Age) -> Frame<'a> {
@@ -1789,6 +2058,119 @@ fn a_scroll_the_record_states_otherwise_draws_the_frame_whole() {
             assert!(
                 shown == want,
                 "{what}: the window at {src} differs: {:?}",
+                first_difference(&shown, &want)
+            );
+        }
+    }
+}
+
+// ADR-1310, Verification, "The copy applies moves": in the copy, a scroll
+// inside margins by one line draws the one row that came in, where the
+// redraw way draws every row the scroll moved. So do a scroll of the
+// alternate screen's every row, which the record holds as a move of a
+// range of rows too, IL and DL. Each frame shows what the redraw draws.
+#[test]
+fn a_move_of_a_range_of_rows_draws_one_row_in_the_copy() {
+    let (cols, rows) = (170, 48);
+    // what moves: the rows from `top` to `bottom`, by `n` rows up
+    let cases = [
+        (
+            "a scroll inside margins, with a status line below",
+            0,
+            rows - 2,
+            1,
+        ),
+        ("a scroll inside margins, down", 2, rows - 2, -1),
+        (
+            "a scroll of the alternate screen's every row",
+            0,
+            rows - 1,
+            1,
+        ),
+        ("IL", 10, rows - 1, -1),
+        ("DL", 10, rows - 1, 1),
+    ];
+    for (what, top, bottom, n) in cases {
+        let mut big = Big::new(cols, rows);
+        let state = big.state();
+        let (mut copy, mut redraw) = (big_renderer(1366, 768), big_renderer(1366, 768));
+        let mut shown = Canvas::new(1366, 768, UNDRAWN);
+        let mut want = Canvas::new(1366, 768, UNDRAWN);
+        let d = Damage::new(cols, rows);
+        let frame = big.frame(&d, Age::NEVER);
+        copy.draw_copy(&frame, &mut shown, 0, &state, 0, true);
+        redraw.draw(&frame, &mut want, 0, &state);
+        let mut d = Damage::new(cols, rows);
+        let since = d.checkpoint();
+        big.move_rows(&mut d, (top, bottom), n);
+        let frame = big.frame(&d, since);
+        let drawn = copy.draw_copy(&frame, &mut shown, 1, &state, 0, false);
+        assert_eq!(
+            drawn.stats.cells, cols as u32,
+            "{what}: the copy draws the row that came in"
+        );
+        let redrawn = redraw.draw(&frame, &mut want, 1, &state).stats.cells;
+        assert_eq!(
+            redrawn as usize,
+            (bottom - top + 1) * cols,
+            "{what}: the redraw way draws every row the move moved"
+        );
+        assert!(
+            shown == want,
+            "{what}: the copy differs from the redraw: {:?}",
+            first_difference(&shown, &want)
+        );
+    }
+}
+
+// ADR-1310, Verification, "The copy applies moves": a picture wholly
+// inside a range of rows that moves keeps its pixels and moves with its
+// rows, so the copy draws only the row that came in; a picture that the
+// range's edge cuts is drawn again, at its old cells and its new. Each
+// frame shows what the redraw draws.
+#[cfg(feature = "images")]
+#[test]
+fn a_picture_in_a_moved_range_moves_with_its_rows() {
+    // a picture two rows tall and two cells wide on the screen's rows 1
+    // and 2; the rows that move, by one row up, and the cells the copy
+    // draws: the row that came in, and for the cut picture its two cells
+    // on each of the two other rows it covered or covers
+    let cases = [
+        ("wholly inside", (0, 2), COLS as u32),
+        (
+            "cut by the range's bottom edge",
+            (0, 1),
+            COLS as u32 + 2 * 2,
+        ),
+    ];
+    for o in TURNS {
+        for (what, (top, bottom), cells) in cases {
+            let mut term = Term::with(plain_line);
+            term.pointer = None;
+            term.place_picture(1, 2);
+            let mut copy = renderer(o, TIGHT);
+            let mut shown = Canvas::new(display(o, TIGHT).0, display(o, TIGHT).1, UNDRAWN);
+            let state = term.state();
+            let d = Damage::new(COLS, ROWS);
+            let frame = term.frame(&d, Age::NEVER);
+            assert!(
+                !frame.placements().is_empty(),
+                "{o:?} {what}: the frame shows a picture"
+            );
+            copy.draw_copy(&frame, &mut shown, 0, &state, 0, true);
+            let mut d = Damage::new(COLS, ROWS);
+            let since = d.checkpoint();
+            term.apply(Step::Region(top, bottom, 1), &mut d);
+            let frame = term.frame(&d, since);
+            let drawn = copy.draw_copy(&frame, &mut shown, 1, &state, 0, false);
+            assert_eq!(
+                drawn.stats.cells, cells,
+                "{o:?} {what}: the cells the copy draws"
+            );
+            let want = redrawn(o, TIGHT, &frame, &state);
+            assert!(
+                shown == want,
+                "{o:?} {what}: the copy differs from the redraw: {:?}",
                 first_difference(&shown, &want)
             );
         }

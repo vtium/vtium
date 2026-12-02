@@ -15,7 +15,7 @@ const BLESS: &str = "VTIUM_BLESS=1 cargo test -p vtium generated_files";
 fn kind(k: &Key) -> String {
     match k.kind {
         Kind::Switch => "switch".to_owned(),
-        Kind::Number { unit, word, .. } => format!("number ({unit}){}", or(word)),
+        Kind::Number { unit, words, .. } => format!("number ({unit}){}", or(words)),
         Kind::Text => "text".to_owned(),
         Kind::Path => "path".to_owned(),
         Kind::Paths => "paths, separated by `:`".to_owned(),
@@ -32,15 +32,22 @@ fn kind(k: &Key) -> String {
     }
 }
 
-/// A number key's word, as the tables give it after the number.
-fn or(word: Option<&str>) -> String {
-    word.map(|w| format!(", or `{w}`")).unwrap_or_default()
+/// A number key's words, as the tables give them after the number:
+/// ", or `auto`" for one, ", `refresh`, or `off`" for more.
+fn or(words: &[&str]) -> String {
+    match words {
+        [] => String::new(),
+        [one] => format!(", or `{one}`"),
+        [rest @ .., last] => format!(", `{}`, or `{last}`", rest.join("`, `")),
+    }
 }
 
 fn bound(k: &Key) -> String {
     match k.kind {
         Kind::Switch => "on or off".to_owned(),
-        Kind::Number { min, max, word, .. } => format!("{min} to {max}, clamped{}", or(word)),
+        Kind::Number {
+            min, max, words, ..
+        } => format!("{min} to {max}, clamped{}", or(words)),
         Kind::Text => format!("{TEXT_MAX} bytes, no control character"),
         Kind::Path => format!("absolute, {TEXT_MAX} bytes, no control character"),
         Kind::Paths => format!("each absolute, {TEXT_MAX} bytes in all, no control character"),
@@ -154,7 +161,7 @@ pub(super) fn markdown() -> String {
          \n\
          vtium reads vtium.conf only when root owns it. For a vtium that runs as another user, that user may own it instead. Neither the file's group nor other users may be able to write to the file, or to a directory above it. vtium reads none of a file that fails this check, and runs its compiled-in configuration instead. It says which path fails, and gives the command that fixes it, `chown root:root PATH` or `chmod go-w PATH`.\n\
          \n\
-         `vtium check-config [--no-devices] [--with-frit FILE]... [--without-frit NAME]... [--with-palette FILE]... [--without-palette NAME]... [FILE]` checks vtium.conf. Given FILE, it checks that file in place of vtium.conf, so that you can check a file before it is installed. It checks both parts of the file in one run. It reads them the way vtium does at start, through the same parser and evaluator. It applies nothing.\n\
+         `vtium check-config [--no-devices] [--with-frit FILE]... [--without-frit NAME]... [--with-palette FILE]... [--without-palette NAME]... [--with-active PATH]... [FILE]` checks vtium.conf. Given FILE, it checks that file in place of vtium.conf, so that you can check a file before it is installed. It checks both parts of the file in one run. It reads them the way vtium does at start, through the same parser and evaluator. It applies nothing.\n\
          \n\
          `vtium check-config` exits 1 in three cases, and names each problem with its line:\n\
          \n\
@@ -169,6 +176,8 @@ pub(super) fn markdown() -> String {
          `--with-frit FILE` counts the font set file FILE, named `NAME.vtfrit`, as the installed font set NAME. `--without-frit NAME` counts the font set NAME as not installed. vtium-config passes one of them for each font set that a draft adds, replaces or removes, so that the check judges the draft with the font sets it brings. A look that names a font set the draft adds then gets no warning, and a look that names a font set the draft removes gets one.\n\
          \n\
          `--with-palette FILE` counts the color scheme file FILE, named `NAME.palette`, as the active color scheme NAME in `/etc/vtium/palettes`. `--without-palette NAME` counts the color scheme NAME as removed from there. vtium-config passes them for each color scheme that a draft adds, replaces or removes. A look that names a color scheme the draft adds then gets no warning.\n\
+         \n\
+         `--with-active PATH` counts the resource at PATH as active, as if the batch file listed it. vtium-config passes one for each font, color scheme, effect or pointer theme that a draft activates. A look whose shader the draft activates is then checked as it will draw after the install.\n\
          \n\
          `vtium check-config` also prints notes on standard output. A note does not count toward the exit status. One note gives the density at which vtium converts font points to pixels. For the sections, it notes each of these:\n\
          \n\
@@ -560,7 +569,10 @@ pub(super) const EXAMPLE_MAX: usize = 49_152;
 /// heading, which costs nothing, and only a key whose class is not its
 /// heading's names it beside its name. `mouse` in the head rebuilt class,
 /// beside the pointer keys that apply at once, used 17 bytes, which leaves
-/// 166.
+/// 166. `look-clock` and `look-min-fps` (ADR-1305 D4, ADR-1304 D16) took
+/// 468 bytes, and two paragraphs that only elaborate, one of
+/// `allow-window-ops` and one of `font-ligatures`, moved to docs/config.md
+/// alone and gave back 512, so the room stays 166.
 const EXAMPLE_ROOM: usize = 166;
 
 #[cfg(test)]

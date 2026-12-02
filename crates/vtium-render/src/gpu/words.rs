@@ -1,6 +1,7 @@
 //! The words the GPU path's pipeline writes to the log about a vtlook it
-//! could not draw, and the reasons a spatial filter's chain is refused,
-//! which the head writes into the vtlook's error report.
+//! could not draw, the reasons a spatial filter's chain is refused, which
+//! the head writes into the vtlook's error report, and the end of the log
+//! line about a display that missed its frame-rate floor.
 
 /// The log's note for a display that draws without its vtlook's filters,
 /// `why` the reason, one of the reasons below. The head that logs it names
@@ -26,9 +27,30 @@ pub(crate) fn compiling_color(e: &str) -> String {
 }
 
 /// The reason the driver refused present with the spatial filters joined,
-/// `log` its compile log, on one line and cut to its bound.
-pub(crate) fn compiling_spatial(log: &str) -> String {
-    format!("compiling the spatial filters failed: {log}")
+/// `places` the chain's filters by the places the log numbers them with,
+/// such as `1 roll, 2 mask`, and `log` the compile log, on one line and
+/// cut to its bound.
+pub(crate) fn compiling_spatial(places: &str, log: &str) -> String {
+    format!(
+        "compiling the spatial filters failed, and the compiler's log numbers each filter by its place in the chain, {places}: {log}"
+    )
+}
+
+/// The end of the log line about a display that draws the built-in vtlook
+/// because its filters missed its frame-rate floor: `fps` the measured
+/// rate, `size` the display's size such as `3840x2160`, and `needs` the
+/// floor, a number or [`refresh_floor`]'s words. The head writes the
+/// line's start, which names the vtlook and the display.
+#[cfg(feature = "filters")]
+pub(crate) fn missed_floor(fps: &str, size: &str, needs: &str) -> String {
+    format!("measured {fps} fps at {size}, needs {needs}")
+}
+
+/// A floor of the display's refresh rate, `fps` that rate in whole frames
+/// a second.
+#[cfg(feature = "filters")]
+pub(crate) fn refresh_floor(fps: &str) -> String {
+    format!("{fps} (refresh)")
 }
 
 /// Marks where a compile log was cut at its bound.
