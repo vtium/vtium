@@ -226,6 +226,7 @@ Where a test is: a file under a crate's `tests/`, `benches/`, `examples/` or `fu
 
 - **The crates it covers.** `tools/strings/crates.tsv` lists the crates whose words have moved, one a line. The check covers only those, so it passes from the pilot on, and each card of D8 adds its crate in the same change as the move.
   > Edited 2026-11-28: the maintainer dropped the report (D4). The bullet ended "The report lists every words.rs, whether its crate is listed or not."
+  > Note 2026-12-02: a crate whose words move in more than one card, as crates/vtium's do, may be listed in part. A line of `crates.tsv` may name a part of a crate, such as `vtium/src/check`, and the check then covers only that part until the crate's words have all moved, when the line names the crate again. A line that starts with `!` names a part of a listed crate that the check passes over: vtium-settings' key table, which keeps its text in its rows (D3), and its table of bounds, whose text only the crate's README shows.
 - **A gate of its own.** `make strings-check` joins AGENTS.md's gate line after `docs/scripts/coverage`, and `make gates` runs it. A change to any crate reaches it in a narrow run, because the check reads every crate and no crate's tests run it. The tool's own tests, with a planted defect of each kind above, run with the workspace's tests.
 
 ### D6: what the console pays
