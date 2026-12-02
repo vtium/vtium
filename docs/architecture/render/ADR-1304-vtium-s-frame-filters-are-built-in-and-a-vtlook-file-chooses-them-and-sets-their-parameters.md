@@ -600,6 +600,8 @@ strength = 0.3
 >
 > `crt` asks for a display of 16 bits a pixel or more through the mask's header (D14). Under `crt`, a display that cannot keep its frame-rate floor draws the built-in vtlook (D16). The Effects tab lists these presets with the others, after "No filter".
 
+> Note 2026-12-01: ADR-1305 adds a sixth preset, `crt-afterglow`, which is `crt` with the afterglow after scanlines (ADR-1305 D9's note). `crt-afterglow` redraws the display at every refresh while it shows, and `crt` stays a still look.
+
 **A vtlook is tied to no frit.** A head names a look section of vtium.conf, and the look section names both its frit, with `font-name`, and its vtlook, with `vtlook =` (ADR-1403 D1, D5). A vtlook names no frit and a frit names no vtlook, so one vtlook can serve looks with any frit.
 
 > Edited 2026-11-05: the maintainer decided that a vtlook is named by a look section of vtium.conf: `[look NAME]` holds the frit, the size and `vtlook = FILE`, and a head names its look (`considered`; ADR-1403 D1, D5). This changes D4's "A look is tied to no profile" and D5's head `look =` naming a vtlook directly: a head's `look =` names a look section, and the section names the vtlook. D4's file format, the default look and its template are unchanged.
@@ -791,6 +793,8 @@ The pipeline's skeleton fits this as it stands. Its `Color` gains one step, the 
 > Note 2026-11-18: ADR-1205, accepted on this date, changes this decision. vtium-config manages the color maps and shaders on an Effects tab of their own, next to the Fonts tab and with the same controls (ADR-1205 D1). The Effects tab finds them in this record's folders, shows each one's trust mark, activates or deactivates each, and previews an effect as a picture of the console (ADR-1205 D3, D8). The Looks tab then assembles a look's effects from the active ones (ADR-1205 D6). A resource can be activated only from a root-owned folder on a filesystem that stays mounted, and a symbolic link fails that rule (ADR-1205 D4). A `.cube` file or a shader that a vtlook names and that is not active counts as a file that does not exist, which D6's reading stage reports. The folders this record gives `.cube` files and shaders do not change.
 
 > Note 2026-11-30: the maintainer asked on this date for shaders that a person picks in vtium-config's Effects tab (`considered`). This record reads that as follows, and the Summary's probe on the Effects tab asks the maintainer to confirm it. The Effects tab shows each spatial filter as built once vtium draws it, and a shader's detail shows its header, parameters and license. The tab previews a vtlook that holds spatial filters by drawing the sample screen through vtium-render's GPU pipeline, in vtium-config's own process, on the user's render node, or on llvmpipe where none opens. Where no GL context opens, the preview draws the color layer, scanlines and mask, and says that it leaves the other filters out. A look still takes its vtlook on the Looks tab's card (ADR-1205 D6).
+
+> Note 2026-12-01: the Effects tab draws its picture of an animated look at time 0 and marks the look as animated. The live preview of the animation waits for this section's preview sequence (ADR-1305 D8's note).
 
 ### D12: with no look
 
