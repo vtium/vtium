@@ -399,6 +399,9 @@ considered:
   - operator: aaronsb
     said: "It's ok if our budget changes, we can work on optimizing later (don't optimize prematurely)"
     via: by mobile, 2026-11-28 00:30, on the package font lists' minspec size
+  - operator: aaronsb
+    said: "raise [minspec's size budget by 64 KiB now, and take the built-in unifont out later, in card 5b of ADR-1204 D14]"
+    via: the maintainer's answers to the overnight list, in conversation, 2026-12-02
 observable:
   - "OSC 50 with the path of an active font in /usr/share/fonts switches the console to that font, and the query then reports the path; OSC 50 with the path of a font in a user's own folder, or of a font the batch does not list, leaves the font as it was with one log line"
   - "A glyph arriving for a character shown only in the scrollback view, or inside a cluster, redraws that cell on the next frame"
@@ -826,6 +829,8 @@ The console already opens its VT as root, and it reads the kernel's font once at
 > Note 2026-11-25: the budget stays at 4,390,912 bytes, because the privilege split builds only behind the cargo feature `split`, which the minspec build leaves out (ADR-1400 D4, `considered`, 2026-11-25). The split's code had taken the minspec binary to 4,390,696 bytes once integration's later work merged in, 216 bytes under the budget, although the split was still switched off. With the split behind its feature, `make minspec` builds a 4,357,456-byte binary on the split's branch, against 4,358,360 bytes on integration at c91823143 before the split's cards. The budget therefore keeps its 33,456 bytes of headroom. The figure is tier 3's `BINARY_BUDGET` (tools/tier3/README.md).
 
 > Added 2026-11-28: the maintainer raised the budget to 4,456,448 bytes (4 MiB + 256 KiB), so that the package font lists are not cut to fit, and optimizing the binary's size waits for a card of its own (`considered`, 2026-11-28). The console now reads the lists of active fonts that packages install in /usr/share/vtium/batch.d beside batch.conf (ADR-1205 D4, as amended on 2026-11-27). `make minspec` measured the minspec binary at 4,368,448 bytes at a8a2515a4, before vtium-settings' list reader, and at 4,398,448 bytes once the reader landed at f89824737, 30,000 bytes more. The console's logging of the lists' findings took it to 4,400,528 bytes at 1fe921401, 9,616 bytes over 4 MiB + 192 KiB. The steering session chose the figure. On the branch that raises the budget, `make minspec` builds a 4,400,544-byte binary, which leaves 55,904 bytes of headroom. The figure is tier 3's `BINARY_BUDGET` (tools/tier3/README.md).
+
+> Added 2026-12-02: the maintainer raised the budget to 4,521,984 bytes (4 MiB + 320 KiB) (`considered`, 2026-12-02). The compiled-in Unifont comes out later, in card 5b of ADR-1204 D14. The card that carries the terminal's settings to a session as one record measured the minspec binary at 4,542,352 bytes on 2026-12-02, 85,904 bytes over 4 MiB + 256 KiB. So the raise alone leaves the binary 20,368 bytes over, and card 5b brings it under. The figure is tier 3's `BINARY_BUDGET` (tools/tier3/README.md).
 
 ### D20: keys
 
