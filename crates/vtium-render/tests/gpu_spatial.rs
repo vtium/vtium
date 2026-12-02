@@ -10,7 +10,7 @@ use std::sync::Arc;
 use vtium_render::Rect;
 use vtium_render::gpu::{
     Call, Chain, Color, Config, ErrorKind, Filter, Gl, Input, InputKind, Limits, Op, Param, Piece,
-    Pipeline, Quad, Size, Source, Spatial, StandIn, Work, tiles,
+    Pipeline, Quad, Size, Source, Spatial, StandIn, Tick, Work, tiles,
 };
 
 const DISPLAY: Size = Size::new(64, 32);
@@ -657,4 +657,218 @@ fn a_color_table_that_fails_under_a_chain_of_passes_frees_the_passes() {
     p.free(&mut gl).unwrap();
     gl.free_target(buffer).unwrap();
     assert_eq!(gl.live(), (0, 0, 0));
+}
+
+/// A chain of a `roll` that reads the time, reaching `reach` pixels, then a
+/// mask that does not.
+fn clocked(reach: u32) -> Spatial {
+    let roll = piece("roll", reach, Vec::new()).with_time(true);
+    Spatial::Chain(Chain::new(vec![roll, piece("mask", 0, Vec::new())]).unwrap())
+}
+
+/// The tick the last draw gave: `vtClockTime`, the time and the delta,
+/// and `vtClockFrame`, the frame count first.
+fn tick_seen(gl: &StandIn) -> ([f32; 2], [u32; 4]) {
+    let seen = gl.seen().last().unwrap();
+    let time = seen
+        .vec2
+        .iter()
+        .find(|(n, _)| *n == "vtClockTime")
+        .unwrap()
+        .1;
+    let frame = seen
+        .uvec4
+        .iter()
+        .find(|(n, _)| *n == "vtClockFrame")
+        .unwrap()
+        .1;
+    (time, frame)
+}
+
+/// The draws since the calls were last forgotten that are not present's:
+/// the composition's, which the cell program and the others make.
+fn composition_draws(gl: &StandIn) -> usize {
+    gl.calls()
+        .iter()
+        .filter(|c| match c {
+            Call::Draw { inputs, .. } => !inputs.contains(&"spatial_tile"),
+            Call::Clear(..) => true,
+            _ => false,
+        })
+        .count()
+}
+
+// Present lists the tick's two uniforms among its inputs only when a
+// piece of its pass reads the time, and a draw then gives them the tick's
+// values: the time and the delta in seconds, and the frame count. A chain
+// that reads no time compiles present without them.
+#[test]
+fn present_takes_the_tick_only_when_a_piece_reads_the_time() {
+    let mut gl = StandIn::new();
+    let p = Pipeline::new(&mut gl, DISPLAY, with(chain(0))).unwrap();
+    let text = last_compiled(&gl);
+    assert!(
+        !text.contains("vtClock") && !text.contains("vtTime"),
+        "{text}"
+    );
+    p.free(&mut gl).unwrap();
+
+    let mut gl = StandIn::new();
+    let mut p = Pipeline::new(&mut gl, DISPLAY, with(clocked(0))).unwrap();
+    let text = last_compiled(&gl);
+    for line in [
+        "uniform highp vec2 vtClockTime;",
+        "uniform highp uvec4 vtClockFrame;",
+        "#define vtTime vtClockTime.x",
+        "#define vtFrame vtClockFrame.x",
+    ] {
+        assert!(text.lines().any(|l| l == line), "{line} in\n{text}");
+    }
+    let buffer = gl.import_buffer(&DISPLAY).unwrap();
+    // with no tick a shader reads time 0 and frame 0
+    gl.clear_calls();
+    p.frame(&mut gl, &Work::new(BORDER, &[], &[]), &buffer, 0)
+        .unwrap();
+    let draws = present_draws(&gl);
+    assert_eq!(
+        draws[0].0,
+        [
+            "target_size",
+            "frame",
+            "spatial_tile",
+            "vtClockTime",
+            "vtClockFrame"
+        ]
+    );
+    assert_eq!(tick_seen(&gl), ([0.0, 0.0], [0, 0, 0, 0]));
+    // a tick 3600.25 s after the clock started, 16 ms after the last
+    p.set_tick(Some(Tick::new(3_600_250_000_000, 216_015, 16_000_000)));
+    gl.clear_calls();
+    p.frame(&mut gl, &Work::new(BORDER, &[], &[]), &buffer, 1)
+        .unwrap();
+    assert_eq!(tick_seen(&gl), ([0.25, 0.016], [216_015, 0, 0, 0]));
+    p.free(&mut gl).unwrap();
+    gl.free_target(buffer).unwrap();
+    assert_eq!(gl.live(), (0, 0, 0));
+}
+
+// A clock frame on an idle screen composes nothing and still presents the
+// whole buffer, queued like any frame that drew: present's draw, the
+// frame's check, its submit and the wait on its fence. Each clock frame
+// counts for the buffers' ages, so once the clock stops, the first frame
+// presents whole once, its shaders back at time 0, and the frames after it
+// present only what changed.
+#[test]
+fn a_clock_frame_on_an_idle_screen_presents_whole_and_composes_nothing() {
+    let mut gl = StandIn::new();
+    let mut p = Pipeline::new(&mut gl, DISPLAY, with(clocked(0))).unwrap();
+    assert!(p.spatial().clocked() && !p.presents_whole());
+    let buffer = gl.import_buffer(&DISPLAY).unwrap();
+    let idle = Work::new(BORDER, &[], &[]);
+    p.frame(&mut gl, &idle, &buffer, 0).unwrap();
+    let mut tick = Tick::first(0);
+    p.set_tick(Some(tick));
+    assert!(p.presents_whole());
+    for _ in 0..3 {
+        gl.clear_calls();
+        let drawn = p.frame(&mut gl, &idle, &buffer, 1).unwrap();
+        assert_eq!(drawn, [DISPLAY.rect()]);
+        assert_eq!(composition_draws(&gl), 0, "{:?}", gl.calls());
+        assert_eq!(present_draws(&gl).len(), 1);
+        assert!(gl.calls().contains(&Call::Submit) && gl.calls().contains(&Call::Wait));
+        tick = tick.next(16_666_667);
+        p.set_tick(Some(tick));
+    }
+    p.set_tick(None);
+    assert!(!p.presents_whole());
+    assert_eq!(
+        p.frame(&mut gl, &idle, &buffer, 1).unwrap(),
+        [DISPLAY.rect()]
+    );
+    assert_eq!(tick_seen(&gl), ([0.0, 0.0], [0, 0, 0, 0]));
+    assert_eq!(p.frame(&mut gl, &idle, &buffer, 1).unwrap(), []);
+    let cell = [rect(8, 0, 8, 16)];
+    assert_eq!(
+        p.frame(&mut gl, &Work::new(BORDER, &cell, &cell), &buffer, 1)
+            .unwrap(),
+        cell
+    );
+    p.free(&mut gl).unwrap();
+    gl.free_target(buffer).unwrap();
+    assert_eq!(gl.live(), (0, 0, 0));
+}
+
+// Without a tick a chain that reads the time keeps damage as a chain that
+// reads none does: an idle frame makes no call, and a changed cell
+// presents that cell alone. A tick changes nothing for a chain that reads
+// neither the time nor its previous frame, nor for a chain the pipeline
+// dropped after a refused compile, which draws the built-in vtlook.
+#[test]
+fn without_the_clock_damage_works_as_for_a_chain_that_reads_no_time() {
+    let cell = [rect(8, 0, 8, 16)];
+    let idle = Work::new(BORDER, &[], &[]);
+    let changed = Work::new(BORDER, &cell, &cell);
+    for (spatial, tick) in [
+        (clocked(0), None),
+        (chain(0), Some(Tick::first(0))),
+        (Spatial::None, Some(Tick::first(0))),
+    ] {
+        let mut gl = StandIn::new();
+        let mut p = Pipeline::new(&mut gl, DISPLAY, with(spatial.clone())).unwrap();
+        p.set_tick(tick);
+        assert!(!p.presents_whole(), "{spatial:?}");
+        let buffer = gl.import_buffer(&DISPLAY).unwrap();
+        p.frame(&mut gl, &idle, &buffer, 0).unwrap();
+        gl.clear_calls();
+        assert_eq!(p.frame(&mut gl, &idle, &buffer, 1).unwrap(), []);
+        assert_eq!(gl.calls(), &[]);
+        assert_eq!(p.frame(&mut gl, &changed, &buffer, 1).unwrap(), cell);
+    }
+
+    let mut gl = StandIn::new();
+    gl.fail_after(Op::Compile, programs(), ErrorKind::Compile);
+    let mut p = Pipeline::new(&mut gl, DISPLAY, with(clocked(0))).unwrap();
+    assert_eq!(p.spatial(), &Spatial::None);
+    p.set_tick(Some(Tick::first(0)));
+    assert!(!p.presents_whole());
+    let buffer = gl.import_buffer(&DISPLAY).unwrap();
+    p.frame(&mut gl, &idle, &buffer, 0).unwrap();
+    gl.clear_calls();
+    assert_eq!(p.frame(&mut gl, &idle, &buffer, 1).unwrap(), []);
+    assert_eq!(gl.calls(), &[]);
+}
+
+// A pass before present that holds the time piece takes the tick; present,
+// whose pieces read no time, takes none.
+#[test]
+fn a_pass_before_present_takes_the_tick_when_its_piece_reads_the_time() {
+    let roll = piece("roll", 0, Vec::new()).with_time(true);
+    let warp = reader("warp", 2, 1, true);
+    let spatial = Spatial::Chain(Chain::new(vec![roll, warp]).unwrap());
+    let mut gl = StandIn::new();
+    let mut p = Pipeline::new(&mut gl, DISPLAY, with(spatial)).unwrap();
+    p.set_tick(Some(Tick::new(500_000_000, 30, 16_666_667)));
+    let buffer = gl.import_buffer(&DISPLAY).unwrap();
+    gl.clear_calls();
+    p.frame(&mut gl, &Work::new(BORDER, &[], &[]), &buffer, 0)
+        .unwrap();
+    let passes: Vec<(Vec<&str>, usize)> = gl
+        .calls()
+        .iter()
+        .filter_map(|c| match c {
+            Call::Draw { inputs, .. } if inputs.contains(&"spatial_tile") => Some(inputs.clone()),
+            _ => None,
+        })
+        .zip(
+            gl.seen()
+                .iter()
+                .filter(|s| s.ivec4.iter().any(|(n, _)| *n == "spatial_tile")),
+        )
+        .map(|(inputs, seen)| (inputs, seen.uvec4.len()))
+        .collect();
+    assert_eq!(passes.len(), 2, "{:?}", gl.calls());
+    assert!(passes[0].0.contains(&"vtClockTime") && passes[0].1 == 1);
+    assert!(!passes[1].0.contains(&"vtClockTime") && passes[1].1 == 0);
+    p.free(&mut gl).unwrap();
+    gl.free_target(buffer).unwrap();
 }

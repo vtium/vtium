@@ -37,7 +37,20 @@
 //! reads: a number as a `float`, an integer and a choice's place in its
 //! list as an `int`, on/off as a `bool`, a color as a `vec3` from 0 to 1.
 //!
+//! A piece whose shader declares that it reads the time gets `vtTime`,
+//! `vtTimeDelta` and `vtFrame`, defined before it from two uniforms of the
+//! pass's own and undefined after it, as its parameters are. A pass
+//! declares those uniforms only when one of its pieces reads the time, so
+//! a chain that reads no time compiles as it did before the frame clock,
+//! and a piece that uses the names without declaring the time does not
+//! compile, whatever the other pieces of its pass declare. A piece whose
+//! shader declares that it reads its previous frame is marked too, and a
+//! chain with a piece of either kind is [`Chain::clocked`]: a display that
+//! draws it draws on the frame clock.
+//!
 //! References:
+//! - ADR-1305 D1: the time, the frame count and the delta a shader that declares the time reads.
+//! - ADR-1305 D2: a shader declares that it reads the time or its previous frame, the names exist only for a shader that declares them, and either declaration puts its display on the clock.
 //! - ADR-1304 D1: a parameter reaches its piece as the uniform `<filter>_<param>`, of its kind's type, which the ledger checks.
 //! - ADR-1304 D3: the chain, its passes, `SPATIAL_IN`, its clamp, the reach and reads of a chain, and the caps.
 //! - ADR-1304 D15: `apply` and each parameter defined before a piece and undefined after it.
@@ -48,8 +61,34 @@ use std::sync::Arc;
 
 use super::gl::{Input, InputKind, Value};
 use super::ledger::without_comments;
+use super::tick::Tick;
 use super::words;
 use crate::bounds::{SPATIAL_REACH_MAX, SPATIAL_READS_MAX};
+
+/// The time's part of the prelude: the uniforms that carry a tick, which
+/// a pass declares only when one of its pieces reads the time.
+const SPATIAL_TIME: &str = include_str!("glsl/spatial_time.frag");
+
+/// The inputs that carry a tick to a pass whose pieces read the time: the
+/// time and the delta, and the frame count.
+const TIME_INPUTS: [Input<'static>; 2] = [
+    Input {
+        name: "vtClockTime",
+        kind: InputKind::Vec2,
+    },
+    Input {
+        name: "vtClockFrame",
+        kind: InputKind::UVec4,
+    },
+];
+
+/// The values of [`TIME_INPUTS`] for a draw at `tick`.
+fn time_values(tick: Tick) -> [(&'static str, Value<'static>); 2] {
+    [
+        ("vtClockTime", Value::Vec2([tick.time(), tick.delta()])),
+        ("vtClockFrame", Value::UVec4([tick.frame(), 0, 0, 0])),
+    ]
+}
 
 /// A parameter's value, as a vtlook sets it, of one of the kinds a
 /// spatial filter's parameter takes.
@@ -159,6 +198,10 @@ pub struct Piece {
     reads: u32,
     /// Whether its code reads through `SPATIAL_SMOOTH`.
     smooth: bool,
+    /// Whether its shader declares that it reads the time.
+    time: bool,
+    /// Whether its shader declares that it reads its previous frame.
+    feedback: bool,
     params: Vec<(String, Param)>,
 }
 
@@ -199,8 +242,37 @@ impl Piece {
             code,
             reach,
             reads,
+            time: false,
+            feedback: false,
             params,
         })
+    }
+
+    /// The piece, marked as reading the time when `time` says so, as its
+    /// shader's `#pragma vtium time` line declares. Only a piece so marked
+    /// can use `vtTime`, `vtTimeDelta` and `vtFrame`.
+    #[must_use]
+    pub fn with_time(mut self, time: bool) -> Piece {
+        self.time = time;
+        self
+    }
+
+    /// The piece, marked as reading its previous frame when `feedback`
+    /// says so, as its shader's `#pragma vtium feedback` line declares.
+    #[must_use]
+    pub fn with_feedback(mut self, feedback: bool) -> Piece {
+        self.feedback = feedback;
+        self
+    }
+
+    /// Whether the piece reads the time.
+    pub fn time(&self) -> bool {
+        self.time
+    }
+
+    /// Whether the piece reads its previous frame.
+    pub fn feedback(&self) -> bool {
+        self.feedback
     }
 
     /// The filter's name.
@@ -247,6 +319,9 @@ pub(crate) struct Pass {
     smooth: bool,
     /// Its pieces' reads multiplied.
     reads: u32,
+    /// Whether one of its pieces reads the time, so that the pass declares
+    /// the uniforms that carry a tick.
+    time: bool,
 }
 
 impl Pass {
@@ -260,19 +335,24 @@ impl Pass {
         self.smooth
     }
 
-    /// The uniforms of the pieces' parameters, as the pass's inputs.
+    /// The uniforms of the pieces' parameters, and the tick's where a
+    /// piece reads the time, as the pass's inputs.
     pub(crate) fn inputs(&self) -> impl Iterator<Item = Input<'_>> {
-        self.uniforms.iter().map(|(name, p)| Input {
-            name,
-            kind: p.kind(),
-        })
+        self.uniforms
+            .iter()
+            .map(|(name, p)| Input {
+                name,
+                kind: p.kind(),
+            })
+            .chain(TIME_INPUTS.into_iter().filter(|_| self.time))
     }
 
-    /// The value of each of the pieces' uniforms, for a draw.
-    pub(crate) fn values(&self) -> impl Iterator<Item = (&str, Value<'static>)> {
+    /// The value of each of the pass's uniforms, for a draw at `tick`.
+    pub(crate) fn values(&self, tick: Tick) -> impl Iterator<Item = (&str, Value<'static>)> {
         self.uniforms
             .iter()
             .map(|(name, p)| (name.as_str(), p.value()))
+            .chain(time_values(tick).into_iter().filter(|_| self.time))
     }
 }
 
@@ -352,6 +432,7 @@ impl Chain {
                     .collect(),
                 smooth: run.first().is_some_and(|p| p.smooth),
                 reads: u32::try_from(reads).unwrap_or(u32::MAX),
+                time: run.iter().any(|p| p.time),
             });
         }
         Ok(Chain { pieces, passes })
@@ -360,6 +441,16 @@ impl Chain {
     /// The pieces, in their order.
     pub fn pieces(&self) -> &[Piece] {
         &self.pieces
+    }
+
+    /// Whether a piece of the chain reads the time or its previous frame,
+    /// so that a display drawing the chain draws on the frame clock.
+    ///
+    /// References:
+    /// - ADR-1305 D2: a shader that reads its previous frame puts its display on the clock, with or without the time line.
+    /// - ADR-1305 D3: a display draws on the clock only while its look holds such a filter.
+    pub fn clocked(&self) -> bool {
+        self.pieces.iter().any(|p| p.time || p.feedback)
     }
 
     /// How many passes the chain draws: one more than the intermediate
@@ -396,6 +487,10 @@ impl Chain {
     }
 }
 
+/// The names a piece that reads the time uses, defined from the tick's
+/// uniforms.
+const TIME_NAMES: &str = "#define vtTime vtClockTime.x\n#define vtTimeDelta vtClockTime.y\n#define vtFrame vtClockFrame.x\n";
+
 /// The GLSL of a pass of the pieces `run`, the first of which is the
 /// chain's piece number `first`, counted from 0.
 ///
@@ -403,7 +498,9 @@ impl Chain {
 /// defined as `N_apply`, each parameter's bare name defined as its
 /// uniform, and `SPATIAL_IN` defined as the input read at a place within
 /// the piece's reach of `spatial_at_N`, the center of the pixel it
-/// writes. Before the pass's first piece alone, `SPATIAL_SMOOTH` is the
+/// writes, and for a piece that reads the time, `vtTime`, `vtTimeDelta`
+/// and `vtFrame` as the parts of the tick's uniforms, which the pass
+/// declares first. Before the pass's first piece alone, `SPATIAL_SMOOTH` is the
 /// GPU's linear blend of the pass's input at a place within the reach less
 /// half a pixel of that center, along each axis, so that every pixel the
 /// blend touches lies within the reach; at a reach of 0 it reads the
@@ -419,6 +516,9 @@ impl Chain {
 /// - ADR-1304 D18: the smooth read through GL_LINEAR, its clamp at the reach less half a pixel, and a plain read of the pixel at a reach of 0.
 fn join(run: &[Piece], first: usize) -> String {
     let mut out = String::new();
+    if run.iter().any(|p| p.time) {
+        out.push_str(SPATIAL_TIME);
+    }
     let mut input = String::from("spatial_frame");
     for (k, p) in run.iter().enumerate() {
         let n = glsl_name(&p.name);
@@ -429,6 +529,9 @@ fn join(run: &[Piece], first: usize) -> String {
             let u = p.uniform(param);
             let _ = writeln!(out, "uniform {} {u};", v.glsl());
             let _ = writeln!(out, "#define {} {u}", glsl_name(param));
+        }
+        if p.time {
+            out.push_str(TIME_NAMES);
         }
         let _ = writeln!(out, "vec2 spatial_at_{n};");
         let _ = writeln!(out, "#define apply {n}_apply");
@@ -464,6 +567,9 @@ fn join(run: &[Piece], first: usize) -> String {
         }
         for (param, _) in &p.params {
             let _ = writeln!(out, "#undef {}", glsl_name(param));
+        }
+        if p.time {
+            out.push_str("#undef vtTime\n#undef vtTimeDelta\n#undef vtFrame\n");
         }
         let _ = writeln!(
             out,
@@ -705,11 +811,113 @@ mod tests {
         ] {
             assert!(glsl.lines().any(|l| l == line), "{line} in\n{glsl}");
         }
-        let values: Vec<String> = pass.values().map(|(n, v)| format!("{n} {v:?}")).collect();
+        let values: Vec<String> = pass
+            .values(Tick::STILL)
+            .map(|(n, v)| format!("{n} {v:?}"))
+            .collect();
         assert_eq!(values[1], "crt_mask_pitch_x Int(3)");
         assert_eq!(values[2], "crt_mask_kind Int(2)");
         assert_eq!(values[3], "crt_mask_lit Bool(true)");
         assert_eq!(values[4], "crt_mask_tint Vec3([1.0, 0.0, 0.2])");
+    }
+
+    /// The lines of `glsl` from the one that starts the piece `name` to the
+    /// one that runs it.
+    fn piece_lines<'a>(glsl: &'a str, name: &str) -> Vec<&'a str> {
+        let start = "// spatial filter ";
+        let lines: Vec<&str> = glsl.lines().collect();
+        let first = lines
+            .iter()
+            .position(|l| l.starts_with(start) && l.ends_with(&format!(", {name}")))
+            .unwrap();
+        let last = lines
+            .iter()
+            .position(|l| l.starts_with(&format!("vec4 spatial_piece_{name}(")))
+            .unwrap();
+        lines[first..last].to_vec()
+    }
+
+    // A pass declares the tick's uniforms only when one of its pieces reads
+    // the time, and defines the names a shader reads only around such a
+    // piece, so a piece beside it that does not declare the time cannot
+    // use them. A chain that reads no time joins no line of it.
+    #[test]
+    fn the_time_is_declared_only_in_a_pass_that_reads_it_and_named_only_around_its_piece() {
+        let names = [
+            "#define vtTime vtClockTime.x",
+            "#define vtTimeDelta vtClockTime.y",
+            "#define vtFrame vtClockFrame.x",
+        ];
+        let undefs = ["#undef vtTime", "#undef vtTimeDelta", "#undef vtFrame"];
+        let plain = Chain::new(vec![piece("mask", 0, 1), piece("sharpen", 1, 5)]).unwrap();
+        let glsl = plain.last().unwrap().glsl();
+        assert!(
+            !glsl.contains("vtClock") && !glsl.contains("vtTime"),
+            "{glsl}"
+        );
+        assert_eq!(plain.last().unwrap().inputs().count(), 0);
+        assert!(!plain.clocked());
+
+        // a roll that reads the time, then a mask that does not, in one pass
+        let roll = piece("roll", 0, 1).with_time(true);
+        let c = Chain::new(vec![roll, piece("mask", 0, 1)]).unwrap();
+        assert!(c.clocked());
+        let pass = c.last().unwrap();
+        let glsl = pass.glsl();
+        assert!(glsl.starts_with(SPATIAL_TIME), "{glsl}");
+        let roll = piece_lines(glsl, "roll");
+        for line in names.iter().chain(&undefs) {
+            assert!(roll.contains(line), "{line} in {roll:#?}");
+        }
+        let mask = piece_lines(glsl, "mask");
+        assert!(
+            !mask
+                .iter()
+                .any(|l| l.contains("vtTime") || l.contains("vtFrame")),
+            "{mask:#?}"
+        );
+        let inputs: Vec<(&str, InputKind)> = pass.inputs().map(|i| (i.name, i.kind)).collect();
+        assert_eq!(
+            inputs,
+            [
+                ("vtClockTime", InputKind::Vec2),
+                ("vtClockFrame", InputKind::UVec4)
+            ]
+        );
+        let tick = Tick::new(1_500_000_000, 90, 16_000_000);
+        let values: Vec<String> = pass
+            .values(tick)
+            .map(|(n, v)| format!("{n} {v:?}"))
+            .collect();
+        assert_eq!(
+            values,
+            [
+                "vtClockTime Vec2([1.5, 0.016])",
+                "vtClockFrame UVec4([90, 0, 0, 0])"
+            ]
+        );
+
+        // in a chain of two passes, only the pass that holds the time piece
+        // declares it
+        let warp = smooth_piece("warp", 2, 1);
+        let c = Chain::new(vec![piece("roll", 0, 1).with_time(true), warp]).unwrap();
+        assert_eq!(c.passes(), 2);
+        assert!(c.before()[0].glsl().starts_with(SPATIAL_TIME));
+        assert_eq!(c.before()[0].inputs().count(), 2);
+        assert!(!c.last().unwrap().glsl().contains("vtClock"));
+        assert_eq!(c.last().unwrap().inputs().count(), 0);
+    }
+
+    // A piece that reads its previous frame puts its chain on the clock,
+    // with or without the time, and gets no time it did not declare.
+    #[test]
+    fn a_piece_that_reads_its_previous_frame_clocks_its_chain_without_the_time() {
+        let glow = piece("afterglow", 0, 1).with_feedback(true);
+        assert!(glow.feedback() && !glow.time());
+        let c = Chain::new(vec![glow]).unwrap();
+        assert!(c.clocked());
+        assert!(!c.last().unwrap().glsl().contains("vtClock"));
+        assert_eq!(c.last().unwrap().inputs().count(), 0);
     }
 
     #[test]

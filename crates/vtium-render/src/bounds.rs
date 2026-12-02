@@ -215,6 +215,15 @@ const SPATIAL_FRAMES_ROW: Bound = bound! {
 };
 
 #[cfg(any(test, all(feature = "gpu", feature = "filters")))]
+const TIME_WRAP: Bound = bound! {
+    name: "TIME_WRAP_SECONDS",
+    value: 3600,
+    what: "Seconds after which `vtTime`, the time a spatial shader that reads the time gets, wraps back to 0, in a build with `gpu` and `filters`",
+    past: "The time starts again from 0, worked out from whole nanoseconds, so it is exact after any length of run; a shader whose cycle does not divide an hour jumps once an hour",
+    cite: "ADR-1305 D1: below 4096 s a `highp float` resolves a quarter of a millisecond, and an hour divides evenly by many periods",
+};
+
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
 const COMPILE_LOG: Bound = bound! {
     name: "COMPILE_LOG_MAX",
     value: 4096,
@@ -252,7 +261,7 @@ const OVERSCAN: Bound = bound! {
 
 /// Every bound, in the README table's order.
 #[cfg(test)]
-pub(crate) const BOUNDS: [Bound; 24] = [
+pub(crate) const BOUNDS: [Bound; 25] = [
     POOL_BYTES,
     ROW_SCRATCH,
     TIMER_SAMPLES,
@@ -273,6 +282,7 @@ pub(crate) const BOUNDS: [Bound; 24] = [
     SPATIAL_REACH,
     SPATIAL_READS,
     SPATIAL_FRAMES_ROW,
+    TIME_WRAP,
     COMPILE_LOG,
     TWINS,
     COPY_LOG,
@@ -305,6 +315,10 @@ pub const SPATIAL_READS_MAX: u32 = SPATIAL_READS.value as u32;
 /// several passes.
 #[cfg(all(feature = "gpu", feature = "filters"))]
 pub(crate) const SPATIAL_FRAMES: usize = SPATIAL_FRAMES_ROW.value;
+
+/// Seconds after which the time a spatial shader reads wraps back to 0.
+#[cfg(all(feature = "gpu", feature = "filters"))]
+pub(crate) const TIME_WRAP_SECONDS: u64 = TIME_WRAP.value as u64;
 
 /// Bytes of a driver's compile log that a log line carries.
 #[cfg(all(feature = "gpu", feature = "filters"))]

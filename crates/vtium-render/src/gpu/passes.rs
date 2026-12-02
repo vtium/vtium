@@ -29,6 +29,7 @@ use super::gl::{
     Source, Texture, Value,
 };
 use super::spatial::{Chain, Pass};
+use super::tick::Tick;
 use super::tile::Tile;
 use super::turn::Turn;
 use crate::bounds::SPATIAL_FRAMES;
@@ -183,10 +184,11 @@ impl Passes {
     /// one before drew, in the same tile. Gives the texture present reads:
     /// the last intermediate frame drawn, or the upright frame's with no
     /// pass before present's. Each pass draws the whole tile, its quad
-    /// carrying the display's turn for the prelude.
+    /// carrying the display's turn for the prelude, and a pass whose
+    /// pieces read the time gets `tick`.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the chain, the tile and its texture, the frame's size and the turn"
+        reason = "the chain, the tile and its texture, the frame's size, the turn and the tick"
     )]
     pub(crate) fn draw<'a, G: Gl>(
         &'a self,
@@ -197,6 +199,7 @@ impl Passes {
         upright: &'a Texture,
         size: Size,
         turn: Turn,
+        tick: Tick,
     ) -> Result<&'a Texture, Error> {
         let mut input = upright;
         if self.programs.is_empty() {
@@ -225,7 +228,7 @@ impl Passes {
                 ("spatial_tile", tile_place(tile, size)),
             ];
             // each value's own lifetime shortens to the texture's here
-            for (name, value) in pass.values() {
+            for (name, value) in pass.values(tick) {
                 inputs.push((name, value));
             }
             gl.draw(&Draw {

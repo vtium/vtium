@@ -10,7 +10,8 @@
 //! at another size, composition into the upright frame, color, spatial
 //! effects, and present into the display's buffer. In a build with
 //! `filters`, the spatial slot holds a vtlook's spatial filters as a
-//! `Chain` of `Piece`s. The renderer decides
+//! `Chain` of `Piece`s, and a chain whose shaders read the time takes
+//! each frame's `Tick` from `Pipeline::set_tick`. The renderer decides
 //! what each frame draws, as on the CPU path, and draws it through the
 //! pipeline with `Renderer::draw_gpu`.
 
@@ -33,6 +34,8 @@ mod region;
 mod spatial;
 #[cfg(any(test, feature = "test-hooks"))]
 mod stand_in;
+#[cfg(feature = "filters")]
+mod tick;
 mod tile;
 pub(crate) mod turn;
 #[cfg(feature = "filters")]
@@ -51,4 +54,6 @@ pub use pipeline::{Color, Config, Pipeline, Spatial};
 pub use spatial::{Chain, Param, Piece, Refused};
 #[cfg(any(test, feature = "test-hooks"))]
 pub use stand_in::{Call, Op, Seen, StandIn};
+#[cfg(feature = "filters")]
+pub use tick::Tick;
 pub use tile::{Tile, tiles};

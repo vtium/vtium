@@ -26,9 +26,13 @@ pub(crate) fn compiling_color(e: &str) -> String {
 }
 
 /// The reason the driver refused present with the spatial filters joined,
-/// `log` its compile log, on one line and cut to its bound.
-pub(crate) fn compiling_spatial(log: &str) -> String {
-    format!("compiling the spatial filters failed: {log}")
+/// `places` the chain's filters by the places the log numbers them with,
+/// such as `1 roll, 2 mask`, and `log` the compile log, on one line and
+/// cut to its bound.
+pub(crate) fn compiling_spatial(places: &str, log: &str) -> String {
+    format!(
+        "compiling the spatial filters failed, and the compiler's log numbers each filter by its place in the chain, {places}: {log}"
+    )
 }
 
 /// Marks where a compile log was cut at its bound.
