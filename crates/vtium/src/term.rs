@@ -36,6 +36,8 @@ mod snapshot;
 
 pub use input::{Answer, Copy, Hints, Input, Report, Select};
 pub use local::Local;
+#[cfg(feature = "images")]
+pub use pictures::{Helper, Offer, PictureInput, PictureRequest, Pictures, REPLY_TIMEOUT, iterm2};
 pub use snapshot::Snapshot;
 
 pub(crate) use settings::{Recolor, Scrollback, Settings};

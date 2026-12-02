@@ -1,23 +1,29 @@
 //! What a head gives its consoles for pictures at each turn: the budget
-//! and the switches its displays allow, the cell size, and the login
-//! picture fitted to its first display.
+//! and the switches its displays allow, the cell size, each session's
+//! image helper, and the login picture fitted to its first display. The
+//! head reaches each console's pictures only through the values that
+//! cross the seam between a session and the compositor.
+//!
+//! References:
+//! - ADR-1400 D4, "One process for each session": what crosses between a session and the compositor.
 
 use std::time::Instant;
 
 use vtium_platform::calloop::LoopHandle;
 
-use super::images::{Given, Helpers, Make, console_host, iterm2, log_notes, login_host, offer};
+use super::console::Console;
+use super::images::{Helpers, Make, Watch, console_host, login_host, offer};
 use crate::app::App;
+use crate::term::{Offer, PictureInput, PictureRequest};
 
 impl crate::head::Head {
     /// The image turn at `now`: each console gets the budget, the
-    /// switches and the cell size the head's state gives, and whether
-    /// its own host, which `helpers` makes at its first turn, can start
-    /// a helper; the request each one made goes to its host, or its
-    /// reply comes back, the host's socket watched in the loop behind
-    /// `handle` meanwhile. A reply the shown console takes draws the
-    /// head at the turn's end, as the picture it placed or the answer
-    /// it wrote changed the screen.
+    /// switches and the cell size the head's state gives, and the image
+    /// helper its session asks for, which `helpers` makes; the request
+    /// each session made goes to its helper, or its reply comes back, the
+    /// helper's socket watched in the loop behind `handle` meanwhile. A
+    /// reply the shown console takes draws the head at the turn's end, as
+    /// the picture it placed or the answer it wrote changed the screen.
     pub(crate) fn image_turn(
         &mut self,
         now: Instant,
@@ -28,35 +34,23 @@ impl crate::head::Head {
         let sizes = self.views.values().map(|v| v.size);
         let (limit, switches) = offer(&self.image_settings, sizes, draw);
         let name = self.name.as_str();
-        let shown = &mut self.console;
-        let make = console_host(helpers, name, shown.id);
-        let (term, pty) = shown.session.parts_mut();
-        if shown.pictures.turn(
-            term,
-            pty,
-            (limit, switches, self.cell),
-            now,
-            make.as_ref().map(|make| make as Make<'_>),
-            handle,
-        ) {
+        let offered = |cell| Offer {
+            limit,
+            switches,
+            cell,
+        };
+        let shown = offered(self.cell);
+        if picture_turn(&mut self.console, shown, now, helpers, name, handle) {
             self.draw_now = true;
         }
         for console in &mut self.hidden {
-            let make = console_host(helpers, name, console.id);
-            let (term, pty) = console.session.parts_mut();
-            console.pictures.turn(
-                term,
-                pty,
-                (limit, switches, console.fit.cell),
-                now,
-                make.as_ref().map(|make| make as Make<'_>),
-                handle,
-            );
+            let hidden = offered(console.fit.cell);
+            picture_turn(console, hidden, now, helpers, name, handle);
         }
         // after every turn, so a note a reply made reaches the log
         // this turn, and one loop reads every console, shown or hidden
         for console in std::iter::once(&mut self.console).chain(&mut self.hidden) {
-            log_notes(&self.name, console.id, console.session.term_mut());
+            console.session.log_picture_notes(&self.name, console.id);
         }
         let geometry = self.login_geometry();
         // The login picture has a host of its own, since the picture is
@@ -115,19 +109,39 @@ impl crate::head::Head {
             let cell = console.fit.cell;
             (console, cell)
         };
-        let helper = console.pictures.helper();
-        console.pictures.give(
-            console.session.term_mut(),
-            Given {
-                limit,
-                switches: iterm2(switches, limit, helper),
-                cell,
-                helper,
-            },
-        );
-        self.login_image
-            .place(console.session.term_mut(), draw && limit > 0);
+        let offered = PictureInput::Offer(Offer {
+            limit,
+            switches,
+            cell,
+        });
+        console.pictures.input(&mut console.session, offered);
+        self.login_image.place(draw && limit > 0, |picture| {
+            console.pictures.input(&mut console.session, picture)
+        });
     }
+}
+
+/// One console's image turn at `now`, given `offer`: the image helper its
+/// session asks for, made by `helpers` for the console of head `head`,
+/// then the offer, then the session's request routed, its helper's socket
+/// watched in the loop behind `handle`. Returns whether a reply was handed
+/// back.
+fn picture_turn(
+    console: &mut Console,
+    offer: Offer,
+    now: Instant,
+    helpers: Option<&Helpers>,
+    head: &str,
+    handle: &LoopHandle<'static, App>,
+) -> bool {
+    let (pictures, session) = (&mut console.pictures, &mut console.session);
+    if pictures.request() == Some(PictureRequest::ImageHelper)
+        && let Some(make) = console_host(helpers, head, console.id)
+    {
+        pictures.input(session, PictureInput::ImageHelper(make()));
+    }
+    pictures.input(session, PictureInput::Offer(offer));
+    pictures.turn(session, now, |fd| Watch::new(fd, handle))
 }
 
 /// The screen the login picture is made for on a display `size` pixels
@@ -167,6 +181,42 @@ fn login_geometry(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The head's image files, which reach each console's pictures only
+    /// through the values that cross the seam. Each is read up to its
+    /// tests, which may build a terminal and read it back.
+    const THROUGH_PICTURE_VALUES: [(&str, &str); 3] = [
+        ("head/images.rs", include_str!("images.rs")),
+        ("head/image_turn.rs", include_str!("image_turn.rs")),
+        ("head/images/login.rs", include_str!("images/login.rs")),
+    ];
+
+    // The pictures and the login picture reach a console's terminal only
+    // as values: the head's image files name neither the terminal nor the
+    // session's accessors to the terminal and the pty, so the same values
+    // can later cross a socket to a session process.
+    //
+    // References:
+    // - ADR-1400 D4, "One process for each session": a session process keeps its picture store and talks to its image helper.
+    #[test]
+    fn the_heads_image_files_reach_a_consoles_terminal_only_through_picture_values() {
+        let mut named = Vec::new();
+        for (file, text) in THROUGH_PICTURE_VALUES {
+            let code = text.split("mod tests {").next().unwrap_or(text);
+            for reach in [
+                ".terminal",
+                ".term()",
+                ".term_mut()",
+                ".parts_mut()",
+                ".pty_mut()",
+            ] {
+                if code.contains(reach) {
+                    named.push(format!("{file}: {reach}"));
+                }
+            }
+        }
+        assert_eq!(named, Vec::<String>::new(), "these reach past the values");
+    }
 
     // The login picture's screen names where the renderer draws the
     // grid. A display 35x53 in its own pixels, turned left, holds a grid
