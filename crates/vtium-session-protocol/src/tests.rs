@@ -481,7 +481,8 @@ fn a_frame_and_a_pointer_event_fit_their_grid() {
 // --- rows -------------------------------------------------------------
 
 /// A row of 6 cells: a styled `a`, a wide cluster and its tail, a linked
-/// cell, a pad and an empty cell.
+/// cell, and a pad and an empty cell that hold a sized run. The row is the
+/// top half of double height, so it shows 3 columns, drawn right to left.
 fn row() -> Row {
     let mut arena = vec![3];
     arena.extend_from_slice("e\u{301}".as_bytes());
@@ -509,9 +510,13 @@ fn row() -> Row {
             },
             Cell {
                 width: Width::Pad,
+                run: true,
                 ..Cell::default()
             },
-            Cell::default(),
+            Cell {
+                run: true,
+                ..Cell::default()
+            },
         ],
         styles: vec![
             Style {
@@ -523,6 +528,18 @@ fn row() -> Row {
             Style::default(),
         ],
         links: vec![40_000],
+        runs: vec![sized_run()],
+        order: Some(RowOrder {
+            visual: vec![2, 1, 0],
+            marks: vec![
+                RowOrder::RTL,
+                RowOrder::RTL | RowOrder::JOINS_AFTER,
+                RowOrder::RTL | RowOrder::JOINS_BEFORE,
+            ],
+            rtl: true,
+            box_mirror: true,
+            paragraph: 2..4,
+        }),
         arena,
         size: LineSize::DoubleTop,
         wrapped: true,
@@ -530,12 +547,30 @@ fn row() -> Row {
     }
 }
 
+/// The bottom row of a run 2 rows high and 2 columns wide, of text drawn
+/// at half its block's size, in the block's middle and at its right.
+fn sized_run() -> SizedRun {
+    SizedRun {
+        col: 4,
+        cols: 2,
+        row: 1,
+        scale: 2,
+        width: 1,
+        numerator: 1,
+        denominator: 2,
+        vertical: 2,
+        horizontal: 1,
+    }
+}
+
 const COLS: u16 = 6;
 // where the parts of `row()`'s record start
-const CELLS_AT: usize = 16;
+const CELLS_AT: usize = 26;
 const STYLES_AT: usize = CELLS_AT + 6 * 8;
 const LINKS_AT: usize = STYLES_AT + 2 * 16;
-const ARENA_AT: usize = LINKS_AT + 2;
+const RUNS_AT: usize = LINKS_AT + 2;
+const ORDER_AT: usize = RUNS_AT + 6;
+const ARENA_AT: usize = ORDER_AT + 3 * 2;
 
 fn row_bytes() -> Vec<u8> {
     row().encode().unwrap()
@@ -547,7 +582,11 @@ fn set(mut bytes: Vec<u8>, at: usize, with: &[u8]) -> Vec<u8> {
 }
 
 fn row_refused(bytes: &[u8], field: &str) {
-    match Row::decode(bytes, COLS) {
+    row_refused_at(bytes, COLS, field);
+}
+
+fn row_refused_at(bytes: &[u8], cols: u16, field: &str) {
+    match Row::decode(bytes, cols) {
         Err(Refusal::Field(f)) => assert_eq!(f, field),
         other => panic!("{field}: {other:?}"),
     }
@@ -572,10 +611,30 @@ fn a_row_reads_back_as_written_and_fits_its_slot() {
             cells: vec![Cell::default(); n],
             styles: vec![Style::default(); n],
             links: vec![0; n],
+            runs: vec![SizedRun::default(); n],
+            order: Some(RowOrder {
+                visual: (0..cols).collect(),
+                marks: vec![0; n],
+                ..RowOrder::default()
+            }),
             arena: vec![0; n * ARENA_BYTES_PER_CELL],
             ..Row::default()
         };
-        assert_eq!(full.encode().unwrap().len(), Row::slot_bytes(cols));
+        let record = full.encode().unwrap();
+        assert_eq!(record.len(), Row::slot_bytes(cols));
+        // and reads back, once its runs lie apart inside the row
+        let runs = (0..cols)
+            .map(|col| SizedRun { col, ..sized_run() })
+            .map(|r| SizedRun {
+                cols: 1,
+                row: 0,
+                ..r
+            })
+            .collect();
+        let full = Row { runs, ..full };
+        let record = full.encode().unwrap();
+        assert_eq!(record.len(), Row::slot_bytes(cols));
+        assert_eq!(Row::decode(&record, cols).unwrap(), full);
     }
 }
 
@@ -664,8 +723,12 @@ fn each_cluster_lies_inside_the_arena_and_holds_whole_codepoints() {
 
 #[test]
 fn each_cells_content_word_is_checked() {
-    // a bit past the width set
-    row_refused(&set(row_bytes(), CELLS_AT + 3, &[1]), "cell");
+    // a bit past the run's mark set
+    row_refused(&set(row_bytes(), CELLS_AT + 3, &[2]), "cell");
+    row_refused(&set(row_bytes(), CELLS_AT + 3, &[0x80]), "cell");
+    // the run's mark reads on any cell, and the runs say which run
+    let marked = Row::decode(&set(row_bytes(), CELLS_AT + 3, &[1]), COLS).unwrap();
+    assert!(marked.cells[0].run);
     // a surrogate is no character
     row_refused(
         &set(row_bytes(), CELLS_AT, &0xd800u32.to_le_bytes()),
@@ -724,6 +787,402 @@ fn each_style_is_checked() {
     assert_eq!(
         Row::decode(&set(row_bytes(), at + 14, &[1]), COLS),
         Err(Refusal::Padding)
+    );
+}
+
+/// `row()` with its fields changed by `change`, written and read back.
+fn changed_row(change: impl FnOnce(&mut Row)) -> Result<Row, Refusal> {
+    let mut r = row();
+    change(&mut r);
+    Row::decode(&r.encode().unwrap(), COLS)
+}
+
+#[test]
+fn a_rows_sized_runs_read_back_and_each_key_is_bounded() {
+    assert_eq!(
+        Row::decode(&row_bytes(), COLS).unwrap().runs,
+        vec![sized_run()]
+    );
+    let ok = |run: SizedRun| {
+        let read = changed_row(|r| r.runs = vec![run]);
+        assert_eq!(read.map(|r| r.runs), Ok(vec![run]), "{run:?}");
+    };
+    let bad = |run: SizedRun| {
+        let read = changed_row(|r| r.runs = vec![run]);
+        assert_eq!(read, Err(Refusal::Field("sized run")), "{run:?}");
+    };
+    let run = sized_run();
+    // a run of 49 columns needs a row as wide, so its bound is read alone
+    ok(SizedRun {
+        col: 0,
+        cols: 6,
+        ..run
+    });
+    bad(SizedRun { cols: 0, ..run });
+    ok(SizedRun {
+        scale: 7,
+        row: 6,
+        ..run
+    });
+    bad(SizedRun {
+        scale: 0,
+        row: 0,
+        ..run
+    });
+    // the run's row lies inside its scale
+    bad(SizedRun {
+        scale: 2,
+        row: 2,
+        ..run
+    });
+    ok(SizedRun { width: 7, ..run });
+    // the denominator is 0, or above the numerator
+    ok(SizedRun {
+        numerator: 15,
+        denominator: 0,
+        ..run
+    });
+    ok(SizedRun {
+        numerator: 14,
+        denominator: 15,
+        ..run
+    });
+    bad(SizedRun {
+        numerator: 2,
+        denominator: 2,
+        ..run
+    });
+    ok(SizedRun {
+        vertical: 2,
+        horizontal: 2,
+        ..run
+    });
+    bad(SizedRun { vertical: 3, ..run });
+    bad(SizedRun {
+        horizontal: 3,
+        ..run
+    });
+
+    // the packed word: the columns at bits 0 to 5, and nothing past bit 26
+    let word = |bits: u32| bits.to_le_bytes();
+    let packed = |cols: u32| cols | (1 << 6) | (2 << 9) | (1 << 12);
+    let wide = Row {
+        cells: vec![Cell::default(); 49],
+        runs: vec![SizedRun { col: 0, ..run }],
+        order: None,
+        selection: 0..0,
+        size: LineSize::Single,
+        styles: vec![],
+        links: vec![],
+        arena: vec![],
+        ..row()
+    };
+    let at = 26 + 49 * 8 + 2;
+    let wide_bytes = wide.encode().unwrap();
+    assert!(Row::decode(&set(wide_bytes.clone(), at, &word(packed(49))), 49).is_ok());
+    match Row::decode(&set(wide_bytes, at, &word(packed(50))), 49) {
+        Err(Refusal::Field("sized run")) => {}
+        other => panic!("50 columns: {other:?}"),
+    }
+    row_refused(
+        &set(row_bytes(), RUNS_AT + 2, &word(packed(2) | (1 << 27))),
+        "sized run",
+    );
+    row_refused(
+        &set(row_bytes(), RUNS_AT + 2, &word(packed(2) | (1 << 31))),
+        "sized run",
+    );
+}
+
+#[test]
+fn a_rows_sized_runs_lie_apart_inside_the_row() {
+    let run = |col: u16, cols: u8| SizedRun {
+        col,
+        cols,
+        ..sized_run()
+    };
+    assert!(changed_row(|r| r.runs = vec![run(0, 2), run(2, 2), run(4, 2)]).is_ok());
+    // a run past the row's end
+    let past = changed_row(|r| r.runs = vec![run(5, 2)]);
+    assert_eq!(past, Err(Refusal::Field("sized run")));
+    let past = changed_row(|r| r.runs = vec![run(u16::MAX, 2)]);
+    assert_eq!(past, Err(Refusal::Field("sized run")));
+    // runs that overlap, or out of the order of their columns
+    let overlap = changed_row(|r| r.runs = vec![run(0, 3), run(2, 2)]);
+    assert_eq!(overlap, Err(Refusal::Field("sized run")));
+    let unsorted = changed_row(|r| r.runs = vec![run(2, 2), run(0, 2)]);
+    assert_eq!(unsorted, Err(Refusal::Field("sized run")));
+    // more runs than cells
+    let le16 = |v: u16| v.to_le_bytes();
+    row_refused(&set(row_bytes(), 16, &le16(COLS + 1)), "row's runs");
+}
+
+#[test]
+fn a_rows_order_is_a_permutation_of_the_columns_it_shows() {
+    let read = Row::decode(&row_bytes(), COLS).unwrap();
+    assert_eq!(read.order, row().order);
+    let le16 = |v: u16| v.to_le_bytes();
+    // an entry twice, so another is missing
+    row_refused(&set(row_bytes(), ORDER_AT, &le16(1)), "row's order");
+    // a column past the 3 the row shows, with and without its marks
+    row_refused(&set(row_bytes(), ORDER_AT, &le16(3)), "row's order");
+    row_refused(
+        &set(row_bytes(), ORDER_AT, &le16(3 | (7 << 13))),
+        "row's order",
+    );
+    // every entry's marks read
+    let marks = Row::decode(&set(row_bytes(), ORDER_AT, &le16(2 | (7 << 13))), COLS).unwrap();
+    assert_eq!(marks.order.unwrap().marks[2], 7);
+
+    // the entries are as many as the columns the row shows: half the
+    // screen's at double size, all of them at single size
+    for n in [1, 2, 4, 6] {
+        let wrong = changed_row(|r| {
+            let o = r.order.as_mut().unwrap();
+            o.visual = (0..n).collect();
+            o.marks = vec![0; usize::from(n)];
+        });
+        assert_eq!(wrong, Err(Refusal::Field("row's order")), "{n}");
+    }
+    let single = changed_row(|r| {
+        r.size = LineSize::Single;
+        let o = r.order.as_mut().unwrap();
+        o.visual = (0..COLS).rev().collect();
+        o.marks = vec![RowOrder::RTL; usize::from(COLS)];
+    });
+    assert_eq!(
+        single.unwrap().order.unwrap().visual,
+        vec![5, 4, 3, 2, 1, 0]
+    );
+    let short = changed_row(|r| r.size = LineSize::Single);
+    assert_eq!(short, Err(Refusal::Field("row's order")));
+    // a double-size row of 1 column still shows 1
+    let one = Row {
+        cells: vec![Cell::default()],
+        styles: vec![],
+        links: vec![],
+        runs: vec![],
+        arena: vec![],
+        selection: 0..0,
+        order: Some(RowOrder {
+            visual: vec![0],
+            marks: vec![0],
+            ..RowOrder::default()
+        }),
+        ..row()
+    };
+    assert_eq!(Row::decode(&one.encode().unwrap(), 1), Ok(one.clone()));
+    // a row of no cells shows none, so it has no order either
+    let mut none = one.encode().unwrap();
+    none[0] = 0;
+    row_refused_at(&none, 0, "row's order");
+    let logical = Row::decode(&set(none, 18, &le16(0)), 0).unwrap();
+    assert_eq!((logical.cells.len(), logical.order), (0, None));
+}
+
+#[test]
+fn a_rows_order_flags_and_paragraph_are_checked() {
+    let le16 = |v: u16| v.to_le_bytes();
+    // a flag past the two
+    assert!(Row::decode(&set(row_bytes(), 20, &[0]), COLS).is_ok());
+    row_refused(&set(row_bytes(), 20, &[4]), "order's flags");
+    assert_eq!(
+        Row::decode(&set(row_bytes(), 21, &[1]), COLS),
+        Err(Refusal::Padding)
+    );
+    // a paragraph that ends before it starts, or past the largest screen
+    row_refused(&set(row_bytes(), 24, &le16(1)), "order's paragraph");
+    assert!(Row::decode(&set(row_bytes(), 24, &le16(ROWS_MAX)), COLS).is_ok());
+    row_refused(
+        &set(row_bytes(), 24, &le16(ROWS_MAX + 1)),
+        "order's paragraph",
+    );
+
+    // a row in logical order has no flags and no paragraph
+    let logical = changed_row(|r| r.order = None).unwrap();
+    assert_eq!(logical.order, None);
+    let bytes = logical.encode().unwrap();
+    assert!(Row::decode(&bytes, COLS).is_ok());
+    row_refused(&set(bytes.clone(), 20, &[1]), "order's flags");
+    row_refused(&set(bytes.clone(), 22, &le16(1)), "order's paragraph");
+    row_refused(&set(bytes, 24, &le16(1)), "order's paragraph");
+}
+
+// --- the frame's extras and the labels of link hints ---------------------
+
+fn extras() -> Extras {
+    Extras {
+        above: 3,
+        above_changed: 1..3,
+        above_placements: 2,
+        hints: 2,
+    }
+}
+
+fn hint() -> Hint {
+    Hint {
+        link: 40_000,
+        label: "jf".into(),
+        shown: true,
+        col: 5,
+        row: 4,
+    }
+}
+
+const HINT_LAYOUT: Layout = Layout { cols: 6, rows: 5 };
+
+#[test]
+fn the_extras_read_back_and_each_field_is_bounded() {
+    let bytes = extras().encode();
+    assert_eq!(bytes.len(), Extras::BYTES);
+    assert_eq!(Extras::decode(&bytes), Ok(extras()));
+    let ok = |e: Extras| assert_eq!(Extras::decode(&e.encode()), Ok(e.clone()), "{e:?}");
+    let bad = |e: Extras, field| {
+        assert_eq!(
+            Extras::decode(&e.encode()),
+            Err(Refusal::Field(field)),
+            "{e:?}"
+        );
+    };
+    let e = extras();
+    ok(Extras {
+        above: ABOVE_MAX,
+        above_changed: 0..ABOVE_MAX,
+        ..e.clone()
+    });
+    bad(
+        Extras {
+            above: ABOVE_MAX + 1,
+            above_changed: 0..0,
+            ..e.clone()
+        },
+        "rows above",
+    );
+    // the changed rows lie inside the rows above, in order
+    bad(
+        Extras {
+            above_changed: 1..4,
+            ..e.clone()
+        },
+        "rows above changed",
+    );
+    bad(
+        Extras {
+            above_changed: 4..4,
+            ..e.clone()
+        },
+        "rows above changed",
+    );
+    // a span that ends before it starts
+    let mut backwards = e.encode();
+    backwards[2..6].copy_from_slice(&[2, 0, 1, 0]);
+    assert_eq!(
+        Extras::decode(&backwards),
+        Err(Refusal::Field("rows above changed"))
+    );
+    ok(Extras {
+        above_placements: PLACEMENTS_MAX,
+        hints: HINTS_MAX,
+        ..e.clone()
+    });
+    bad(
+        Extras {
+            above_placements: PLACEMENTS_MAX + 1,
+            ..e.clone()
+        },
+        "placements above",
+    );
+    bad(
+        Extras {
+            hints: HINTS_MAX + 1,
+            ..e.clone()
+        },
+        "link hints",
+    );
+    let mut padded = e.encode();
+    padded[11] = 1;
+    assert_eq!(Extras::decode(&padded), Err(Refusal::Padding));
+    assert_eq!(Extras::decode(&bytes[..11]), Err(Refusal::Size(11)));
+}
+
+#[test]
+fn a_label_reads_back_and_each_field_is_bounded() {
+    let bytes = hint().encode();
+    assert_eq!(bytes.len(), Hint::BYTES);
+    assert_eq!(Hint::decode(&bytes, &HINT_LAYOUT), Ok(hint()));
+    let ok = |h: Hint| {
+        assert_eq!(
+            Hint::decode(&h.encode(), &HINT_LAYOUT),
+            Ok(h.clone()),
+            "{h:?}"
+        );
+    };
+    let bad = |h: Hint, field| {
+        let read = Hint::decode(&h.encode(), &HINT_LAYOUT);
+        assert_eq!(read, Err(Refusal::Field(field)), "{h:?}");
+    };
+    let h = hint();
+    // the label starts inside the grid
+    ok(Hint {
+        col: 0,
+        row: 0,
+        ..h.clone()
+    });
+    bad(
+        Hint {
+            col: 6,
+            ..h.clone()
+        },
+        "hint's column",
+    );
+    bad(
+        Hint {
+            row: 5,
+            ..h.clone()
+        },
+        "hint's row",
+    );
+    // 1 to 8 lowercase letters
+    ok(Hint {
+        label: "abcdefgh".into(),
+        ..h.clone()
+    });
+    bad(
+        Hint {
+            label: String::new(),
+            ..h.clone()
+        },
+        "hint's label",
+    );
+    bad(
+        Hint {
+            label: "abcdefghi".into(),
+            ..h.clone()
+        },
+        "hint's label",
+    );
+    for label in ["jF", "j1", "j ", "é"] {
+        bad(
+            Hint {
+                label: label.into(),
+                ..h.clone()
+            },
+            "hint's label",
+        );
+    }
+    let mut shown = h.encode();
+    shown[6] = 2;
+    assert_eq!(
+        Hint::decode(&shown, &HINT_LAYOUT),
+        Err(Refusal::Field("hint shown"))
+    );
+    // a letter past the label's own
+    let mut past = h.encode();
+    past[10] = b'a';
+    assert_eq!(Hint::decode(&past, &HINT_LAYOUT), Err(Refusal::Padding));
+    assert_eq!(
+        Hint::decode(&bytes[..15], &HINT_LAYOUT),
+        Err(Refusal::Size(15))
     );
 }
 
@@ -1056,16 +1515,194 @@ fn a_frame_crosses_the_screen_file() {
     assert_eq!(file.rows(&f), Err(Refusal::Field("row's cells")));
 }
 
+#[test]
+fn the_rows_above_their_placements_and_the_labels_cross_the_screen_file() {
+    let layout = Layout {
+        cols: COLS,
+        rows: 5,
+    };
+    let writer = ScreenWriter::new(layout).unwrap();
+    let file = ScreenFile::open(rustix::io::dup(&writer).unwrap(), layout).unwrap();
+    // a new file holds no rows above and no labels
+    assert_eq!(file.extras().unwrap(), Extras::default());
+    let blank = Row {
+        cells: vec![Cell::default(); usize::from(COLS)],
+        ..Row::default()
+    };
+    let above = Row {
+        order: None,
+        ..row()
+    };
+    writer.write_row_above(0, &blank).unwrap();
+    writer.write_row_above(1, &above).unwrap();
+    writer.write_row_above(2, &blank).unwrap();
+    // the area's last slot lies just before the screen's first row
+    writer.write_row_above(ABOVE_MAX - 1, &above).unwrap();
+    writer.write_row(0, &blank).unwrap();
+    let refused = |r: std::io::Result<()>| r.unwrap_err().kind();
+    assert_eq!(
+        refused(writer.write_row_above(ABOVE_MAX, &above)),
+        std::io::ErrorKind::InvalidInput
+    );
+    assert_eq!(
+        refused(writer.write_row_above(0, &Row::default())),
+        std::io::ErrorKind::InvalidInput
+    );
+    assert_eq!(writer.write_placements_above(&[placement(); 2]).unwrap(), 2);
+    let labels = [hint(), Hint { col: 0, ..hint() }];
+    assert_eq!(writer.write_hints(&labels).unwrap(), 2);
+    writer.write_extras(&extras()).unwrap();
+
+    let e = file.extras().unwrap();
+    assert_eq!(e, extras());
+    // only the changed rows above are read
+    assert_eq!(
+        file.rows_above(&e).unwrap(),
+        vec![above.clone(), blank.clone()]
+    );
+    let all = Extras {
+        above_changed: 0..3,
+        ..e.clone()
+    };
+    assert_eq!(
+        file.rows_above(&all).unwrap(),
+        vec![blank.clone(), above.clone(), blank.clone()]
+    );
+    let whole = Extras {
+        above: ABOVE_MAX,
+        above_changed: ABOVE_MAX - 1..ABOVE_MAX,
+        ..e.clone()
+    };
+    assert_eq!(file.rows_above(&whole).unwrap(), vec![above.clone()]);
+    // writing the rows above leaves the screen's first row as it was
+    let first = Frame {
+        end: 1,
+        ..Frame::default()
+    };
+    assert_eq!(file.rows(&first).unwrap(), vec![blank.clone()]);
+    assert_eq!(
+        file.placements_above(&e, pictures).unwrap(),
+        vec![placement(); 2]
+    );
+    // the screen's own table is apart from the table of the rows above
+    assert_eq!(
+        file.placements(2, pictures).unwrap_err(),
+        Refusal::Field("picture")
+    );
+    assert_eq!(file.hints(&e).unwrap(), labels.to_vec());
+
+    // extras made by hand that name more than the file holds read nothing
+    let past = Extras {
+        above_changed: 2..4,
+        ..e.clone()
+    };
+    assert_eq!(
+        file.rows_above(&past),
+        Err(Refusal::Field("rows above changed"))
+    );
+    let past = Extras {
+        above: ABOVE_MAX + 1,
+        above_changed: 0..1,
+        ..e.clone()
+    };
+    assert_eq!(
+        file.rows_above(&past),
+        Err(Refusal::Field("rows above changed"))
+    );
+    let past = Extras {
+        above_placements: PLACEMENTS_MAX + 1,
+        ..e.clone()
+    };
+    assert_eq!(
+        file.placements_above(&past, pictures),
+        Err(Refusal::Field("placements above"))
+    );
+    let past = Extras {
+        hints: HINTS_MAX + 1,
+        ..e.clone()
+    };
+    assert_eq!(file.hints(&past), Err(Refusal::Field("link hints")));
+    // the tables hold 4096 labels, and a writer given more writes only those
+    assert_eq!(writer.write_hints(&vec![hint(); 4097]).unwrap(), 4096);
+    let full = Extras {
+        hints: HINTS_MAX,
+        ..e.clone()
+    };
+    assert_eq!(file.hints(&full).unwrap().len(), 4096);
+    assert_eq!(
+        writer.write_placements_above(&[placement(); 4097]).unwrap(),
+        4096
+    );
+
+    // a label outside the file's grid is refused
+    writer.write_hints(&[Hint { row: 5, ..hint() }]).unwrap();
+    assert_eq!(file.hints(&e), Err(Refusal::Field("hint's row")));
+    // extras the session process spoiled in the file are refused
+    writer
+        .write_extras(&Extras {
+            hints: HINTS_MAX + 1,
+            ..Extras::default()
+        })
+        .unwrap();
+    assert_eq!(file.extras(), Err(Refusal::Field("link hints")));
+}
+
+#[test]
+fn an_orders_paragraph_lies_among_the_screens_rows() {
+    let layout = Layout {
+        cols: COLS,
+        rows: 4,
+    };
+    let writer = ScreenWriter::new(layout).unwrap();
+    let file = ScreenFile::open(rustix::io::dup(&writer).unwrap(), layout).unwrap();
+    let to = |end: u16| {
+        let mut r = row();
+        r.order.as_mut().unwrap().paragraph = 0..end;
+        r
+    };
+    let f = Frame {
+        end: 1,
+        ..Frame::default()
+    };
+    writer.write_row(0, &to(4)).unwrap();
+    assert_eq!(file.rows(&f).unwrap(), vec![to(4)]);
+    writer.write_row(0, &to(5)).unwrap();
+    assert_eq!(file.rows(&f), Err(Refusal::Field("order's paragraph")));
+    // a row above the screen is held to the same rows
+    writer.write_row_above(0, &to(5)).unwrap();
+    let e = Extras {
+        above: 1,
+        above_changed: 0..1,
+        ..Extras::default()
+    };
+    assert_eq!(
+        file.rows_above(&e),
+        Err(Refusal::Field("order's paragraph"))
+    );
+    writer.write_row_above(0, &to(4)).unwrap();
+    assert_eq!(file.rows_above(&e).unwrap(), vec![to(4)]);
+}
+
 fn file_row_at(layout: Layout, row: u16) -> u64 {
-    // the palette, then a table of 4096 placements
-    let rows_at = Palette::BYTES + 4096 * Placement::BYTES;
-    (rows_at + usize::from(row) * Row::slot_bytes(layout.cols)) as u64
+    (file_above_at(layout, ABOVE_MAX) + usize::from(row) * Row::slot_bytes(layout.cols)) as u64
+}
+
+fn file_above_at(layout: Layout, row: u16) -> usize {
+    // the palette, two tables of 4096 placements, the extras, a table of
+    // 4096 labels, then the rows above
+    let above_at = Palette::BYTES + 2 * 4096 * Placement::BYTES + 12 + 4096 * 16;
+    above_at + usize::from(row) * Row::slot_bytes(layout.cols)
 }
 
 #[test]
 fn the_screen_files_size_follows_its_layout() {
     let layout = Layout { cols: 80, rows: 24 };
     assert_eq!(layout.bytes(), file_row_at(layout, 24));
+    // the rows above take 2049 slots whatever the frame holds
+    assert_eq!(
+        file_row_at(layout, 0) - file_above_at(layout, 0) as u64,
+        2049 * Row::slot_bytes(80) as u64
+    );
     let largest = Layout {
         cols: COLUMNS_MAX,
         rows: ROWS_MAX,
@@ -1193,7 +1830,8 @@ fn a_passed_descriptor_must_be_a_seqpacket_socket() {
 // --- the fuzz target's seeds ---------------------------------------------
 
 /// Every seed of the fuzz target `session`, by its file's name: one of
-/// each message's layout, a row and a placement.
+/// each message's layout, a row, a placement, the palette, the extras and
+/// a label.
 fn seeds() -> Vec<(String, Vec<u8>)> {
     let mut seeds = Vec::new();
     for (i, m) in from_session_all().iter().enumerate() {
@@ -1205,6 +1843,8 @@ fn seeds() -> Vec<(String, Vec<u8>)> {
     seeds.push(("row".into(), row_bytes()));
     seeds.push(("placement".into(), placement().encode()));
     seeds.push(("palette".into(), palette().encode()));
+    seeds.push(("extras".into(), extras().encode()));
+    seeds.push(("hint".into(), hint().encode()));
     seeds
 }
 
@@ -1225,7 +1865,9 @@ fn the_fuzz_seeds_are_the_accepted_messages() {
             || ToSession::decode(&bytes).is_ok()
             || Row::decode(&bytes, COLS).is_ok()
             || Placement::decode(&bytes, pictures).is_ok()
-            || Palette::decode(&bytes).is_ok();
+            || Palette::decode(&bytes).is_ok()
+            || Extras::decode(&bytes).is_ok()
+            || Hint::decode(&bytes, &HINT_LAYOUT).is_ok();
         assert!(accepted, "{name}");
         names.push(name);
     }
