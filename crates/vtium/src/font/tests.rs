@@ -1178,10 +1178,12 @@ fn with_no_batch_file_the_default_set_and_the_console_font_are_active() {
     assert!(
         !read
             .batch
-            .holds(Path::new("/usr/share/fonts/TTF/DejaVuSansMono.ttf"))
+            .holds(Path::new("/usr/share/fonts/vtium-test/unlisted.ttf"))
     );
-    // a batch file replaces the fresh list
-    std::fs::write(&file, "/usr/share/fonts/TTF/DejaVuSansMono.ttf\n").unwrap();
+    // a batch file replaces the fresh list. The font it names is one no
+    // package's list in /usr/share/vtium/batch.d names, since the test reads
+    // the lists this machine has installed.
+    std::fs::write(&file, "/usr/share/fonts/vtium-test/unlisted.ttf\n").unwrap();
     let me = rustix::process::geteuid().as_raw();
     let read = system_batch(
         &file,
@@ -1192,7 +1194,7 @@ fn with_no_batch_file_the_default_set_and_the_console_font_are_active() {
     assert_eq!(read.findings, []);
     assert!(
         read.batch
-            .holds(Path::new("/usr/share/fonts/TTF/DejaVuSansMono.ttf"))
+            .holds(Path::new("/usr/share/fonts/vtium-test/unlisted.ttf"))
     );
     assert!(!read.batch.holds(&default_set[0]));
 }
