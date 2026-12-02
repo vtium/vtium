@@ -176,6 +176,9 @@ impl<F: Face> Renderer<F> {
         if !reset {
             self.ring_moves(&grid, scrolled);
         }
+        // the GPU path's upright frame moves the rows it holds
+        #[cfg(feature = "gpu")]
+        self.apply_moves(&grid, reset);
         #[cfg(feature = "scroll-pan")]
         self.rows_above_exist(&grid, reset);
         let pointer = state.pointer.and_then(|p| self.place_pointer(&grid, p));

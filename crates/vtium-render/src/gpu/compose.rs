@@ -360,6 +360,21 @@ pub struct Work<'a> {
     /// The bars of bar cursors, each a quad of one color drawn over
     /// everything else in its cell.
     pub(crate) bars: &'a [Cells],
+    /// The moves of rows the upright frame already holds, oldest first,
+    /// which the composition makes before it draws anything else.
+    pub(crate) shifts: &'a [Shift],
+}
+
+/// A move of rows the upright frame already holds: the band of the frame
+/// the rows lie in, and how far their pixels move down, or up when
+/// negative. The rows the move uncovers are drawn again by the frame.
+///
+/// References:
+/// - ADR-1310 D5, "The move pass": one draw shifts the moved rows of the upright frame by the move's rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Shift {
+    pub(crate) band: Rect,
+    pub(crate) by: i32,
 }
 
 impl<'a> Work<'a> {
@@ -383,6 +398,7 @@ impl<'a> Work<'a> {
             #[cfg(feature = "images")]
             marks: &[],
             bars: &[],
+            shifts: &[],
         }
     }
 }

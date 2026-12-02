@@ -17,13 +17,14 @@ use crate::reach::Bound;
 use crate::target::Rect;
 
 use super::{
-    ARROW_FRAG, ARROW_INPUTS, ArrowAt, CELL_INPUTS, CELL_VERT, Cells, INK_INPUTS, QUAD_VERT,
+    ARROW_FRAG, ARROW_INPUTS, ArrowAt, CELL_INPUTS, CELL_VERT, Cells, INK_INPUTS, QUAD_VERT, Shift,
     UNDER_FRAG, UNDER_INPUTS, Work, cell_frag,
 };
 #[cfg(doc)]
 use super::{BENEATH, INK};
 #[cfg(feature = "images")]
 use super::{ES3, LAYER_INPUTS, OVER, PICTURE_FRAG, PICTURE_INPUTS, PICTURE_OVER_INPUTS};
+use crate::gpu::shift::shift_band;
 
 /// The upright frame and what composes into it.
 #[derive(Debug)]
@@ -55,6 +56,13 @@ pub(crate) struct Composition {
     /// Frames in a row that read no pixel from the copy, which give it back
     /// at `GPU_IDLE_FRAMES`.
     copy_idle: u64,
+    /// The scratch strip a move of rows goes through: a frame as wide as
+    /// the upright frame and as tall as the most rows a frame has moved
+    /// since it was made, kept from frame to frame.
+    strip: Option<DrawTarget>,
+    /// Frames in a row that moved no rows, which give the strip back at
+    /// `GPU_IDLE_FRAMES`.
+    strip_idle: u64,
 }
 
 /// What a draw over the pixels beneath it needs: the under shader, which
@@ -327,6 +335,8 @@ impl Composition {
             copy: None,
             copy_at: Vec::new(),
             copy_idle: 0,
+            strip: None,
+            strip_idle: 0,
         })
     }
 
@@ -380,6 +390,11 @@ impl Composition {
     pub(crate) fn redraw_whole(&mut self) {
         self.whole = true;
         self.overlays.clear();
+    }
+
+    /// The areas of the last frame's notices and focus mark.
+    pub(crate) fn overlays_drawn(&self) -> Vec<Rect> {
+        self.overlays.iter().map(Placed::rect).collect()
     }
 
     /// The areas of the last frame's notices that `overlays` no longer
@@ -484,7 +499,65 @@ impl Composition {
             .filter_map(|q| dst_rect(q.dst))
             .chain(pictured_over(work))
             .collect();
+        let calls = calls.saturating_add(self.prepare_strip(gl, work.shifts)?);
         Ok(calls.saturating_add(self.prepare_copy(gl, &over)?))
+    }
+
+    /// Whether the upright frame can move the rows it holds: it lies in
+    /// one tile. A frame in several tiles draws every moved row again, as
+    /// a move across a tile's edge would have to cross from one texture to
+    /// another.
+    ///
+    /// References:
+    /// - ADR-1310 D5, "The move pass": an upright frame split into tiles is drawn whole as before.
+    pub(crate) fn moves_rows(&self) -> bool {
+        self.tiles.len() == 1
+    }
+
+    /// Makes the scratch strip ready for `shifts`: as wide as the upright
+    /// frame and as tall as the rows the largest of them keeps, or taller.
+    /// A smaller strip is made anew. Gives how many uploads it made.
+    fn prepare_strip<G: Gl>(&mut self, gl: &mut G, shifts: &[Shift]) -> Result<usize, Error> {
+        let need = shifts
+            .iter()
+            .map(|s| s.band.height.saturating_sub(s.by.unsigned_abs()))
+            .max()
+            .unwrap_or(0);
+        if need == 0 {
+            return Ok(0);
+        }
+        let held = self
+            .strip
+            .as_ref()
+            .map_or(Size::new(0, 0), DrawTarget::size);
+        if held.width >= self.size.width && held.height >= need {
+            return Ok(0);
+        }
+        if let Some(old) = self.strip.take() {
+            gl.free_target(old)?;
+        }
+        self.strip = Some(gl.create_frame(Size::new(self.size.width, need.max(held.height)))?);
+        Ok(2)
+    }
+
+    /// Moves the rows of each of `shifts` inside the upright frame, oldest
+    /// first, through the scratch strip ([`shift_band`]). Gives how many
+    /// copies it made.
+    fn shift<G: Gl>(&self, gl: &mut G, shifts: &[Shift]) -> Result<usize, Error> {
+        if shifts.is_empty() {
+            return Ok(0);
+        }
+        let (Some(strip), [(_, frame)]) = (&self.strip, &self.tiles[..]) else {
+            return Err(Error::new(
+                ErrorKind::Misuse,
+                "rows move only in an upright frame of one tile, through a strip made ready",
+            ));
+        };
+        let mut copies = 0usize;
+        for s in shifts {
+            copies = copies.saturating_add(shift_band(gl, frame, strip, s.band, s.by)?);
+        }
+        Ok(copies)
     }
 
     /// Makes the copy ready for a frame that draws over the pixels of
@@ -570,6 +643,11 @@ impl Composition {
     ) -> Result<Vec<Rect>, Error> {
         let frame = self.size.rect();
         let whole = self.needs_whole(work.border);
+        // the rows the frame already holds move before anything draws over
+        // them; a frame drawn whole moves nothing
+        if !whole {
+            self.shift(gl, work.shifts)?;
+        }
         let drawn = self.drawn(work);
         self.border = Some(work.border);
         let whole_rect = [frame];
@@ -702,7 +780,17 @@ impl Composition {
     /// nothing from it, or starts counting again after one that did, and is
     /// given back at `GPU_IDLE_FRAMES` such frames, counted in frames and
     /// never wall time.
-    pub(crate) fn end_frame<G: Gl>(&mut self, gl: &mut G) -> Result<(), Error> {
+    pub(crate) fn end_frame<G: Gl>(&mut self, gl: &mut G, moved: bool) -> Result<(), Error> {
+        self.strip_idle = if moved {
+            0
+        } else {
+            self.strip_idle.saturating_add(1)
+        };
+        if self.strip_idle >= GPU_IDLE_FRAMES
+            && let Some(t) = self.strip.take()
+        {
+            gl.free_target(t)?;
+        }
         let read = self.copy_at.iter().any(Option::is_some);
         self.copy_at.clear();
         self.copy_idle = if read {
@@ -734,6 +822,9 @@ impl Composition {
             out = out.and(gl.free_texture(t));
         }
         if let Some(t) = self.copy.take() {
+            out = out.and(gl.free_target(t));
+        }
+        if let Some(t) = self.strip.take() {
             out = out.and(gl.free_target(t));
         }
         self.copy_at.clear();
@@ -983,6 +1074,9 @@ impl Composition {
             out = out.and(g.free(gl));
         }
         if let Some(t) = self.copy {
+            out = out.and(gl.free_target(t));
+        }
+        if let Some(t) = self.strip {
             out = out.and(gl.free_target(t));
         }
         for (_, t) in self.tiles {

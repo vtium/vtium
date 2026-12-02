@@ -763,7 +763,7 @@ impl Pipeline {
             #[cfg(feature = "images")]
             &self.pictures,
         )?;
-        self.composition.end_frame(gl)?;
+        self.composition.end_frame(gl, !work.shifts.is_empty())?;
         if !composed.is_empty() {
             gl.check(Batch::Draws)?;
         }
@@ -1004,6 +1004,19 @@ impl Pipeline {
             whole: self.composition.needs_whole(border),
             gone: self.composition.overlays_gone(overlays),
         })
+    }
+
+    /// Whether the upright frame can move the rows it already holds, which
+    /// a frame's moves of rows then shift instead of composing them again:
+    /// it lies in one tile.
+    pub(crate) fn moves_rows(&self) -> bool {
+        self.composition.moves_rows()
+    }
+
+    /// The areas of the upright frame where the last frame drew notices
+    /// and the focus mark, which a move of rows carries with the rows.
+    pub(crate) fn overlays_drawn(&self) -> Vec<Rect> {
+        self.composition.overlays_drawn()
     }
 
     /// The glyphs [`Pipeline::begin`] made ready, for the renderer's back end.

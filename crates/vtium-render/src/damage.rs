@@ -471,11 +471,12 @@ impl Cells {
 /// References:
 /// - ADR-1310 D6, "The copy applies moves": the copy moves a range of rows inside its ring, and the record of drawn cells moves with them.
 /// - ADR-1310 D5, "The move pass": the GPU path moves the rows it already composed.
-#[cfg(feature = "scroll-pan")]
+#[cfg(any(feature = "scroll-pan", feature = "gpu"))]
 impl Cells {
     /// The grid's lines moved `n` rows up, or down when `n` is negative,
     /// as a ring shows them without drawing them again: the move of the
     /// grid's every row that [`Cells::move_rows`] makes.
+    #[cfg(feature = "scroll-pan")]
     pub(crate) fn rotate(&mut self, n: i64) {
         self.move_rows((0, self.rows.saturating_sub(1)), n);
     }
@@ -615,7 +616,7 @@ impl Cells {
 /// Moves `v` by `n` items, forward when `up` and back otherwise, dropping
 /// the `n` items it moves past its end, and fills the `n` items it leaves
 /// at its other end with `fill`.
-#[cfg(feature = "scroll-pan")]
+#[cfg(any(feature = "scroll-pan", feature = "gpu"))]
 fn refill<T: Clone>(v: &mut [T], n: usize, fill: T, up: bool) {
     let n = n.min(v.len());
     let fresh = match up {

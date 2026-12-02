@@ -9,21 +9,24 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use vtium_font::Face;
-use vtium_term::Frame;
+use vtium_term::{Frame, Move};
 
+use super::layout::Grid;
 use super::{DrawState, Drawn, Renderer, Stats, sorted};
 use crate::blend::pixel;
 use crate::cache::Budgets;
 use crate::deco::Sprites;
-use crate::gpu::compose::{GpuBack, receiving};
+use crate::gpu::compose::{GpuBack, Shift, receiving};
 use crate::gpu::glyphs::Spec;
 #[cfg(feature = "images")]
 use crate::gpu::pictures::Shown;
 use crate::gpu::turn::Turn;
 use crate::gpu::{ArrowAt, DrawTarget, Error, ErrorKind, Gl, Pipeline, Size, Work};
+use crate::link_row::LinkRow;
 use crate::mono::{self, Depth, Fallback};
 use crate::notice::Placed;
 use crate::renderer::Back;
+use crate::target::Rect;
 
 /// The next renderer's id: it tells the GPU path's glyphs whose font drew
 /// them and which history they follow, and never reaches a pixel.
@@ -45,6 +48,22 @@ pub(super) struct State {
     id: u64,
     /// Characters the GPU path's glyphs forget on its next frame.
     forget: Vec<char>,
+    /// The moves of rows the frame being planned applies, oldest first,
+    /// when the pipeline's upright frame moves the rows it holds.
+    steps: Vec<Move>,
+    /// The areas of the display where the last frame drew notices and the
+    /// focus mark, whose pixels a move of rows carries with the rows.
+    overlays: Vec<Rect>,
+    /// Whether the frame being drawn applied every move of rows its scroll
+    /// record holds, and so reads which cells still differ after them.
+    after_moves: bool,
+    /// The moves the frame being drawn applied, oldest first: the grid's
+    /// top and bottom rows of each and the rows it moved up, or down when
+    /// negative.
+    moved: Vec<(usize, usize, i64)>,
+    /// Whether the last frame drew the hovered link's row or the link
+    /// labels over the screen's cells.
+    decorated: bool,
     /// The head's color table, which present's color step samples, with
     /// an id that tells a pipeline whether it holds the table already. It
     /// shares its nodes with the head's other holders of the table.
@@ -59,9 +78,20 @@ impl State {
             sprites,
             id: next_id(),
             forget: Vec::new(),
+            steps: Vec::new(),
+            overlays: Vec::new(),
+            after_moves: false,
+            moved: Vec::new(),
+            decorated: false,
             #[cfg(feature = "filters")]
             table: None,
         }
+    }
+
+    /// Whether the frame being drawn reads which cells still differ once
+    /// it applied every move of rows.
+    pub(super) fn after_moves(&self) -> bool {
+        self.after_moves
     }
 
     /// Sets the color table present samples, `None` for none, with a new
@@ -83,6 +113,7 @@ impl State {
         State {
             id: old.id,
             forget: old.forget,
+            decorated: old.decorated,
             #[cfg(feature = "filters")]
             table: old.table,
             ..self
@@ -175,9 +206,12 @@ impl<F: Face> Renderer<F> {
         for r in begun.gone {
             self.redraw_area(turn.down(r));
         }
+        let moves = !begun.whole && pipeline.moves_rows();
+        self.take_gpu_moves(frame, moves, &pipeline.overlays_drawn(), turn);
         // the upright frame holds the last frame composed, unless the
         // pipeline composes it whole
         let plan = self.plan(frame, if begun.whole { 0 } else { 1 }, state);
+        let shifts = self.shifts(&plan.grid, turn);
         let glyphs = match pipeline.glyphs() {
             Ok(glyphs) => glyphs,
             Err(e) => return Err(self.failed_after_plan(e)),
@@ -228,7 +262,13 @@ impl<F: Face> Renderer<F> {
         let gpu_counts = glyphs.take_counts();
         let missing = glyphs.take_missing();
         let drawn = self.finish(&plan, counts, missing, start);
-        let changed: Vec<_> = drawn.damage.iter().map(|&r| turn.up(r)).collect();
+        // the bands the rows moved in changed whole, beside the cells drawn
+        let changed: Vec<_> = drawn
+            .damage
+            .iter()
+            .map(|&r| turn.up(r))
+            .chain(shifts.iter().map(|s| s.band))
+            .collect();
         let stats = drawn.stats;
         if let Some(e) = error {
             pipeline.redraw_whole();
@@ -258,6 +298,7 @@ impl<F: Face> Renderer<F> {
             #[cfg(feature = "images")]
             marks: &marks,
             bars: &bars,
+            shifts: &shifts,
         };
         let damage = match pipeline.frame(gl, &work, target, age) {
             Ok(damage) => damage,
@@ -271,6 +312,110 @@ impl<F: Face> Renderer<F> {
                 ..stats
             },
         })
+    }
+
+    /// Takes the moves of rows that `frame`'s scroll record holds since
+    /// this renderer's last frame, for the frame being planned to apply,
+    /// when `moves` says the pipeline's upright frame can move the rows it
+    /// holds, and `overlays`, the areas of the upright frame where the last
+    /// frame drew notices, turned onto the display by `turn`.
+    ///
+    /// The frame moves nothing, and composes every moved row again at its
+    /// place, when the record cannot say how the rows moved, when a move
+    /// lies off the screen, and when the hovered link's row or the link
+    /// labels, which stand at places on the screen, lie over the cells now
+    /// or did in the last frame.
+    ///
+    /// References:
+    /// - ADR-1310 D2, "Moves of a range of rows": the log of moves beside the count, oldest first.
+    /// - ADR-1310 D5, "The move pass": the GPU path moves the rows it already composed.
+    fn take_gpu_moves(&mut self, frame: &Frame<'_>, moves: bool, overlays: &[Rect], turn: Turn) {
+        let screen = self.layout.grid_for(frame);
+        let decorated = LinkRow::new(frame, screen.cols, screen.rows).is_some();
+        let was = core::mem::replace(&mut self.gpu.decorated, decorated);
+        let mut steps = core::mem::take(&mut self.gpu.steps);
+        steps.clear();
+        self.gpu.overlays.clear();
+        if moves
+            && !decorated
+            && !was
+            && let Some(record) = frame.moves()
+        {
+            steps.extend(record.filter(|m| m.n != 0));
+            if steps
+                .iter()
+                .any(|m| m.top > m.bottom || m.bottom >= screen.rows)
+            {
+                steps.clear();
+            }
+        }
+        if !steps.is_empty() {
+            self.gpu
+                .overlays
+                .extend(overlays.iter().map(|&r| turn.down(r)));
+        }
+        self.gpu.steps = steps;
+    }
+
+    /// Applies the moves [`Renderer::take_gpu_moves`] took to the renderer's
+    /// record of drawn cells, for the frame being planned on the grid `g`,
+    /// unless the frame draws the whole picture (`reset`). What lies over
+    /// the rows at places on the screen, the arrow, the notices and the
+    /// areas other code drew over, has its cells stamped before the moves,
+    /// so the stamps go with the pixels it left on the lines, and the
+    /// notices' cells are stamped again at their places after them.
+    pub(super) fn apply_moves(&mut self, g: &Grid, reset: bool) {
+        self.gpu.after_moves = false;
+        self.gpu.moved.clear();
+        let steps = core::mem::take(&mut self.gpu.steps);
+        let overlays = core::mem::take(&mut self.gpu.overlays);
+        if !reset && !steps.is_empty() {
+            self.touched.extend(overlays.iter().copied());
+            for area in core::mem::take(&mut self.touched) {
+                self.stamp_area(g, area);
+            }
+            if let Some(p) = self.pointer.take() {
+                self.stamp_pointer(&p);
+            }
+            #[cfg(feature = "scroll-pan")]
+            let above = g.above;
+            #[cfg(not(feature = "scroll-pan"))]
+            let above = 0;
+            for m in &steps {
+                let rows = (m.top.saturating_add(above), m.bottom.saturating_add(above));
+                let n = i64::try_from(m.n).unwrap_or(0);
+                self.move_lines(g, rows, n);
+                self.gpu.moved.push((rows.0, rows.1, n));
+            }
+            self.touched.extend(overlays);
+            self.gpu.after_moves = true;
+        }
+        self.gpu.steps = steps;
+        self.gpu.steps.clear();
+    }
+
+    /// The moves the frame applied as moves of the upright frame's pixels:
+    /// for each, the band of the upright frame its rows lie in and how far
+    /// their pixels move, a whole number of the cell's lines. A move that
+    /// brings in every row of its range moves no pixel.
+    fn shifts(&self, g: &Grid, turn: Turn) -> Vec<Shift> {
+        self.gpu
+            .moved
+            .iter()
+            .filter_map(|&(top, bottom, n)| {
+                let rows = bottom.saturating_sub(top).saturating_add(1);
+                let step = usize::try_from(n.unsigned_abs()).unwrap_or(usize::MAX);
+                if step >= rows {
+                    return None;
+                }
+                let band = turn.up(self.layout.rows_rect(g, (top, bottom.saturating_add(1)))?);
+                let by = n.saturating_mul(self.layout.ch).saturating_neg();
+                Some(Shift {
+                    band,
+                    by: i32::try_from(by).ok()?,
+                })
+            })
+            .collect()
     }
 
     /// A frame failed after its plan stamped its changes into the
