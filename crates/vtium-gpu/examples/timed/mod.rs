@@ -109,6 +109,19 @@ impl<G: Gl> Gl for Timed<G> {
         self.timed(|gl| gl.draw(draw))
     }
 
+    /// A copy counts as a draw of one quad, which it is on the adapter.
+    fn copy_rect(
+        &mut self,
+        from: &DrawTarget,
+        src: Rect,
+        to: &DrawTarget,
+        at: (u32, u32),
+    ) -> Result<(), Error> {
+        self.draws += 1;
+        self.quads += 1;
+        self.timed(|gl| gl.copy_rect(from, src, to, at))
+    }
+
     fn submit(&mut self, target: &DrawTarget) -> Result<Fence, Error> {
         self.timed(|gl| gl.submit(target))
     }

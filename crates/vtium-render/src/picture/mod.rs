@@ -462,7 +462,7 @@ impl Pictures {
     /// References:
     /// - ADR-1310 D6, "The copy applies moves": the region's pixel rows shift within the ring.
     /// - ADR-1100: each placement is anchored to its line and travels with it.
-    #[cfg(feature = "scroll-pan")]
+    #[cfg(any(feature = "scroll-pan", feature = "gpu"))]
     pub(crate) fn move_rows(
         &mut self,
         (top, bottom): (usize, usize),
