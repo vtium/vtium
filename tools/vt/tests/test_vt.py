@@ -296,12 +296,23 @@ REFUSED_LINE = ("{at}: vtium treats the font {} as missing, because {} vtium dra
 # As in the real check, a file that does not exist gets no line. Without
 # $BIN_BATCH every file is active. Each check appends "vtium-check NAME" to
 # $CALLS, and $BIN_CHECK_STATUS makes the check fail as a broken binary would.
+# Asked about a vtium.conf that names a vtlook, as vt.sh asks about LOOK, it
+# appends "vtium-check-look NAME FIRST-ARGUMENT" to $CALLS, writes the lines
+# of the file $BIN_LOOK_OUT on standard error with {conf} as the vtium.conf's
+# path, and exits with $BIN_LOOK_STATUS.
 CHECK_CONFIG = r"""for a; do
 	[ "$a" = check-config ] || continue
 	frits= conf=
 	for b; do
-		case $b in --font-frits=*) frits=${b#*=} ;; check-config | --no-devices) ;; *) conf=$b ;; esac
+		case $b in --font-frits=*) frits=${b#*=} ;; check-config | --no-devices | --hwaccel | --no-hwaccel) ;; *) conf=$b ;; esac
 	done
+	look=$(sed -n 's/^vtlook = //p' "$conf")
+	if [ -n "$look" ]; then
+		printf 'vtium-check-look %s %s\n' "$look" "$1" >>"$CALLS"
+		[ -z "${BIN_CHECK_STATUS:-}" ] || { echo "vtium: the stand-in check fails" >&2; exit "$BIN_CHECK_STATUS"; }
+		[ -z "${BIN_LOOK_OUT:-}" ] || sed "s|{conf}|$conf|g" "$BIN_LOOK_OUT" >&2
+		exit "${BIN_LOOK_STATUS:-0}"
+	fi
 	name=$(sed -n 's/^font-name=//p' "$conf")
 	printf 'vtium-check %s\n' "$name" >>"$CALLS"
 	[ -z "${BIN_CHECK_STATUS:-}" ] || { echo "vtium: the stand-in check fails" >&2; exit "$BIN_CHECK_STATUS"; }
@@ -1315,6 +1326,49 @@ class RunVt(Case):
                 self.assertEqual(words, ["ACCEPT_MODES=", "ACCEPT_MODE_FROM="])
                 self.assertNotIn("runs each display at the mode", p.stdout)
 
+    def look_run(self, *args):
+        """A real run's staged vtium.conf, and the ACCEPT_LOOK words it gave the session."""
+        text, _, p = self.staged(*args)
+        words = [a for a in read(self.s.bin_args).splitlines() if a.startswith("ACCEPT_LOOK=")]
+        return text, words, p
+
+    def test_a_look_writes_the_vtlook_into_the_passs_vtium_conf(self):
+        # --look=crt, which make vt-accept LOOK=crt passes, writes the line
+        # vtlook = crt into the staged copy above the review's own lines, so
+        # it is a key of the file's top level, and the pass gets the name.
+        review = read(os.path.join(VT, "config", "vtium.conf"))
+        text, words, p = self.look_run("--look=crt", "8")
+        self.assertTrue(text.endswith(review), text)
+        self.assertEqual([l for l in text[:-len(review)].splitlines() if not l.startswith("#")], ["vtlook = crt"])
+        self.assertEqual(words, ["ACCEPT_LOOK=crt"])
+        self.assertIn("run-vt: vtium draws the vtlook crt: the run writes vtlook = crt into its configuration",
+                      p.stdout)
+        self.assertIn("on VT 8, with the vtlook crt\n", p.stdout)
+        # the review's own file names no vtlook, so none overrides the line
+        self.assertNotRegex(review, r"(?m)^\s*vtlook\s*=")
+        # beside the machine's display modes, both above the review's lines
+        self.machine_conf("mode=[DP-3]7680x2160@120\n")
+        text, words, _ = self.look_run("--look=amber", "8")
+        self.assertEqual([l for l in text[:-len(review)].splitlines() if not l.startswith("#")],
+                         ["vtlook = amber", "mode=[DP-3]7680x2160@120"])
+        self.assertEqual(words, ["ACCEPT_LOOK=amber"])
+
+    def test_without_a_look_the_pass_reads_the_reviews_vtium_conf_as_it_is(self):
+        review = read(os.path.join(VT, "config", "vtium.conf"))
+        text, words, p = self.look_run("8")
+        self.assertEqual(text, review)
+        self.assertEqual(words, [])
+        self.assertNotIn("vtlook", p.stdout)
+
+    def test_a_look_takes_a_vtlooks_name_and_the_acceptance_pass_alone(self):
+        for args, why in ((("--look=../crt",), "--look takes a vtlook's name"),
+                          (("--look=crt amber",), "--look takes a vtlook's name"),
+                          (("--look=" + "a" * 65,), "--look takes a vtlook's name"),
+                          (("--look=crt", "--login"), "--look goes with the acceptance pass"),
+                          (("--look=crt", "--shell"), "--look goes with the acceptance pass")):
+            with self.subTest(args=args):
+                self.refused(self.run_vt(*args, "--dry-run", "8"), why)
+
     def test_a_machine_conf_vtium_would_not_read_gives_no_mode(self):
         # vtium reads a vtium.conf only when no one but its owner can write
         # it, so the run carries nothing from one that others can write.
@@ -1884,6 +1938,84 @@ class VtSh(Case):
         self.assertNotIn("vtium config activate", p.stderr)
         self.assertIn("For each other font, its line says why vtium refuses the file.", p.stderr)
         self.assertEqual(self.s.calls_of("sudo"), [])
+
+    # The lines vtium check-config writes when a vtium.conf's top level
+    # names a vtlook vtium cannot draw: the format strings of
+    # crates/vtium/src/check/resources.rs, with TOP_HEADS's words, which
+    # test_the_stand_in_check_writes_the_real_vtlook_lines holds them to.
+    LOOK_FAILS = "The vtlook {name} has errors, so {heads} draw the built-in vtlook instead."
+    LOOK_UNFILTERED = ("This build of vtium has no frame filters, so {heads} draw the built-in vtlook instead "
+                       "of vtlook {name}.")
+    TOP_HEADS = "the heads whose look names no vtlook of its own"
+
+    def look_out(self, *lines):
+        path = os.path.join(self.s.tmp, "look-out")
+        write(path, "".join(l + "\n" for l in lines), 0o644)
+        return path
+
+    def test_the_stand_in_check_writes_the_real_vtlook_lines(self):
+        src = read(os.path.join(ROOT, "crates", "vtium", "src", "check", "resources.rs"))
+        self.assertIn(f'"{self.LOOK_FAILS}"', src)
+        self.assertIn(f'"{self.LOOK_UNFILTERED}"', src)
+        self.assertIn(f'"{self.TOP_HEADS}"', src)
+
+    def test_the_pass_refuses_a_vtlook_vtium_cannot_draw(self):
+        # Before vtium starts, vt.sh asks vtium check-config, on the pass's
+        # render path, about a vtium.conf that names the vtlook. A vtlook
+        # with errors would leave every head on the built-in vtlook, so vt.sh
+        # refuses the run and prints what the check says of the vtlook.
+        missing = "/etc/vtium/looks/crt.vtlook: reading: There is no file crt.vtlook in /etc/vtium/looks or /usr/share/vtium/looks."
+        fails = "{conf}:1: " + self.LOOK_FAILS.format(name="crt", heads=self.TOP_HEADS)
+        out = self.look_out(missing, fails, "{conf}: font-name differs from the installed vtium.conf.")
+        for dry in ("1", ""):
+            with self.subTest(dry_run=dry):
+                open(self.s.calls, "w").close()
+                p = self.vt_sh(VTIUM_VT_DRY_RUN=dry, VTIUM_VT_PAGES="10", VTIUM_VT_LOOK="crt",
+                               VTIUM_VT_RENDER_PATH="gpu", BIN_LOOK_OUT=out, BIN_LOOK_STATUS="1")
+                self.refused(p, "vt: vtium cannot draw the vtlook crt, which LOOK names.\n")
+                self.assertIn(f"  {missing}\n", p.stderr)
+                self.assertIn("  " + self.LOOK_FAILS.format(name="crt", heads=self.TOP_HEADS) + "\n", p.stderr)
+                self.assertNotIn("font-name differs", p.stderr)
+                self.assertIn("\"A pass with a vtlook\"", p.stderr)
+                self.assertEqual(self.s.calls_of("vtium-check-look"), ["crt --hwaccel"])
+                self.assertEqual(self.s.calls_of("sudo"), [])
+                self.assertFalse(os.path.exists(self.s.bin_args), "vtium started")
+        # a build without frame filters draws no vtlook either
+        out = self.look_out("{conf}:1: " + self.LOOK_UNFILTERED.format(name="crt", heads=self.TOP_HEADS))
+        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="10", VTIUM_VT_LOOK="crt", BIN_LOOK_OUT=out)
+        self.refused(p, "vt: vtium cannot draw the vtlook crt, which LOOK names.\n")
+
+    def test_the_pass_starts_with_a_vtlook_vtium_draws_and_prints_the_checks_notes(self):
+        skip = ("/usr/share/vtium/looks/crt.vtlook:21: The spatial filter curvature needs the GPU and hwaccel is "
+                "off, so the heads that use this vtlook draw it without that filter.")
+        out = self.look_out(skip, "{conf}: font-name differs from the installed vtium.conf.")
+        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="10", VTIUM_VT_LOOK="crt", VTIUM_VT_RENDER_PATH="cpu",
+                       BIN_LOOK_OUT=out)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn(f"vt: vtium check-config says of the vtlook crt:\n  {skip}\n", p.stdout)
+        self.assertNotIn("font-name differs", p.stdout)
+        self.assertEqual(self.s.calls_of("vtium-check-look"), ["crt --no-hwaccel"])
+        self.assertIn(" --look=crt ", p.stdout)
+        self.assertIn(" ACCEPT_LOOK=crt ", p.stdout)
+
+    def test_a_look_check_that_fails_refuses_the_pass(self):
+        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="10", VTIUM_VT_LOOK="crt", BIN_CHECK_STATUS="2")
+        self.refused(p, "vt: vtium check-config failed with status 2 on the vtlook crt")
+        self.assertEqual(self.s.calls_of("sudo"), [])
+
+    def test_look_takes_a_vtlooks_name_and_the_acceptance_pass_alone(self):
+        for env, why in (({"VTIUM_VT_LOOK": "../crt"}, "LOOK=../crt: a vtlook's name is"),
+                         ({"VTIUM_VT_LOOK": "crt", "VTIUM_VT_SESSION": "shell"}, "LOOK goes with make vt-accept")):
+            with self.subTest(env=env):
+                p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="10", **env)
+                self.refused(p, why)
+                self.assertEqual(self.s.calls_of("vtium-check-look"), [])
+        # with no LOOK, nothing asks about a vtlook
+        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="10")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.s.calls_of("vtium-check-look"), [])
+        self.assertNotIn("--look", p.stdout)
+        self.assertNotIn("ACCEPT_LOOK", p.stdout)
 
     def test_a_check_that_fails_refuses_the_pass(self):
         # A check that cannot judge a font set never lets the pass start in
@@ -2560,6 +2692,44 @@ class Make(Case):
         self.assertNotIn("render-path", p.stdout)
         self.assertNotIn("hwaccel", p.stdout)
 
+
+    def test_vt_accept_runs_the_pass_with_the_vtlook_look_names(self):
+        # LOOK=crt reaches vt.sh, which checks the vtlook with the binary's
+        # check-config on the pass's path, then run-vt.sh as --look and the
+        # pass as ACCEPT_LOOK.
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "RENDER_PATH=gpu", "LOOK=crt",
+                      "PAGES=10")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.s.calls_of("vtium-check-look"), ["crt --hwaccel"])
+        self.assertIn(" --look=crt ", p.stdout)
+        self.assertIn(" ACCEPT_LOOK=crt ", p.stdout)
+        # unnamed, the pass runs as it did: no vtlook is checked or written
+        open(self.s.calls, "w").close()
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "RENDER_PATH=gpu", "PAGES=10")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.s.calls_of("vtium-check-look"), [])
+        self.assertNotIn("--look", p.stdout)
+        self.assertNotIn("ACCEPT_LOOK", p.stdout)
+        # one exported in the shell is not read, as RENDER_PATH is not
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "PAGES=10", LOOK="crt")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn("--look", p.stdout)
+        # two names, and FEATURES without the frame filters, are refused
+        # before anything is built
+        for args, why in ((("LOOK=crt amber",), "LOOK names one vtlook, not 'crt amber'"),
+                          (("LOOK=crt", "FEATURES=images"),
+                           "LOOK needs the frame filters in the console: name filters in FEATURES")):
+            with self.subTest(args=args):
+                open(self.s.calls, "w").close()
+                p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", *args)
+                self.assertNotEqual(p.returncode, 0, p.stdout)
+                self.assertIn(why, p.stderr)
+                self.assertEqual(self.s.calls_of("cargo") + self.s.calls_of("sudo"), [])
+        # the other review targets take no vtlook
+        p = self.make("vt-shell", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", "LOOK=crt")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn("--look", p.stdout)
+        self.assertNotIn("ACCEPT_LOOK", p.stdout)
 
 
 class Install(Case):
