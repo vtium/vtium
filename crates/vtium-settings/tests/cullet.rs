@@ -1495,9 +1495,11 @@ fn the_fresh_install_list_holds_every_shader_the_package_ships() {
     assert_eq!(
         files,
         [
+            "afterglow.vtshader",
             "curvature.vtshader",
             "glow.vtshader",
             "mask.vtshader",
+            "roll.vtshader",
             "scanlines.vtshader",
             "sharpen.vtshader"
         ]
