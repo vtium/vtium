@@ -362,6 +362,9 @@ pub struct Helper {
     /// A console holds its program's output for this helper's answer to a
     /// character cell question ([`Helper::holds_output`]).
     holds: bool,
+    /// How far the running helper has read the frit's sources, as its
+    /// reading frames tell ([`Helper::reading`]).
+    load: Load,
     request: Duration,
     /// When vtium started, for the line each fill logs.
     epoch: Instant,
@@ -369,6 +372,21 @@ pub struct Helper {
     /// at each cell ([`Helper::ask_bold_early`]). It does, but for the
     /// stand-ins of the tests whose answers are written out in full.
     asks_bold_early: bool,
+}
+
+/// How far the running helper has read the frit's sources. The helper
+/// says as it begins each source it reads, in the frit's order, and when
+/// it has read them all, so the console tells a slow first read from a
+/// hung helper.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Load {
+    /// The helper has said nothing of a read since it started.
+    NotBegun,
+    /// The helper reads the source at this place among the frit's
+    /// `source=` lines.
+    Reading(u32),
+    /// The helper has read the frit's sources.
+    Done,
 }
 
 impl Helper {
@@ -426,6 +444,7 @@ impl Helper {
             answer: Duration::from_millis(ANSWER_MS),
             cell_answer: Duration::from_millis(CELL_ANSWER_MS),
             holds: false,
+            load: Load::NotBegun,
             request: Duration::from_millis(REQUEST_MS),
             asks_bold_early: true,
         }
@@ -644,9 +663,12 @@ impl Helper {
     }
 
     /// How long the helper may take for its next answer: [`CELL_ANSWER_MS`]
-    /// while a console's output waits on it, else [`ANSWER_MS`].
+    /// while a console's output waits on it, else [`ANSWER_MS`]. While the
+    /// helper reads a source of the frit, it may take [`ANSWER_MS`] even
+    /// when a console's output waits: the first read of a large font set
+    /// is slow work on a slow machine, not a hang.
     fn answer_within(&self) -> Duration {
-        if self.holds {
+        if self.holds && !matches!(self.load, Load::Reading(_)) {
             self.cell_answer
         } else {
             self.answer
@@ -905,7 +927,9 @@ impl Helper {
                     other @ (Event::Glyphs { .. }
                     | Event::Done
                     | Event::Filled(_)
-                    | Event::Stopped(_)),
+                    | Event::Stopped(_)
+                    | Event::Reading(_)
+                    | Event::Read),
                 ) => {
                     self.early.push_back(other);
                     continue;

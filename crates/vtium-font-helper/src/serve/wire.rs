@@ -117,6 +117,13 @@ pub const DESCRIBE: u32 = 11;
 /// bit for each `source=` line, the first line the lowest bit
 /// ([`Request::LeaveOut`]).
 pub const LEAVE_OUT: u32 = 12;
+/// The console's request that the helper say as it reads each source of
+/// a frit ([`Request::Reading`]), with no body. The console sends it first
+/// to each helper it starts, and vtium-config never sends it, so only the
+/// console meets [`FRAME_READING`] and [`FRAME_READ`]. Kind 13 once let a
+/// live trial's helper open fonts the batch does not list, and stays
+/// unused, so the helper refuses it.
+pub const READING: u32 = 14;
 /// The answer to a [`DescribeAsk`]: the font file's
 /// [`crate::describe::Description`].
 pub const FRAME_DESCRIPTION: u32 = 18;
@@ -124,6 +131,17 @@ pub const FRAME_DESCRIPTION: u32 = 18;
 /// why, as text. The file is missing, the helper's gate refuses it, or it
 /// is not a font that vtium reads.
 pub const FRAME_NO_DESCRIPTION: u32 = 19;
+/// The helper begins to read a source of a frit: the source's place among
+/// the frit's `source=` lines u32, the first line 0, as a leave-out bit
+/// numbers it. The helper sends one before each source it reads, in the
+/// frit's order, once the console has sent [`READING`], so the console
+/// sees that a slow first read is work under way and not a hang.
+pub const FRAME_READING: u32 = 20;
+/// The helper has read the frit's sources, with no payload. It follows
+/// the last [`FRAME_READING`] of a read, whatever the read found, and
+/// comes before the frit's warnings and the answer to the request that
+/// read the frit.
+pub const FRAME_READ: u32 = 21;
 /// The most bytes the paths of an [`ActiveAsk`] hold together. The console
 /// sends every path of the merged batch, batch.conf's and the packages'
 /// lists', so the bound is the merged batch's: a smaller one would refuse
@@ -600,6 +618,21 @@ pub enum Request {
     /// - ADR-1200 D14: a crash, a fault or a timeout fails one source and
     ///   nothing else.
     LeaveOut(u32),
+    /// Asks the helper to say as it reads each source of a frit, with a
+    /// [`FRAME_READING`] before each source and a [`FRAME_READ`] after the
+    /// last ([`READING`]). The console sends it first to each helper it
+    /// starts, so that it can tell a slow first read of a large font set
+    /// from a hung helper.
+    Reading,
+}
+
+/// The bytes of a [`Request::Reading`], for the tests and the fuzz
+/// targets: the console writes its own.
+#[cfg(any(test, feature = "test-hooks"))]
+pub fn reading_request() -> Vec<u8> {
+    let mut out = REQUEST_MAGIC.to_vec();
+    put32(&mut out, READING);
+    out
 }
 
 /// The bytes of a [`Request::LeaveOut`] that leaves out the sources whose
@@ -805,6 +838,8 @@ pub fn read_request(r: &mut impl Read) -> Result<Option<Request>, String> {
             ));
         }
         Ok(Some(Request::LeaveOut(mask)))
+    } else if kind == READING {
+        Ok(Some(Request::Reading))
     } else {
         ServeRequest::read_body(kind, &mut f).map(|r| Some(Request::Serve(r)))
     }
@@ -883,7 +918,8 @@ impl PointerAsk {
                 Request::Serve(_)
                 | Request::Active(_)
                 | Request::Describe(_)
-                | Request::LeaveOut(_),
+                | Request::LeaveOut(_)
+                | Request::Reading,
             ) => Err("a glyph request where a pointer ask was expected".to_owned()),
         }
     }

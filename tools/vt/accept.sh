@@ -62,6 +62,13 @@
 # for no key and leaves the last page on the screen, for checking the pages
 # outside a VT. ACCEPT_PAGES names another directory of pages, for the
 # tests.
+#
+# ACCEPT_ANSWER_WAIT sets how many seconds the walk waits for each answer
+# the terminal owes it, such as the cursor's place or the font OSC 50's
+# query names: a whole or decimal number above 0, 1 when unset. A slow
+# machine, such as the browser demo's emulated one, can take longer than a
+# second to switch to a font set it has not loaded yet, and its review sets
+# a longer wait.
 set -u
 shopt -u patsub_replacement 2>/dev/null || true
 
@@ -86,6 +93,10 @@ esac
 look=${ACCEPT_LOOK:-}
 [[ -z $look || $look =~ ^[A-Za-z0-9._+-]{1,64}$ ]] ||
 	{ printf 'accept: ACCEPT_LOOK names a vtlook: 1 to 64 letters, digits and ._+-\n' >&2; exit 2; }
+# How many seconds the walk waits for each of the terminal's answers.
+answer_wait=${ACCEPT_ANSWER_WAIT:-1}
+[[ $answer_wait =~ ^[0-9]+(\.[0-9]+)?$ && $answer_wait =~ [1-9] ]] ||
+	{ printf 'accept: ACCEPT_ANSWER_WAIT is how many seconds to wait for the terminal: a number above 0, such as 1 or 2.5\n' >&2; exit 2; }
 pass=
 record=
 rows=25
@@ -291,16 +302,16 @@ draw_page() {
 }
 
 # The terminal's answer to QUERY, up to the byte FINAL, which is dropped;
-# empty when none comes within a second.
+# empty when none comes within ACCEPT_ANSWER_WAIT seconds.
 ask_terminal() {
 	local reply=
 	printf '%s' "$1" >/dev/tty
-	IFS= read -rsd "$2" -t 1 reply </dev/tty || reply=
+	IFS= read -rsd "$2" -t "$answer_wait" reply </dev/tty || reply=
 	printf '%s' "$reply"
 }
 
 # The cursor's row, asked of the terminal (DSR 6); fails when the terminal
-# does not answer within a second.
+# does not answer within ACCEPT_ANSWER_WAIT seconds.
 cursor_row() {
 	local reply
 	reply=$(ask_terminal $'\033[6n' R)

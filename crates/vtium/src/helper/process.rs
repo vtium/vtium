@@ -16,9 +16,11 @@ use rustix::process::{
     pidfd_send_signal, waitid,
 };
 
+use super::Load;
 use super::cells::Fill;
 use super::search::leave_out_request;
 use super::wire::Event;
+use super::wire::reading_request;
 use super::{Helper, after, frame};
 
 /// vtium's root process, which starts and stops the font helper's
@@ -77,7 +79,10 @@ impl Helper {
         }
         if self.running.is_none() {
             match self.start() {
-                Ok(r) => self.running = Some(r),
+                Ok(r) => {
+                    self.running = Some(r);
+                    self.load = Load::NotBegun;
+                }
                 Err(why) => return self.fail(&why),
             }
             if self.search.is_none() {
@@ -126,8 +131,12 @@ impl Helper {
             format!("vtium cannot start the font helper's {what} thread: {e}")
         };
         let (requests, to_write) = mpsc::channel::<Vec<u8>>();
-        // the active fonts go first, before any request reads a frit, and
-        // then the sources the frit leaves out
+        // the request to be told as each source is read goes first, then
+        // the active fonts, before any request reads a frit, and then the
+        // sources the frit leaves out
+        if self.launcher.tells_reads {
+            let _ = requests.send(reading_request());
+        }
         if let Some(active) = &self.launcher.active {
             let _ = requests.send(active.to_vec());
         }

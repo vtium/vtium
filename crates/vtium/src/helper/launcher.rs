@@ -79,6 +79,10 @@ pub struct Launcher {
     /// The active fonts' request, which each helper is sent first; `None`
     /// sends none, for a test's stand-in helper.
     pub(super) active: Option<Arc<[u8]>>,
+    /// Whether each helper is asked first to say as it reads each source
+    /// of the frit ([`Launcher::telling_reads`]); off for a test's
+    /// stand-in helper, whose requests a test reads byte for byte.
+    pub(super) tells_reads: bool,
 }
 
 /// The request that names the active fonts to the helper: `owner`, whose
@@ -126,6 +130,7 @@ impl Launcher {
             command,
             program: Arc::new(program),
             active: None,
+            tells_reads: false,
         })
     }
 
@@ -142,7 +147,24 @@ impl Launcher {
         command.args.extend(font_dirs(config));
         command.args.extend(sandbox_args(config));
         let me = rustix::process::geteuid().as_raw();
-        Launcher::open(command).map(|l| l.with_active(me, &crate::font::gate().batch))
+        Launcher::open(command).map(|l| {
+            l.with_active(me, &crate::font::gate().batch)
+                .telling_reads()
+        })
+    }
+
+    /// This launcher, asking each helper it starts to say as it begins
+    /// to read each source of the frit and when the read is over. The
+    /// first read of a large font set can take seconds on a slow machine,
+    /// and the console then sees that the helper is working, not hung.
+    ///
+    /// References:
+    /// - ADR-1200 D15, its note of 2026-12-02: a source being read is
+    ///   given the general bound, even while a console's output waits.
+    #[must_use]
+    pub fn telling_reads(mut self) -> Launcher {
+        self.tells_reads = true;
+        self
     }
 
     /// This launcher, telling each helper it starts that the fonts `batch`

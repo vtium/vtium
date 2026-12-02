@@ -708,6 +708,21 @@ impl Engine {
         console: Option<ConsoleFont>,
         (gate, leave): (&Gate, u32),
     ) -> Result<Engine, DrawsNothing> {
+        Engine::read_telling(frit, paths, console, (gate, leave), &mut |_| {})
+    }
+
+    /// [`Engine::read`], which calls `reading` with each source's place
+    /// among the frit's `source=` lines as it begins to read that source,
+    /// in the frit's order, and never for a source it leaves out. The
+    /// helper tells the console so, since the first read of a large font
+    /// set can take seconds on a slow machine.
+    pub(super) fn read_telling(
+        frit: &FritText,
+        paths: &Paths,
+        console: Option<ConsoleFont>,
+        (gate, leave): (&Gate, u32),
+        reading: &mut dyn FnMut(usize),
+    ) -> Result<Engine, DrawsNothing> {
         let file = Path::new(&frit.name);
         // the console hands the frit with its layers in place, so each
         // message names the file and line a line came from
@@ -748,6 +763,7 @@ impl Engine {
             {
                 continue;
             }
+            reading(i);
             let own_line = frit.place(source.line).own;
             // the version the font states, read only where the set asks
             // for one
