@@ -47,7 +47,7 @@ The package installs no `batch.conf`. While the file does not exist, vtium uses 
 - every shader in `/usr/share/vtium/shaders`;
 - vtium's pointer pictures, `/usr/share/vtium/pointers.svg`.
 
-So the default font set, `terminus`, the color schemes vtium installs, and the preset vtlooks that use its shaders, such as `crt`, work with no setup. The list holds no color map and no other font, though the packages' lists can add fonts to it. `vtium check-config` notes that the file is missing.
+So the default font sets, `cullet-mono` and `terminus`, the color schemes vtium installs, and the preset vtlooks that use its shaders, such as `crt`, work with no setup. The list holds no color map and no other font, though the packages' lists can add fonts to it. `vtium check-config` notes that the file is missing.
 
 vtium also uses the list of a fresh install when `batch.conf` fails the owner check that vtium.conf passes, holds more than 64 KiB, or cannot be read. A list that someone other than root could have written says nothing about what root chose. `vtium check-config` names the file and says why vtium ignores it.
 

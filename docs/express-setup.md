@@ -36,9 +36,11 @@ The `vtium` package brings Cullet Mono. `vtium-fonts` brings the font sets `mono
 
 The install gives vtium each VT from 2 to 6 that no other program holds, and starts vtium nowhere yet. VT 1 stays SDDM's, and your desktop's VT stays the desktop's. [VTs that other programs hold](install.md#vts-that-other-programs-hold) gives the full rules.
 
-## Choose the font
+## Choose the font (optional)
 
-vtium renders only the active fonts. vtium's own fonts are active from the start, and the list from `vtium-fonts` activates JetBrains Mono, Monoid, the emoji and the icons. So one command chooses Cullet Mono and installs the result:
+vtium already renders in Cullet Mono when no font is named, so you can skip this step. vtium renders only the active fonts. vtium's own fonts are active from the start, and the list from `vtium-fonts` activates JetBrains Mono, Monoid, the emoji and the icons.
+
+A console font that `/etc/vconsole.conf` names comes before Cullet Mono. Run `grep FONT= /etc/vconsole.conf` to see whether it names one. If it does, or if you want another font set, one command chooses the font and installs the result:
 
 ```
 $ vtium config set font-name cullet-mono --install
