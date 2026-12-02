@@ -6,10 +6,13 @@
 //! - ADR-1400 D4, "One process for each session": what crosses from a session process to the compositor, and back.
 //! - ADR-1400 D4, "The third slice's design": one fixed-size message for each frame.
 
+use crate::fields::{read_points, write_points};
 use crate::wire::{In, Out};
 use crate::{
-    Blank, COLUMNS_MAX, CopyWhat, Cursor, Grid, Key, Layout, PASTE_BYTES_MAX, PICTURE_BYTES_MAX,
-    PICTURE_SIDE_MAX, PLACEMENTS_MAX, Pointer, ROWS_MAX, Refusal, SIZE, TextKind, VIEW_SCROLL_MAX,
+    ABOVE_MAX, Asked, Blank, COLUMNS_MAX, CopyWhat, Cursor, DisplayRequest, Extent,
+    FONT_NAME_BYTES_MAX, Grid, HINTS_MAX, HintStep, Key, Layout, LoginPicture, MouseTracking,
+    Offer, PASTE_BYTES_MAX, PICTURE_BYTES_MAX, PICTURE_SIDE_MAX, PLACEMENTS_MAX, Pointer,
+    PointerShape, ROWS_MAX, Recolor, Refusal, SIZE, Settings, TextKind, VIEW_SCROLL_MAX,
 };
 
 /// What a session process sends the compositor. The compositor trusts no
@@ -35,15 +38,27 @@ pub enum FromSession {
     /// Text in a sealed memory file of `bytes` bytes, which comes with the
     /// message when `bytes` is not 0.
     Text { kind: TextKind, bytes: u32 },
-    /// XTWINOPS 8: a program asks for a grid of `cols` by `rows`, where 0
-    /// keeps the grid's current size on that side.
-    Resize { cols: u16, rows: u16 },
+    /// XTWINOPS 8: a program asks for a grid of `cols` by `rows`, each
+    /// side kept, the display's length or a count of cells.
+    Resize { cols: Extent, rows: Extent },
     /// The blank sequences.
     Blank(Blank),
+    /// setBackground or setForeground.
+    Display(DisplayRequest),
+    /// The session process has no image helper, and a program sent a
+    /// picture that only the helper decodes. The compositor answers with
+    /// [`ToSession::ImageHelper`].
+    ImageHelper,
 }
 
-/// One frame, in one message: the changed rows, the cursor, and what of
-/// the screen file's other areas to read again.
+/// One frame, in one message: the changed rows, the cursor, what of the
+/// screen file's other areas to read again, and what the compositor
+/// decides from the program's modes. Its 45 bytes past the kind are:
+/// `first` and `end` (two `u16`s), the cursor (12 bytes), `reverse`,
+/// `palette`, `placements` (a `u16`), `hovered` (a flag and a `u16`),
+/// `pointer`, `tracking`, `captures_shift`, `alternate` (a byte each),
+/// `answered` (a `u64`), then `above`, `above_first`, `above_end`,
+/// `above_placements` and `hints` (five `u16`s).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Frame {
     /// The first changed row.
@@ -62,6 +77,37 @@ pub struct Frame {
     /// The number of the link under the pointer, as a row's link table
     /// names it.
     pub hovered: Option<u16>,
+    /// The pointer's shape, which a program sets with OSC 22.
+    pub pointer: PointerShape,
+    /// Which pointer events the program asked to be reported.
+    pub tracking: MouseTracking,
+    /// The program asked with XTSHIFTESCAPE 1 that Shift reach its mouse
+    /// reports. While it has not, the compositor may take a pointer event
+    /// with Shift held for its own selection.
+    pub captures_shift: bool,
+    /// The alternate screen shows, where the compositor takes none of
+    /// the grabs it takes only on the main screen.
+    pub alternate: bool,
+    /// How many of the keys the compositor sent the program's output has
+    /// answered: the frame carries the echo of each, which the
+    /// key-to-present time counts. The compositor checks it with
+    /// [`Frame::answers`].
+    pub answered: u64,
+    /// How many rows of history above the screen the frame holds, 0 to
+    /// [`ABOVE_MAX`], top to bottom from the first slot of the screen
+    /// file's area for them.
+    pub above: u16,
+    /// The first of the rows above that changed since the last frame.
+    pub above_first: u16,
+    /// The row above after the last one that changed, from `above_first`
+    /// to `above`; equal to `above_first` when none changed.
+    pub above_end: u16,
+    /// How many placements the screen file's table for the rows above
+    /// holds, 0 to [`PLACEMENTS_MAX`].
+    pub above_placements: u16,
+    /// How many labels of link hints the screen file's table holds, 0 to
+    /// [`HINTS_MAX`]; 0 while link hints are off.
+    pub hints: u16,
 }
 
 impl Frame {
@@ -74,6 +120,14 @@ impl Frame {
             && self.end <= layout.rows
             && self.cursor.row < layout.rows
             && self.cursor.col < layout.cols
+    }
+
+    /// Whether the frame answers no more keys than `sent`, the keys the
+    /// compositor has sent the console. The reader cannot know how many
+    /// that is, so the compositor checks this before it counts a key's
+    /// echo.
+    pub fn answers(&self, sent: u64) -> bool {
+        self.answered <= sent
     }
 }
 
@@ -103,6 +157,57 @@ pub enum ToSession {
     /// before the compositor holds its end, and a session process takes
     /// its pty from that first message alone.
     Pty,
+    /// The terminal's settings, a [`Settings`] record of `bytes` bytes in
+    /// a sealed memory file that comes with the message. The compositor
+    /// sends one at the session's start and again after each reload, look
+    /// or trial. The first sets the whole terminal; a later one changes
+    /// what a reload changes at once, and a palette that changed reaches
+    /// a running program's colors as `recolor` says.
+    Settings { bytes: u32, recolor: Recolor },
+    /// The compositor copied the rows of the newest frame out of the
+    /// screen file, so the session process may write the file again.
+    /// `owed` says whether a display still owes the finished frame of a
+    /// synchronized update; while one does, the session's terminal takes
+    /// none of its program's output, and another `Drawn` follows once
+    /// none does.
+    Drawn { owed: bool },
+    /// The rows above the screen that the displays ask each frame to
+    /// hold, 0 to [`ROWS_MAX`]: the most that any display asks for.
+    Reach { above: u16 },
+    /// A step of the link hints.
+    Hints(HintStep),
+    /// Hold the replies to the program's queries, because the cell of the
+    /// font the head switched to is still to come, and a size report must
+    /// describe the new cell; or, when false, end the hold and send the
+    /// held replies.
+    HoldReplies(bool),
+    /// The compositor carried out the request the session sent last of
+    /// this kind, after the messages that carry it out, such as the
+    /// grid's `Size` or the font's `FontName`. The session's terminal
+    /// takes its program's output again.
+    Answered(Asked),
+    /// The font the head draws the console in, which OSC 50's query
+    /// reports, as text in a sealed memory file of `bytes` bytes, which
+    /// comes with the message when `bytes` is not 0. 0 bytes is a name
+    /// that OSC 50 does not take, such as a font file's path, which is
+    /// reported as no name.
+    FontName { bytes: u32 },
+    /// vtium-config's live trial of the font named in a sealed memory
+    /// file of `bytes` bytes runs, drawn at `points`: 0 for the automatic
+    /// size and `None` for a size in pixels. 0 bytes, which comes with no
+    /// file and no size, says that no trial runs.
+    Trial { bytes: u32, points: Option<u32> },
+    /// What the head's displays allow the console's pictures, at each
+    /// image turn and before the login picture.
+    Offer(Offer),
+    /// The answer to [`FromSession::ImageHelper`]: the socket of the
+    /// image helper the broker started for the console, which comes with
+    /// the message when `started`. Not started, no helper can start, and
+    /// the session process offers no picture that only the helper decodes.
+    ImageHelper { started: bool },
+    /// The login picture, whose pixels come with the message in a sealed
+    /// memory file of [`LoginPicture::bytes`] bytes.
+    LoginPicture(LoginPicture),
 }
 
 // The kinds. The compositor's start at 0x100, so a message read the wrong
@@ -115,6 +220,8 @@ const BELL: u16 = 5;
 const TEXT: u16 = 6;
 const RESIZE: u16 = 7;
 const BLANK: u16 = 8;
+const DISPLAY: u16 = 9;
+const IMAGE_HELPER_ASK: u16 = 10;
 
 const SIZE_KIND: u16 = 0x101;
 const KEY: u16 = 0x102;
@@ -125,6 +232,17 @@ const SHOWN: u16 = 0x106;
 const SCROLL_VIEW: u16 = 0x107;
 const COPY: u16 = 0x108;
 const PTY: u16 = 0x109;
+const SETTINGS: u16 = 0x10a;
+const DRAWN: u16 = 0x10b;
+const REACH: u16 = 0x10c;
+const HINTS: u16 = 0x10d;
+const HOLD_REPLIES: u16 = 0x10e;
+const ANSWERED: u16 = 0x10f;
+const FONT_NAME: u16 = 0x110;
+const TRIAL: u16 = 0x111;
+const OFFER: u16 = 0x112;
+const IMAGE_HELPER: u16 = 0x113;
+const LOGIN_PICTURE: u16 = 0x114;
 
 impl FromSession {
     /// Whether the message carries a descriptor.
@@ -155,6 +273,16 @@ impl FromSession {
                 o.u16(f.placements);
                 o.bool(f.hovered.is_some());
                 o.u16(f.hovered.unwrap_or(0));
+                f.pointer.write(&mut o);
+                f.tracking.write(&mut o);
+                o.bool(f.captures_shift);
+                o.bool(f.alternate);
+                o.u64(f.answered);
+                o.u16(f.above);
+                o.u16(f.above_first);
+                o.u16(f.above_end);
+                o.u16(f.above_placements);
+                o.u16(f.hints);
             }
             FromSession::Picture { id, width, height } => {
                 o = Out::message(PICTURE);
@@ -174,13 +302,18 @@ impl FromSession {
             }
             FromSession::Resize { cols, rows } => {
                 o = Out::message(RESIZE);
-                o.u16(*cols);
-                o.u16(*rows);
+                cols.write(&mut o);
+                rows.write(&mut o);
             }
             FromSession::Blank(b) => {
                 o = Out::message(BLANK);
                 b.write(&mut o);
             }
+            FromSession::Display(d) => {
+                o = Out::message(DISPLAY);
+                d.write(&mut o);
+            }
+            FromSession::ImageHelper => o = Out::message(IMAGE_HELPER_ASK),
         }
         o.finish()
     }
@@ -208,6 +341,16 @@ impl FromSession {
                     false if link == 0 => None,
                     false => return Err(Refusal::Field("hovered link")),
                 };
+                let pointer = PointerShape::read(&mut r)?;
+                let tracking = MouseTracking::read(&mut r)?;
+                let captures_shift = r.bool("captures shift")?;
+                let alternate = r.bool("alternate screen")?;
+                let answered = r.u64("answered keys")?;
+                let above = r.u16_in(0, ABOVE_MAX, "rows above")?;
+                // the span lies inside the rows above, so its end bounds
+                // its start
+                let above_first = r.u16("rows above changed")?;
+                let above_end = r.u16_in(above_first, above, "rows above changed")?;
                 FromSession::Frame(Frame {
                     first,
                     end,
@@ -216,6 +359,16 @@ impl FromSession {
                     palette,
                     placements,
                     hovered,
+                    pointer,
+                    tracking,
+                    captures_shift,
+                    alternate,
+                    answered,
+                    above,
+                    above_first,
+                    above_end,
+                    above_placements: r.u16_in(0, PLACEMENTS_MAX, "placements above")?,
+                    hints: r.u16_in(0, HINTS_MAX, "link hints")?,
                 })
             }
             PICTURE => {
@@ -240,10 +393,12 @@ impl FromSession {
                 FromSession::Text { kind, bytes }
             }
             RESIZE => FromSession::Resize {
-                cols: r.u16_in(0, COLUMNS_MAX, "columns")?,
-                rows: r.u16_in(0, ROWS_MAX, "rows")?,
+                cols: Extent::read(&mut r, COLUMNS_MAX, "columns")?,
+                rows: Extent::read(&mut r, ROWS_MAX, "rows")?,
             },
             BLANK => FromSession::Blank(Blank::read(&mut r)?),
+            DISPLAY => FromSession::Display(DisplayRequest::read(&mut r)?),
+            IMAGE_HELPER_ASK => FromSession::ImageHelper,
             other => return Err(Refusal::Kind(other)),
         };
         r.end(message)
@@ -253,7 +408,16 @@ impl FromSession {
 impl ToSession {
     /// Whether the message carries a descriptor.
     pub fn carries_descriptor(&self) -> bool {
-        matches!(self, ToSession::Paste { bytes } if *bytes != 0) || *self == ToSession::Pty
+        match self {
+            ToSession::Pty
+            | ToSession::Settings { .. }
+            | ToSession::LoginPicture(_)
+            | ToSession::ImageHelper { started: true } => true,
+            ToSession::Paste { bytes }
+            | ToSession::FontName { bytes }
+            | ToSession::Trial { bytes, .. } => *bytes != 0,
+            _ => false,
+        }
     }
 
     /// The message's bytes.
@@ -294,6 +458,52 @@ impl ToSession {
                 what.write(&mut o);
             }
             ToSession::Pty => o = Out::message(PTY),
+            ToSession::Settings { bytes, recolor } => {
+                o = Out::message(SETTINGS);
+                o.u32(*bytes);
+                recolor.write(&mut o);
+            }
+            ToSession::Drawn { owed } => {
+                o = Out::message(DRAWN);
+                o.bool(*owed);
+            }
+            ToSession::Reach { above } => {
+                o = Out::message(REACH);
+                o.u16(*above);
+            }
+            ToSession::Hints(step) => {
+                o = Out::message(HINTS);
+                step.write(&mut o);
+            }
+            ToSession::HoldReplies(hold) => {
+                o = Out::message(HOLD_REPLIES);
+                o.bool(*hold);
+            }
+            ToSession::Answered(asked) => {
+                o = Out::message(ANSWERED);
+                asked.write(&mut o);
+            }
+            ToSession::FontName { bytes } => {
+                o = Out::message(FONT_NAME);
+                o.u32(*bytes);
+            }
+            ToSession::Trial { bytes, points } => {
+                o = Out::message(TRIAL);
+                o.u32(*bytes);
+                write_points(*points, &mut o);
+            }
+            ToSession::Offer(offer) => {
+                o = Out::message(OFFER);
+                offer.write(&mut o);
+            }
+            ToSession::ImageHelper { started } => {
+                o = Out::message(IMAGE_HELPER);
+                o.bool(*started);
+            }
+            ToSession::LoginPicture(picture) => {
+                o = Out::message(LOGIN_PICTURE);
+                picture.write(&mut o);
+            }
         }
         o.finish()
     }
@@ -324,6 +534,39 @@ impl ToSession {
                 what: CopyWhat::read(&mut r)?,
             },
             PTY => ToSession::Pty,
+            SETTINGS => ToSession::Settings {
+                bytes: r.u32_in(
+                    u32::try_from(Settings::FIXED_BYTES).unwrap_or(u32::MAX),
+                    u32::try_from(Settings::BYTES_MAX).unwrap_or(u32::MAX),
+                    "settings bytes",
+                )?,
+                recolor: Recolor::read(&mut r)?,
+            },
+            DRAWN => ToSession::Drawn {
+                owed: r.bool("owed")?,
+            },
+            REACH => ToSession::Reach {
+                above: r.u16_in(0, ROWS_MAX, "rows above")?,
+            },
+            HINTS => ToSession::Hints(HintStep::read(&mut r)?),
+            HOLD_REPLIES => ToSession::HoldReplies(r.bool("hold replies")?),
+            ANSWERED => ToSession::Answered(Asked::read(&mut r)?),
+            FONT_NAME => ToSession::FontName {
+                bytes: r.u32_in(0, FONT_NAME_BYTES_MAX, "font name bytes")?,
+            },
+            TRIAL => {
+                let bytes = r.u32_in(0, FONT_NAME_BYTES_MAX, "font name bytes")?;
+                let points = read_points(&mut r, "trial size")?;
+                if bytes == 0 && points.is_some() {
+                    return Err(Refusal::Field("trial size"));
+                }
+                ToSession::Trial { bytes, points }
+            }
+            OFFER => ToSession::Offer(Offer::read(&mut r)?),
+            IMAGE_HELPER => ToSession::ImageHelper {
+                started: r.bool("image helper started")?,
+            },
+            LOGIN_PICTURE => ToSession::LoginPicture(LoginPicture::read(&mut r)?),
             other => return Err(Refusal::Kind(other)),
         };
         r.end(message)

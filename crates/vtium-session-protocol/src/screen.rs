@@ -3,23 +3,19 @@
 //! process makes the file, writes it and keeps writing it. The compositor
 //! only reads it, copying out what each frame names before it checks it.
 //!
-//! The file has seven areas, laid out by the screen's columns and rows
-//! alone, so its size is known before it is read:
+//! The file has six areas, laid out by the screen's columns and rows
+//! alone, so its size is known before it is read. A [`Frame`] names how
+//! much of each table and of the rows above is in use:
 //!
 //! - the palette, at the start, in [`Palette::BYTES`];
 //! - the table of the pictures' placements on the screen,
-//!   [`PLACEMENTS_MAX`] slots of [`Placement::BYTES`], of which a frame
-//!   names how many are in use;
+//!   [`PLACEMENTS_MAX`] slots of [`Placement::BYTES`];
 //! - the table of the pictures' placements on the rows above the screen,
-//!   of the same size, of which the frame's [`Extras`] name how many are
-//!   in use;
-//! - the frame's [`Extras`], in [`Extras::BYTES`]: what the frame holds
-//!   beside the screen's rows;
+//!   of the same size;
 //! - the table of the labels of link hints, [`HINTS_MAX`] slots of
 //!   [`Hint::BYTES`];
 //! - [`ABOVE_MAX`] slots for the rows of history above the screen, of
-//!   [`Row::slot_bytes`], of which the frame's [`Extras`] name how many
-//!   are in use;
+//!   [`Row::slot_bytes`];
 //! - one slot for each row of the screen, of [`Row::slot_bytes`].
 //!
 //! The rows above take the same area whatever a frame holds, so a change
@@ -71,8 +67,7 @@ impl Layout {
     const PLACEMENTS_AT: u64 = Palette::BYTES as u64;
     const TABLE: u64 = PLACEMENTS_MAX as u64 * Placement::BYTES as u64;
     const ABOVE_PLACEMENTS_AT: u64 = Self::PLACEMENTS_AT + Self::TABLE;
-    const EXTRAS_AT: u64 = Self::ABOVE_PLACEMENTS_AT + Self::TABLE;
-    const HINTS_AT: u64 = Self::EXTRAS_AT + Extras::BYTES as u64;
+    const HINTS_AT: u64 = Self::ABOVE_PLACEMENTS_AT + Self::TABLE;
     const ABOVE_AT: u64 = Self::HINTS_AT + HINTS_MAX as u64 * Hint::BYTES as u64;
 
     fn slot(&self) -> u64 {
@@ -341,64 +336,6 @@ impl Placement {
     }
 }
 
-/// What a frame holds beside the screen's rows, in the screen file's
-/// area of its own, which the session process writes before it sends the
-/// frame: the rows of history above the screen, their placements, and the
-/// labels of link hints. Its 12 bytes are the rows above (a `u16`), the
-/// span of them that changed (two `u16`s), their placements (a `u16`), the
-/// labels (a `u16`), and two zero bytes.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Extras {
-    /// How many rows above the screen the frame holds, 0 to
-    /// [`ABOVE_MAX`], top to bottom from the area's first slot.
-    pub above: u16,
-    /// The rows above that changed since the last frame, inside `above`.
-    pub above_changed: Range<u16>,
-    /// How many placements the table of the rows above holds, 0 to
-    /// [`PLACEMENTS_MAX`].
-    pub above_placements: u16,
-    /// How many labels of link hints the frame holds, 0 to
-    /// [`HINTS_MAX`]; 0 while link hints are off.
-    pub hints: u16,
-}
-
-impl Extras {
-    /// The bytes the area takes.
-    pub const BYTES: usize = 12;
-
-    /// The area's bytes.
-    pub fn encode(&self) -> Vec<u8> {
-        let mut o = Out::plain(Self::BYTES);
-        o.u16(self.above);
-        o.u16(self.above_changed.start);
-        o.u16(self.above_changed.end);
-        o.u16(self.above_placements);
-        o.u16(self.hints);
-        o.u16(0);
-        o.bytes
-    }
-
-    /// The area in `bytes`, exactly [`Extras::BYTES`] of them, once every
-    /// field is checked.
-    pub fn decode(bytes: &[u8]) -> Result<Extras, Refusal> {
-        if bytes.len() != Self::BYTES {
-            return Err(Refusal::Size(bytes.len()));
-        }
-        let mut r = In::plain(bytes);
-        let above = r.u16_in(0, ABOVE_MAX, "rows above")?;
-        // the span lies inside the rows above, so its end bounds its start
-        let first = r.u16("rows above changed")?;
-        let end = r.u16_in(first, above, "rows above changed")?;
-        let extras = Extras {
-            above,
-            above_changed: first..end,
-            above_placements: r.u16_in(0, PLACEMENTS_MAX, "placements above")?,
-            hints: r.u16_in(0, HINTS_MAX, "link hints")?,
-        };
-        r.end(extras)
-    }
-}
-
 /// One label of link hints: letters drawn over the first cells of a link
 /// where it first appears in the view, as vtium-term places them. Its 16
 /// bytes are the link (a `u16`), the column and the row it starts at (two
@@ -499,21 +436,14 @@ impl ScreenFile {
         self.rows_at(self.layout.row_at(frame.first), frame.first..frame.end)
     }
 
-    /// The frame's [`Extras`], copied out of the file and then checked.
-    pub fn extras(&self) -> Result<Extras, Refusal> {
-        let mut bytes = [0u8; Extras::BYTES];
-        read_at(&self.file, &mut bytes, Layout::EXTRAS_AT)?;
-        Extras::decode(&bytes)
-    }
-
-    /// The rows above the screen that changed, as `extras` names them,
+    /// The rows above the screen that changed, as `frame` names them,
     /// copied out of the file and then checked.
-    pub fn rows_above(&self, extras: &Extras) -> Result<Vec<Row>, Refusal> {
-        let changed = &extras.above_changed;
-        if changed.start > changed.end || changed.end > extras.above || extras.above > ABOVE_MAX {
+    pub fn rows_above(&self, frame: &Frame) -> Result<Vec<Row>, Refusal> {
+        let (first, end) = (frame.above_first, frame.above_end);
+        if first > end || end > frame.above || frame.above > ABOVE_MAX {
             return Err(Refusal::Field("rows above changed"));
         }
-        self.rows_at(self.layout.above_at(changed.start), changed.clone())
+        self.rows_at(self.layout.above_at(first), first..end)
     }
 
     /// The rows `rows` of the area that starts at `at`, copied out of the
@@ -556,17 +486,17 @@ impl ScreenFile {
         self.placements_at(Layout::PLACEMENTS_AT, count, "placements", picture)
     }
 
-    /// The placements on the rows above the screen, as many as `extras`
+    /// The placements on the rows above the screen, as many as `frame`
     /// names, copied out of the file and then checked, each against
     /// `picture` as [`Placement::decode`] says.
     pub fn placements_above(
         &self,
-        extras: &Extras,
+        frame: &Frame,
         picture: impl Fn(u32) -> Option<(u32, u32)>,
     ) -> Result<Vec<Placement>, Refusal> {
         self.placements_at(
             Layout::ABOVE_PLACEMENTS_AT,
-            extras.above_placements,
+            frame.above_placements,
             "placements above",
             picture,
         )
@@ -590,13 +520,13 @@ impl ScreenFile {
             .collect()
     }
 
-    /// The labels of link hints, as many as `extras` names, copied out of
+    /// The labels of link hints, as many as `frame` names, copied out of
     /// the file and then checked, each against the file's layout.
-    pub fn hints(&self, extras: &Extras) -> Result<Vec<Hint>, Refusal> {
-        if extras.hints > HINTS_MAX {
+    pub fn hints(&self, frame: &Frame) -> Result<Vec<Hint>, Refusal> {
+        if frame.hints > HINTS_MAX {
             return Err(Refusal::Field("link hints"));
         }
-        let mut bytes = vec![0u8; Hint::BYTES.saturating_mul(usize::from(extras.hints))];
+        let mut bytes = vec![0u8; Hint::BYTES.saturating_mul(usize::from(frame.hints))];
         read_at(&self.file, &mut bytes, Layout::HINTS_AT)?;
         bytes
             .chunks(Hint::BYTES)
@@ -661,11 +591,6 @@ impl ScreenWriter {
         self.write_at(&record, at)
     }
 
-    /// Writes the frame's [`Extras`].
-    pub fn write_extras(&self, extras: &Extras) -> io::Result<()> {
-        self.write_at(&extras.encode(), Layout::EXTRAS_AT)
-    }
-
     /// Writes the palette.
     pub fn write_palette(&self, palette: &Palette) -> io::Result<()> {
         self.write_at(&palette.encode(), 0)
@@ -685,7 +610,7 @@ impl ScreenWriter {
 
     /// Writes `placements`, those on the rows above the screen, at the
     /// start of their table. At most [`PLACEMENTS_MAX`] are written, and
-    /// the count written is what the frame's [`Extras`] name.
+    /// the count written is what the frame's `above_placements` names.
     pub fn write_placements_above(&self, placements: &[Placement]) -> io::Result<u16> {
         self.write_table(
             placements,
@@ -697,7 +622,7 @@ impl ScreenWriter {
 
     /// Writes `hints`, the labels of link hints, at the start of their
     /// table. At most [`HINTS_MAX`] are written, and the count written is
-    /// what the frame's [`Extras`] name.
+    /// what the frame's `hints` names.
     pub fn write_hints(&self, hints: &[Hint]) -> io::Result<u16> {
         self.write_table(hints, HINTS_MAX, Layout::HINTS_AT, Hint::encode)
     }

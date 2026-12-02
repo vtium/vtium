@@ -61,6 +61,10 @@ impl Out {
         self.put(&v.to_le_bytes());
     }
 
+    pub(crate) fn u64(&mut self, v: u64) {
+        self.put(&v.to_le_bytes());
+    }
+
     pub(crate) fn i32(&mut self, v: i32) {
         self.put(&v.to_le_bytes());
     }
@@ -120,6 +124,10 @@ impl<'a> In<'a> {
         Ok(u32::from_le_bytes(self.array(field)?))
     }
 
+    pub(crate) fn u64(&mut self, field: &'static str) -> Result<u64, Refusal> {
+        Ok(u64::from_le_bytes(self.array(field)?))
+    }
+
     pub(crate) fn i32(&mut self, field: &'static str) -> Result<i32, Refusal> {
         Ok(i32::from_le_bytes(self.array(field)?))
     }
@@ -149,6 +157,15 @@ impl<'a> In<'a> {
     /// A `u32` from `lo` to `hi`.
     pub(crate) fn u32_in(&mut self, lo: u32, hi: u32, field: &'static str) -> Result<u32, Refusal> {
         let v = self.u32(field)?;
+        (lo..=hi)
+            .contains(&v)
+            .then_some(v)
+            .ok_or(Refusal::Field(field))
+    }
+
+    /// A `u64` from `lo` to `hi`.
+    pub(crate) fn u64_in(&mut self, lo: u64, hi: u64, field: &'static str) -> Result<u64, Refusal> {
+        let v = self.u64(field)?;
         (lo..=hi)
             .contains(&v)
             .then_some(v)
