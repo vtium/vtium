@@ -483,6 +483,7 @@ fn a_frame_and_a_pointer_event_fit_their_grid() {
 /// A row of 6 cells: a styled `a`, a wide cluster and its tail, a linked
 /// cell, and a pad and an empty cell that hold a sized run. The row is the
 /// top half of double height, so it shows 3 columns, drawn right to left.
+/// Its fill is its second style.
 fn row() -> Row {
     let mut arena = vec![3];
     arena.extend_from_slice("e\u{301}".as_bytes());
@@ -541,6 +542,7 @@ fn row() -> Row {
             paragraph: 2..4,
         }),
         arena,
+        fill: 2,
         size: LineSize::DoubleTop,
         wrapped: true,
         selection: 1..6,
@@ -565,7 +567,8 @@ fn sized_run() -> SizedRun {
 
 const COLS: u16 = 6;
 // where the parts of `row()`'s record start
-const CELLS_AT: usize = 26;
+const FILL_AT: usize = 26;
+const CELLS_AT: usize = 28;
 const STYLES_AT: usize = CELLS_AT + 6 * 8;
 const LINKS_AT: usize = STYLES_AT + 2 * 16;
 const RUNS_AT: usize = LINKS_AT + 2;
@@ -609,7 +612,7 @@ fn a_row_reads_back_as_written_and_fits_its_slot() {
         let n = usize::from(cols);
         let full = Row {
             cells: vec![Cell::default(); n],
-            styles: vec![Style::default(); n],
+            styles: vec![Style::default(); n + 1],
             links: vec![0; n],
             runs: vec![SizedRun::default(); n],
             order: Some(RowOrder {
@@ -618,11 +621,13 @@ fn a_row_reads_back_as_written_and_fits_its_slot() {
                 ..RowOrder::default()
             }),
             arena: vec![0; n * ARENA_BYTES_PER_CELL],
+            fill: cols + 1,
             ..Row::default()
         };
         let record = full.encode().unwrap();
         assert_eq!(record.len(), Row::slot_bytes(cols));
-        // and reads back, once its runs lie apart inside the row
+        // and reads back, once its runs lie apart inside the row and mark
+        // its cells
         let runs = (0..cols)
             .map(|col| SizedRun { col, ..sized_run() })
             .map(|r| SizedRun {
@@ -631,7 +636,18 @@ fn a_row_reads_back_as_written_and_fits_its_slot() {
                 ..r
             })
             .collect();
-        let full = Row { runs, ..full };
+        let cells = vec![
+            Cell {
+                run: true,
+                ..Cell::default()
+            };
+            n
+        ];
+        let full = Row {
+            runs,
+            cells,
+            ..full
+        };
         let record = full.encode().unwrap();
         assert_eq!(record.len(), Row::slot_bytes(cols));
         assert_eq!(Row::decode(&record, cols).unwrap(), full);
@@ -639,26 +655,80 @@ fn a_row_reads_back_as_written_and_fits_its_slot() {
 }
 
 #[test]
-fn a_row_must_have_exactly_the_screens_columns() {
+fn a_row_holds_at_most_the_screens_columns() {
     let bytes = row_bytes();
     assert!(Row::decode(&bytes, COLS).is_ok());
-    assert_eq!(
-        Row::decode(&bytes, COLS + 1),
-        Err(Refusal::Field("row's cells"))
-    );
     assert_eq!(
         Row::decode(&bytes, COLS - 1),
         Err(Refusal::Field("row's cells"))
     );
     // a record cut short is refused, whatever field it cuts
     assert!(Row::decode(&bytes[..bytes.len() - 1], COLS).is_err());
+
+    // a row of the scrollback, trimmed of its empty end, holds fewer
+    // cells; its selection and its order still count the screen's columns
+    let wide = COLS * 2;
+    let short = Row {
+        selection: 1..wide,
+        order: Some(RowOrder {
+            visual: (0..COLS).rev().collect(),
+            marks: vec![RowOrder::RTL; usize::from(COLS)],
+            ..row().order.unwrap()
+        }),
+        ..row()
+    };
+    let bytes = short.encode().unwrap();
+    assert_eq!(Row::decode(&bytes, wide), Ok(short.clone()));
+    let le16 = |v: u16| v.to_le_bytes();
+    row_refused_at(
+        &set(bytes.clone(), 14, &le16(wide + 1)),
+        wide,
+        "selection end",
+    );
+    // the entries are as many as the columns the screen's row shows
+    row_refused_at(&bytes, wide + 2, "row's order");
+    let no_cells = Row {
+        cells: vec![],
+        styles: vec![Style::default()],
+        links: vec![],
+        runs: vec![],
+        arena: vec![],
+        fill: 1,
+        ..short
+    };
+    assert_eq!(
+        Row::decode(&no_cells.encode().unwrap(), wide),
+        Ok(no_cells.clone())
+    );
+}
+
+#[test]
+fn a_rows_fill_names_one_of_its_styles() {
+    let le16 = |v: u16| v.to_le_bytes();
+    let read = Row::decode(&row_bytes(), COLS).unwrap();
+    assert_eq!(read.fill, 2);
+    // 0 is the default style, and 2 the last of the row's two
+    assert_eq!(
+        Row::decode(&set(row_bytes(), FILL_AT, &le16(0)), COLS).map(|r| r.fill),
+        Ok(0)
+    );
+    row_refused(&set(row_bytes(), FILL_AT, &le16(3)), "row's fill");
+    // the style table holds one style past the cells, for the fill alone
+    let fill_only = Row {
+        styles: vec![Style::default(); 7],
+        fill: 7,
+        ..row()
+    };
+    let bytes = fill_only.encode().unwrap();
+    assert_eq!(Row::decode(&bytes, COLS), Ok(fill_only));
+    row_refused(&set(bytes, 2, &le16(COLS + 2)), "row's styles");
 }
 
 #[test]
 fn a_rows_tables_are_bounded_by_its_cells() {
     let le16 = |v: u16| v.to_le_bytes().to_vec();
     let le32 = |v: u32| v.to_le_bytes().to_vec();
-    row_refused(&set(row_bytes(), 2, &le16(COLS + 1)), "row's styles");
+    row_refused(&set(row_bytes(), 2, &le16(COLS + 2)), "row's styles");
     row_refused(&set(row_bytes(), 4, &le16(COLS + 1)), "row's links");
     let arena_max = u32::from(COLS) * ARENA_BYTES_PER_CELL as u32;
     // a record long enough for the arena it names, so only the bound refuses it
@@ -672,7 +742,7 @@ fn a_rows_tables_are_bounded_by_its_cells() {
     assert!(Row::decode(&long, COLS).is_ok());
 
     let too_many = Row {
-        styles: vec![Style::default(); 7],
+        styles: vec![Style::default(); 8],
         ..row()
     };
     assert_eq!(too_many.encode(), None);
@@ -719,6 +789,46 @@ fn each_cluster_lies_inside_the_arena_and_holds_whole_codepoints() {
     assert!(Row::decode(&ok, COLS).is_ok());
     let long = cluster(CLUSTER_MAX + 1).encode().unwrap();
     row_refused(&long, "cluster");
+    // a run's text is held to the same bound, as vtium-term holds it
+    let run_text = |n: usize| {
+        let mut r = cluster(n);
+        r.cells[4].content = Content::Cluster(0);
+        r.cells[1] = Cell::default();
+        r.cells[2] = Cell::default();
+        r
+    };
+    assert!(Row::decode(&run_text(CLUSTER_MAX).encode().unwrap(), COLS).is_ok());
+    row_refused(&run_text(CLUSTER_MAX + 1).encode().unwrap(), "cluster");
+}
+
+#[test]
+fn the_arena_holds_the_longest_cluster_in_every_cell() {
+    // 32 codepoints of 4 bytes each, and the length byte
+    let longest: String = core::iter::once('\u{1F600}')
+        .chain(core::iter::repeat_n('\u{E0100}', CLUSTER_MAX - 1))
+        .collect();
+    assert_eq!(longest.len() + 1, ARENA_BYTES_PER_CELL);
+    let mut arena = Vec::new();
+    let mut cells = Vec::new();
+    for _ in 0..3 {
+        cells.push(Cell {
+            content: Content::Cluster(arena.len() as u32),
+            ..Cell::default()
+        });
+        arena.push(longest.len() as u8);
+        arena.extend_from_slice(longest.as_bytes());
+    }
+    let full = Row {
+        cells,
+        arena,
+        ..Row::default()
+    };
+    let bytes = full.encode().unwrap();
+    assert_eq!(Row::decode(&bytes, 3), Ok(full.clone()));
+    // one byte more than three cells allow
+    let mut past = full;
+    past.arena.push(0);
+    assert_eq!(past.encode(), None);
 }
 
 #[test]
@@ -726,9 +836,6 @@ fn each_cells_content_word_is_checked() {
     // a bit past the run's mark set
     row_refused(&set(row_bytes(), CELLS_AT + 3, &[2]), "cell");
     row_refused(&set(row_bytes(), CELLS_AT + 3, &[0x80]), "cell");
-    // the run's mark reads on any cell, and the runs say which run
-    let marked = Row::decode(&set(row_bytes(), CELLS_AT + 3, &[1]), COLS).unwrap();
-    assert!(marked.cells[0].run);
     // a surrogate is no character
     row_refused(
         &set(row_bytes(), CELLS_AT, &0xd800u32.to_le_bytes()),
@@ -737,17 +844,64 @@ fn each_cells_content_word_is_checked() {
 }
 
 #[test]
+fn each_cells_run_mark_is_where_a_run_covers_it() {
+    let read = Row::decode(&row_bytes(), COLS).unwrap();
+    let marks: Vec<bool> = read.cells.iter().map(|c| c.run).collect();
+    assert_eq!(marks, [false, false, false, false, true, true]);
+    // a mark on a cell no run covers
+    row_refused(&set(row_bytes(), CELLS_AT + 3, &[1]), "cell's run mark");
+    row_refused(
+        &set(row_bytes(), CELLS_AT + 3 * 8 + 3, &[1]),
+        "cell's run mark",
+    );
+    // a cell a run covers without its mark, the run's first or its last
+    row_refused(
+        &set(row_bytes(), CELLS_AT + 4 * 8 + 3, &[0]),
+        "cell's run mark",
+    );
+    row_refused(
+        &set(row_bytes(), CELLS_AT + 5 * 8 + 3, &[0]),
+        "cell's run mark",
+    );
+    // two runs side by side mark every cell they cover, and none between
+    let two = changed_row(|r| {
+        r.runs = vec![
+            SizedRun {
+                col: 0,
+                cols: 1,
+                ..sized_run()
+            },
+            SizedRun {
+                col: 2,
+                cols: 2,
+                ..sized_run()
+            },
+        ];
+        r.cells = vec![Cell::default(); 6];
+        for col in [0, 2, 3] {
+            r.cells[col].run = true;
+        }
+        r.arena = vec![];
+    });
+    assert!(two.is_ok(), "{two:?}");
+}
+
+#[test]
 fn each_wide_cell_has_its_tail_beside_it() {
     let narrow = 0u32.to_le_bytes();
-    let wide = (u32::from('w') | (1 << 22)).to_le_bytes();
     let tail = (2u32 << 22).to_le_bytes();
     // a wide cell whose tail is gone
     row_refused(&set(row_bytes(), CELLS_AT + 2 * 8, &narrow), "wide cell");
     // a tail with no wide cell before it
     row_refused(&set(row_bytes(), CELLS_AT + 8, &narrow), "wide cell");
     row_refused(&set(row_bytes(), CELLS_AT, &tail), "wide cell");
-    // a wide cell in the last column, with no room for its tail
-    row_refused(&set(row_bytes(), CELLS_AT + 5 * 8, &wide), "wide cell");
+    // a wide cell in the last column, with no room for its tail, its
+    // run's mark kept
+    let wide_in_run = (u32::from('w') | (1 << 22) | (1 << 24)).to_le_bytes();
+    row_refused(
+        &set(row_bytes(), CELLS_AT + 5 * 8, &wide_in_run),
+        "wide cell",
+    );
 }
 
 #[test]
@@ -797,6 +951,20 @@ fn changed_row(change: impl FnOnce(&mut Row)) -> Result<Row, Refusal> {
     Row::decode(&r.encode().unwrap(), COLS)
 }
 
+/// `row()` with `runs` in place of its run, each cell marked where a run
+/// covers it, written and read back.
+fn row_with_runs(runs: Vec<SizedRun>) -> Result<Row, Refusal> {
+    changed_row(|r| {
+        for (col, cell) in r.cells.iter_mut().enumerate() {
+            let col = col as u16;
+            cell.run = runs
+                .iter()
+                .any(|run| run.col <= col && col < run.col.saturating_add(u16::from(run.cols)));
+        }
+        r.runs = runs;
+    })
+}
+
 #[test]
 fn a_rows_sized_runs_read_back_and_each_key_is_bounded() {
     assert_eq!(
@@ -804,11 +972,11 @@ fn a_rows_sized_runs_read_back_and_each_key_is_bounded() {
         vec![sized_run()]
     );
     let ok = |run: SizedRun| {
-        let read = changed_row(|r| r.runs = vec![run]);
+        let read = row_with_runs(vec![run]);
         assert_eq!(read.map(|r| r.runs), Ok(vec![run]), "{run:?}");
     };
     let bad = |run: SizedRun| {
-        let read = changed_row(|r| r.runs = vec![run]);
+        let read = row_with_runs(vec![run]);
         assert_eq!(read, Err(Refusal::Field("sized run")), "{run:?}");
     };
     let run = sized_run();
@@ -867,7 +1035,13 @@ fn a_rows_sized_runs_read_back_and_each_key_is_bounded() {
     let word = |bits: u32| bits.to_le_bytes();
     let packed = |cols: u32| cols | (1 << 6) | (2 << 9) | (1 << 12);
     let wide = Row {
-        cells: vec![Cell::default(); 49],
+        cells: vec![
+            Cell {
+                run: true,
+                ..Cell::default()
+            };
+            49
+        ],
         runs: vec![SizedRun { col: 0, ..run }],
         order: None,
         selection: 0..0,
@@ -875,9 +1049,10 @@ fn a_rows_sized_runs_read_back_and_each_key_is_bounded() {
         styles: vec![],
         links: vec![],
         arena: vec![],
+        fill: 0,
         ..row()
     };
-    let at = 26 + 49 * 8 + 2;
+    let at = CELLS_AT + 49 * 8 + 2;
     let wide_bytes = wide.encode().unwrap();
     assert!(Row::decode(&set(wide_bytes.clone(), at, &word(packed(49))), 49).is_ok());
     match Row::decode(&set(wide_bytes, at, &word(packed(50))), 49) {
@@ -901,16 +1076,17 @@ fn a_rows_sized_runs_lie_apart_inside_the_row() {
         cols,
         ..sized_run()
     };
-    assert!(changed_row(|r| r.runs = vec![run(0, 2), run(2, 2), run(4, 2)]).is_ok());
+    let apart = row_with_runs(vec![run(0, 2), run(2, 2), run(4, 2)]);
+    assert!(apart.is_ok(), "{apart:?}");
     // a run past the row's end
-    let past = changed_row(|r| r.runs = vec![run(5, 2)]);
+    let past = row_with_runs(vec![run(5, 2)]);
     assert_eq!(past, Err(Refusal::Field("sized run")));
-    let past = changed_row(|r| r.runs = vec![run(u16::MAX, 2)]);
+    let past = row_with_runs(vec![run(u16::MAX, 2)]);
     assert_eq!(past, Err(Refusal::Field("sized run")));
     // runs that overlap, or out of the order of their columns
-    let overlap = changed_row(|r| r.runs = vec![run(0, 3), run(2, 2)]);
+    let overlap = row_with_runs(vec![run(0, 3), run(2, 2)]);
     assert_eq!(overlap, Err(Refusal::Field("sized run")));
-    let unsorted = changed_row(|r| r.runs = vec![run(2, 2), run(0, 2)]);
+    let unsorted = row_with_runs(vec![run(2, 2), run(0, 2)]);
     assert_eq!(unsorted, Err(Refusal::Field("sized run")));
     // more runs than cells
     let le16 = |v: u16| v.to_le_bytes();
@@ -963,6 +1139,7 @@ fn a_rows_order_is_a_permutation_of_the_columns_it_shows() {
         links: vec![],
         runs: vec![],
         arena: vec![],
+        fill: 0,
         selection: 0..0,
         order: Some(RowOrder {
             visual: vec![0],
@@ -1472,14 +1649,29 @@ fn a_frame_crosses_the_screen_file() {
     writer.write_row(3, &row()).unwrap();
     writer.write_palette(&palette()).unwrap();
     assert_eq!(writer.write_placements(&[placement(); 2]).unwrap(), 2);
-    // a row past the screen, or of another width, is not written
+    // a row past the screen, or wider than it, is not written
     let refused = |r: std::io::Result<()>| r.unwrap_err().kind();
     assert_eq!(
         refused(writer.write_row(5, &row())),
         std::io::ErrorKind::InvalidInput
     );
+    let wider = Row {
+        cells: vec![Cell::default(); usize::from(COLS) + 1],
+        ..Row::default()
+    };
     assert_eq!(
-        refused(writer.write_row(0, &Row::default())),
+        refused(writer.write_row(0, &wider)),
+        std::io::ErrorKind::InvalidInput
+    );
+    // nor one whose order has more entries than the screen's columns
+    let mut long_order = blank.clone();
+    long_order.order = Some(RowOrder {
+        visual: (0..=COLS).collect(),
+        marks: vec![0; usize::from(COLS) + 1],
+        ..RowOrder::default()
+    });
+    assert_eq!(
+        refused(writer.write_row(0, &long_order)),
         std::io::ErrorKind::InvalidInput
     );
 
@@ -1544,8 +1736,12 @@ fn the_rows_above_their_placements_and_the_labels_cross_the_screen_file() {
         refused(writer.write_row_above(ABOVE_MAX, &above)),
         std::io::ErrorKind::InvalidInput
     );
+    let wider = Row {
+        cells: vec![Cell::default(); usize::from(COLS) + 1],
+        ..Row::default()
+    };
     assert_eq!(
-        refused(writer.write_row_above(0, &Row::default())),
+        refused(writer.write_row_above(0, &wider)),
         std::io::ErrorKind::InvalidInput
     );
     assert_eq!(writer.write_placements_above(&[placement(); 2]).unwrap(), 2);

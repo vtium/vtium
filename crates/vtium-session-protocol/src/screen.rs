@@ -631,32 +631,34 @@ impl ScreenWriter {
     }
 
     /// Writes `row` into the slot of row `index`. A row past the layout's
-    /// rows, or one that has not as many cells as the layout's columns,
-    /// is not written.
+    /// rows, or one with more cells or order entries than the layout's
+    /// columns, is not written.
     pub fn write_row(&self, index: u16, row: &Row) -> io::Result<()> {
-        let fits = index < self.layout.rows && row.cells.len() == usize::from(self.layout.cols);
-        let record = row.encode().filter(|_| fits).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "the row does not fit the screen file",
-            )
-        })?;
-        self.write_at(&record, self.layout.row_at(index))
+        self.write_slot(index < self.layout.rows, row, self.layout.row_at(index))
     }
 
     /// Writes `row` into the slot of row `index` above the screen, counted
     /// from the top of the rows the frame holds above it. A row past
-    /// [`ABOVE_MAX`], or one that has not as many cells as the layout's
-    /// columns, is not written.
+    /// [`ABOVE_MAX`], or one with more cells or order entries than the
+    /// layout's columns, is not written.
     pub fn write_row_above(&self, index: u16, row: &Row) -> io::Result<()> {
-        let fits = index < ABOVE_MAX && row.cells.len() == usize::from(self.layout.cols);
+        self.write_slot(index < ABOVE_MAX, row, self.layout.above_at(index))
+    }
+
+    /// Writes `row`'s record at `at` when its slot is in the file (`in_file`)
+    /// and its cells and order fit the layout's columns, so the record fits
+    /// its slot.
+    fn write_slot(&self, in_file: bool, row: &Row, at: u64) -> io::Result<()> {
+        let cols = usize::from(self.layout.cols);
+        let entries = row.order.as_ref().map_or(0, |o| o.visual.len());
+        let fits = in_file && row.cells.len() <= cols && entries <= cols;
         let record = row.encode().filter(|_| fits).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "the row does not fit the screen file",
             )
         })?;
-        self.write_at(&record, self.layout.above_at(index))
+        self.write_at(&record, at)
     }
 
     /// Writes the frame's [`Extras`].
