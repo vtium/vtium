@@ -1,0 +1,503 @@
+//! A stand-in compositor drives a real session process, this test binary
+//! run again as one, on a test pty, and checks what crosses the socket.
+
+use std::os::fd::{AsFd, OwnedFd};
+
+use rustix::pty::OpenptFlags;
+use vtium::head::mirror::Mirror;
+use vtium::term::{Input, Snapshot};
+use vtium_session_protocol::{
+    BlinkText, ClusterWidth, FromSession, Got, Grid, Link, Palette, Recolor, Rgb, ScreenFile,
+    Settings, TextDirection, ToSession, write_sealed,
+};
+use vtium_term::{Age, Key, Mods};
+
+use crate::broker::start::{Account, Program};
+
+/// The grid the stand-in compositor sets.
+const GRID: Grid = Grid {
+    cols: 24,
+    rows: 6,
+    cell_width: 8,
+    cell_height: 16,
+};
+
+/// The settings record the stand-in compositor sends: vtium.conf's
+/// defaults, with a palette whose colors differ from each other.
+fn record() -> Settings {
+    let mut palette = Palette::default();
+    for (i, c) in palette.colors.iter_mut().enumerate() {
+        let n = u8::try_from(i).unwrap();
+        *c = Rgb {
+            r: n,
+            g: n.wrapping_mul(3),
+            b: n.wrapping_mul(7),
+        };
+    }
+    palette.fg = Rgb {
+        r: 200,
+        g: 200,
+        b: 200,
+    };
+    Settings {
+        scrollback_cap: 100,
+        scrollback_lines: 100,
+        scrollback_bytes: 1 << 20,
+        scrollback_bytes_set: false,
+        backspace_delete: true,
+        blink: false,
+        blink_text: BlinkText::Partial,
+        font_ops: false,
+        window_ops: false,
+        display_ops: false,
+        text_direction: TextDirection::Ltr,
+        cluster_width: ClusterWidth::Double,
+        sync_timeout_ms: 200,
+        graphic_width: 1000,
+        graphic_height: 1000,
+        registers: 256,
+        private_registers: true,
+        palette,
+        term: "vtium".to_owned(),
+    }
+}
+
+/// The compositor's place, with no picture: the frames these tests send
+/// place none.
+#[cfg(feature = "images")]
+struct NoPictures;
+
+#[cfg(feature = "images")]
+impl vtium::head::mirror::Pictures for NoPictures {
+    fn picture(&self, _: u32) -> Option<&vtium_image::FramePlacement> {
+        None
+    }
+}
+
+/// A session process on a test pty, with the stand-in compositor's end
+/// of its socket and the program's end of the pty.
+struct Harness {
+    link: Link,
+    /// The pty's slave, where the tests write the program's output and
+    /// read what reaches the program.
+    slave: OwnedFd,
+    pidfd: OwnedFd,
+    screen: Option<ScreenFile>,
+    mirror: Option<Mirror>,
+    /// The stand-in answers each frame with `Drawn`.
+    answer: bool,
+}
+
+impl Harness {
+    /// Starts the session process on a new pty in raw mode, which takes
+    /// the pty first, and gives it the grid, [`record`] and the console's
+    /// being shown.
+    fn start() -> Harness {
+        Harness::start_with(&record())
+    }
+
+    /// [`Harness::start`] with the settings record `settings`.
+    fn start_with(settings: &Settings) -> Harness {
+        let master = rustix::pty::openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+        rustix::pty::grantpt(&master).unwrap();
+        rustix::pty::unlockpt(&master).unwrap();
+        let name = rustix::pty::ptsname(&master, Vec::new()).unwrap();
+        let slave = rustix::fs::open(
+            name.as_c_str(),
+            rustix::fs::OFlags::RDWR | rustix::fs::OFlags::NOCTTY,
+            rustix::fs::Mode::empty(),
+        )
+        .unwrap();
+        rustix::fs::fcntl_setfl(&slave, rustix::fs::OFlags::NONBLOCK).unwrap();
+        let mut raw = rustix::termios::tcgetattr(&slave).unwrap();
+        raw.make_raw();
+        rustix::termios::tcsetattr(&slave, rustix::termios::OptionalActions::Now, &raw).unwrap();
+        let (link, theirs) = Link::pair().unwrap();
+        let (path, args, var) =
+            crate::session_process::tests::this_binary("session_process::tests::stand_in", "1");
+        let program = Program {
+            path,
+            arg0: "vtium".into(),
+            args,
+            clear_env: false,
+            env: vec![var],
+        };
+        let me = Account {
+            uid: rustix::process::getuid().as_raw(),
+            gid: rustix::process::getgid().as_raw(),
+            groups: None,
+        };
+        let theirs = theirs.as_fd().try_clone_to_owned().unwrap();
+        let started = crate::broker::start::spawn(&program, &me, theirs, false).unwrap();
+        link.send_to_session(&ToSession::Pty, Some(master.as_fd()))
+            .unwrap();
+        drop(master);
+        let mut harness = Harness {
+            link,
+            slave,
+            pidfd: started.pidfd,
+            screen: None,
+            mirror: None,
+            answer: true,
+        };
+        harness.until(|_, m| matches!(m, FromSession::Screen { .. }));
+        for message in Input::size_messages(
+            (usize::from(GRID.cols), usize::from(GRID.rows)),
+            (GRID.cell_width, GRID.cell_height),
+            (192, 96),
+        )
+        .unwrap()
+        {
+            harness.link.send_to_session(&message, None).unwrap();
+        }
+        harness.until(|_, m| {
+            matches!(m, FromSession::Screen { layout } if layout.cols == GRID.cols && layout.rows == GRID.rows)
+        });
+        let bytes = settings.encode();
+        let file = write_sealed("record", &bytes).unwrap();
+        harness
+            .link
+            .send_to_session(
+                &ToSession::Settings {
+                    bytes: u32::try_from(bytes.len()).unwrap(),
+                    recolor: Recolor::Now,
+                },
+                Some(file.as_fd()),
+            )
+            .unwrap();
+        harness.send(&ToSession::Shown(true));
+        harness
+    }
+
+    fn send(&self, message: &ToSession) {
+        self.link.send_to_session(message, None).unwrap();
+    }
+
+    /// Writes `bytes` to the pty as the program's output.
+    fn output(&self, bytes: &[u8]) {
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let n = rustix::io::write(&self.slave, rest).unwrap();
+            rest = &rest[n..];
+        }
+    }
+
+    /// Reads what reaches the program until it holds `want`, bounded so
+    /// the test fails instead of hanging.
+    fn program_reads(&self, want: &[u8]) -> Vec<u8> {
+        let mut got = Vec::new();
+        for _ in 0..100 {
+            let mut fds = [rustix::event::PollFd::new(
+                &self.slave,
+                rustix::event::PollFlags::IN,
+            )];
+            let tick = rustix::event::Timespec {
+                tv_sec: 0,
+                tv_nsec: 100_000_000,
+            };
+            if rustix::event::poll(&mut fds, Some(&tick)).unwrap() > 0 {
+                let mut buf = [0u8; 256];
+                let n = rustix::io::read(&self.slave, &mut buf).unwrap();
+                got.extend_from_slice(&buf[..n]);
+            }
+            if got.windows(want.len()).any(|w| w == want) {
+                return got;
+            }
+        }
+        panic!("the program read {got:?}, not {want:?}");
+    }
+
+    /// Reads the session process's messages, answering each frame with
+    /// `Drawn` once the mirror took it, until `done` holds for one. The
+    /// wait is bounded so the test fails instead of hanging.
+    fn until(&mut self, mut done: impl FnMut(&mut Harness, &FromSession) -> bool) {
+        for _ in 0..200 {
+            let mut fds = [rustix::event::PollFd::new(
+                &self.link,
+                rustix::event::PollFlags::IN,
+            )];
+            let tick = rustix::event::Timespec {
+                tv_sec: 0,
+                tv_nsec: 50_000_000,
+            };
+            let _ = rustix::event::poll(&mut fds, Some(&tick));
+            loop {
+                let (message, fd) = match self.link.next_from_session().unwrap() {
+                    Got::Nothing => break,
+                    Got::Closed => panic!("the session process closed its socket"),
+                    Got::Message(Ok(got)) => got,
+                    Got::Message(Err(refused)) => panic!("refused: {:?}", refused.why),
+                };
+                self.take(&message, fd);
+                if done(self, &message) {
+                    return;
+                }
+            }
+        }
+        panic!("the session process did not send what the test waits for");
+    }
+
+    /// Takes a screen file, or a frame into the mirror, answering it.
+    fn take(&mut self, message: &FromSession, fd: Option<OwnedFd>) {
+        match *message {
+            FromSession::Screen { layout } => {
+                self.screen = Some(ScreenFile::open(fd.unwrap(), layout).unwrap());
+                self.mirror = Some(Mirror::new(layout));
+            }
+            FromSession::Frame(frame) => {
+                let (Some(file), Some(mirror)) = (&self.screen, &mut self.mirror) else {
+                    panic!("a frame before a screen file");
+                };
+                mirror
+                    .read(
+                        file,
+                        &frame,
+                        #[cfg(feature = "images")]
+                        &NoPictures,
+                    )
+                    .unwrap();
+                if self.answer {
+                    self.send(&ToSession::Drawn { owed: false });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The frames the session process sends until it has parsed the
+    /// program's output written so far, which ends in a device status
+    /// report: the program reads the report's answer, and a copy asked
+    /// for after that is answered after any frame that output made.
+    fn frames_until_parsed(&mut self) -> usize {
+        self.program_reads(b"\x1b[0n");
+        self.send(&ToSession::Copy {
+            id: 7,
+            what: vtium_session_protocol::CopyWhat::Selection,
+        });
+        let mut frames = 0;
+        self.until(|_, m| {
+            frames += usize::from(matches!(m, FromSession::Frame(_)));
+            matches!(m, FromSession::Text { .. })
+        });
+        frames
+    }
+
+    /// The screen the mirror holds now.
+    fn mirrored(&mut self) -> Option<std::sync::Arc<Snapshot>> {
+        self.mirror.as_mut().map(|m| m.snapshot().0)
+    }
+}
+
+impl Drop for Harness {
+    fn drop(&mut self) {
+        let _ = rustix::process::pidfd_send_signal(&self.pidfd, rustix::process::Signal::KILL);
+    }
+}
+
+/// Where `got` draws otherwise than `want`: each row's cells and size,
+/// the cursor where it shows, reverse video and the palette.
+fn differs(want: &Snapshot, got: &Snapshot) -> Option<String> {
+    let (want, got) = (want.frame(Age::NEVER), got.frame(Age::NEVER));
+    if want.rows() != got.rows() {
+        return Some(format!("rows {} and {}", want.rows(), got.rows()));
+    }
+    for row in 0..want.rows() {
+        let (a, b): (Vec<_>, Vec<_>) = (want.cells(row).collect(), got.cells(row).collect());
+        if a != b || want.size(row) != got.size(row) {
+            return Some(format!("row {row}: {a:?} and {b:?}"));
+        }
+    }
+    let shown = |f: &vtium_term::Frame<'_>| {
+        let c = f.cursor();
+        c.visible.then_some(c)
+    };
+    if shown(&want) != shown(&got) {
+        return Some(format!("cursor {:?} and {:?}", shown(&want), shown(&got)));
+    }
+    if want.reverse() != got.reverse() || want.palette() != got.palette() {
+        return Some("reverse video or the palette".to_owned());
+    }
+    None
+}
+
+/// What a vtium that runs as one process draws for `output`, with the
+/// same settings and grid.
+fn one_process(output: &[u8]) -> Snapshot {
+    let mut one = vtium::term::Local::from_record(
+        &record(),
+        (usize::from(GRID.cols), usize::from(GRID.rows)),
+        crate::clock(),
+    );
+    one.feed(output);
+    Snapshot::take(&one.term().terminal)
+}
+
+/// The program's output the tests write: styles and colors, a wide
+/// character, a link, a line feed into the next row, a color the program
+/// sets, and the cursor moved.
+const OUTPUT: &[u8] = b"\x1b[1;31mred\x1b[0m \xe4\xb8\x96\xe7\x95\x8c \x1b]8;;x:a\x1b\\link\x1b]8;;\x1b\\\r\n\x1b[4;38;2;1;2;3mrgb\x1b[0m\x1b]4;1;rgb:10/20/30\x1b\\\x1b[3;5H";
+
+// ADR-1400 D4, "One process for each session": a session process runs
+// its console's terminal. Under its own filter, it reads the program's
+// output from the pty, writes each frame into its screen file and sends
+// it, and the compositor's mirror of that file draws what a vtium that
+// runs as one process draws for the same bytes.
+#[test]
+fn a_session_process_draws_what_one_process_draws_for_the_same_output() {
+    let mut harness = Harness::start();
+    harness.output(OUTPUT);
+    let want = one_process(OUTPUT);
+    let mut last = None;
+    harness.until(|h, m| {
+        if !matches!(m, FromSession::Frame(_)) {
+            return false;
+        }
+        let got = h.mirrored().unwrap();
+        last = differs(&want, &got);
+        last.is_none()
+    });
+    assert_eq!(last, None);
+}
+
+// ADR-1400 D4, "One process for each session": a key crosses to the
+// session process after the keymap, and the session process turns it
+// into the bytes its terminal's modes ask for: the cursor keys follow
+// DECCKM, which the program sets.
+#[test]
+fn a_key_reaches_the_pty_as_the_programs_modes_ask() {
+    let harness = Harness::start();
+    let up = Key::press(0xff52, 0, Mods::empty(), None);
+    let send = |key: &Key| {
+        let (message, _) = Input::Key(key).message().unwrap();
+        harness.send(&message);
+    };
+    // the session takes keys once its settings came, which a device
+    // status report's answer shows
+    harness.output(b"\x1b[5n");
+    harness.program_reads(b"\x1b[0n");
+    send(&up);
+    harness.program_reads(b"\x1b[A");
+    harness.output(b"\x1b[?1h\x1b[5n");
+    harness.program_reads(b"\x1b[0n");
+    send(&up);
+    harness.program_reads(b"\x1bOA");
+    // Backspace sends DEL, as the record's backspace-delete asks
+    let backspace = Key::press(0xff08, 0xff08, Mods::empty(), None);
+    send(&backspace);
+    harness.program_reads(b"\x7f");
+}
+
+// A frame waits for the compositor's `Drawn`: the session process
+// writes no row again until the compositor copied the last frame's rows
+// out, and the output in between goes with the next frame.
+//
+// References:
+// - ADR-1400 D4, the later note of 2026-12-02 on the compositor's messages: no row is written again until `Drawn`.
+#[test]
+fn a_session_process_sends_no_frame_until_the_last_is_drawn() {
+    let mut harness = Harness::start();
+    harness.answer = false;
+    harness.until(|_, m| matches!(m, FromSession::Frame(_)));
+    // the session parsed the output once the program reads the answer to
+    // its status report, and a copy answered after that comes after any
+    // frame the output made
+    harness.output(b"ab\x1b[5n");
+    assert_eq!(
+        harness.frames_until_parsed(),
+        0,
+        "a frame while the last waits for its Drawn"
+    );
+    // once drawn, the output that waited goes with the next frame
+    let want = one_process(b"ab\x1b[5n");
+    harness.answer = true;
+    harness.send(&ToSession::Drawn { owed: false });
+    harness.until(|h, m| {
+        matches!(m, FromSession::Frame(_)) && differs(&want, &h.mirrored().unwrap()).is_none()
+    });
+}
+
+// The session's timers bound the loop's wait: a synchronized update that
+// never ends holds its frame back until mode 2026's time limit, the
+// record's 200 ms, runs out, and the screen it held then shows with no
+// other event to wake the loop.
+//
+// References:
+// - ADR-1401 D2: the hold of a synchronized update and its time limit.
+#[test]
+fn a_synchronized_update_that_never_ends_shows_once_its_time_runs_out() {
+    let mut harness = Harness::start();
+    let output = b"\x1b[?2026hheld";
+    harness.output(output);
+    let want = one_process(output);
+    harness.until(|h, m| {
+        matches!(m, FromSession::Frame(_)) && differs(&want, &h.mirrored().unwrap()).is_none()
+    });
+}
+
+// While a synchronized update holds the screen back, the session process
+// sends no frame, and the update's end sends the screen it held.
+//
+// References:
+// - ADR-1400 D4, the note of 2026-12-02 on a frame: no frame while mode 2026 holds an update back.
+#[test]
+fn a_synchronized_update_sends_its_screen_at_its_end() {
+    let mut harness = Harness::start_with(&Settings {
+        sync_timeout_ms: 10_000,
+        ..record()
+    });
+    harness.output(b"\x1b[5n");
+    harness.frames_until_parsed();
+    harness.output(b"\x1b[?2026hheld\x1b[5n");
+    assert_eq!(
+        harness.frames_until_parsed(),
+        0,
+        "a frame while the update holds"
+    );
+    harness.output(b"\x1b[?2026l");
+    let want = one_process(b"\x1b[?2026hheld\x1b[?2026l");
+    harness.until(|h, m| {
+        matches!(m, FromSession::Frame(_)) && differs(&want, &h.mirrored().unwrap()).is_none()
+    });
+}
+
+// A font request keeps the program's output back until the compositor's
+// `Answered`, so a query that follows it is answered after the
+// compositor carried the request out.
+//
+// References:
+// - ADR-1400 D4, the later note of 2026-12-02 on the compositor's messages: a session process stays paused until `Answered`.
+#[test]
+fn a_font_request_holds_the_output_until_it_is_answered() {
+    let mut harness = Harness::start_with(&Settings {
+        font_ops: true,
+        ..record()
+    });
+    harness.output(b"\x1b[5n");
+    harness.frames_until_parsed();
+    harness.output(b"\x1b]50;unscii-8\x07\x1b[5n");
+    harness.until(|_, m| {
+        matches!(
+            m,
+            FromSession::Text {
+                kind: vtium_session_protocol::TextKind::Font(None),
+                bytes: 8
+            }
+        )
+    });
+    for _ in 0..2 {
+        harness.send(&ToSession::Copy {
+            id: 1,
+            what: vtium_session_protocol::CopyWhat::Selection,
+        });
+        harness.until(|_, m| matches!(m, FromSession::Text { .. }));
+    }
+    let mut buf = [0u8; 16];
+    let waiting = rustix::io::read(&harness.slave, &mut buf);
+    assert_eq!(
+        waiting,
+        Err(rustix::io::Errno::AGAIN),
+        "the query was answered early"
+    );
+    harness.send(&ToSession::Answered(vtium_session_protocol::Asked::Font));
+    harness.program_reads(b"\x1b[0n");
+}

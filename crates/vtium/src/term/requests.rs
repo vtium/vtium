@@ -99,6 +99,225 @@ pub enum Answer<'a> {
     GridDone,
 }
 
+/// How the requests fold onto a session process's messages, and the
+/// answers onto the compositor's, one for one, and back.
+///
+/// References:
+/// - ADR-1400 D4, the later notes of 2026-12-02 on the requests and on the compositor's messages: the message each request and each answer crosses in.
+#[cfg(feature = "session-processes")]
+mod fold {
+    use vtium_session_protocol as protocol;
+    use vtium_term::{
+        BlankRequest, BlankTimeout, DisplayRequest, Extent, FontRequest, FontTrial, GridRequest,
+    };
+
+    use super::{Answer, Request};
+
+    fn extent_to(e: Extent) -> Option<protocol::Extent> {
+        Some(match e {
+            Extent::Keep => protocol::Extent::Keep,
+            Extent::Display => protocol::Extent::Display,
+            Extent::Cells(n) => protocol::Extent::Cells(u16::try_from(n).ok()?),
+        })
+    }
+
+    fn extent_from(e: protocol::Extent) -> Extent {
+        match e {
+            protocol::Extent::Keep => Extent::Keep,
+            protocol::Extent::Display => Extent::Display,
+            protocol::Extent::Cells(n) => Extent::Cells(usize::from(n)),
+        }
+    }
+
+    fn trial_to(t: FontTrial) -> protocol::FontTrial {
+        match t {
+            FontTrial::Start { points } => protocol::FontTrial::Start { points },
+            FontTrial::Keep => protocol::FontTrial::Keep,
+            FontTrial::Back => protocol::FontTrial::Back,
+        }
+    }
+
+    fn trial_from(t: protocol::FontTrial) -> FontTrial {
+        match t {
+            protocol::FontTrial::Start { points } => FontTrial::Start { points },
+            protocol::FontTrial::Keep => FontTrial::Keep,
+            protocol::FontTrial::Back => FontTrial::Back,
+        }
+    }
+
+    fn display_to(d: DisplayRequest) -> protocol::DisplayRequest {
+        match d {
+            DisplayRequest::Background => protocol::DisplayRequest::Background,
+            DisplayRequest::Foreground => protocol::DisplayRequest::Foreground,
+        }
+    }
+
+    fn display_from(d: protocol::DisplayRequest) -> DisplayRequest {
+        match d {
+            protocol::DisplayRequest::Background => DisplayRequest::Background,
+            protocol::DisplayRequest::Foreground => DisplayRequest::Foreground,
+        }
+    }
+
+    /// A message and the text of the sealed memory file that goes with
+    /// it.
+    type Sent<M> = (M, Option<Vec<u8>>);
+
+    /// A text message of `kind` that carries `text`, with its file when
+    /// the text is not empty.
+    fn text(kind: protocol::TextKind, text: &[u8]) -> Option<Sent<protocol::FromSession>> {
+        let bytes = u32::try_from(text.len()).ok()?;
+        (bytes <= kind.bytes_max()).then(|| {
+            (
+                protocol::FromSession::Text { kind, bytes },
+                (bytes != 0).then(|| text.to_vec()),
+            )
+        })
+    }
+
+    impl Request {
+        /// The session process's message that carries this request to
+        /// the compositor, with the text of the sealed memory file that
+        /// goes with it. `None` for a value past the protocol's bounds,
+        /// which vtium-term's own bounds keep a program from reaching.
+        pub fn message(&self) -> Option<Sent<protocol::FromSession>> {
+            use protocol::FromSession as M;
+            match self {
+                Request::Bell => Some((M::Bell, None)),
+                Request::Clipboard(bytes) => text(protocol::TextKind::Clipboard, bytes),
+                Request::Font(font) => text(
+                    protocol::TextKind::Font(font.trial.map(trial_to)),
+                    font.name.as_bytes(),
+                ),
+                Request::Grid(grid) => Some((
+                    M::Resize {
+                        cols: extent_to(grid.cols)?,
+                        rows: extent_to(grid.rows)?,
+                    },
+                    None,
+                )),
+                Request::Display(display) => Some((M::Display(display_to(*display)), None)),
+                Request::Blank(blank) => Some((
+                    M::Blank(protocol::Blank {
+                        timeout: match blank.timeout {
+                            None => None,
+                            Some(BlankTimeout::Configured) => Some(None),
+                            Some(BlankTimeout::Minutes(n)) => Some(Some(n)),
+                        },
+                        wake: blank.wake,
+                    }),
+                    None,
+                )),
+            }
+        }
+
+        /// The request that `message`, from a session process, carries,
+        /// with `text`, the bytes of the sealed memory file that came with
+        /// it. `None` for a message that carries no request, and for a
+        /// font's name that is not UTF-8.
+        pub fn from_message(message: &protocol::FromSession, text: &[u8]) -> Option<Request> {
+            use protocol::FromSession as M;
+            Some(match *message {
+                M::Bell => Request::Bell,
+                M::Text {
+                    kind: protocol::TextKind::Clipboard,
+                    ..
+                } => Request::Clipboard(text.to_vec()),
+                M::Text {
+                    kind: protocol::TextKind::Font(trial),
+                    ..
+                } => Request::Font(FontRequest {
+                    name: std::str::from_utf8(text).ok()?.to_owned(),
+                    trial: trial.map(trial_from),
+                }),
+                M::Resize { cols, rows } => Request::Grid(GridRequest {
+                    cols: extent_from(cols),
+                    rows: extent_from(rows),
+                }),
+                M::Display(display) => Request::Display(display_from(display)),
+                M::Blank(blank) => Request::Blank(BlankRequest {
+                    timeout: blank.timeout.map(|t| match t {
+                        None => BlankTimeout::Configured,
+                        Some(n) => BlankTimeout::Minutes(n),
+                    }),
+                    wake: blank.wake,
+                }),
+                _ => return None,
+            })
+        }
+    }
+
+    impl Answer<'_> {
+        /// The compositor's message that carries this answer to a session
+        /// process, with the text of the sealed memory file that goes with
+        /// it. [`Answer::GridDone`] is `Answered(Grid)`, which ends the
+        /// pause a grid request makes. [`Answer::GridWaits`] has none: a
+        /// session process stays paused after it sent a grid request until
+        /// that `Answered`, so the compositor keeps the search that waits.
+        /// `None` too for a name past the protocol's bound.
+        pub fn message(&self) -> Option<Sent<protocol::ToSession>> {
+            use protocol::ToSession as M;
+            let named = |name: &str| u32::try_from(name.len()).ok();
+            match self {
+                Answer::HoldReplies => Some((M::HoldReplies(true), None)),
+                Answer::SendHeldReplies => Some((M::HoldReplies(false), None)),
+                Answer::Trial { name, points } => Some((
+                    M::Trial {
+                        bytes: named(name).filter(|&n| n != 0)?,
+                        points: *points,
+                    },
+                    Some(name.as_bytes().to_vec()),
+                )),
+                Answer::NoTrial => Some((
+                    M::Trial {
+                        bytes: 0,
+                        points: None,
+                    },
+                    None,
+                )),
+                Answer::FontName(name) => {
+                    let bytes = named(name)?;
+                    Some((
+                        M::FontName { bytes },
+                        (bytes != 0).then(|| name.as_bytes().to_vec()),
+                    ))
+                }
+                Answer::GridWaits(_) => None,
+                Answer::GridDone => Some((M::Answered(protocol::Asked::Grid), None)),
+            }
+        }
+
+        /// Folds `message`, from the compositor, onto the answer it
+        /// carries, and passes it to `take`. `text` holds the sealed memory
+        /// file's bytes that came with it. Gives whether `message` carries
+        /// an answer, or why the session refuses it: a name that is not
+        /// UTF-8. `Answered` of a font or a display carries no answer: it
+        /// only ends the pause its request made, which the session process
+        /// keeps itself.
+        pub fn fold(
+            message: &protocol::ToSession,
+            text: &[u8],
+            take: &mut dyn FnMut(Answer<'_>),
+        ) -> Result<bool, &'static str> {
+            use protocol::ToSession as M;
+            let name = || std::str::from_utf8(text).map_err(|_| "a font's name that is not UTF-8");
+            match *message {
+                M::HoldReplies(true) => take(Answer::HoldReplies),
+                M::HoldReplies(false) => take(Answer::SendHeldReplies),
+                M::Trial { bytes: 0, .. } => take(Answer::NoTrial),
+                M::Trial { points, .. } => take(Answer::Trial {
+                    name: name()?,
+                    points,
+                }),
+                M::FontName { .. } => take(Answer::FontName(name()?)),
+                M::Answered(protocol::Asked::Grid) => take(Answer::GridDone),
+                _ => return Ok(false),
+            }
+            Ok(true)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use vtium_term::{BlankTimeout, Terminal};
@@ -258,6 +477,95 @@ mod tests {
         local.answer(Answer::GridDone);
         assert_eq!(local.grid_waits(), None);
         assert!(local.term().takes_input());
+    }
+
+    // Each request folds onto one message of a session process's and
+    // back to the same request, and each answer onto one message of the
+    // compositor's and back, but the wait of a grid's search, which the
+    // compositor keeps.
+    //
+    // References:
+    // - ADR-1400 D4, the later notes of 2026-12-02 on the requests and on the compositor's messages.
+    #[cfg(feature = "session-processes")]
+    #[test]
+    #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+    fn each_request_and_answer_crosses_in_its_message_and_back() {
+        use vtium_term::{BlankRequest, DisplayRequest, Extent, FontRequest, FontTrial};
+        let requests = [
+            Request::Bell,
+            Request::Clipboard(b"hi".to_vec()),
+            Request::Font(FontRequest {
+                name: "unscii-8".to_owned(),
+                trial: Some(FontTrial::Start { points: Some(12) }),
+            }),
+            Request::Font(FontRequest {
+                name: String::new(),
+                trial: Some(FontTrial::Back),
+            }),
+            Request::Font(FontRequest {
+                name: "x".to_owned(),
+                trial: None,
+            }),
+            Request::Grid(GridRequest {
+                cols: Extent::Cells(80),
+                rows: Extent::Display,
+            }),
+            Request::Grid(GridRequest {
+                cols: Extent::Keep,
+                rows: Extent::Cells(3),
+            }),
+            Request::Display(DisplayRequest::Foreground),
+            Request::Blank(BlankRequest {
+                timeout: Some(BlankTimeout::Minutes(5)),
+                wake: true,
+            }),
+            Request::Blank(BlankRequest {
+                timeout: Some(BlankTimeout::Configured),
+                wake: false,
+            }),
+            Request::Blank(BlankRequest {
+                timeout: None,
+                wake: true,
+            }),
+        ];
+        for request in requests {
+            let (message, text) = request.message().unwrap();
+            let text = text.unwrap_or_default();
+            assert_eq!(
+                Request::from_message(&message, &text),
+                Some(request.clone()),
+                "{message:?}"
+            );
+        }
+        let answers = [
+            Answer::HoldReplies,
+            Answer::SendHeldReplies,
+            Answer::Trial {
+                name: "unscii-8",
+                points: Some(0),
+            },
+            Answer::Trial {
+                name: "unscii-8",
+                points: None,
+            },
+            Answer::NoTrial,
+            Answer::FontName("unscii-8"),
+            Answer::FontName(""),
+            Answer::GridDone,
+        ];
+        for answer in answers {
+            let (message, text) = answer.message().unwrap();
+            let text = text.unwrap_or_default();
+            let mut got = Vec::new();
+            let folded = Answer::fold(&message, &text, &mut |a| got.push(format!("{a:?}")));
+            assert_eq!(folded, Ok(true));
+            assert_eq!(got, [format!("{answer:?}")], "{message:?}");
+        }
+        let waits = Answer::GridWaits(GridRequest {
+            cols: Extent::Keep,
+            rows: Extent::Keep,
+        });
+        assert_eq!(waits.message(), None, "the compositor keeps the wait");
     }
 
     /// The loop's files that take a session's requests and give the
