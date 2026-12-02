@@ -14,15 +14,16 @@ use crate::config::{Config, Origin};
 use crate::helper::FritText;
 
 use super::frits::frit_line;
-use super::{Came, Chosen, DEFAULT_SET, Sources, Wanted, frit};
+use super::{Came, Chosen, DEFAULT_SET, DEFAULT_SETS, Sources, Wanted, frit, frit_text, gate};
 
 /// The font the configuration asks for (ADR-1200 D9): `font-name`, set in
-/// a file or on the command line; unset, vconsole's font; else the
-/// default set, [`DEFAULT_SET`]. When `font-engine` names the built-in
+/// a file or on the command line; unset, vconsole's font; else the first
+/// default set, [`DEFAULT_SET`], which [`frit_named`] follows with the
+/// rest of the [`DEFAULT_SETS`]. When `font-engine` names the built-in
 /// unifont or the 8x16 font, none, and vtium draws its built-in font.
 ///
 /// References:
-/// - ADR-1204 D2: the default set comes after vconsole's font.
+/// - ADR-1204 D2: the default sets come after vconsole's font.
 pub fn wanted(config: &Config, vconsole_conf: &str, cmdline: &str) -> Option<Wanted> {
     if matches!(config.text(&FONT_ENGINE), Some("unifont" | "8x16")) {
         return None;
@@ -50,22 +51,102 @@ pub fn wanted(config: &Config, vconsole_conf: &str, cmdline: &str) -> Option<Wan
 }
 
 /// The frit `wanted` names (ADR-1200 D9): the frit of that name in the
-/// frits' directory, read under the sources' ownership check; else a kbd name, a path, an outline family or vconsole's font
-/// as a one-source frit made on the fly, named as it was named. The error
-/// is why the frit of that name cannot be read, or, for the default set,
-/// that no set of its name is installed: vtium then draws its built-in
-/// font.
+/// frits' directory, read under the sources' ownership check; else a kbd
+/// name, a path, an outline family or vconsole's font as a one-source frit
+/// made on the fly, named as it was named. With no font named, it is the
+/// first of the [`DEFAULT_SETS`] that vtium can use ([`default_frit`]),
+/// where a font file counts as active when it is there and the console's
+/// gate holds it. The error is why the frit of that name cannot be read,
+/// or why the last default set cannot be used: vtium then draws its
+/// built-in font.
 pub fn frit_named(sources: &Sources, wanted: &Wanted) -> Result<FritText, String> {
+    if wanted.came == Came::Default {
+        let gate = gate();
+        return default_frit(sources, DEFAULT_SETS, &|path| {
+            path.is_file() && gate.holds(path)
+        });
+    }
     if let Some(path) = frit(&sources.frits, &wanted.name) {
         return FritText::read(&path, &sources.frits, &sources.trust);
     }
-    if wanted.came == Came::Default {
-        return Err(format!(
-            "No font is named, and the default font set {} is not installed.",
-            wanted.name
-        ));
-    }
     Ok(wanted.on_the_fly())
+}
+
+/// The first of the default sets `sets` that vtium can use when no font is
+/// named, read from the frits' directory of `sources`. vtium moves on to
+/// the next set, with one journal line that says why, when a set is not
+/// installed, when its file cannot be read, or when a font file that the
+/// set's own `source=` lines name by its path is not `active`: missing, or
+/// not an active font. The fonts of the set's layers do not count, since a
+/// set draws without a layer's missing font. The last set is drawn when
+/// its file reads, whatever its fonts, and its character cells that no
+/// font fills draw in the built-in font. The error is why the last set
+/// cannot be read, and vtium then draws its built-in font.
+///
+/// References:
+/// - ADR-1204 D2, amended 2026-12-02: which failures move vtium from
+///   `cullet-mono` on to `terminus`.
+/// - ADR-1204 D7: a set draws without the fonts it names that are missing.
+pub fn default_frit(
+    sources: &Sources,
+    sets: &[&str],
+    active: &dyn Fn(&Path) -> bool,
+) -> Result<FritText, String> {
+    let mut why = crate::words::default_set_missing(DEFAULT_SET);
+    let mut rest = sets.iter().peekable();
+    while let Some(set) = rest.next() {
+        let next = rest.peek();
+        let tried = match frit(&sources.frits, set) {
+            None => Err(crate::words::default_set_missing(set)),
+            Some(path) => usable(set, &path, sources, next.is_some(), active),
+        };
+        match (tried, next) {
+            (Ok(frit), _) => return Ok(frit),
+            (Err(skipped), Some(next)) => {
+                log::warn!("{}", crate::words::default_set_next(&skipped, next));
+            }
+            (Err(last), None) => why = last,
+        }
+    }
+    Err(why)
+}
+
+/// The default set `set` at `path`, read under the ownership check of
+/// `sources`, when vtium can use it. Where vtium would move on to another
+/// set, `checked`, each font file that the set's own `source=` lines name
+/// by its path must be `active`.
+fn usable(
+    set: &str,
+    path: &Path,
+    sources: &Sources,
+    checked: bool,
+    active: &dyn Fn(&Path) -> bool,
+) -> Result<FritText, String> {
+    if checked {
+        let text =
+            frit_text(path, &sources.trust).map_err(|why| super::refusal(set, path, &why))?;
+        if let Some(file) = own_files(&text).find(|file| !active(file)) {
+            let shown = file.display().to_string();
+            return Err(if file.is_file() {
+                crate::words::default_set_file_inactive(set, &shown)
+            } else {
+                crate::words::default_set_file_missing(set, &shown)
+            });
+        }
+    }
+    FritText::read(path, &sources.frits, &sources.trust)
+}
+
+/// The font files a frit's `text` names by their paths on its own
+/// `source=` lines, such as `outline:/usr/share/vtium/fonts/X.ttf`: a
+/// family, a built-in font, a kbd name or vconsole's font names no path,
+/// and a layer's sources are in the layer's file.
+fn own_files(text: &str) -> impl Iterator<Item = &Path> {
+    text.lines().filter_map(|line| {
+        let (key, value) = line.split('#').next()?.split_once('=')?;
+        let (_, path) = value.trim().split_once(':')?;
+        (key.trim() == "source" && path.starts_with('/')).then(|| Path::new(path))
+    })
 }
 
 impl Wanted {

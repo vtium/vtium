@@ -71,9 +71,10 @@ pub enum Came {
     /// `vconsole.font=` on the kernel command line, or `FONT=` in
     /// vconsole.conf.
     Vconsole,
-    /// No font is named, so the name is the default set's,
-    /// [`DEFAULT_SET`]. vtium draws it only where a set of that name is
-    /// installed, and never makes a set on the fly for it.
+    /// No font is named, so the name is the first default set's,
+    /// [`DEFAULT_SET`]. vtium draws the first of the
+    /// [`super::DEFAULT_SETS`] it can use, each only where a set of that
+    /// name is installed, and never makes a set on the fly for one.
     Default,
 }
 
@@ -92,8 +93,8 @@ impl Wanted {
     /// `pango`, takes `font:`, and any other name `kbd:`. A path takes the
     /// path's source under every `font-engine`, because `font:` names a
     /// family alone and the font helper refuses a `/` in it.
-    /// The default set's name never reaches this, because [`frit_named`]
-    /// refuses it when no set bears it; it reads as a kbd name.
+    /// A default set's name never reaches this, because [`frit_named`]
+    /// makes no frit on the fly for one; it reads as a kbd name.
     ///
     /// References:
     /// - ADR-1200 D9: the frit made on the fly for a name no frit bears.
