@@ -294,7 +294,7 @@ mod tests {
         (0..h).all(|y| (0..w).all(|x| (k.rule)(x, y) >> 24 == 0xff))
     }
 
-    /// The cells `k` covers: its box, or at its own size the cells its
+    /// The cells under `k`: its box, or at its own size the cells its
     /// pixels reach.
     fn cells_of(k: &Kitty) -> BTreeSet<At> {
         let (w, h) = if k.cells == (0, 0) {
