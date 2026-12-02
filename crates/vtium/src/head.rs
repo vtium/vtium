@@ -16,7 +16,7 @@ mod image_turn;
 pub mod images;
 pub(crate) mod look;
 mod overlays;
-mod pointer;
+pub(crate) mod pointer;
 pub(crate) mod route;
 pub(crate) mod session;
 mod start;
