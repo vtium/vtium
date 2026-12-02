@@ -27,39 +27,19 @@
 //! calls, so what a console's store holds follows from its bytes and its
 //! host events in order (ADR-1100 D5).
 //!
-//! **Requests.** A handler that needs the image helper, for a file, shared
-//! memory, PNG or zlib, leaves a request on its terminal, and the input
-//! call stops after the string that made it. Each console has one
-//! `Helper`, vtium-platform's image host, for as long as the console
-//! lives, so the crashes its session counts last as long as the session
-//! (ADR-1101 D4, D8). The head hands the host each request with the
-//! console's session: the login child and the pty's owner, read again
-//! for each request (ADR-1101 D2). The host either answers at once, and
-//! the answer goes straight back to the terminal with the pty never
-//! paused, or sends the request: then the head pauses the console's pty,
-//! watches the host's socket in the loop, so the loop wakes when the
-//! reply arrives, and starts the reply timer, `REPLY_TIMEOUT`. The
-//! reply, its sizes checked against the request, or `FAILED` once the
-//! timer fires, goes back to the terminal, the replies it writes go to the
-//! program, and the pty resumes. The host stops its helper itself on a
-//! failed reply and counts the crash; on the timer the head stops it and
-//! nothing is counted. While a console's host cannot start a helper, with
-//! no program or past the crash limit, its terminal is told that no
-//! helper runs, so the kitty handler answers such a request at once with
-//! the reply ADR-1100 D7 gives for "no helper".
+//! **The image helper.** Each console's session keeps its picture store
+//! and talks to its own image helper, through the store and exchange in
+//! `crate::term::Pictures`. The head reaches them only through values:
+//! at each image turn it answers a session's `PictureRequest` for its
+//! helper with a host that `Helpers` makes, and gives the session an
+//! `Offer` of the budget, the protocols and the cell size. While the
+//! session's request to its helper is out, the head's loop watches the
+//! helper's socket, so the loop wakes when the reply arrives. The session
+//! logs the notes its image handlers leave.
 //!
-//! **Notes.** A handler that drops or ignores what a program sent says
-//! why, and vtium-term hands the host a note the first time each
-//! protocol's reason comes and again each time its count reaches a power
-//! of ten, so a program that sends a bad picture every frame costs the
-//! journal a line for each tenfold. At each image turn the head writes
-//! each console's notes to vtium's log under the target `image`, with the
-//! head's name and the console's id (`log_notes`). A note whose reason
-//! the operator can act on, a setting, a bound, the budget, memory or the
-//! image helper refusing a picture that then never draws, goes out at info
-//! level, which vtium shows by default. A note about what the program sent
-//! breaking its protocol goes out at debug level, since only the program's
-//! author can act on it.
+//! **The login picture.** The head asks its own image helper for the login
+//! picture (`Login`) and gives the made picture to each console whose
+//! session's program is about to start, as a `PictureInput`.
 //!
 //! [`crate::app::App`] opens the program `image-helper` names once at
 //! start and makes each console's host from it
@@ -163,72 +143,16 @@ mod built {
     use std::os::fd::OwnedFd;
     use std::path::PathBuf;
     use std::rc::Rc;
-    use std::time::{Duration, Instant};
 
-    use vtium_image::decode::{Reply, Request};
-    use vtium_image::{Cause, Iterm2, Kitty, Limits, Sixel, Switches};
+    use vtium_image::{Iterm2, Kitty, Limits, Sixel, Switches};
     use vtium_platform::calloop::generic::Generic;
     use vtium_platform::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken};
-    use vtium_platform::image_helper::{ImageHost, Program, Session};
-    use vtium_platform::pty::Pty;
+    use vtium_platform::image_helper::{ImageHost, Program};
     use vtium_term::{ImageString, Terminal};
 
     use super::Settings;
     use crate::app::App;
-    use crate::term::Term;
-
-    /// How long the image helper has to answer a request before the
-    /// request fails, the one place time enters the image pipeline
-    /// (ADR-1100 D7, ADR-1101 D8): 2,000 ms.
-    pub const REPLY_TIMEOUT: Duration = Duration::from_millis(2000);
-
-    /// One console's image helper host, vtium-platform's [`ImageHost`] or
-    /// a test's stand-in, which lasts as long as the console (ADR-1101).
-    /// It takes one request at a time; the head asks it for the reply at
-    /// each turn of the loop while one is out. The host checks every reply
-    /// before it reads a pixel, and the terminal checks a reply's sizes
-    /// against the request again ([`vtium_image::decode::Reply::checked`]).
-    pub trait Helper {
-        /// Sends `request` for the console whose session is `session`;
-        /// `Err` holds the reply when the host answers at once.
-        fn send(&mut self, request: &Request, session: &Session) -> Result<(), Reply>;
-        /// The reply to the request out, once it has come. A failed one
-        /// means the host has stopped its helper and counted the crash.
-        fn reply(&mut self) -> Option<Reply>;
-        /// The reply timer fired: the request out is dropped and the
-        /// helper stopped, with no crash counted.
-        fn stop(&mut self);
-        /// The console's session ended: the request out is dropped, the
-        /// helper stopped, and the crash count cleared.
-        fn session_ended(&mut self);
-        /// While a request is out, a descriptor that becomes readable when
-        /// the reply may have come.
-        fn wake(&self) -> Option<OwnedFd>;
-        /// Whether the host can start a helper: it has a program and is
-        /// not past the crash limit.
-        fn available(&self) -> bool;
-    }
-
-    impl Helper for ImageHost {
-        fn send(&mut self, request: &Request, session: &Session) -> Result<(), Reply> {
-            ImageHost::send(self, request, session)
-        }
-        fn reply(&mut self) -> Option<Reply> {
-            self.readable()
-        }
-        fn stop(&mut self) {
-            ImageHost::stop(self);
-        }
-        fn session_ended(&mut self) {
-            ImageHost::session_ended(self);
-        }
-        fn wake(&self) -> Option<OwnedFd> {
-            ImageHost::wake(self)
-        }
-        fn available(&self) -> bool {
-            ImageHost::available(self)
-        }
-    }
+    pub use crate::term::{Helper, REPLY_TIMEOUT};
 
     /// What a host is made for: the pictures of the console with this id,
     /// or the head's login picture, which is decoded before any of the
@@ -343,23 +267,11 @@ mod built {
         }
     }
 
-    /// What a head gives each of its consoles at an image turn.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub(crate) struct Given {
-        /// The budget, in bytes.
-        pub(crate) limit: u64,
-        pub(crate) switches: Switches,
-        /// The cell size pictures are placed in.
-        pub(crate) cell: (u32, u32),
-        /// The console's host can start a helper.
-        pub(crate) helper: bool,
-    }
-
     /// The budget and switches `settings` give a head whose displays are
     /// `sizes` in pixels and which `draw` pictures, every one of them
     /// (ADR-1100 D5, D10). vtium-term offers no protocol while the budget
     /// is 0, whatever its switch says. The iTerm2 switch waits for each
-    /// console's helper ([`iterm2`]).
+    /// console's helper ([`crate::term::iterm2`]).
     pub(crate) fn offer(
         settings: &Settings,
         sizes: impl IntoIterator<Item = (u32, u32)>,
@@ -376,22 +288,10 @@ mod built {
         (limit, switches)
     }
 
-    /// `switches` with iTerm2's turned on while sixel is offered, the budget
-    /// is above 0 and the console's host can start a helper, and off
-    /// otherwise (ADR-1103 D1): its pictures follow sixel's rules and decode
-    /// only in the helper. Turned off, the handler abandons a transfer in
-    /// parts it holds.
-    pub(crate) fn iterm2(switches: Switches, limit: u64, helper: bool) -> Switches {
-        Switches {
-            iterm2: switches.sixel && limit > 0 && helper,
-            ..switches
-        }
-    }
-
     /// The loop watching a host's socket while a request is out, so the
     /// loop wakes when the reply arrives (ADR-1101 D7). Dropping it takes
     /// the descriptor out of the loop.
-    pub(super) struct Watch {
+    pub(crate) struct Watch {
         handle: LoopHandle<'static, App>,
         token: RegistrationToken,
     }
@@ -401,7 +301,7 @@ mod built {
         /// the loop wakes for as long as there is something to read; the
         /// turn after the wake reads it. `None`, logged, when the loop
         /// cannot take it: the reply then waits for the next wake.
-        pub(super) fn new(fd: OwnedFd, handle: &LoopHandle<'static, App>) -> Option<Watch> {
+        pub(crate) fn new(fd: OwnedFd, handle: &LoopHandle<'static, App>) -> Option<Watch> {
             let source = Generic::new(fd, Interest::READ, Mode::Level);
             match handle.insert_source(source, |_, _, _: &mut App| Ok(PostAction::Continue)) {
                 Ok(token) => Some(Watch {
@@ -425,242 +325,19 @@ mod built {
         }
     }
 
-    /// The session of the console whose pty is `pty`, as the image host
-    /// reads it before each request: the login child and the pty's owner.
-    fn session(pty: Option<&Pty>) -> Session {
-        Session {
-            child: pty.and_then(Pty::child_id),
-            pty_owner: match pty {
-                Some(pty) => pty.slave_owner().map_err(|e| e.to_string()),
-                None => Err("the console has no pty".to_owned()),
-            },
-        }
-    }
+    /// One console's pictures, as its session keeps them: the head's loop
+    /// gives each a [`Watch`] on its image helper's socket while a request
+    /// is out.
+    pub(crate) type Pictures = crate::term::Pictures<Watch>;
 
-    /// One console's side of the image pipeline: what it was last given,
-    /// its host, and the request out.
-    #[derive(Default)]
-    pub(crate) struct Pictures {
-        given: Option<Given>,
-        host: Option<Box<dyn Helper>>,
-        /// The request out, and when it fails unanswered.
-        out: Option<(Request, Instant)>,
-        /// The loop watching the host's socket while the request is out.
-        watch: Option<Watch>,
-    }
-
-    impl Pictures {
-        /// Gives `term` the cell `cell` for its pictures at once, as a
-        /// resize gives the cell size, before the next image turn.
-        pub(crate) fn give_cell(&mut self, term: &mut Term, cell: (u32, u32)) {
-            if let Some(given) = self.given {
-                self.give(term, Given { cell, ..given });
-            }
-        }
-
-        /// The image turn for one console: its host made by `make` at the
-        /// first turn, `term` given `limit`, `switches`, `cell` and
-        /// whether its host can start a helper, then its request routed.
-        /// Returns whether a reply was handed back.
-        pub(crate) fn turn(
-            &mut self,
-            term: &mut Term,
-            pty: Option<&mut Pty>,
-            (limit, switches, cell): (u64, Switches, (u32, u32)),
-            now: Instant,
-            make: Option<Make<'_>>,
-            handle: &LoopHandle<'static, App>,
-        ) -> bool {
-            if self.host.is_none() {
-                self.host = make.map(|make| make());
-            }
-            let helper = self.host.as_ref().is_some_and(|h| h.available());
-            self.give(
-                term,
-                Given {
-                    limit,
-                    switches: iterm2(switches, limit, helper),
-                    cell,
-                    helper,
-                },
-            );
-            self.route(term, pty, now, handle)
-        }
-
-        /// Gives `term` what `given` holds, where it changed.
-        pub(crate) fn give(&mut self, term: &mut Term, given: Given) {
-            let old = self.given.replace(given);
-            if old == Some(given) {
-                return;
-            }
-            let terminal = &mut term.terminal;
-            if old.is_none_or(|o| o.cell != given.cell) {
-                let (w, h) = given.cell;
-                if terminal.screen_mut().set_image_cell(w, h).is_err() {
-                    log::warn!("images cannot be shown with character cells of {w}x{h}");
-                }
-            }
-            if old.is_none_or(|o| o.limit != given.limit) {
-                terminal.screen_mut().set_image_limit(given.limit);
-            }
-            if old.is_none_or(|o| o.switches != given.switches) {
-                terminal.set_image_switches(given.switches);
-            }
-            if old.is_none_or(|o| o.helper != given.helper) {
-                terminal.set_image_helper(given.helper);
-            }
-        }
-
-        /// Sends the request `term` made to the console's host, pausing
-        /// `pty` and watching the host's socket in the loop behind
-        /// `handle` unless the host answers at once, and hands back the
-        /// reply once it came or the timer fired at `now`. Returns whether
-        /// a reply was handed back.
-        fn route(
-            &mut self,
-            term: &mut Term,
-            mut pty: Option<&mut Pty>,
-            now: Instant,
-            handle: &LoopHandle<'static, App>,
-        ) -> bool {
-            if let Some(request) = term.terminal.take_image_request() {
-                let Some(host) = &mut self.host else {
-                    // A terminal told no helper runs makes no request.
-                    return self.answer(term, pty, Reply::Failed);
-                };
-                if let Err(reply) = host.send(&request, &session(pty.as_deref())) {
-                    return self.answer(term, pty, reply);
-                }
-                self.watch = host.wake().and_then(|fd| Watch::new(fd, handle));
-                self.out = Some((request, now.checked_add(REPLY_TIMEOUT).unwrap_or(now)));
-                if let Some(pty) = pty.as_deref_mut() {
-                    pty.pause();
-                }
-            }
-            let (Some((request, due)), Some(host)) = (&self.out, &mut self.host) else {
-                return false;
-            };
-            let reply = match host.reply() {
-                Some(reply) => {
-                    let failed = reply == Reply::Failed;
-                    // Checked against the request, as the terminal checks
-                    // it again. The host's own checks are wider, so a
-                    // reply it passed fails here only through a defect,
-                    // and the helper that sent it is stopped.
-                    let reply = reply.checked(request);
-                    if reply == Reply::Failed && !failed {
-                        host.stop();
-                    }
-                    reply
-                }
-                None if now >= *due => {
-                    host.stop();
-                    Reply::Failed
-                }
-                None => return false,
-            };
-            self.answer(term, pty, reply)
-        }
-
-        /// Ends the request out, if any, hands `reply` to `term`, writes
-        /// the replies it makes to the program and resumes `pty`.
-        fn answer(&mut self, term: &mut Term, pty: Option<&mut Pty>, reply: Reply) -> bool {
-            self.out = None;
-            self.watch = None;
-            term.terminal.image_reply(reply);
-            let bytes = term.terminal.take_replies();
-            if let Some(pty) = pty {
-                if !bytes.is_empty() {
-                    pty.reply(&bytes);
-                }
-                pty.resume();
-            }
-            true
-        }
-
-        /// The console's session ended: the request out is dropped with no
-        /// reply, and the host stops its helper and clears its crash count
-        /// (ADR-1101 D8), so the next session starts with none out and no
-        /// crash counted.
-        pub(crate) fn end_session(&mut self, term: &mut Term) {
-            if let Some(host) = &mut self.host {
-                host.session_ended();
-            }
-            self.watch = None;
-            if self.out.take().is_some() {
-                term.terminal.abandon_image_request();
-                // what the ended program would have read goes nowhere
-                term.terminal.take_replies();
-            }
-        }
-
-        /// The request out, if any, ends as when its time runs out: the
-        /// host's helper stops, so its late answer is never read, and the
-        /// pty, paused while the request was out, takes output again. The
-        /// reset key calls this after `Terminal::reset` has abandoned the
-        /// terminal's side of the request (ADR-1005 D10).
-        pub(crate) fn end_request(&mut self, term: &mut Term, pty: Option<&mut Pty>) {
-            if self.out.is_none() {
-                return;
-            }
-            if let Some(host) = &mut self.host {
-                host.stop();
-            }
-            self.answer(term, pty, Reply::Failed);
-        }
-
-        /// When the request out fails unanswered.
-        pub(crate) fn due(&self) -> Option<Instant> {
-            self.out.as_ref().map(|(_, due)| *due)
-        }
-
-        /// Whether the console's host was last found able to start a
-        /// helper.
-        pub(crate) fn helper(&self) -> bool {
-            self.given.is_some_and(|g| g.helper)
-        }
-    }
-
-    /// Writes the notes the image handlers of console `id` of head `head`
-    /// left on `term` to vtium's log, a line each: at info level when the
-    /// operator can act on the reason, and at debug level when only the
-    /// program's author can.
-    pub(crate) fn log_notes(head: &str, id: u64, term: &mut Term) {
-        for note in term.terminal.take_image_notes() {
-            let level = match note.cause {
-                Cause::Console => log::Level::Info,
-                Cause::Program => log::Level::Debug,
-            };
-            let name = note.protocol.name();
-            let why = &note.why;
-            match note.count {
-                1 => say(
-                    level,
-                    format_args!("head {head}: console {id}: {name}: {why}"),
-                ),
-                n => say(
-                    level,
-                    format_args!("head {head}: console {id}: {name}: {why} ({n} times)"),
-                ),
-            }
-        }
-    }
-
-    /// Writes a line of the image log at `level`. Under test it also keeps
-    /// the line, for the tests to read back.
-    fn say(level: log::Level, line: std::fmt::Arguments<'_>) {
-        log::log!(target: "image", level, "{line}");
-        #[cfg(test)]
-        SAID.with(|s| s.borrow_mut().push((level, line.to_string())));
-    }
-
-    /// Keeps a line of the image log for the tests to read back.
+    /// Keeps a line of the login picture's log for the tests to read back.
     #[cfg(test)]
     pub(super) fn keep(level: log::Level, line: String) {
         SAID.with(|s| s.borrow_mut().push((level, line)));
     }
 
-    /// The lines the image log wrote on this thread since the last call.
+    /// The lines the login picture's log wrote on this thread since the
+    /// last call.
     #[cfg(test)]
     pub(super) fn said_lines() -> Vec<String> {
         SAID.with(|s| std::mem::take(&mut *s.borrow_mut()))
@@ -679,6 +356,7 @@ mod built {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use crate::term::iterm2;
 
         fn settings() -> Settings {
             Settings {
@@ -765,110 +443,6 @@ mod built {
                 ..all
             };
             assert!(!iterm2(on, 1 << 20, false).iterm2, "it goes off again");
-        }
-
-        /// The lines the image log wrote on this thread since the last
-        /// call, with their level.
-        fn said() -> Vec<(log::Level, String)> {
-            SAID.with(|s| std::mem::take(&mut *s.borrow_mut()))
-        }
-
-        /// A console's terminal with the three handlers, every protocol on,
-        /// and an image helper when `helper`.
-        #[expect(clippy::disallowed_methods, reason = "a test's clock is the host's")]
-        fn console(helper: bool) -> Term {
-            let clock: crate::term::Clock = Rc::new(Instant::now);
-            let mut terminal = Terminal::new(8, 4, 0);
-            install(&mut terminal, &settings());
-            terminal.screen_mut().set_image_limit(1 << 20);
-            terminal.set_image_helper(helper);
-            terminal.set_image_switches(Switches {
-                sixel: true,
-                kitty: true,
-                iterm2: true,
-            });
-            Term::new(
-                terminal,
-                crate::sync::Sync::new(Duration::ZERO, 0),
-                crate::blink::Blink::new(false),
-                clock,
-            )
-        }
-
-        // ADR-1103 D1: a picture a protocol answers nothing for is dropped
-        // without a word to the program, and its reason goes to vtium's
-        // log. A string that breaks the protocol is the program's to fix,
-        // so it goes out at debug level.
-        #[test]
-        fn a_refused_pictures_note_reaches_the_log_once_and_repeats_do_not_flood_it() {
-            let mut term = console(true);
-            let _ = said();
-            let refused = b"\x1b]1337;File=size=3:QUJD\x07";
-            term.terminal.input(refused);
-            log_notes("main", 3, &mut term);
-            let why = "head main: console 3: iTerm2: an iTerm2 picture without inline=1";
-            assert_eq!(said(), [(log::Level::Debug, why.to_owned())]);
-            log_notes("main", 3, &mut term);
-            assert_eq!(said(), [], "logged once");
-            // 1,000 refusals, a turn each, log at the 10th, 100th and 1,000th
-            for _ in 1..1000 {
-                term.terminal.input(refused);
-                log_notes("main", 3, &mut term);
-            }
-            let lines: Vec<_> = said().into_iter().map(|(_, line)| line).collect();
-            assert_eq!(
-                lines,
-                [
-                    format!("{why} (10 times)"),
-                    format!("{why} (100 times)"),
-                    format!("{why} (1000 times)"),
-                ]
-            );
-        }
-
-        // A picture the console refuses never draws, and the operator can
-        // act on why, so the note goes out at info level, which vtium shows
-        // by default, even when the program asked for no answer: here a
-        // kitty PNG with `q=2` on a console with no image helper.
-        #[test]
-        fn a_picture_the_console_refuses_is_logged_where_the_operator_sees_it() {
-            let mut term = console(false);
-            let _ = said();
-            term.terminal
-                .input(b"\x1b_Ga=T,f=100,i=1,q=2;iVBORw0KGgo=\x1b\\");
-            assert_eq!(term.terminal.take_replies(), b"");
-            log_notes("main", 3, &mut term);
-            assert_eq!(
-                said(),
-                [(
-                    log::Level::Info,
-                    "head main: console 3: kitty graphics: no image helper reads a kitty \
-                     picture's file, PNG or zlib payload"
-                        .to_owned()
-                )]
-            );
-        }
-
-        // A session that ends with a request out drops it with no reply:
-        // the helper did not fail, so nothing reaches the log, where a
-        // handed-back FAILED would log "the image helper fails" at info.
-        #[test]
-        #[expect(clippy::disallowed_methods, reason = "a test's clock is the host's")]
-        fn a_session_that_ends_with_a_request_out_logs_nothing() {
-            let mut term = console(true);
-            term.terminal
-                .input(b"\x1b_Ga=t,f=100,i=1,q=2;iVBORw0KGgo=\x1b\\");
-            let request = term.terminal.take_image_request();
-            assert!(request.is_some(), "a request is out");
-            let mut pictures = Pictures {
-                out: request.map(|r| (r, Instant::now())),
-                ..Pictures::default()
-            };
-            let _ = said();
-            pictures.end_session(&mut term);
-            assert!(!term.terminal.image_request_pending());
-            log_notes("main", 3, &mut term);
-            assert_eq!(said(), []);
         }
 
         #[test]
