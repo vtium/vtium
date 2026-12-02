@@ -257,7 +257,7 @@ fn a_frame_read_back_draws_as_the_terminal_s_own() {
         assert_draws_alike(&want, &got, name);
         // the view scrolled back shows the rows the scrollback trimmed,
         // with a selection that reaches past their cells
-        term.screen_mut().scroll_view_up(3);
+        term.screen_mut().scroll_view_up(5);
         term.screen_mut().select_start(2, 0);
         term.screen_mut().select_to(20, 2);
         link.cross(&mut term).unwrap();
@@ -268,6 +268,14 @@ fn a_frame_read_back_draws_as_the_terminal_s_own() {
             0,
         );
         assert_draws_alike(&want, &got, &format!("{name}, scrolled back"));
+        if name == "fill kept in the scrollback" {
+            let f = want.frame(Age::NEVER);
+            let filled = (0..f.rows()).filter_map(|r| f.line(r)).any(|l| {
+                let p = l.to_parts();
+                p.cells.len() < 24 && p.fill.get() != 0
+            });
+            assert!(filled, "the view shows a trimmed row with a fill");
+        }
     }
 }
 
