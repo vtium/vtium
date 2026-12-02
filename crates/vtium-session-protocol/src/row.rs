@@ -520,20 +520,36 @@ impl Row {
 
         let mut row_cells = Vec::with_capacity(usize::from(cells));
         let mut covering = row_runs.iter().peekable();
-        // the width of the cell before, which a wide cell's tail follows
-        let mut before = None;
+        // the cell before is a wide cell, so this one must be its tail
+        let mut tail_due = false;
         for (col, raw) in (0u32..).zip(words.as_chunks::<CELL>().0) {
             let [w0, w1, w2, w3, s0, s1, l0, l1] = *raw;
             let word = u32::from_le_bytes([w0, w1, w2, w3]);
+            let style = u16::from_le_bytes([s0, s1]);
+            let link = u16::from_le_bytes([l0, l1]);
             if word >> 25 != 0 {
                 return Err(Refusal::Field("cell"));
             }
             // the runs lie apart in order, so the one that covers this
             // column, if any, is the first that does not end before it
-            while covering.next_if(|r| r.span().end <= col).is_some() {}
-            let run = covering.peek().is_some_and(|r| r.span().contains(&col));
+            let run = !row_runs.is_empty() && {
+                while covering.next_if(|r| r.span().end <= col).is_some() {}
+                covering.peek().is_some_and(|r| r.span().contains(&col))
+            };
             if (word & RUN != 0) != run {
                 return Err(Refusal::Field("cell's run mark"));
+            }
+            // a wide cell's tail follows it, and only it
+            let width = (word >> WIDTH_SHIFT) & 0b11;
+            if (width == 2) != tail_due {
+                return Err(Refusal::Field("wide cell"));
+            }
+            tail_due = width == 1;
+            if style > styles {
+                return Err(Refusal::Field("cell's style"));
+            }
+            if link > links {
+                return Err(Refusal::Field("cell's link"));
             }
             let value = word & VALUE;
             let content = match (word & CLUSTER != 0, value) {
@@ -544,39 +560,21 @@ impl Row {
                 (false, 0) => Content::Empty,
                 (false, c) => Content::Char(char::from_u32(c).ok_or(Refusal::Field("cell"))?),
             };
-            let width = match (word >> WIDTH_SHIFT) & 0b11 {
-                0 => Width::Narrow,
-                1 => Width::Wide,
-                2 => Width::WideTail,
-                _ => Width::Pad,
-            };
-            // a wide cell's tail follows it, and only it
-            let paired = match width {
-                Width::WideTail => before == Some(Width::Wide),
-                Width::Narrow | Width::Wide | Width::Pad => before != Some(Width::Wide),
-            };
-            if !paired {
-                return Err(Refusal::Field("wide cell"));
-            }
-            before = Some(width);
-            let style = u16::from_le_bytes([s0, s1]);
-            if style > styles {
-                return Err(Refusal::Field("cell's style"));
-            }
-            let link = u16::from_le_bytes([l0, l1]);
-            if link > links {
-                return Err(Refusal::Field("cell's link"));
-            }
             row_cells.push(Cell {
                 content,
-                width,
+                width: match width {
+                    0 => Width::Narrow,
+                    1 => Width::Wide,
+                    2 => Width::WideTail,
+                    _ => Width::Pad,
+                },
                 style,
                 link,
                 run,
             });
         }
         // nor does a row end on a wide cell without its tail
-        if before == Some(Width::Wide) {
+        if tail_due {
             return Err(Refusal::Field("wide cell"));
         }
         Ok(Row {
