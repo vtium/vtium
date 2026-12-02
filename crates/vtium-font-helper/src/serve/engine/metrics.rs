@@ -136,7 +136,9 @@ impl Engine {
                     ));
                 }
                 Loaded::Outline { font, family, .. } => {
-                    // the frit's bold face joins the W rule (ADR-1200 D17)
+                    // the frit's bold face joins the rule for the cell's
+                    // width, the W rule or, for a proportional regular
+                    // face, the zero's (ADR-1200 D17, ADR-1311 D1)
                     let mut faces: Vec<(&[u8], &str)> = vec![(font, family)];
                     faces.extend(self.bold_face());
                     match crate::outline::cell_width(&faces, height) {

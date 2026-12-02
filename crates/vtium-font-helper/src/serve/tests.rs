@@ -3,7 +3,7 @@ use super::engine::{Handed, outline_coverage, own_regular, ranges};
 use super::sandbox::{fall_back, lock_out, refuse_root, refuse_sockets, sandbox, status_ids};
 use super::*;
 use crate::frit::{Cover, Hinting};
-use crate::outline::{OutlineRequest, rasterise};
+use crate::outline::{OutlineRequest, mark_fixed_pitch, rasterise};
 use crate::scratch::Scratch;
 use crate::sources::{Host, SourceError};
 use std::path::Path;
@@ -1539,7 +1539,10 @@ fn outline_frit(
         match font {
             Ok(font) => {
                 let path = dir.join(format!("{i}.ttf"));
-                std::fs::write(&path, font.build()).unwrap();
+                // each font stands for a monospace one, so the W rule
+                // sizes its cell (ADR-1311 D1 gives a proportional face
+                // the zero's)
+                std::fs::write(&path, mark_fixed_pitch(font.build())).unwrap();
                 text.push_str(&format!("source=outline:{}\n", path.display()));
             }
             Err(spelling) => text.push_str(&format!("source={spelling}\n")),
@@ -1831,14 +1834,14 @@ fn a_layers_regular_source_never_sets_the_baseline() {
 fn a_layers_bold_source_never_widens_the_cell() {
     let dir = scratch("layer-bold-width");
     let mono = dir.join("mono.ttf");
-    std::fs::write(&mono, super::ttf::test_mono().build()).unwrap();
+    std::fs::write(&mono, mark_fixed_pitch(super::ttf::test_mono().build())).unwrap();
     let mut wide = super::ttf::test_mono();
     wide.family = "Test Wide".to_owned();
     for glyph in &mut wide.glyphs {
         glyph.advance = 900;
     }
     let wide_path = dir.join("wide.ttf");
-    std::fs::write(&wide_path, wide.build()).unwrap();
+    std::fs::write(&wide_path, mark_fixed_pitch(wide.build())).unwrap();
     let own_cell = |text: &FritText| {
         Engine::load(text, &Paths::default(), None)
             .unwrap()

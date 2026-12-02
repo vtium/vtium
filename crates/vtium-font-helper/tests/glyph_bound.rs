@@ -15,7 +15,9 @@
 use vtium_font::CELL_SIDE_MAX;
 use vtium_font_helper::frit::Hinting;
 use vtium_font_helper::names::sound;
-use vtium_font_helper::outline::{Outline, OutlineRequest, cell_width, rasterise};
+use vtium_font_helper::outline::{
+    Outline, OutlineRequest, cell_width, mark_fixed_pitch, rasterise,
+};
 use vtium_testfont::ttf::{self, Glyph};
 
 const DEJAVU: &[u8] = include_bytes!("fixtures/DejaVuSansMono-ascii.ttf");
@@ -56,7 +58,8 @@ fn dejavu_of_one_unit() -> Vec<u8> {
 }
 
 /// Test Mono's shape with an ascent of 1 and a descent of 0, and one glyph
-/// for W: the rectangle from (0, 0) to (`x`, `y`) in font units.
+/// for W: the rectangle from (0, 0) to (`x`, `y`) in font units. It is
+/// marked fixed-pitch, so the W rule sizes its cell.
 fn rectangle_of_one_unit(x: i16, y: i16) -> Vec<u8> {
     let mut f = ttf::test_mono();
     f.ascent = 1;
@@ -65,11 +68,12 @@ fn rectangle_of_one_unit(x: i16, y: i16) -> Vec<u8> {
     f.cmap = vec![(0x57, 1)];
     f.colr = Vec::new();
     f.palette = Vec::new();
-    f.build()
+    mark_fixed_pitch(f.build())
 }
 
 /// Test Mono's shape with an ascent of 1 and a descent of 0, and W a COLR
-/// glyph whose one layer is the rectangle from (0, 0) to (`x`, `y`).
+/// glyph whose one layer is the rectangle from (0, 0) to (`x`, `y`),
+/// marked fixed-pitch, so the W rule sizes its cell.
 fn color_rectangle_of_one_unit(x: i16, y: i16) -> Vec<u8> {
     let mut f = ttf::test_mono();
     f.ascent = 1;
@@ -82,7 +86,7 @@ fn color_rectangle_of_one_unit(x: i16, y: i16) -> Vec<u8> {
     f.cmap = vec![(0x57, 1)];
     f.colr = vec![(1, vec![(2, 0)])];
     f.palette = vec![[255, 0, 0, 255]];
-    f.build()
+    mark_fixed_pitch(f.build())
 }
 
 /// Test Emoji's CBDT strike of 40 pixels to the em, with an ascent of 1
@@ -231,4 +235,34 @@ fn a_color_bitmap_scaled_past_the_bound_is_not_drawn_to_measure_it() {
     let (_, g) = s.map.iter().find(|(cp, _)| *cp == 0x41).expect("mapped");
     assert!(s.glyphs[*g as usize].color);
     assert!(!empty(&o, 'A'));
+}
+
+// A proportional face takes its cell from its zero, and a zero past the
+// bound fails the face as a W past it does: the same rectangle of 265
+// units, as the zero of a face that does not mark itself fixed-pitch,
+// is 4,107.5 pixels wide at 16
+#[test]
+fn a_zero_past_the_bound_fails_a_proportional_face() {
+    let mut f = ttf::test_mono();
+    f.ascent = 1;
+    f.descent = 0;
+    f.glyphs = vec![Glyph::empty(600), Glyph::rect(600, 0, 0, 265, 1)];
+    f.cmap = vec![(0x30, 1)];
+    f.colr = Vec::new();
+    f.palette = Vec::new();
+    let font = f.build();
+    assert_eq!(sound(&font), Ok(()));
+    let width = cell_width(&[(&font, "")], 16);
+    assert!(
+        matches!(&width, Err(e) if e.starts_with("its 0 draws wider or taller than 4,096 pixels")),
+        "{width:?}"
+    );
+    let mut f = ttf::test_mono();
+    f.ascent = 1;
+    f.descent = 0;
+    f.glyphs = vec![Glyph::empty(600), Glyph::rect(600, 0, 0, 264, 1)];
+    f.cmap = vec![(0x30, 1)];
+    f.colr = Vec::new();
+    f.palette = Vec::new();
+    assert!(cell_width(&[(&f.build(), "")], 16).is_ok());
 }
