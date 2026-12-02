@@ -388,7 +388,7 @@ pub mod usage {
                 synopsis: "check-config [OPTION]... [FILE]",
                 does: "check the configuration without applying it",
             }],
-            help: crate::check::help,
+            help: || crate::check::HELP,
         },
         Command {
             word: crate::config_tool::WORD,

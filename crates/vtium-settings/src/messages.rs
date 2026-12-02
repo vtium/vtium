@@ -1,11 +1,11 @@
-//! The catalog of the head file's messages (ADR-1401 D7): every error,
-//! warning and note a check of the file shows a person, and the console
-//! line of each outcome, in one place, so they can be reviewed and
-//! reworded together. vtium shows an error on the screen in the notice of
-//! a file it ignores, and `vtium check-config`
-//! prints every one, each after the file and the line it names, as
-//! `/etc/vtium/heads.conf:4: ...`. Text quoted from the file goes through
-//! [`Quoted`], which escapes it.
+//! How the head file's messages (ADR-1401 D7) are shown: the `Display` of
+//! every error, warning and note a check of the file finds, and the
+//! console line of each outcome. Each picks its words from [`words`], the
+//! one place where they can be reviewed and reworded together. vtium shows
+//! an error on the screen in the notice of a file it ignores, and `vtium
+//! check-config` prints every one, each after the file and the line it
+//! names, as `/etc/vtium/vtium.conf:4: ...`. Text quoted from the file
+//! goes through [`Quoted`](crate::Quoted), which escapes it.
 //!
 //! Each error says what is wrong, then what the person reading it can do
 //! about it, in plain words. Each is a whole message: a choice between

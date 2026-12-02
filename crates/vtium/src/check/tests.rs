@@ -4105,11 +4105,10 @@ fn a_control_character_in_the_path_is_shown_escaped() {
 fn help_says_it_only_checks() {
     let (lines, status) = run_with(&["--help"], "");
     assert_eq!(status, 0);
-    assert_eq!(lines, [help()]);
-    assert!(help().contains("It only reads"));
+    assert_eq!(lines, [HELP]);
+    assert!(HELP.contains("It only reads"));
     assert!(
-        help()
-            .replace('\n', " ")
+        HELP.replace('\n', " ")
             .contains("It opens nothing under /dev and changes nothing.")
     );
 }

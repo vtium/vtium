@@ -278,13 +278,13 @@ FORBIDDEN = "#!/bin/bash\n" + RECORD + "exit 1\n"
 # The lines vtium check-config writes on a font file that a font set names
 # by its path and that a start would treat as missing: one the batch does
 # not list, and one the trust rule refuses. These are the format strings of
-# crates/vtium/src/check/resources.rs, word for word, which
+# crates/vtium/src/check/words.rs, word for word, which
 # test_the_stand_in_check_writes_the_real_check_lines holds them to.
-INACTIVE_LINE = ("{at}: The font {} is not active, so vtium treats it as missing and draws its characters from the "
+INACTIVE_LINE = ("{at}: The font {font} is not active, so vtium treats it as missing and draws its characters from the "
                  "next font in the set. A font is active while {b} lists the file's path. To activate it, press Space "
                  "on it in vtium-config's Fonts tab, or run vtium-config activate with the file's path, then install "
                  "the change.")
-REFUSED_LINE = ("{at}: vtium treats the font {} as missing, because {} vtium draws its characters from the next font "
+REFUSED_LINE = ("{at}: vtium treats the font {font} as missing, because {check} vtium draws its characters from the next font "
                 "in the set.")
 
 # The stand-in vtium check-config, as vt.sh asks it about one font set: a
@@ -334,9 +334,9 @@ CHECK_CONFIG = r"""for a; do
 	done <"$frit"
 	exit "$status"
 done
-""".replace('"REFUSED"', '"' + REFUSED_LINE.replace("{at}", "$frit:$n").replace("{}", "$path", 1)
-            .replace("{}", "its folder is writable by others.") + '"') \
-   .replace('"INACTIVE"', '"' + INACTIVE_LINE.replace("{at}", "$frit:$n").replace("{}", "$path")
+""".replace('"REFUSED"', '"' + REFUSED_LINE.replace("{at}", "$frit:$n").replace("{font}", "$path")
+            .replace("{check}", "its folder is writable by others.") + '"') \
+   .replace('"INACTIVE"', '"' + INACTIVE_LINE.replace("{at}", "$frit:$n").replace("{font}", "$path")
             .replace("{b}", "$BIN_BATCH") + '"')
 
 # The stand-in vtium: records its arguments, prints $BIN_LOG, then as
@@ -1873,7 +1873,7 @@ class VtSh(Case):
         # vt.sh reads vtium check-config's lines on a font file that a start
         # treats as missing, so the stand-in writes them in the real check's
         # words.
-        src = read(os.path.join(ROOT, "crates", "vtium", "src", "check", "resources.rs"))
+        src = read(os.path.join(ROOT, "crates", "vtium", "src", "check", "words.rs"))
         for line in (INACTIVE_LINE, REFUSED_LINE):
             self.assertIn(f'"{line}"', src)
 
@@ -1941,7 +1941,7 @@ class VtSh(Case):
 
     # The lines vtium check-config writes when a vtium.conf's top level
     # names a vtlook vtium cannot draw: the format strings of
-    # crates/vtium/src/check/resources.rs, with TOP_HEADS's words, which
+    # crates/vtium/src/check/words.rs, with TOP_HEADS's words, which
     # test_the_stand_in_check_writes_the_real_vtlook_lines holds them to.
     LOOK_FAILS = "The vtlook {name} has errors, so {heads} draw the built-in vtlook instead."
     LOOK_UNFILTERED = ("This build of vtium has no frame filters, so {heads} draw the built-in vtlook instead "
@@ -1954,7 +1954,7 @@ class VtSh(Case):
         return path
 
     def test_the_stand_in_check_writes_the_real_vtlook_lines(self):
-        src = read(os.path.join(ROOT, "crates", "vtium", "src", "check", "resources.rs"))
+        src = read(os.path.join(ROOT, "crates", "vtium", "src", "check", "words.rs"))
         self.assertIn(f'"{self.LOOK_FAILS}"', src)
         self.assertIn(f'"{self.LOOK_UNFILTERED}"', src)
         self.assertIn(f'"{self.TOP_HEADS}"', src)
