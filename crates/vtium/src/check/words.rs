@@ -759,7 +759,7 @@ pub fn spatial_needs_gpu(
 
 /// The error on the vtlook `name` in a build of vtium without frame
 /// filters, on each line of vtium.conf that names it: `heads`, as
-/// [`vtlook_fails`] has them, draw the built-in vtlook in its place.
+/// `vtlook_fails` has them, draw the built-in vtlook in its place.
 #[cfg(not(feature = "filters"))]
 pub fn no_filters_build(heads: impl fmt::Display, name: impl fmt::Display) -> String {
     format!(
