@@ -44,10 +44,12 @@ use crate::style::Style;
 
 mod edit;
 mod memory;
+mod parts;
 mod runs;
 mod tables;
 
 pub(crate) use memory::{run_fit, whole_clusters};
+pub use parts::{LineParts, PartsError};
 pub use runs::{SizedRun, TextSize};
 pub(crate) use tables::IndexMap;
 use tables::Tables;
