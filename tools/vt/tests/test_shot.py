@@ -242,11 +242,6 @@ class Download(Case):
         p = self.shot("--out", self.out)
         self.failed(p, "needs ffmpeg")
 
-    def test_the_cursor_plane_is_named(self):
-        p = self.shot("--out", self.out)
-        self.ok(p)
-        self.assertIn("mouse pointer", p.stderr)
-
     def test_out_is_needed(self):
         p = self.shot()
         self.assertEqual(p.returncode, 2, p.stdout + p.stderr)

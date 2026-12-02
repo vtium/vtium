@@ -613,8 +613,8 @@ pub struct Screen {
     /// the overlay row (ADR-1002, "Drawing").
     pub ctrl: bool,
     /// The pointer's tip in the grid's pixels, where the renderer draws
-    /// the pointer in the shape the terminal names, OSC 22's, as a display
-    /// without a cursor plane draws it. `None` draws no pointer.
+    /// the pointer in the shape the terminal names, OSC 22's, into the
+    /// frame, as vtium draws it on every display. `None` draws no pointer.
     pub arrow: Option<(u32, u32)>,
     /// The pointer file whose pictures the pointer takes, as the console
     /// hands the font helper's checked pictures to each renderer. `None`
