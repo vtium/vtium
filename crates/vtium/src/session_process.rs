@@ -168,6 +168,7 @@ mod seccomp {
         libc::SYS_writev,
         libc::SYS_pread64,
         libc::SYS_pwrite64,
+        libc::SYS_pwritev,
         libc::SYS_lseek,
         libc::SYS_close,
         libc::SYS_ftruncate,
