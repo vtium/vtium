@@ -313,8 +313,11 @@ query_font() {
 
 # The font files frit NAME names, a path a line: outline:, file: and bdf:
 # sources as they are, a kbd: source as the first file of its name in the
-# kbd console font directories, or kbd:NAME when there is none. font: and
-# builtin: sources name no file the walk can check.
+# console font folders, in the order the font helper searches them: kbd's
+# own folder, Debian's console-setup folder and the Red Hat family's folder
+# (CONSOLE_FONT_FOLDERS in crates/vtium/src/check/frits.rs). A kbd: source
+# with no file is kbd:NAME. font: and builtin: sources name no file the walk can
+# check. ACCEPT_FONT_ROOT stands in for / in the kbd: lookup, for the tests.
 frit_files() {
 	local line value d s found
 	while IFS= read -r line || [ -n "$line" ]; do
@@ -325,13 +328,40 @@ frit_files() {
 			continue
 		fi
 		found=
-		for d in /usr/share/kbd/consolefonts /usr/lib/kbd/consolefonts; do
+		for d in /usr/share/kbd/consolefonts /usr/share/consolefonts /usr/lib/kbd/consolefonts; do
+			d=${ACCEPT_FONT_ROOT:-}$d
 			for s in '' .psf .psfu .psf.gz .psfu.gz; do
 				[ -n "$found" ] || [ ! -f "$d/$value$s" ] || found=$d/$value$s
 			done
 		done
 		printf '%s\n' "${found:-kbd:$value}"
 	done <"$frit_dir/$1.vtfrit"
+}
+
+# The package that owns the font file PATH, with its version: as pacman
+# names it, or where pacman is absent, as dpkg-query names it on Debian.
+# Nothing when neither tool is installed or no package owns the file. dpkg
+# lists a file that two packages share as "a, b: PATH", so each owner gets
+# its version; a "diversion by" line names no owner.
+font_package() {
+	local line owners owner version out=
+	if command -v pacman >/dev/null; then
+		pacman -Qo "$1" 2>/dev/null | sed -n 's/.* is owned by //p'
+		return
+	fi
+	command -v dpkg-query >/dev/null || return 0
+	while IFS= read -r line; do
+		[[ $line != "diversion by "* && $line == *": $1" ]] || continue
+		owners=${line%": $1"}
+	done < <(dpkg-query -S "$1" 2>/dev/null)
+	[ -n "${owners:-}" ] || return 0
+	IFS=, read -ra owners <<<"$owners"
+	for owner in "${owners[@]}"; do
+		owner=${owner# }
+		version=$(dpkg-query -W -f='${Version}' "$owner" 2>/dev/null) || version=
+		out+="${out:+, }$owner${version:+ $version}"
+	done
+	printf '%s\n' "$out"
 }
 
 # The lines the record gives the frits this walk uses: each frit file's
@@ -357,10 +387,7 @@ font_sums() {
 				continue
 			fi
 			sum=$(sha256sum <"$path") sum=${sum%% *}
-			pkg=
-			if command -v pacman >/dev/null; then
-				pkg=$(pacman -Qo "$path" 2>/dev/null | sed -n 's/.* is owned by //p')
-			fi
+			pkg=$(font_package "$path")
 			font_lines+=("- font: $name $path sha256 $sum${pkg:+ package $pkg}")
 		done < <(frit_files "$name")
 	done
