@@ -16,24 +16,24 @@ use vtium_term::{Age, Cursor, Damage, Frame, Line, LinkId, Palette, Terminal};
 /// pixels (ADR-1100 D9), and in a build with right-to-left text the order
 /// each row is drawn in (ADR-1004 D8).
 pub struct Snapshot {
-    lines: Vec<Line>,
-    damage: Damage,
-    palette: Palette,
-    cursor: Cursor,
-    reverse: bool,
-    selection: Vec<Range<usize>>,
-    hovered: Option<LinkId>,
-    overlay: Option<(usize, String)>,
+    pub(crate) lines: Vec<Line>,
+    pub(crate) damage: Damage,
+    pub(crate) palette: Palette,
+    pub(crate) cursor: Cursor,
+    pub(crate) reverse: bool,
+    pub(crate) selection: Vec<Range<usize>>,
+    pub(crate) hovered: Option<LinkId>,
+    pub(crate) overlay: Option<(usize, String)>,
     /// The labels of link hints, while they are on.
-    link_hints: Vec<vtium_term::LinkHint>,
+    pub(crate) link_hints: Vec<vtium_term::LinkHint>,
     /// The links that have a label, sorted.
-    labelled: Vec<LinkId>,
+    pub(crate) labelled: Vec<LinkId>,
     #[cfg(feature = "images")]
     pub(crate) placements: Vec<vtium_image::FramePlacement>,
     /// The order each row is drawn in, which the frame the snapshot
     /// rebuilds reads its cells through.
     #[cfg(feature = "bidi")]
-    order: vtium_term::Order,
+    pub(crate) order: vtium_term::Order,
     /// The rows of history above the screen, top to bottom, which the
     /// renderer draws into the spare lines above the grid and whose ink
     /// reaches the screen's top row.
@@ -56,11 +56,11 @@ pub(crate) struct Above {
     /// fewer.
     pub(crate) asked: usize,
     pub(crate) lines: Vec<Line>,
-    selection: Vec<Range<usize>>,
+    pub(crate) selection: Vec<Range<usize>>,
     #[cfg(feature = "images")]
     pub(crate) placements: Vec<vtium_image::FramePlacement>,
     #[cfg(feature = "bidi")]
-    order: vtium_term::Order,
+    pub(crate) order: vtium_term::Order,
 }
 
 impl Snapshot {
@@ -152,7 +152,7 @@ impl Snapshot {
     }
 
     /// The frame a display that last drew at `since` reads.
-    pub(crate) fn frame(&self, since: Age) -> Frame<'_> {
+    pub fn frame(&self, since: Age) -> Frame<'_> {
         let frame = Frame::new(
             self.lines.iter().collect(),
             &self.damage,

@@ -45,7 +45,7 @@ use vtium_render::gpu::{
     Pipeline, Program, Size, Source, Spatial, Texture, Tick,
 };
 use vtium_render::{Canvas, Config, Depth, Orientation, Picture, Placed, Rect, Renderer, Surface};
-use vtium_term::{Age, Terminal};
+use vtium_term::Age;
 
 use crate::compare::{Comparison, Verdict, compare, diff_image};
 use crate::draw::{self, Paint, Screen};
@@ -199,15 +199,43 @@ impl Buffers {
 }
 
 /// One frame of the terminal's screen through the GPU path into the back
-/// buffer, swapped when it drew anything, as a display swaps.
+/// buffer, swapped when it drew anything, as a display swaps. With the
+/// wire option, the frame crosses the screen's codec first.
 fn frame<G: Gl, F: Face>(
     gl: &mut G,
     pipeline: &mut Pipeline,
     r: &mut Renderer<F>,
     buffers: &mut Buffers,
-    (term, since, phase, arrow): (&mut Terminal, &mut Age, draw::Phase, Option<(u32, u32)>),
+    (session, since, phase, arrow): (
+        &mut draw::Session,
+        &mut Age,
+        draw::Phase,
+        Option<(u32, u32)>,
+    ),
     overlays: &[Placed],
 ) -> Result<(), String> {
+    #[cfg(feature = "wire")]
+    if let Some((snapshot, upto, pointer)) = session.crossed(0)? {
+        r.set_pointer_shape(pointer);
+        let frame = snapshot.frame(*since);
+        let state = vtium_render::DrawState {
+            pointer: arrow,
+            ..phase.state(frame.palette().bg())
+        };
+        let age = buffers.age();
+        let target = &buffers.targets[buffers.back];
+        let drew = !r
+            .draw_gpu(gl, pipeline, &frame, target, age, &state, overlays)
+            .map_err(|e| format!("the GPU path: {e}"))?
+            .damage
+            .is_empty();
+        *since = upto;
+        if drew {
+            buffers.swap();
+        }
+        return Ok(());
+    }
+    let term = &mut session.term;
     r.set_pointer_shape(term.pointer_shape());
     let state = vtium_render::DrawState {
         pointer: arrow,
@@ -318,13 +346,14 @@ impl<G: Gl> Gpu<'_, G> {
         let gl = &mut *self.gl;
         let font = make_font();
         let made = draw::picture_cell(screen, font.cell());
-        let (mut term, w, h) = draw::prepare(screen, &font)?;
+        let (term, w, h) = draw::prepare(screen, &font)?;
+        let mut term = draw::Session::new(term)?;
         let mut r = draw::renderer(screen, font, (w, h), draw::screen_config(screen, config))?;
         // the GPU path draws the vtlook's spatial filters in its chain, so
         // the CPU path's own versions stay off, as on a head drawn there
         r.set_spatial_cpu(&[]);
         let mut since = Age::NEVER;
-        let mut step = |gl: &mut G, r: &mut Renderer<F>, term: &mut Terminal, o: &[Placed]| {
+        let mut step = |gl: &mut G, r: &mut Renderer<F>, term: &mut draw::Session, o: &[Placed]| {
             frame(
                 gl,
                 pipeline,
@@ -336,12 +365,12 @@ impl<G: Gl> Gpu<'_, G> {
         };
         step(gl, &mut r, &mut term, &[])?;
         if let Some(next) = screen.next {
-            draw::later(screen, &mut term, 1, made)?;
+            draw::later(screen, &mut term.term, 1, made)?;
             step(gl, &mut r, &mut term, &[])?;
-            draw::feed_next(&mut term, next)?;
-            draw::later(screen, &mut term, 2, made)?;
+            draw::feed_next(&mut term.term, next)?;
+            draw::later(screen, &mut term.term, 2, made)?;
             step(gl, &mut r, &mut term, &[])?;
-            draw::later(screen, &mut term, 3, made)?;
+            draw::later(screen, &mut term.term, 3, made)?;
             step(gl, &mut r, &mut term, &[])?;
         }
         // the console's drawing over the last frame, in a frame of its own
@@ -375,7 +404,8 @@ impl<G: Gl> Gpu<'_, G> {
     ) -> Result<Image, String> {
         let gl = &mut *self.gl;
         let font = make_font();
-        let (mut term, w, h) = draw::prepare(screen, &font)?;
+        let (term, w, h) = draw::prepare(screen, &font)?;
+        let mut term = draw::Session::new(term)?;
         let mut r = draw::renderer(screen, font, (w, h), draw::screen_config(screen, config))?;
         r.set_spatial_cpu(&[]);
         let mut since = Age::NEVER;
@@ -384,7 +414,7 @@ impl<G: Gl> Gpu<'_, G> {
         for t in clock.ticks {
             if t.next {
                 let next = screen.next.ok_or("a frame feeds a second part, and none")?;
-                draw::feed_next(&mut term, next)?;
+                draw::feed_next(&mut term.term, next)?;
             }
             // the delta is the time since the frame before, 0 on the first
             let delta = before.map_or(0, |b| t.nanos.saturating_sub(b));

@@ -1229,40 +1229,72 @@ impl Display {
     /// places it, takes the shape the terminal names, as the console
     /// hands it to the renderer before each draw. The pan and the copy
     /// are told the scroll the frame's record states, as the console tells
-    /// them.
+    /// them. With the wire option, the frame crosses the screen's codec
+    /// first, and the display keeps the mirror's age.
     fn frame<F: Face>(
         &mut self,
         r: &mut Renderer<F>,
-        (term, phase, arrow): (&mut Terminal, Phase, Option<(u32, u32)>),
+        (session, phase, arrow): (&mut Session, Phase, Option<(u32, u32)>),
         since: &mut Age,
-    ) {
+    ) -> Result<(), String> {
+        #[cfg(feature = "wire")]
+        {
+            let grid = {
+                let screen = session.term.screen();
+                (screen.cols(), screen.rows())
+            };
+            if let Some((snapshot, upto, pointer)) = session.crossed(r.rows_above_asked(grid))? {
+                r.set_pointer_shape(pointer);
+                let frame = snapshot.frame(*since);
+                let state = DrawState {
+                    pointer: arrow,
+                    ..phase.state(frame.palette().bg())
+                };
+                self.draw(r, &frame, &state);
+                *since = upto;
+                return Ok(());
+            }
+        }
+        let term = &mut session.term;
         r.set_pointer_shape(term.pointer_shape());
         let state = DrawState {
             pointer: arrow,
             ..phase.state(term.palette().bg())
         };
-        let age = self.age();
-        let drew = {
+        {
             let frame = frame_reaching(term, r, *since);
-            let scrolled = frame.scrolled();
-            let whole = scrolled.is_none();
-            let n = scrolled.and_then(|n| i64::try_from(n).ok()).unwrap_or(0);
-            let buffer = &mut self.buffers[self.back];
-            match self.way {
-                Way::Redraw => !r.draw(&frame, buffer, age, &state).damage.is_empty(),
-                Way::Copy => !r
-                    .draw_copy(&frame, buffer, age, &state, n, whole)
-                    .damage
-                    .is_empty(),
-                Way::Pan => {
-                    let (drawn, src) = r.draw_pan(&frame, buffer, age, &state, n, whole);
-                    let drew = !drawn.damage.is_empty();
-                    self.windows[self.back] = src;
-                    drew
-                }
+            self.draw(r, &frame, &state);
+        }
+        *since = term.screen_mut().checkpoint();
+        Ok(())
+    }
+
+    /// Draws `frame` into the back buffer, and swaps when it drew
+    /// anything.
+    fn draw<F: Face>(
+        &mut self,
+        r: &mut Renderer<F>,
+        frame: &vtium_term::Frame<'_>,
+        state: &DrawState,
+    ) {
+        let age = self.age();
+        let scrolled = frame.scrolled();
+        let whole = scrolled.is_none();
+        let n = scrolled.and_then(|n| i64::try_from(n).ok()).unwrap_or(0);
+        let buffer = &mut self.buffers[self.back];
+        let drew = match self.way {
+            Way::Redraw => !r.draw(frame, buffer, age, state).damage.is_empty(),
+            Way::Copy => !r
+                .draw_copy(frame, buffer, age, state, n, whole)
+                .damage
+                .is_empty(),
+            Way::Pan => {
+                let (drawn, src) = r.draw_pan(frame, buffer, age, state, n, whole);
+                let drew = !drawn.damage.is_empty();
+                self.windows[self.back] = src;
+                drew
             }
         };
-        *since = term.screen_mut().checkpoint();
         if drew {
             self.swaps += 1;
             self.shown[self.back] = Some(self.swaps);
@@ -1332,6 +1364,65 @@ impl Display {
     /// What the screen shows: the buffer shown last.
     fn front(&self) -> Canvas {
         self.showing(self.back ^ 1)
+    }
+}
+
+/// Whether each frame crosses the screen's codec before it draws: the
+/// wire option, which `tier2 run --wire` and `T2_WIRE=1` set for the whole
+/// run.
+static WIRE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Sets the wire option for every screen drawn after it. A build without
+/// the `wire` feature refuses it.
+pub fn set_wire(on: bool) -> Result<(), String> {
+    if on && !cfg!(feature = "wire") {
+        return Err("tier 2 is built without its wire feature, which the wire option needs (make tier2 builds tier 2 with it)".to_owned());
+    }
+    WIRE.store(on, std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+}
+
+/// Whether the wire option is on.
+pub fn wire() -> bool {
+    WIRE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A screen's terminal, and with the wire option, the codec each of its
+/// frames crosses before it draws.
+pub(crate) struct Session {
+    pub(crate) term: Terminal,
+    #[cfg(feature = "wire")]
+    wire: Option<crate::wire::Wire>,
+}
+
+/// The screen as one frame draws it: with the wire option, the snapshot
+/// the mirror read back, with the mirror's age after it and the pointer's
+/// shape the frame named.
+#[cfg(feature = "wire")]
+pub(crate) type Crossed = (Arc<vtium::term::Snapshot>, Age, vtium_term::PointerShape);
+
+impl Session {
+    pub(crate) fn new(term: Terminal) -> Result<Session, String> {
+        #[cfg(feature = "wire")]
+        let wire = match wire() {
+            true => Some(crate::wire::Wire::new(&term)?),
+            false => None,
+        };
+        Ok(Session {
+            term,
+            #[cfg(feature = "wire")]
+            wire,
+        })
+    }
+
+    /// With the wire option, the terminal's frame as the mirror reads it
+    /// back, with `above` rows above the screen; `None` without it.
+    #[cfg(feature = "wire")]
+    pub(crate) fn crossed(&mut self, above: usize) -> Result<Option<Crossed>, String> {
+        match self.wire.as_mut() {
+            Some(wire) => wire.cross(&mut self.term, above).map(Some),
+            None => Ok(None),
+        }
     }
 }
 
@@ -1638,11 +1729,13 @@ fn draw_config<F: Face>(
     let font = make_font();
     let config = screen_config(screen, config);
     let made = picture_cell(screen, font.cell());
-    let (mut term, w, h) = prepare(screen, &font)?;
+    let (term, w, h) = prepare(screen, &font)?;
+    let mut session = Session::new(term)?;
     let mut r = renderer(screen, font, (w, h), config)?;
     let mut display = Display::new(w, h, way, &r);
     let mut since = Age::NEVER;
-    display.frame(&mut r, (&mut term, screen.phase, screen.arrow), &mut since);
+    let at = (screen.phase, screen.arrow);
+    display.frame(&mut r, (&mut session, at.0, at.1), &mut since)?;
     if screen.overlay_ends {
         // the overlay lies over the first frame, then goes: the renderer
         // draws its areas again into each buffer
@@ -1655,27 +1748,27 @@ fn draw_config<F: Face>(
         for area in drawn {
             r.redraw_area(area);
         }
-        display.frame(&mut r, (&mut term, screen.phase, screen.arrow), &mut since);
-        display.frame(&mut r, (&mut term, screen.phase, screen.arrow), &mut since);
+        display.frame(&mut r, (&mut session, at.0, at.1), &mut since)?;
+        display.frame(&mut r, (&mut session, at.0, at.1), &mut since)?;
         if display.showing(0).pixels() != display.showing(1).pixels() {
             return Err("the two buffers differ once the overlay ended".to_owned());
         }
     }
     if let Some(next) = screen.next {
-        later(screen, &mut term, 1, made)?;
-        display.frame(&mut r, (&mut term, screen.phase, screen.arrow), &mut since);
-        feed(&mut term, next)?;
-        later(screen, &mut term, 2, made)?;
-        display.frame(&mut r, (&mut term, screen.phase, screen.arrow), &mut since);
-        later(screen, &mut term, 3, made)?;
-        display.frame(&mut r, (&mut term, screen.phase, screen.arrow), &mut since);
+        later(screen, &mut session.term, 1, made)?;
+        display.frame(&mut r, (&mut session, at.0, at.1), &mut since)?;
+        feed(&mut session.term, next)?;
+        later(screen, &mut session.term, 2, made)?;
+        display.frame(&mut r, (&mut session, at.0, at.1), &mut since)?;
+        later(screen, &mut session.term, 3, made)?;
+        display.frame(&mut r, (&mut session, at.0, at.1), &mut since)?;
         if display.showing(0).pixels() != display.showing(1).pixels() {
             return Err("the two buffers differ after the last frame".to_owned());
         }
         let mut r2 = renderer(screen, make_font(), (w, h), config)?;
         let mut fresh = Display::new(w, h, Way::Redraw, &r2);
         let mut never = Age::NEVER;
-        fresh.frame(&mut r2, (&mut term, screen.phase, screen.arrow), &mut never);
+        fresh.frame(&mut r2, (&mut session, at.0, at.1), &mut never)?;
         if fresh.front().pixels() != display.front().pixels() {
             return Err("the frames drawn in turn differ from a fresh draw".to_owned());
         }

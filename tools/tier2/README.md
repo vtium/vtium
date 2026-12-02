@@ -6,6 +6,7 @@ The crate is a workspace member, so `cargo test --workspace` builds the tool and
 
 ```
 make tier2                       # every screen against its golden, after make tier2-fonts
+T2_WIRE=1 make tier2             # the same, each frame drawn from the screen file the session process writes
 make tier2-fonts                 # fetch the outline fonts into their cache
 target/release/tier2 render      # draw every screen into out/render, those only the GPU path draws on llvmpipe, judging nothing
 target/release/tier2 compare GOLDEN ACTUAL [--tol FILE] [--diff OUT.ppm]
@@ -18,6 +19,7 @@ target/release/tier2 fetch-fonts # what make tier2-fonts runs
 |---|---|
 | `src/screens/` | The screens, with where each one's golden lives. `mod.rs` holds `Case` and the list of every screen in the report's order, and each module beside it holds one kind of screen with its bytes and descriptions: `grid.rs` the block screens and the grid on its display, `text.rs` the text screens in unifont, `pointer.rs` the pointer and link screens, `small.rs` the small displays, `overlays.rs` the on-screen display, notices and panic screens, `images.rs` the picture screens, `isolated.rs` the small picture screens that each show one interaction, `outline.rs` the outline screens, `font_sets.rs` the screens of whole font sets, `lines.rs` the line size and sized run screens, `login.rs` the login picture screens, `looks.rs` the color filter, palette and shader screens, `clock.rs` the screens drawn on the frame clock, `ink.rs` the ink screens, and `bidi.rs` the right-to-left screens. |
 | `src/draw.rs` | Drawing a screen: the terminal, the frames, the two buffers, and the configurations that must draw the same bytes. |
+| `src/wire.rs` | The wire option: each frame through the session's encoder, the screen file and the compositor's mirror before it draws. |
 | `src/fonts.rs` | The outline fonts the outline screens draw with, each pinned by its URL and SHA-256 and fetched into a cache, and the console's face over the glyphs vtium-config's engine generates from them. |
 | `src/notices.rs` | The words of the overlay screens, each from the console function that gives it. |
 | `src/inkfont.rs` | The ink test font, an outline font built in memory whose glyphs send their ink past their cells by known amounts, which the ink screens draw with. |
@@ -223,6 +225,14 @@ Roll and afterglow draw on the frame clock. Their screens draw several frames at
 vtium-settings's vtlook reader knows a spatial filter by a declaration built into vtium-render, or by its shader file in a folder on disk. Roll and afterglow declare themselves only in their files' headers. So `src/clock.rs` builds each screen's vtlook from the shader file's header, with every parameter at its declared default, as the reader would from a folder that holds the file.
 
 Afterglow takes the larger of its input and its faded last frame, so its frames are the same whether an empty history reads as the current frame or as zero. `tests/clock.rs` therefore draws a shader that draws only its last frame, through afterglow's frames. From an empty history every frame shows the first frame's input, and a version that reads zero from an empty history fails (ADR-1305 D2).
+
+## The wire option
+
+Under the privilege split, a session process writes each frame of its console's screen into a screen file, and the compositor draws from its own copy of the rows it reads back (ADR-1400 D4). With the wire option, `T2_WIRE=1` in the environment or `--wire` on `run` or `render`, every frame of every screen crosses that path before it draws, on the CPU path and on the GPU path. vtium's encoder, `vtium::term::wire`, writes the terminal's frame into a screen file, and the frame message crosses as its 64 bytes. vtium's mirror, `vtium::head::mirror`, then reads the rows, the palette, the placements, the rows above the screen and the labels of link hints back, checks each of them, and gives the snapshot that each display draws from, with ages of its own. The run judges each screen against the same golden, so any part of a frame that the encoder drops or the mirror reads wrongly fails the screens that show it.
+
+Two parts stand in for the compositor's own, which later cards build. The pictures a frame places are held in a store with one entry for each placement, so the pixels never cross a memory file, while each placement's place, size and crop do. The overlay row, which the compositor draws from the address that a copy of the hovered link answers, is read from the terminal.
+
+The option needs tier 2's `wire` feature, which builds vtium with `session-processes`, `images` and `scroll-pan`. The `gpu` feature turns it on, so `make tier2` builds it. A run that asks for the option from a build without it refuses to run.
 
 ## vtium's goldens
 
