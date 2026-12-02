@@ -102,4 +102,4 @@ These tests check what vtium does with the sequences on this page.
 
 To follow the work on this row, see issue [#60](https://github.com/vtium/vtium/issues/60).
 
-To read why vtium does what it does here, see [ADR-1308 D2](../architecture/render/ADR-1308-a-run-of-cells-that-draws-one-scaled-glyph-is-one-unit-for-every-edit-and-a-ligature-is-drawn-across-its-cells-under-an-option-that-is-off-by-default.md#d2-osc-66-and-its-keys).
+To read why vtium does what it does here, see [ADR-1308 D2](../architecture/render/ADR-1308-a-run-of-cells-that-draws-one-scaled-glyph-is-one-unit-for-every-edit-and-a-ligature-is-drawn-across-its-cells-under-an-option-that-is-on-by-default.md#d2-osc-66-and-its-keys).

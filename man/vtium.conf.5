@@ -80,11 +80,11 @@ Set it in the top level or a \fB[look NAME]\fR section, or on vtium's command li
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBfont-ligatures\fR
-Draw a programming font's ligatures, such as \fB\->\fR and \fB!=\fR, across the character cells of their characters.
+Draw a programming font's ligatures, such as \fB\->\fR and \fB!=\fR, across the character cells of their characters. \fBoff\fR draws each character on its own.
 .IP
 Each character keeps its own cell. A ligature splits into its separate characters while the cursor is on one of them, while a selection covers only part of it, or when its characters differ in color or style. Bitmap fonts and the built-in fonts show no ligatures.
 .IP
-It takes one of \fBoff\fR, \fBon\fR. Default: \fBoff\fR.
+It takes one of \fBoff\fR, \fBon\fR. Default: \fBon\fR.
 .IP
 Set it in the top level or a \fB[look NAME]\fR section, or on vtium's command line with \fB\-\-font\-ligatures=VALUE\fR.
 .IP

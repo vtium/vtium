@@ -1598,11 +1598,11 @@ pub const FONT_LIGATURES: Key = Key {
     name: "font-ligatures",
     short: None,
     kind: Kind::Choice(&["off", "on"]),
-    default: Default::Text("off"),
+    default: Default::Text("on"),
     scope: Scope::Anywhere,
     levels: TOP_LOOK,
     reload: Reload::InPlace,
-    what: "Draw a programming font's ligatures, such as `->` and `!=`, across the character cells of their characters.\n\n\
+    what: "Draw a programming font's ligatures, such as `->` and `!=`, across the character cells of their characters. `off` draws each character on its own.\n\n\
            [docs] Each character keeps its own cell. A ligature splits into its separate characters while the cursor is on one of them, while a selection covers only part of it, or when its characters differ in color or style. Bitmap fonts and the built-in fonts show no ligatures.",
 };
 
