@@ -32,7 +32,9 @@
 //! placements, and the labels of link hints. Each row carries its sized
 //! runs and, when it is drawn in another order than it was written, that
 //! order. Pictures, the text of a copy and the text a program puts in the
-//! clipboard cross as memory files sealed against any change. The reader
+//! clipboard cross as memory files sealed against any change, and so do
+//! the terminal's settings, the font names and the login picture that the
+//! compositor sends. The reader
 //! of every memory file checks its seals before it trusts the file's
 //! size.
 //!
@@ -50,6 +52,7 @@
 //! References:
 //! - ADR-1400 D4, "One process for each session": what crosses each way, and the compositor's checks.
 //! - ADR-1400 D4, "The third slice's design": the screen's memory file, one fixed-size message for each frame, and the copy before the check.
+//! - ADR-1400 D4, "One process for each session", its edit of 2026-12-02: the terminal's settings cross from the compositor as one record.
 
 #![forbid(unsafe_code)]
 // Determinism under hostile input (docs/architecture.md, "Determinism"):
@@ -76,19 +79,20 @@ mod messages;
 mod row;
 mod screen;
 mod sealed;
+mod settings;
 mod wire;
 
 pub use fields::{
-    Blank, Color, CopyWhat, Cursor, CursorShape, Grid, Key, KeyEvent, Pointer, PointerAction, Rgb,
-    Style, TextKind,
+    Asked, Blank, Color, CopyWhat, Cursor, CursorShape, DisplayRequest, Extent, FontTrial, Grid,
+    HintStep, Key, KeyEvent, Letters, LoginPicture, MouseTracking, Offer, Pointer, PointerAction,
+    PointerShape, Recolor, Rgb, Style, TextKind,
 };
 pub use link::{Got, Link, Refused};
 pub use messages::{Frame, FromSession, ToSession};
 pub use row::{Cell, Content, LineSize, Row, RowOrder, SizedRun, Width};
-pub use screen::{
-    Extras, Hint, Layout, Palette, Placement, PlacementLayer, ScreenFile, ScreenWriter,
-};
+pub use screen::{Hint, Layout, Palette, Placement, PlacementLayer, ScreenFile, ScreenWriter};
 pub use sealed::{read_sealed, write_sealed};
+pub use settings::{BlinkText, ClusterWidth, Settings, TextDirection};
 
 /// The size of every message, in bytes.
 pub const SIZE: usize = 64;
@@ -150,8 +154,39 @@ pub const PICTURE_BYTES_MAX: u64 = 1 << 29;
 /// bounds it: 512 KiB.
 pub const CLIPBOARD_BYTES_MAX: u32 = 512 * 1024;
 
-/// The most bytes of a font's name that one OSC 50 asks for.
+/// The most bytes of a font's name that one OSC 50 asks for, and of the
+/// names the compositor sends back: the font the head draws in, and the
+/// font on trial.
 pub const FONT_NAME_BYTES_MAX: u32 = 4096;
+
+/// The largest size, in points, that a font's live trial names: OSC 50's
+/// trial takes at most 4 digits, as vtium-term reads it.
+pub const TRIAL_POINTS_MAX: u32 = 9999;
+
+/// The largest picture budget a console is offered, in bytes, as
+/// `image-storage-limit` bounds it: 1 TiB.
+pub const IMAGE_BUDGET_MAX: u64 = 1 << 40;
+
+/// The most bytes of `TERM` in the terminal's settings, as vtium.conf
+/// bounds a text value.
+pub const TERM_BYTES_MAX: usize = 4095;
+
+/// The most lines a scrollback's cap allows, as vtium-term's
+/// `SB_SIZE_MAX` bounds it.
+pub const SCROLLBACK_LINES_MAX: u32 = 100_000;
+
+/// The most bytes a scrollback's budget holds, as vtium-term's
+/// `SB_MEMORY_MAX` bounds `sb-memory`: 1 GiB.
+pub const SCROLLBACK_BYTES_MAX: u32 = 1 << 30;
+
+/// The longest hold of mode 2026, in milliseconds, as `sync-timeout`
+/// bounds it.
+pub const SYNC_TIMEOUT_MS_MAX: u16 = 10_000;
+
+/// The fewest and the most sixel color registers, as
+/// `num-color-registers` bounds them.
+pub const COLOR_REGISTERS_MIN: u32 = 2;
+pub const COLOR_REGISTERS_MAX: u32 = 65_535;
 
 /// The most bytes of a link's address, as vtium-term bounds an OSC 8 URI.
 pub const ADDRESS_BYTES_MAX: u32 = 2083;
