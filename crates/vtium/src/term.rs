@@ -37,6 +37,8 @@ mod snapshot;
 pub use local::Local;
 pub use snapshot::Snapshot;
 
+pub(crate) use settings::{Recolor, Scrollback, Settings};
+
 /// The clock the terminal reads while it parses: the loop's, or a test's.
 pub type Clock = Rc<dyn Fn() -> Instant>;
 

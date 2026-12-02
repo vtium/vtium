@@ -14,18 +14,25 @@
 use vtium_platform::pty::Pty;
 
 use super::Term;
+use super::settings::{Recolor, Settings};
 
 /// A console's session: its terminal and, while its program runs, the
 /// pty that joins the terminal to the program.
 pub struct Local {
     term: Term,
     pty: Option<Pty>,
+    /// The settings record the session took last; `None` until its first.
+    settings: Option<Settings>,
 }
 
 impl Local {
     /// A session with `term` and no program yet.
     pub(crate) fn new(term: Term) -> Local {
-        Local { term, pty: None }
+        Local {
+            term,
+            pty: None,
+            settings: None,
+        }
     }
 
     /// The session's terminal.
@@ -89,5 +96,20 @@ impl Local {
                 pty.reply(&bytes);
             }
         }
+    }
+}
+
+/// The settings the compositor reads from vtium.conf for the session.
+impl Local {
+    /// Takes `settings`. The first record sets every setting the terminal
+    /// takes after it is made. A later record changes only what a reload
+    /// changes at once, and a palette that changed reaches the colors a
+    /// running program draws in as `recolor` says.
+    pub(crate) fn take_settings(&mut self, settings: Settings, recolor: Recolor) {
+        match &self.settings {
+            None => settings.apply(&mut self.term),
+            Some(old) => settings.change(old, &mut self.term, self.pty.is_some(), recolor),
+        }
+        self.settings = Some(settings);
     }
 }
