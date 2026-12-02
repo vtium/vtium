@@ -109,10 +109,6 @@ fn run(opts: &[(String, String)]) -> ExitCode {
     if let Err(e) = r.check_lists() {
         return refuse(e);
     }
-    #[cfg_attr(
-        not(feature = "gpu"),
-        expect(unused_mut, reason = "the GPU cases join them")
-    )]
     let mut cases = match r.cases() {
         Ok(c) => c,
         Err(e) => return refuse(e),
