@@ -15,10 +15,8 @@
 # alt: underline while the pointer is over it.
 
 # The scene asks for the mouse pointer on the second address (point_at).
-# Once the scene ends, the driver moves the pointer there, and vtium shows it
-# on the display's cursor plane. QEMU's screendump leaves that plane out, so
-# the driver lays the plane's image over the capture where the plane shows it
-# (t3_pointer.py).
+# Once the scene ends, the driver moves the pointer there, and vtium draws the
+# arrow into the frame, which the capture shows (t3_pointer.py).
 
 # shellcheck source=tools/tier3/guest/screens/showcase.inc
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/showcase.inc"

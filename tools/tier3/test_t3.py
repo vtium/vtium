@@ -5,7 +5,7 @@ colors and cells of the sixel goldens, the tree a run installs and the
 guest's account of it (t3_impl.py, t3_scenario.py), the machine each variant
 boots, the console lines the driver waits for and the QEMU command line
 (t3_qemu.py), the power cases' verdicts (t3_power.py), the pointer case's
-reading of the cursor plane (t3_pointer.py), the outputs, keyboards and
+reading of the arrow and the planes (t3_pointer.py), the outputs, keyboards and
 udev examples of the device variants (t3_devices.py), a benchmark screen's
 figures (t3_bench.py), the checks a run makes before it starts, and the
 image cache and the logger a worker process receives (t3_common.py).
@@ -2917,11 +2917,12 @@ class BusyboxTest(unittest.TestCase):
 
 
 class PointerTest(unittest.TestCase):
-    """The pointer case (t3_pointer.py): where the cursor plane goes, and
-    the guest's DRM state read and judged."""
+    """The pointer case (t3_pointer.py): where the arrow goes, the screen
+    read for it, and the guest's DRM state read and judged."""
 
-    # A DRM atomic state dump as the kernel prints it: the primary plane,
-    # the cursor plane showing a framebuffer, and a CRTC.
+    # A DRM atomic state dump as the kernel prints it: the primary plane, a
+    # cursor plane showing a framebuffer, which vtium never shows, and a
+    # CRTC.
     STATE = ("plane[31]: plane-0\n\tcrtc=crtc-0\n\tfb=40\n\t\tallocated by = vtium\n"
              "\t\tsize=1366x768\n\tcrtc-pos=1366x768+0+0\n"
              "\tsrc-pos=1366.000000x768.000000+0.000000+0.000000\n\trotation=1\n"
@@ -3015,16 +3016,43 @@ class PointerTest(unittest.TestCase):
                          ["plane-1"])
         self.assertEqual(t3_pointer.shown(self.HIDDEN, self.DISPLAY), [])
 
+    @staticmethod
+    def screen(white=()):
+        """A 1366x768 capture in gray 100, with pure white at each (x, y)
+        of `white`."""
+        data = bytearray([100]) * (1366 * 768 * 3)
+        for x, y in white:
+            data[(y * 1366 + x) * 3:(y * 1366 + x) * 3 + 3] = b"\xff\xff\xff"
+        return t3img.Image(1366, 768, bytes(data))
+
+    def test_the_arrow_is_read_in_its_box(self):
+        pixels = t3_pointer.arrow_pixels
+        img = self.screen([(10, 20), (25, 35), (26, 20), (10, 36), (9, 20)])
+        # the box at 10,20 a cell of 16 tall: 10 to 25 across, 20 to 35 down
+        self.assertEqual(pixels(img, (10, 20), 16), 2)
+        # the box is kept from 8 to 64 pixels a side, as the arrow is
+        self.assertEqual(pixels(img, (10, 20), 4), 1)
+        self.assertEqual(pixels(img, (10, 20), 17), 4)
+        # a box off the screen's edge counts what lies on it
+        self.assertEqual(pixels(self.screen([(0, 0)]), (-3, -3), 16), 1)
+        # a light gray is no arrow
+        self.assertEqual(pixels(self.screen(), (10, 20), 16), 0)
+
     def test_a_reading_is_judged(self):
         judge = t3_pointer.judge
-        self.assertIsNone(judge(self.STATE, self.DISPLAY, (342, -1)))
-        self.assertIn("is at (342, -1), not (343, -1)", judge(self.STATE, self.DISPLAY, (343, -1)))
-        self.assertIn("0 planes besides the primary", judge(self.HIDDEN, self.DISPLAY, (342, -1)))
-        two = self.STATE + "plane[35]: plane-2\n\tcrtc=crtc-0\n\tfb=42\n\tcrtc-pos=8x8+1+1\n"
-        self.assertIn("2 planes besides the primary", judge(two, self.DISPLAY, (342, -1)))
-        # hidden: no plane besides the primary shows a framebuffer
-        self.assertIsNone(judge(self.HIDDEN, self.DISPLAY, None))
-        self.assertIn("still shows framebuffer 41", judge(self.STATE, self.DISPLAY, None))
+        arrow = self.screen([(345, 2)])
+        self.assertIsNone(judge(self.HIDDEN, arrow, self.DISPLAY, 16, (342, -1), []))
+        self.assertIn("shows no arrow in its box at (342, 100)",
+                      judge(self.HIDDEN, arrow, self.DISPLAY, 16, (342, 100), []))
+        # a plane besides the primary is never vtium's arrow
+        self.assertIn("plane plane-1 shows framebuffer 41",
+                      judge(self.STATE, arrow, self.DISPLAY, 16, (342, -1), []))
+        # hidden: no white pixel is left in a box it showed in
+        self.assertIsNone(judge(self.HIDDEN, self.screen(), self.DISPLAY, 16, None, [(342, -1)]))
+        self.assertIn("1 white pixels are left in its box at (342, -1)",
+                      judge(self.HIDDEN, arrow, self.DISPLAY, 16, None, [(0, 0), (342, -1)]))
+        self.assertIn("plane plane-1",
+                      judge(self.STATE, self.screen(), self.DISPLAY, 16, None, []))
 
     def test_the_dump_is_read_from_the_event_port_after_its_offset(self):
         events = ("T3-PLANE-BEGIN\nold\nT3-PLANE-END\nT3-DONE pointer\n"
@@ -3081,122 +3109,13 @@ class PointerTest(unittest.TestCase):
         self.assertIsNone(t3_pointer.pointed(events, "showcase-bad"))
         self.assertIsNone(t3_pointer.pointed(events, "showcase-missing"))
 
-    def test_the_cursor_plane_is_the_one_plane_besides_the_primary(self):
-        plane = t3_pointer.cursor_plane(self.STATE, self.DISPLAY)
-        self.assertEqual((plane["name"], plane["fb"], plane["pos"]),
-                         ("plane-1", 41, (64, 64, 342, -1)))
-        self.assertIsNone(t3_pointer.cursor_plane(self.HIDDEN, self.DISPLAY))
-        self.assertIsNone(t3_pointer.cursor_plane("no readable state", self.DISPLAY))
-        two = self.STATE + "plane[38]: plane-2\n\tcrtc=crtc-0\n\tfb=42\n\tcrtc-pos=8x8+0+0\n"
-        with self.assertRaisesRegex(RuntimeError, "2 planes besides the primary"):
-            t3_pointer.cursor_plane(two, self.DISPLAY)
-
-    def test_compose_lays_the_premultiplied_cursor_over_the_capture(self):
-        # a 4x3 capture of gray 100, and a 2x2 cursor: opaque white, the
-        # outline's black at 220, half-covered white, and transparent
-        img = t3img.Image(4, 3, bytes([100]) * 36)
-        px = [(255, 255, 255, 255), (0, 0, 0, 220), (128, 128, 128, 128), (0, 0, 0, 0)]
-        cursor = (2, 2, b"".join(bytes(p) for p in px))
-        out = t3_pointer.compose(img, cursor, (1, 1))
-
-        def at(x, y):
-            return tuple(out.data[(y * 4 + x) * 3:(y * 4 + x) * 3 + 3])
-        self.assertEqual(at(1, 1), (255, 255, 255))
-        # 0 + 100 * 35 / 255, rounded
-        self.assertEqual(at(2, 1), (14, 14, 14))
-        # 128 + 100 * 127 / 255, rounded
-        self.assertEqual(at(1, 2), (178, 178, 178))
-        self.assertEqual(at(2, 2), (100, 100, 100))
-        self.assertEqual(at(0, 0), (100, 100, 100))
-        # B, G, R, A: the blue byte comes first
-        blue = t3_pointer.compose(img, (1, 1, bytes((255, 0, 0, 255))), (0, 0))
-        self.assertEqual(tuple(blue.data[:3]), (0, 0, 255))
-        # the parts off the display are left out, on every side
-        out = t3_pointer.compose(img, cursor, (-1, -1))
-        self.assertEqual(tuple(out.data[:3]), (100, 100, 100))
-        self.assertEqual(out.data[3:], img.data[3:])
-        out = t3_pointer.compose(img, cursor, (3, 2))
-        self.assertEqual(tuple(out.data[-3:]), (255, 255, 255))
-        self.assertEqual(out.data[:-3], img.data[:-3])
-        with self.assertRaises(ValueError):
-            t3_pointer.compose(img, (2, 2, bytes(12)), (0, 0))
-
-    def test_the_cursor_image_comes_over_vnc_with_its_alpha(self):
-        # A VNC server that sends a framebuffer rectangle, then the cursor
-        # with alpha (RFB's -314), raw; the client asked for both encodings.
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "vnc.sock")
-            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            srv.bind(path)
-            srv.listen(1)
-            got = {}
-            pixels = bytes(range(2 * 3 * 4))
-
-            def recv(c, n):
-                buf = b""
-                while len(buf) < n:
-                    buf += c.recv(n - len(buf))
-                return buf
-
-            def serve(update):
-                c, _ = srv.accept()
-                with c:
-                    c.sendall(b"RFB 003.008\n")
-                    recv(c, 12)
-                    c.sendall(b"\x01\x01")
-                    recv(c, 1)
-                    c.sendall(struct.pack(">I", 0))
-                    recv(c, 1)
-                    c.sendall(struct.pack(">HH", 640, 480) + bytes(16)
-                              + struct.pack(">I", 1) + b"q")
-                    recv(c, 20)
-                    _, n = struct.unpack(">BxH", recv(c, 4))
-                    got["encodings"] = list(struct.unpack(">%di" % n, recv(c, 4 * n)))
-                    c.sendall(update)
-                    c.recv(1)  # until the client closes
-
-            update = (b"\x02" + b"\x00\x00" + struct.pack(">H", 2)
-                      + struct.pack(">HHHHi", 0, 0, 1, 1, 0) + bytes(4)
-                      + struct.pack(">HHHHi", 12, 2, 2, 3, -314) + struct.pack(">i", 0)
-                      + pixels)
-            t = threading.Thread(target=serve, args=(update,))
-            t.start()
-            with t3_qemu.VncCursor(path) as vnc:
-                self.assertEqual(vnc.read(), (2, 3, pixels))
-            t.join()
-            self.assertEqual(got["encodings"], [0, -314])
-            # a server that sends no cursor: the read gives up
-            t = threading.Thread(target=serve, args=(b"",))
-            t.start()
-            with t3_qemu.VncCursor(path) as vnc:
-                vnc.sock.settimeout(0.2)
-                with self.assertRaisesRegex(RuntimeError, "sent no cursor image"):
-                    vnc.read()
-            t.join()
-            srv.close()
-
-    def test_the_showcase_reads_the_pointer(self):
-        # the showcase runs the agent, which reads the cursor plane, and a
-        # VNC server beside its screendumps, which gives the plane's image
+    def test_the_showcase_captures_the_pointer_in_its_screendump(self):
+        # vtium draws the arrow into the frame, so the showcase's
+        # screendumps show it, and no VNC server reads a cursor plane
         v = t3_scenario.VARIANTS["showcase-1920x1080"]
-        self.assertTrue(v["agent"])
-        self.assertTrue(v["cursor"])
+        self.assertNotIn("cursor", v)
         self.assertEqual(v.get("capture", "screendump"), "screendump")
         self.assertEqual(t3_scenario.display_size("showcase-1920x1080"), (1920, 1080))
-
-        class Started(Exception):
-            pass
-
-        def popen(args, **kwargs):
-            raise Started(args)
-
-        with mock.patch.object(t3_qemu.subprocess, "Popen", popen), \
-                tempfile.TemporaryDirectory() as d:
-            with self.assertRaises(Started) as cm:
-                t3_qemu.Qemu(d, [], "virtio-vga", lambda msg: None, cursor=True)
-            args = cm.exception.args[0]
-            self.assertEqual(args.count("-vnc"), 1)
-            self.assertTrue(args[args.index("-vnc") + 1].endswith("/vnc.sock"))
         # the pointer scene asks for the pointer on its second address
         with open(os.path.join(t3_common.GUEST, "screens", "showcase-pointer.sh")) as f:
             self.assertRegex(f.read(), r"(?m)^point_at 24 4$")
