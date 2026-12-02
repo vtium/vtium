@@ -15,7 +15,7 @@ const BLESS: &str = "VTIUM_BLESS=1 cargo test -p vtium generated_files";
 fn kind(k: &Key) -> String {
     match k.kind {
         Kind::Switch => "switch".to_owned(),
-        Kind::Number { unit, word, .. } => format!("number ({unit}){}", or(word)),
+        Kind::Number { unit, words, .. } => format!("number ({unit}){}", or(words)),
         Kind::Text => "text".to_owned(),
         Kind::Path => "path".to_owned(),
         Kind::Paths => "paths, separated by `:`".to_owned(),
@@ -32,15 +32,22 @@ fn kind(k: &Key) -> String {
     }
 }
 
-/// A number key's word, as the tables give it after the number.
-fn or(word: Option<&str>) -> String {
-    word.map(|w| format!(", or `{w}`")).unwrap_or_default()
+/// A number key's words, as the tables give them after the number:
+/// ", or `auto`" for one, ", `refresh`, or `off`" for more.
+fn or(words: &[&str]) -> String {
+    match words {
+        [] => String::new(),
+        [one] => format!(", or `{one}`"),
+        [rest @ .., last] => format!(", `{}`, or `{last}`", rest.join("`, `")),
+    }
 }
 
 fn bound(k: &Key) -> String {
     match k.kind {
         Kind::Switch => "on or off".to_owned(),
-        Kind::Number { min, max, word, .. } => format!("{min} to {max}, clamped{}", or(word)),
+        Kind::Number {
+            min, max, words, ..
+        } => format!("{min} to {max}, clamped{}", or(words)),
         Kind::Text => format!("{TEXT_MAX} bytes, no control character"),
         Kind::Path => format!("absolute, {TEXT_MAX} bytes, no control character"),
         Kind::Paths => format!("each absolute, {TEXT_MAX} bytes in all, no control character"),
@@ -560,7 +567,10 @@ pub(super) const EXAMPLE_MAX: usize = 49_152;
 /// heading, which costs nothing, and only a key whose class is not its
 /// heading's names it beside its name. `mouse` in the head rebuilt class,
 /// beside the pointer keys that apply at once, used 17 bytes, which leaves
-/// 166.
+/// 166. `look-clock` and `look-min-fps` (ADR-1305 D4, ADR-1304 D16) took
+/// 468 bytes, and two paragraphs that only elaborate, one of
+/// `allow-window-ops` and one of `font-ligatures`, moved to docs/config.md
+/// alone and gave back 512, so the room stays 166.
 const EXAMPLE_ROOM: usize = 166;
 
 #[cfg(test)]
