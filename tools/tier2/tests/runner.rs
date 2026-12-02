@@ -9,7 +9,7 @@ use vtium_tier2::draw::{self, Screen};
 use vtium_tier2::ppm::Image;
 use vtium_tier2::report::Status;
 use vtium_tier2::runner::{self, Pending, Run};
-use vtium_tier2::screens::Case;
+use vtium_tier2::screens::{Case, GpuOnly, Judge};
 
 const fn case(name: &'static str) -> Case {
     Case {
@@ -85,6 +85,7 @@ impl Setup {
     fn run(&self) -> Run<'_> {
         Run {
             cases: CASES,
+            gpu_only: &[],
             goldens: &self.vtium,
             pending: &self.pending,
             provisional: &self.provisional,
@@ -179,6 +180,60 @@ fn lists_that_name_the_wrong_cases_are_refused() {
             .unwrap_err()
             .contains("provisional.tsv")
     );
+}
+
+#[test]
+fn the_lists_know_the_screens_only_the_gpu_path_draws() {
+    let gpu_only = |name: &'static str, judge: Judge| GpuOnly {
+        screen: Screen::new(name, "two letters", b"ab", 2, 1),
+        judge,
+    };
+    let mut s = Setup::new("gpu-only-lists");
+    // a golden of a screen only the GPU path draws, judged against it,
+    // is neither an orphan nor missing, and may be provisional
+    let only = [
+        gpu_only("v-orphan", Judge::Golden),
+        gpu_only("g-ref", Judge::Reference),
+    ];
+    s.provisional.push("v-orphan".to_owned());
+    let run = Run {
+        gpu_only: &only,
+        ..s.run()
+    };
+    run.check_lists().unwrap();
+    let cases = run.cases().unwrap();
+    assert!(!cases.iter().any(|c| c.name == "v-orphan"), "not missing");
+    // one judged against a drawing has no golden, since a golden of its
+    // name would judge nothing
+    put(&s.vtium, "g-ref", &golden(false));
+    let e = run.check_lists().unwrap_err();
+    assert!(
+        e.contains("g-ref is judged against its Rust reference"),
+        "{e}"
+    );
+    // and its name is taken, as a screen's is
+    fs::remove_file(s.vtium.join("g-ref.ppm")).unwrap();
+    let twice = [gpu_only("v-same", Judge::Golden)];
+    let run = Run {
+        gpu_only: &twice,
+        ..s.run()
+    };
+    let e = run.check_lists().unwrap_err();
+    assert!(e.contains("two screens are named v-same"), "{e}");
+}
+
+#[test]
+fn a_screen_not_run_says_why_and_is_no_pass() {
+    let only = [GpuOnly {
+        screen: Screen::new("g-ref", "two letters", b"ab", 2, 1),
+        judge: Judge::Reference,
+    }];
+    let cases = runner::not_run(&only, "no GL");
+    assert_eq!(cases.len(), 1);
+    assert_eq!(cases[0].name, "g-ref@gpu");
+    assert_eq!(cases[0].status, Status::NotRun);
+    assert_eq!(cases[0].status.name(), "not-run");
+    assert_eq!(cases[0].note.as_deref(), Some("not run: no GL"));
 }
 
 #[test]
