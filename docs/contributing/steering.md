@@ -33,6 +33,7 @@ The steering session runs each VT review that [tools/AGENTS.md](https://github.c
 - The steering session starts the run with `make vt-check GUIDE=...` without asking first, and tells the maintainer which VT to switch to.
 - The maintainer switches to that VT (Ctrl-Alt-F<n>), follows each step of the guide, and answers y, n or skip, with a note. Sudo asks for its password in the terminal where the run started.
 - When the run ends, the steering session reads the answers from the log.
+- To keep a picture of what a VT shows, the steering session runs `make vt-shot OUT=FILE` while that VT is on screen, for example over ssh on the test laptop. `make vt-accept SHOTS=1` saves each page's screen beside the pass's record. The capture runs ffmpeg through sudo, and [tools/vt/README.md](https://github.com/vtium/vtium/blob/main/tools/vt/README.md#capturing-the-screen) says what it needs and what it cannot show.
 - The steering session refreshes the development VT after each merge to `integration`, and a delegated agent never does. The steering session cannot type a password, so sudo's credentials must already be cached in its terminal. When they are not, the steering session asks the maintainer to run `sudo -v` there first.
 
 ## The signed release tag
