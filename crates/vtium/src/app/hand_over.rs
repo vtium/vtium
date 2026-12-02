@@ -56,6 +56,7 @@ use std::path::{Path, PathBuf};
 use vtium_term::DisplayRequest;
 
 use super::App;
+use crate::term::requests::{Kind, Request};
 
 /// What ended a hand-over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,12 +138,9 @@ impl App {
         };
         let requests: Vec<(u64, DisplayRequest)> = head
             .consoles_mut()
-            .filter_map(|c| {
-                c.session
-                    .term_mut()
-                    .terminal
-                    .take_display_request()
-                    .map(|r| (c.id, r))
+            .filter_map(|c| match c.session.request(Kind::Display, true) {
+                Some(Request::Display(r)) => Some((c.id, r)),
+                _ => None,
             })
             .collect();
         for (id, request) in requests {

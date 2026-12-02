@@ -57,6 +57,7 @@ use crate::font::Chosen;
 use crate::head::Head;
 use crate::head::console::Fit;
 use crate::helper::Launcher;
+use crate::term::requests::Answer;
 use crate::trial_grant;
 
 /// The longest a trial runs on the console, the recovery limit.
@@ -213,11 +214,10 @@ impl App {
         }
         if let Some(head) = self.heads.get_mut(h) {
             let drawn = if head.auto_size { Some(0) } else { head.points };
-            head.console
-                .session
-                .term_mut()
-                .terminal
-                .set_font_trial(name, drawn);
+            head.console.session.answer(Answer::Trial {
+                name,
+                points: drawn,
+            });
         }
     }
 
@@ -232,7 +232,7 @@ impl App {
         // the console shown may have changed since the trial began, so
         // every console of the head says no trial runs
         for console in head.consoles_mut() {
-            console.session.term_mut().terminal.clear_font_trial();
+            console.session.answer(Answer::NoTrial);
         }
         let Some(grant) = trial.grant.clone() else {
             return Some(trial);

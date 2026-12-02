@@ -30,7 +30,7 @@ mod input;
 mod local;
 mod pictures;
 mod pointer;
-mod requests;
+pub mod requests;
 mod settings;
 mod snapshot;
 

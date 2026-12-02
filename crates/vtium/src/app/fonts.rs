@@ -15,6 +15,7 @@ use crate::head::{Frit, Head};
 use crate::helper::{self, FritText};
 use crate::layout::{self, Zoom};
 use crate::ordered;
+use crate::term::requests::Answer;
 
 use super::window_ops::NoStep;
 use super::{App, after, logged_name};
@@ -354,7 +355,7 @@ impl App {
             Ok(()) => {
                 head.switched = Some(head.console.id);
                 if wait {
-                    head.console.session.term_mut().terminal.hold_replies();
+                    head.console.session.answer(Answer::HoldReplies);
                 }
                 let refused = std::mem::take(&mut head.font_refused);
                 if refused > 1 {

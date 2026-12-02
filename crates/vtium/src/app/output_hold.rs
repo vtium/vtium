@@ -25,8 +25,8 @@ impl App {
         let Some(head) = self.heads.get(h) else {
             return false;
         };
-        let term = head.console.session.term();
-        term.sizing.is_some() || (term.terminal.replies_held() && self.waits_for_cell(h))
+        let session = &head.console.session;
+        session.grid_waits().is_some() || (session.replies_held() && self.waits_for_cell(h))
     }
 
     /// Tells each font set's helper at `now` whether a console's output
