@@ -14,7 +14,7 @@ use vtium_tier2::compare::Verdict;
 use vtium_tier2::draw::Screen;
 use vtium_tier2::gpu::{self, OnlyJudged, OnlyRun, SHADERS};
 use vtium_tier2::report::Status;
-use vtium_tier2::screens::{GPU_ONLY, GpuOnly, Judge, gpu_only_name};
+use vtium_tier2::screens::{GPU_ONLY, GpuOnly, Judge, gpu_only_names};
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -132,9 +132,12 @@ fn with_no_gl_each_screen_only_the_gpu_path_draws_is_not_run_with_the_reason() {
     };
     let why = "no render node: /dev/dri holds none";
     let reports = gpu::only_reports::<StandIn>(GPU_ONLY, Err(why.to_owned()), SHADERS, &run);
-    assert_eq!(reports.len(), GPU_ONLY.len());
-    for (r, c) in reports.iter().zip(GPU_ONLY) {
-        assert_eq!(r.name, gpu_only_name(c.screen.name));
+    let names: Vec<String> = GPU_ONLY.iter().flat_map(gpu_only_names).collect();
+    assert_eq!(reports.len(), names.len());
+    // a screen drawn on the frame clock has its formula's case too
+    assert!(names.len() > GPU_ONLY.len());
+    for (r, name) in reports.iter().zip(&names) {
+        assert_eq!(&r.name, name);
         assert_eq!(r.status, Status::NotRun, "{}", r.name);
         assert_ne!(r.status, Status::Pass);
         assert!(
@@ -151,18 +154,22 @@ fn with_no_gl_each_screen_only_the_gpu_path_draws_is_not_run_with_the_reason() {
 fn each_screen_only_the_gpu_path_draws_has_its_judge_s_files() {
     // a screen judged against a drawing has a sidecar and no golden; one
     // judged against its golden has no sidecar here, since its golden's
-    // own sidecar, if any, lies beside it
+    // own sidecar, if any, lies beside it; one drawn on the frame clock is
+    // judged against both, so it has both
     for c in GPU_ONLY {
         let name = c.screen.name;
         let golden = root().join("goldens").join(format!("{name}.ppm"));
         let sidecar = root().join("gpu").join(format!("{name}.tol"));
-        assert!(c.screen.vtlook.is_some(), "{name} draws a vtlook");
-        if c.judge.by_golden() {
-            assert!(golden.exists(), "{name}: no golden");
-            assert!(!sidecar.exists(), "{name}: a sidecar judges nothing");
-        } else {
-            assert!(!golden.exists(), "{name}: a golden judges nothing");
+        let clock = matches!(c.judge, Judge::Clock(_));
+        assert!(
+            c.screen.vtlook.is_some() != clock,
+            "{name} draws a vtlook, or its clock's shader"
+        );
+        assert_eq!(golden.exists(), c.judge.by_golden(), "{name}: its golden");
+        if c.judge.by_sidecar() {
             gpu::sidecar(&root(), name).unwrap_or_else(|e| panic!("{name}: {e}"));
+        } else {
+            assert!(!sidecar.exists(), "{name}: a sidecar judges nothing");
         }
     }
 }

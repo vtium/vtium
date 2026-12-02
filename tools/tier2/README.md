@@ -16,7 +16,7 @@ target/release/tier2 fetch-fonts # what make tier2-fonts runs
 
 | Path | What it is |
 |---|---|
-| `src/screens/` | The screens, with where each one's golden lives. `mod.rs` holds `Case` and the list of every screen in the report's order, and each module beside it holds one kind of screen with its bytes and descriptions: `grid.rs` the block screens and the grid on its display, `text.rs` the text screens in unifont, `pointer.rs` the pointer and link screens, `small.rs` the small displays, `overlays.rs` the on-screen display, notices and panic screens, `images.rs` the picture screens, `isolated.rs` the small picture screens that each show one interaction, `outline.rs` the outline screens, `font_sets.rs` the screens of whole font sets, `lines.rs` the line size and sized run screens, `login.rs` the login picture screens, `looks.rs` the color filter and palette screens, `ink.rs` the ink screens, and `bidi.rs` the right-to-left screens. |
+| `src/screens/` | The screens, with where each one's golden lives. `mod.rs` holds `Case` and the list of every screen in the report's order, and each module beside it holds one kind of screen with its bytes and descriptions: `grid.rs` the block screens and the grid on its display, `text.rs` the text screens in unifont, `pointer.rs` the pointer and link screens, `small.rs` the small displays, `overlays.rs` the on-screen display, notices and panic screens, `images.rs` the picture screens, `isolated.rs` the small picture screens that each show one interaction, `outline.rs` the outline screens, `font_sets.rs` the screens of whole font sets, `lines.rs` the line size and sized run screens, `login.rs` the login picture screens, `looks.rs` the color filter, palette and shader screens, `clock.rs` the screens drawn on the frame clock, `ink.rs` the ink screens, and `bidi.rs` the right-to-left screens. |
 | `src/draw.rs` | Drawing a screen: the terminal, the frames, the two buffers, and the configurations that must draw the same bytes. |
 | `src/fonts.rs` | The outline fonts the outline screens draw with, each pinned by its URL and SHA-256 and fetched into a cache, and the console's face over the glyphs vtium-config's engine generates from them. |
 | `src/notices.rs` | The words of the overlay screens, each from the console function that gives it. |
@@ -32,7 +32,8 @@ target/release/tier2 fetch-fonts # what make tier2-fonts runs
 | `src/report.rs` | The report's JSON. |
 | `src/runner.rs` | The lists, their checks, and judging every case. |
 | `src/gpu.rs` | The GPU path's screens: each drawn through `Renderer::draw_gpu` on a GL and judged against the CPU path's drawing within its own sidecar, a vtlook's spatial filters drawn through the chain of the packaged shader files, and the screens only the GPU path draws, each judged as its kind says. |
-| `src/reference.rs` | Tier 2's own Rust version of sharpen's formula, which the screens of sharpen are judged against. |
+| `src/reference.rs` | Tier 2's own Rust versions of the formulas of sharpen, roll and afterglow, which their screens are judged against. |
+| `src/clock.rs` | What the screens drawn on the frame clock draw and should show: the vtlook of each one's shader, built from the shader file's header, and each frame worked out by the shader's Rust version from the CPU path's drawing and the frame's tick. |
 | `gpu/` | The GPU path's sidecars, `<screen>.tol`, one for each screen the GPU path draws and for each screen only the GPU path draws that is judged against a drawing: exact for now, `max_delta=0` and `max_pixels=0`, the maintainer's decision of 2026-11-03, and provisional. |
 | `src/bin/tier2.rs` | The commands. |
 | `pending.tsv` | Each screen tier 2 owes and no screen draws yet, with the issue that owes it: a case the run reports as pending. |
@@ -198,6 +199,24 @@ Scanlines and the mask draw on the CPU path too, through vtium-render's Rust ver
 | One tile | `shader-tiles-sharpen`, `shader-tiles-crt` | the same screen drawn in one tile, while this drawing holds the largest texture to 256 pixels, so the upright frame and each pass's frame are drawn in two tiles that overlap by twice the chain's reach (ADR-1304, Verification, "The reach holds across tiles") |
 
 A run with no GL reports each of these as `not-run`, with the reason. The shader screens draw the shader card, 48 by 14 cells of DejaVu Sans Mono with the 16 colors, the 256-color cube, the gray ramp, a gradient, line drawing, text and the pointer; `shader-plain` is the card with no vtlook.
+
+### The frame clock
+
+Roll and afterglow draw on the frame clock, so their screens draw several frames at ticks the screen sets, with no clock at all, and every picture repeats (ADR-1305, Verification, "Tier 2"). Before each frame, `src/gpu.rs` sets the frame's tick on the pipeline through `Pipeline::set_tick`, as the head does, and reads back the picture the display shows after it. The screen's picture is its frames stacked from the top, with a gray band 4 pixels high between two frames. Each screen is a `screens::GPU_ONLY` screen judged `Judge::Clock`, and gives two cases:
+
+| Case | Judged against |
+|---|---|
+| `<screen>@gpu` | its own golden in `goldens/`, drawn on llvmpipe, provisional until the maintainer reviews it |
+| `<screen>@gpu-formula` | tier 2's own Rust version of the shader's formula in `src/reference.rs`, applied to the CPU path's drawing of the same screen through the same ticks and, for afterglow, the same sequence of frames (`src/clock.rs`), within the sidecar in `gpu/`, which is exact |
+
+| Screen | What it draws |
+|---|---|
+| `clock-roll` | roll at its defaults over 40 by 12 cells in unifont, at time 0 and frame 0, 0.5 s and frame 30, and 3599.9 s and frame 4294967295 |
+| `clock-afterglow` | afterglow at its defaults over 32 by 4 cells in unifont, through 8 frames at 60 frames a second from an empty history, a line of text in the first two and erased before the third |
+
+vtium-settings's vtlook reader knows a spatial filter by a declaration built into vtium-render or by its shader file in a folder on disk, and roll and afterglow declare themselves only in their files' headers. So `src/clock.rs` builds each screen's vtlook from the shader file's header, with every parameter at its declared default, as the reader would from a folder that holds the file.
+
+Afterglow takes the larger of its input and its faded last frame, so its frames are the same whether an empty history reads as the current frame or as zero. `tests/clock.rs` therefore draws a shader that draws only its last frame through afterglow's frames: from an empty history every frame shows the first frame's input, and a version that reads zero from an empty history fails (ADR-1305 D2).
 
 ## vtium's goldens
 
