@@ -121,7 +121,7 @@ pub struct Pattern {
 }
 
 /// A 64-bit mix of a row's id and a column, the splitmix64 finalizer.
-fn mix(row: i64, col: u32) -> u64 {
+pub fn mix(row: i64, col: u32) -> u64 {
     let mut z = (row as u64)
         .wrapping_mul(0x9e37_79b9_7f4a_7c15)
         .wrapping_add(u64::from(col).wrapping_mul(0xbf58_476d_1ce4_e5b9));
