@@ -154,3 +154,11 @@ The goldens of `builtin-font` (`../README.md`, The built-in font) are vtium's ca
 |---|---|
 | `builtin-font/builtin-login.png` | 1366×768, after the agent stopped vtium, removed `/etc/vtium`, the font files tier 3 installs for vtium and the font helper, and started vtium again. `tier3 login:` in the top row, in white on black in the compiled-in GNU Unifont's 8×16 glyphs, 3 pixels in from the left edge, and the block cursor after it; the rest of the screen is black. Its sidecar `builtin-login.tol` masks the cursor's cell, which blinks with no vtium.conf. |
 | `builtin-font/builtin-notice.png` | The same screen once the kernel logged `tmpfs: Unknown parameter 'vtium_tier3_warning'` at level err. The notice box spans the top of the display and holds that message, then the line `Press Esc to dismiss this message (15)`, the count at its first value, in black on pale red with a red border. The box's text is vtium built-in's 8×16 strike, cut from Terminus, where `kmsg-notice/kernel-message.png` shows the same box in Unifont. The box covers the login prompt's row, and the rest of the screen is black. |
+
+## The frame clock (card T3)
+
+The golden of `gl-1280x800-clock` (`../README.md`, The frame clock) is vtium's capture from `make tier3 VARIANTS="gl-1280x800-clock gl-1280x800-clock-1cpu"`, with the console built at 62000090c. It is provisional (`../provisional.tsv`) until the maintainer reviews it.
+
+| Golden | What it shows |
+|---|---|
+| `gl-1280x800-clock/clock-off.png` | 1280x800 on the GPU path under virgl, after `t3 clock`, with the vtlook `t3-roll-afterglow` and `look-clock = off`. The top rows hold the 16 palette colors as text and as backgrounds, then a gray ramp across the full width. Below them are the line `the frame clock on an idle screen` and the prompt `$ ` with its block cursor, in DejaVu Sans Mono's 10x19 cell. roll's bar at time 0 lies on the top edge. It lifts the black background by 15 levels in the top row, fading to none about 40 rows down. The bar wraps, so it lifts the bottom rows the same way. `afterglow` reads the frame it draws, so nothing trails or fades. |
