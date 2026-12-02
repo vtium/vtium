@@ -223,6 +223,14 @@ enum Step {
     /// DL: this many lines are deleted at a row, which moves the rows
     /// below them up to it.
     Delete(usize, usize),
+    /// A reverse index on the main screen's top row, or SD with the
+    /// margins at the screen's edges, moves every row of the screen down
+    /// this many rows: new lines come in at the top and the bottom lines
+    /// go. No line comes out of the history, so the rows above the screen
+    /// stay, and the screen records it as a move of the range of every
+    /// row, which leaves the count as it was. The view stands at the
+    /// newest output.
+    Reverse(usize),
     /// The alternate screen shows, with new lines, or the main screen
     /// shows again: every cell changes.
     Alternate(bool),
@@ -487,6 +495,7 @@ impl Term {
             Step::Region(top, bottom, n) => self.move_rows((top, bottom), n, d),
             Step::Insert(row, n) => self.move_rows((row, ROWS - 1), -(n as i64), d),
             Step::Delete(row, n) => self.move_rows((row, ROWS - 1), n as i64, d),
+            Step::Reverse(n) => self.move_rows((0, ROWS - 1), -(n as i64), d),
             Step::Alternate(on) => {
                 self.alt = match on {
                     true => Some((0..ROWS).map(|_| self.new_line().0).collect()),
@@ -719,7 +728,8 @@ fn steps() -> Vec<Step> {
     }
     s.extend([Step::Scroll(-1); 7]);
     // pictures in a range of rows that moves: wholly inside it, so that
-    // the picture moves with its rows, and cut by its edge
+    // the picture moves with its rows, and cut by its edge; then a reverse
+    // index on the top row moves them down with every row of the screen
     s.extend([
         Step::Scroll(7),
         Step::Picture(1),
@@ -730,6 +740,7 @@ fn steps() -> Vec<Step> {
         Step::Region(0, 1, 1),
         Step::Insert(1, 1),
         Step::Delete(0, 2),
+        Step::Reverse(1),
     ]);
     s
 }
@@ -738,7 +749,9 @@ fn steps() -> Vec<Step> {
 /// newest output: scrolls inside margins up and down, with the top margin
 /// on the screen's top row and below it, IL and DL, a move that brings in
 /// every row of its range, a move with a write in the same frame, moves
-/// between scrolls of the whole screen in one frame; then the alternate
+/// between scrolls of the whole screen in one frame, a reverse index on
+/// the top row and SD of every row, alone, with a write, and before and
+/// after line feeds in one frame; then the alternate
 /// screen, its scrolls of every row and of a range, IL and DL there, and
 /// back to the main screen.
 fn range_moves() -> Vec<Step> {
@@ -755,6 +768,12 @@ fn range_moves() -> Vec<Step> {
         Step::Many(&[Step::Region(1, 2, 1), Step::Write(1, 2, 'R')]),
         Step::Many(&[Step::Scroll(1), Step::Region(0, 2, 1), Step::Scroll(1)]),
         Step::Many(&[Step::Region(1, 3, -1), Step::Scroll(1), Step::Delete(1, 1)]),
+        Step::Reverse(1),
+        Step::Many(&[Step::Scroll(1), Step::Reverse(1)]),
+        Step::Many(&[Step::Reverse(1), Step::Scroll(1)]),
+        Step::Many(&[Step::Reverse(1), Step::Write(0, 1, 'v')]),
+        Step::Reverse(2),
+        Step::Many(&[Step::Scroll(2), Step::Reverse(1), Step::Scroll(1)]),
         Step::Alternate(true),
         Step::Region(0, 3, 1),
         Step::Region(0, 3, -2),
