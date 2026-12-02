@@ -325,3 +325,55 @@ fn under_a_configdir_the_batch_file_is_the_configuration_directory_s() {
         ]
     );
 }
+
+// ADR-1205 D4, "An upgrade activates what the package newly ships":
+// --with-active counts the resource it names as active, as the install of
+// the draft that activates it will make it. A color scheme batch.conf does
+// not list is not active; named by --with-active, it is judged as an
+// active file is, so check-config no longer says it is not active.
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn with_active_counts_a_resource_the_draft_activates_as_active() {
+    let name = "vtium-check-with-active";
+    let text = format!(
+        "version = 1\n[look big]\npalette = {name}\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n"
+    );
+    let (dir, file, _) = heads_fixture("with-active", &text, 0o644);
+    let palettes = folder(&dir, "palettes");
+    let mine = scheme(&palettes, name, "background = #202020\n");
+    let batch = dir.join("batch.conf");
+    std::fs::write(&batch, "# nothing is active\n").unwrap();
+    std::fs::set_permissions(&batch, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let host = Host {
+        conf_file: file.with_file_name("installed.conf"),
+        udev_control: file.clone(),
+        roots: nowhere(),
+        frits: dir.join("frits"),
+        frit_trust: font::trust().below(&dir),
+        systemd_root: dir.join("root"),
+        console_fonts: Vec::new(),
+        batch,
+    };
+    let f = file.display().to_string();
+    let configdir = format!("--configdir={}", dir.display());
+    let named = format!("{}: ", mine.display());
+    let inactive = |out: &Outcome| {
+        out.stderr
+            .iter()
+            .any(|l| l.starts_with(&named) && l.contains("not active"))
+    };
+    let out = outcome_on(&["--no-devices", &configdir, f.as_str()], &host);
+    assert!(inactive(&out), "{:#?}", out.stderr);
+    let active = format!("{WITH_ACTIVE}={}", mine.display());
+    let out = outcome_on(&["--no-devices", &configdir, &active, f.as_str()], &host);
+    assert!(!inactive(&out), "{:#?}", out.stderr);
+    assert!(
+        out.stderr.iter().any(|l| l.starts_with(&named)),
+        "the file is judged as an active file: {:#?}",
+        out.stderr
+    );
+    // without the subcommand, the option is unknown
+    let args: Vec<OsString> = [active.as_str()].iter().map(OsString::from).collect();
+    let l = config::load(&args, &mut |_: &Path| Ok(None));
+    assert!(l.draft_active.is_empty());
+}
