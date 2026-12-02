@@ -41,19 +41,19 @@
     reason = "a benchmark measures wall time; the renderer it drives reads its own clock"
 )]
 
+mod timed;
+
 use std::time::{Duration, Instant};
 
 use vtium_font::{Font, Unifont};
 use vtium_gpu::PlatformGl;
-use vtium_render::Rect;
-use vtium_render::gpu::{
-    Batch, Config as GpuConfig, Draw, DrawTarget, Error, Fence, Format, Gl, Limits, Pipeline,
-    Program, Size, Source, Texture,
-};
+use vtium_render::gpu::{Config as GpuConfig, Gl, Pipeline, Size};
 use vtium_render::{Canvas, Config, DrawState, Renderer};
 use vtium_term::images::decode::{Payload, Reply};
 use vtium_term::images::{Kitty, Switches};
 use vtium_term::{Age, ImageString, Terminal};
+
+use timed::Timed;
 
 const COLS: usize = 160;
 const ROWS: usize = 50;
@@ -178,112 +178,6 @@ fn median(mut t: Vec<Duration>) -> f64 {
     t[t.len() / 2].as_secs_f64() * 1e3
 }
 
-/// A GL that times each call it passes on to `gl`, and counts the draws
-/// and the quads they send.
-struct Timed<G> {
-    gl: G,
-    spent: Duration,
-    draws: usize,
-    quads: usize,
-}
-
-impl<G: Gl> Timed<G> {
-    fn timed<T>(&mut self, call: impl FnOnce(&mut G) -> T) -> T {
-        let start = Instant::now();
-        let out = call(&mut self.gl);
-        self.spent += start.elapsed();
-        out
-    }
-
-    /// The time spent in calls, the draws and the quads since the last
-    /// take.
-    fn take(&mut self) -> (Duration, usize, usize) {
-        let taken = (self.spent, self.draws, self.quads);
-        (self.spent, self.draws, self.quads) = (Duration::ZERO, 0, 0);
-        taken
-    }
-}
-
-impl<G: Gl> Gl for Timed<G> {
-    type Buffer = G::Buffer;
-
-    fn limits(&self) -> Limits {
-        self.gl.limits()
-    }
-
-    fn create_texture(&mut self, format: Format, size: Size) -> Result<Texture, Error> {
-        self.timed(|gl| gl.create_texture(format, size))
-    }
-
-    fn fill_texture(
-        &mut self,
-        texture: &Texture,
-        rect: Rect,
-        pixels: &[u8],
-        stride: usize,
-    ) -> Result<(), Error> {
-        self.timed(|gl| gl.fill_texture(texture, rect, pixels, stride))
-    }
-
-    fn create_volume(&mut self, side: u32, texels: &[u8]) -> Result<Texture, Error> {
-        self.timed(|gl| gl.create_volume(side, texels))
-    }
-
-    fn free_texture(&mut self, texture: Texture) -> Result<(), Error> {
-        self.timed(|gl| gl.free_texture(texture))
-    }
-
-    fn create_frame(&mut self, size: Size) -> Result<DrawTarget, Error> {
-        self.timed(|gl| gl.create_frame(size))
-    }
-
-    fn import_buffer(&mut self, buffer: &Self::Buffer) -> Result<DrawTarget, Error> {
-        self.timed(|gl| gl.import_buffer(buffer))
-    }
-
-    fn create_buffer(&mut self, size: Size) -> Result<DrawTarget, Error> {
-        self.timed(|gl| gl.create_buffer(size))
-    }
-
-    fn free_target(&mut self, target: DrawTarget) -> Result<(), Error> {
-        self.timed(|gl| gl.free_target(target))
-    }
-
-    fn compile(&mut self, source: &Source<'_>) -> Result<Program, Error> {
-        self.timed(|gl| gl.compile(source))
-    }
-
-    fn free_program(&mut self, program: Program) -> Result<(), Error> {
-        self.timed(|gl| gl.free_program(program))
-    }
-
-    fn clear(&mut self, target: &DrawTarget, rect: Rect, color: u32) -> Result<(), Error> {
-        self.timed(|gl| gl.clear(target, rect, color))
-    }
-
-    fn draw(&mut self, draw: &Draw<'_>) -> Result<(), Error> {
-        self.draws += 1;
-        self.quads += draw.quads.len();
-        self.timed(|gl| gl.draw(draw))
-    }
-
-    fn submit(&mut self, target: &DrawTarget) -> Result<Fence, Error> {
-        self.timed(|gl| gl.submit(target))
-    }
-
-    fn wait(&mut self, fence: Fence) -> Result<(), Error> {
-        self.timed(|gl| gl.wait(fence))
-    }
-
-    fn check(&mut self, batch: Batch) -> Result<(), Error> {
-        self.timed(|gl| gl.check(batch))
-    }
-
-    fn read(&mut self, target: &DrawTarget, rect: Rect, out: &mut [u8]) -> Result<(), Error> {
-        self.timed(|gl| gl.read(target, rect, out))
-    }
-}
-
 /// The medians of a frame's figures: milliseconds to draw it, of them
 /// inside the GL and in the renderer's own work, and the draws and quads
 /// it sent.
@@ -310,12 +204,7 @@ fn run(frames: usize, gpu: bool, blank: bool) -> Figures {
     let shown: Vec<Vec<u8>> = (0..DISTINCT).map(pixels).collect();
     let mut gl = gpu.then(|| {
         let context = vtium_platform::gpu::Context::software().expect("Mesa's llvmpipe");
-        Timed {
-            gl: PlatformGl::new(context),
-            spent: Duration::ZERO,
-            draws: 0,
-            quads: 0,
-        }
+        Timed::new(PlatformGl::new(context))
     });
     let size = Size::new(w, h);
     let mut on_gpu = gl.as_mut().map(|gl| {
