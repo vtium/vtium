@@ -39,6 +39,13 @@
 //!   and sets master on its own copy. It answers check 10 too: the
 //!   process running as U calls SET_MASTER and DROP_MASTER on its copy
 //!   while the copy holds master.
+//! - `session-reach --check N --target PID --other PID`: as root, makes
+//!   the session process PID call `kill` on the session process `other`
+//!   and connect to an abstract socket outside its domain, through ptrace
+//!   (`sessions.rs`).
+//! - `session-restart --check N --broker PID --other PID --kills K`: as
+//!   root, kills the session process of vtium's root process PID, and each
+//!   one that replaces it, up to K times (`sessions.rs`).
 //! - `take-master --check N --card PATH`: as root, plays the graphical
 //!   program of a display hand-over (ADR-1401 D16). It opens the card and
 //!   tries to become its master for at most 10 s, as a program does after a
@@ -50,6 +57,7 @@ mod drm;
 mod isolate;
 mod lands;
 mod seat;
+mod sessions;
 mod sys;
 mod vt;
 
@@ -128,9 +136,11 @@ fn main() {
         "pty-run" => pty_run(&args),
         "lands" => lands::run(&args),
         "take-master" => take_master(&args),
+        "session-reach" => sessions::reach(&args),
+        "session-restart" => sessions::restart(&args),
         _ => {
             eprintln!(
-                "usage: t3-probe session|as|control|seat-client|builtin|kmsg|isolate|drm|vt-state|pty-run|lands|take-master --check N ..."
+                "usage: t3-probe session|as|control|seat-client|builtin|kmsg|isolate|drm|vt-state|pty-run|lands|take-master|session-reach|session-restart --check N ..."
             );
             2
         }
