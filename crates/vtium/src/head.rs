@@ -35,7 +35,7 @@ use vtium_platform::pty::{Pty, Size};
 use vtium_render::{
     Config as RenderConfig, DecorationColors, DrawState, Orientation, PointerShape, Profile,
 };
-use vtium_term::{MouseTracking, Terminal};
+use vtium_term::MouseTracking;
 
 use crate::blink::Blink;
 use crate::config::{Config, keys};
@@ -44,7 +44,8 @@ use crate::font::{self, Chosen, DisplayFace};
 use crate::head::console::{Console, Fit};
 use crate::layout::Zoom;
 use crate::painter::{Figures, Painter};
-use crate::term::{Clock, Recolor, Scrollback, Settings as TermSettings, Term};
+use crate::term::requests::Answer;
+use crate::term::{Clock, Input, Recolor, Scrollback, Settings as TermSettings, Term};
 
 use pointer::Pointer;
 pub(crate) use start::{Frit, place_display};
@@ -368,15 +369,10 @@ pub struct Head {
 
 /// A console's terminal for `config`, on [`GRID`], made from the settings
 /// record [`terminal_settings`] reads, with the top level's palette and
-/// the scrollback bounds [`scrollback`] gives for `lines` and `bytes`. A
-/// build with images gives the terminal its picture handlers.
+/// the scrollback bounds [`scrollback`] gives for `lines` and `bytes`.
 pub(crate) fn terminal(config: &Config, lines: (usize, usize), bytes: usize, clock: Clock) -> Term {
     let settings = terminal_settings(config, scrollback(config, lines, bytes), config.palette());
-    #[cfg_attr(not(feature = "images"), expect(unused_mut, reason = "no handlers"))]
-    let mut term = settings.terminal(GRID, clock);
-    #[cfg(feature = "images")]
-    images::install(&mut term.terminal, &images::Settings::read(config));
-    term
+    settings.terminal(GRID, clock)
 }
 
 /// A console's scrollback bounds under `config`: the cap and the length
@@ -437,14 +433,6 @@ pub(crate) fn terminal_settings(
         sync_timeout: Duration::from_millis(config.number(&keys::SYNC_TIMEOUT).unwrap_or(200)),
         #[cfg(feature = "images")]
         image_limits: images::limits(&pictures),
-    }
-}
-
-/// Gives `terminal` the font `name` that its OSC 50 query reports, or no
-/// name where `name` is not one OSC 50 takes.
-fn name_terminal(terminal: &mut Terminal, name: &str) {
-    if !terminal.set_font_name(name) {
-        terminal.clear_font_name();
     }
 }
 
@@ -592,7 +580,7 @@ impl Head {
         name: &str,
         config: &Config,
         settings: Vec<vtium_settings::Setting>,
-        mut term: Term,
+        term: Term,
         scrollback: Scrollback,
     ) -> Head {
         let own = |key: &keys::Key| {
@@ -614,7 +602,7 @@ impl Head {
             auto_size,
             asked: None,
         };
-        let palette = look::palette(config, &mut term);
+        let palette = look::palette(config, term.palette().clone());
         let term_settings = terminal_settings(config, scrollback, palette);
         let mut console = Console::new(1, term, fit);
         console
@@ -752,7 +740,7 @@ impl Head {
     /// The line of the head's frame times and key-to-present times, once
     /// it is due at `now`.
     pub(crate) fn figures_line(&mut self, now: std::time::Instant) -> Option<String> {
-        let echoes = self.console.session.term_mut().echo_figures();
+        let echoes = self.console.session.echo_figures();
         self.figures.line(&self.name, echoes, now)
     }
 
@@ -772,7 +760,8 @@ impl Head {
             .collect()
     }
 
-    /// The shown console's terminal.
+    /// The shown console's terminal, for tests.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn term(&self) -> &Term {
         self.console.session.term()
     }
@@ -822,8 +811,7 @@ impl Head {
     /// Whether a console of the head, shown or hidden, holds a
     /// setBackground or setForeground that the seat has not taken yet.
     pub fn display_requested(&self) -> bool {
-        self.consoles()
-            .any(|c| c.session.term().terminal.display_requested())
+        self.consoles().any(|c| c.session.display_requested())
     }
 
     /// Where the pointer is on the head's grid, in its pixels, while shown.
@@ -872,11 +860,12 @@ impl Head {
             .session
             .take_settings(self.term_settings.clone(), Recolor::Now);
         if let Some(name) = &self.named {
-            let (w, h) = self.pixels(fit.grid);
-            let terminal = &mut console.session.term_mut().terminal;
-            name_terminal(terminal, name);
-            terminal.set_cell_size(fit.cell.0, fit.cell.1);
-            terminal.set_display_size(w, h);
+            let session = &mut console.session;
+            session.answer(Answer::FontName(name));
+            session.input(Input::Size {
+                cell: fit.cell,
+                display: self.pixels(fit.grid),
+            });
         }
         console
     }
@@ -906,7 +895,7 @@ impl Head {
     /// - ADR-1200 D5: the name OSC 50's query reports.
     /// - ADR-1401 D1: a hidden console keeps its own grid and cell.
     pub(crate) fn name_font(&mut self, name: &str) {
-        name_terminal(&mut self.console.session.term_mut().terminal, name);
+        self.console.session.answer(Answer::FontName(name));
         self.named = Some(name.to_owned());
     }
 
@@ -939,31 +928,24 @@ impl Head {
         self.asked = new.fit.asked;
         let mut old = std::mem::replace(&mut self.console, new);
         old.fit = fit;
-        self.console
-            .session
-            .term_mut()
-            .terminal
-            .set_visible(visible);
+        self.console.session.input(Input::Shown(visible));
         if self.focused {
-            self.console.session.term_mut().terminal.focus(true);
+            self.console.session.input(Input::Focus(true));
         }
-        if !closing {
-            old.session.term_mut().terminal.set_visible(false);
-            if self.focused {
-                old.session.term_mut().terminal.focus(false);
-            }
-            old.session.send_replies();
-        }
-        self.send_user_bytes();
-        self.pointer.drag = None;
         // The pointer is over the shown console alone: the hidden one
         // hovers nothing, and the caller sets the shown one's hover once
         // its grid is laid out ([`Head::hover`]).
-        old.session
-            .term_mut()
-            .terminal
-            .screen_mut()
-            .set_pointer(None, false);
+        if !closing {
+            old.session.input(Input::Shown(false));
+            if self.focused {
+                old.session.input(Input::Focus(false));
+            }
+            old.session.input(Input::Hover {
+                at: None,
+                ctrl: false,
+            });
+        }
+        self.pointer.drag = None;
         for v in self.views.values_mut() {
             v.show_another();
         }
@@ -1135,11 +1117,6 @@ impl Head {
             .map(|c| pty_size(c.fit.grid, c.fit.cell))
     }
 
-    /// The shown console's replies go to its program.
-    pub(crate) fn send_user_bytes(&mut self) {
-        self.console.session.send_replies();
-    }
-
     /// The shown console resets as RIS resets it (ADR-1005 D10), through
     /// vtium-term's `Terminal::reset`: its screen and its scrollback are
     /// cleared, every mode a program set, the keyboard's among them,
@@ -1149,12 +1126,9 @@ impl Head {
     /// out, takes output again. The other consoles are left as they are.
     pub(crate) fn reset_shown(&mut self) {
         let console = &mut self.console;
-        console.session.term_mut().terminal.reset();
+        console.session.input(Input::Reset);
         #[cfg(feature = "images")]
-        {
-            let (term, pty) = console.session.parts_mut();
-            console.pictures.end_request(term, pty);
-        }
+        console.pictures.end_request(&mut console.session);
         self.draw_now = true;
     }
 
@@ -1166,12 +1140,7 @@ impl Head {
         if !visible {
             self.end_link_hints();
         }
-        self.console
-            .session
-            .term_mut()
-            .terminal
-            .set_visible(visible);
-        self.send_user_bytes();
+        self.console.session.input(Input::Shown(visible));
     }
 
     /// The shown console's terminal and pty at `grid`, the pointer's last
@@ -1180,24 +1149,15 @@ impl Head {
         // A new grid, zoom or rotation puts the labels elsewhere, so link
         // hints end.
         self.end_link_hints();
-        let (cw, ch) = self.cell;
-        let (w, h) = self.pixels(grid);
-        self.console
-            .session
-            .term_mut()
-            .terminal
-            .set_cell_size(cw, ch);
+        let cell = self.cell;
+        let display = self.pixels(grid);
+        self.console.session.input(Input::Size { cell, display });
         // The cell pictures are placed in too, so a picture that arrives
         // before the next image turn takes the new cell.
         #[cfg(feature = "images")]
         self.console
             .pictures
-            .give_cell(self.console.session.term_mut(), (cw, ch));
-        self.console
-            .session
-            .term_mut()
-            .terminal
-            .set_display_size(w, h);
+            .give_cell(&mut self.console.session, cell);
         for v in self.views.values_mut() {
             v.lost = true;
         }
@@ -1213,12 +1173,10 @@ impl Head {
         }
         // Last, so mode 2048 reports the resize once it is complete, a new
         // font on the same grid included; the report goes out at once.
-        self.console
-            .session
-            .term_mut()
-            .terminal
-            .resize(grid.0, grid.1);
-        self.send_user_bytes();
+        self.console.session.input(Input::Resize {
+            cols: grid.0,
+            rows: grid.1,
+        });
         // A new cell or grid puts another cell under the pointer: the
         // overlay and a Ctrl+click name the same link.
         self.hover(self.pointer.ctrl);
@@ -1233,13 +1191,13 @@ impl Head {
     /// What the displays show, read from the view each buffer draws,
     /// scrolled back or not (#149), with the rows of history above the
     /// screen that the displays draw in a build with `scroll-pan`
-    /// ([`crate::deferred::frame_shown`]). It is read as
+    /// ([`crate::term::Local::frame_shown`]). It is read as
     /// [`crate::deferred::read_shown`] reads it: in each variant a cell
     /// draws its glyph in, the characters and the clusters, each sorted and
     /// once. The regular normal variant comes first, shown or not, and each
     /// other variant only where a cell shows it.
     pub(crate) fn visible(&self) -> Vec<Shown> {
-        let frame = crate::deferred::frame_shown(self.console.session.term());
+        let frame = self.console.session.frame_shown();
         let mut all = vec![Shown::default()];
         #[cfg(feature = "bidi")]
         crate::deferred::read_shown(&frame, &mut all, self.ligatures);
@@ -1248,13 +1206,7 @@ impl Head {
         crate::deferred::settle(&mut all);
         // the helper places the clusters in the cells this terminal gives
         // them (ADR-1006 D8)
-        let rule = self
-            .console
-            .session
-            .term()
-            .terminal
-            .screen()
-            .cluster_width();
+        let rule = self.console.session.cluster_width();
         for shown in &mut all {
             shown.cluster_width = rule;
         }
@@ -1266,14 +1218,12 @@ impl Head {
     /// (DECSCUSR 2, 4 and 6, mode 12 reset, or the starting block with
     /// `blink` off) is drawn in every phase.
     pub(crate) fn draw_state(&self) -> DrawState {
-        let terminal = &self.console.session.term().terminal;
-        let palette = terminal.palette();
-        let blinks = terminal.cursor_blinks();
+        let phases = self.console.session.phases();
         DrawState {
-            cursor_on: !blinks || self.console.session.term().blink.cursor_shown(),
-            blink_hidden: !self.console.session.term().blink.text_shown(),
-            rapid_hidden: !self.console.session.term().blink.rapid_shown(),
-            background: palette.bg(),
+            cursor_on: phases.cursor_on,
+            blink_hidden: phases.blink_hidden,
+            rapid_hidden: phases.rapid_hidden,
+            background: phases.background,
             pointer: self
                 .pointer
                 .visible

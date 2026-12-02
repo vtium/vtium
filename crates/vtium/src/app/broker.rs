@@ -793,10 +793,8 @@ impl App {
         else {
             return;
         };
-        if let Some(console) = head.console_mut(console.console)
-            && let (term, Some(pty)) = console.session.parts_mut()
-        {
-            pty.ended(exit_status(status), term);
+        if let Some(console) = head.console_mut(console.console) {
+            console.session.pty_ended(exit_status(status));
         }
     }
 

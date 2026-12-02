@@ -96,12 +96,13 @@ fn a_snapshot_draws_a_mixed_line_in_its_drawn_order() {
 
 /// The files of the session side, each with the drawing side's types it
 /// may name: the terminal, its snapshot, the session that holds the
-/// terminal and its pty, the modules of what crosses the seam, a console,
+/// terminal and its pty, the modules of what crosses the seam, the
+/// present the displays draw from, a console,
 /// and the console's pictures with the login picture, which name none;
 /// and the loop's start and end of each console's session, which reaches
 /// the consoles through the head that holds them, `Head`, and names
 /// nothing else of the drawing side.
-const SESSION_SIDE: [(&str, &str, &[&str]); 12] = [
+const SESSION_SIDE: [(&str, &str, &[&str]); 13] = [
     ("term.rs", include_str!("../term.rs"), &[]),
     ("term/snapshot.rs", include_str!("snapshot.rs"), &[]),
     ("term/local.rs", include_str!("local.rs"), &[]),
@@ -110,6 +111,7 @@ const SESSION_SIDE: [(&str, &str, &[&str]); 12] = [
     ("term/settings.rs", include_str!("settings.rs"), &[]),
     ("term/pointer.rs", include_str!("pointer.rs"), &[]),
     ("term/pictures.rs", include_str!("pictures.rs"), &[]),
+    ("term/present.rs", include_str!("present.rs"), &[]),
     ("head/console.rs", include_str!("../head/console.rs"), &[]),
     ("head/images.rs", include_str!("../head/images.rs"), &[]),
     (
@@ -218,4 +220,186 @@ fn the_session_side_names_nothing_of_the_drawing_side() {
         }
     }
     assert_eq!(named, Vec::<String>::new(), "the session side names these");
+}
+
+/// The text of `file` that a build without tests compiles: every item
+/// after a `#[cfg(...)]` that names `test` and not `not(...)` is left
+/// out, to the end of its braces or its `;`, and so is every comment
+/// line, whose words name nothing the code reaches.
+fn outside_tests(file: &str) -> String {
+    let mut kept = String::new();
+    let mut lines = file.lines();
+    while let Some(line) = lines.next() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("//") {
+            continue;
+        }
+        let test_only =
+            trimmed.starts_with("#[cfg(") && trimmed.contains("test") && !trimmed.contains("not(");
+        if !test_only {
+            kept.push_str(line);
+            kept.push('\n');
+            continue;
+        }
+        // Skip the item the attribute governs: to the end of the braces
+        // it opens, or to its `;` where it opens none.
+        let mut depth = 0usize;
+        let mut opened = false;
+        for line in lines.by_ref() {
+            let code = line.trim();
+            for c in code.chars() {
+                match c {
+                    '{' => {
+                        depth = depth.saturating_add(1);
+                        opened = true;
+                    }
+                    '}' => depth = depth.saturating_sub(1),
+                    _ => {}
+                }
+            }
+            let ended = if opened {
+                depth == 0
+            } else {
+                code.ends_with(';') && !code.starts_with("#[")
+            };
+            if ended {
+                break;
+            }
+        }
+    }
+    kept
+}
+
+/// Every file of the drawing side, under `app/` and `head/` with their
+/// roots `app.rs` and `head.rs`, that a build without tests compiles:
+/// a file whose `mod` line its parent declares only for tests is left
+/// out, and so is every file under it. Each comes with its path under
+/// `src/` and its text outside tests.
+fn drawing_files() -> Vec<(String, String)> {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    let mut todo: Vec<String> = vec!["app.rs".into(), "head.rs".into()];
+    while let Some(path) = todo.pop() {
+        let Ok(text) = std::fs::read_to_string(src.join(&path)) else {
+            continue;
+        };
+        let kept = outside_tests(&text);
+        let dir = src.join(path.trim_end_matches(".rs"));
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let Some(module) = name.strip_suffix(".rs") else {
+                    continue;
+                };
+                let declared = kept
+                    .lines()
+                    .any(|l| l.trim_end().ends_with(&format!("mod {module};")));
+                if declared {
+                    todo.push(format!("{}/{name}", path.trim_end_matches(".rs")));
+                }
+            }
+        }
+        files.push((path, kept));
+    }
+    files.sort();
+    files
+}
+
+/// The names of the fields `Term` declares.
+fn term_fields() -> Vec<String> {
+    let text = include_str!("../term.rs");
+    let Some(start) = text.find("pub struct Term {") else {
+        return Vec::new();
+    };
+    text.get(start..)
+        .unwrap_or_default()
+        .lines()
+        .skip(1)
+        .take_while(|l| !l.starts_with('}'))
+        .map(str::trim)
+        .filter(|l| !l.starts_with("//") && !l.starts_with("#["))
+        .filter_map(|l| l.split_once(':').map(|(name, _)| name))
+        .filter_map(|name| name.split_whitespace().last())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Whether `text` reaches the field `field` of a value, as `.field`
+/// followed by no more of a name and no call.
+fn reaches_field(text: &str, field: &str) -> bool {
+    let needle = format!(".{field}");
+    text.match_indices(&needle).any(|(at, _)| {
+        let next = text
+            .get(at.saturating_add(needle.len())..)
+            .and_then(|rest| rest.chars().next());
+        !next.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '(')
+    })
+}
+
+/// The fields of `Term` whose names the drawing side's own values also
+/// declare, so a check by name alone cannot tell them apart: a view's
+/// `unshown` and `answered`, the loop's `clock`, a configuration
+/// reading's `parsed`, and names as common as `changed`, `present`,
+/// `blink` and `keys`.
+const SHARED_FIELD_NAMES: [&str; 8] = [
+    "unshown", "answered", "clock", "parsed", "changed", "present", "blink", "keys",
+];
+
+// The drawing side reaches a console's terminal only through its
+// session: no file the head and the loop compile outside tests names
+// vtium-term's `Terminal`, a field of the session's `Term`, or the
+// session's accessors to its `Term`. What the displays draw crosses as a
+// `Present`, the timers run in `Local::tick`, and every other exchange
+// goes through the session's methods and the values of term/input.rs and
+// term/requests.rs, so the session can run in a process of its own and
+// the compositor keeps only what crosses the seam.
+//
+// References:
+// - ADR-1400 D4, "One process for each session": the two sides, and what crosses between them.
+// - ADR-1513 D4: the card that keeps the two sides apart.
+#[test]
+fn the_drawing_side_reaches_the_terminal_only_through_the_session() {
+    let files = drawing_files();
+    for known in [
+        "app.rs",
+        "app/drawing.rs",
+        "app/turn.rs",
+        "head.rs",
+        "head/view.rs",
+    ] {
+        assert!(
+            files.iter().any(|(path, _)| path == known),
+            "the check reads {known}"
+        );
+    }
+    assert!(
+        !files.iter().any(|(path, _)| path.ends_with("tests.rs")),
+        "the check reads no file of tests"
+    );
+    let fields: Vec<String> = term_fields()
+        .into_iter()
+        .filter(|f| !SHARED_FIELD_NAMES.contains(&f.as_str()))
+        .collect();
+    for field in ["terminal", "sync", "coalesce", "unparsed", "exited"] {
+        assert!(fields.iter().any(|f| f == field), "Term declares {field}");
+    }
+    let mut named = Vec::new();
+    for (path, text) in &files {
+        if identifiers(text).any(|w| w == "Terminal") {
+            named.push(format!("{path}: Terminal"));
+        }
+        for reach in [".term()", ".term_mut()", ".parts_mut()"] {
+            if text.contains(reach) {
+                named.push(format!("{path}: {reach}"));
+            }
+        }
+        for field in fields.iter().filter(|f| reaches_field(text, f)) {
+            named.push(format!("{path}: .{field}"));
+        }
+    }
+    assert_eq!(
+        named,
+        Vec::<String>::new(),
+        "the drawing side reaches these"
+    );
 }

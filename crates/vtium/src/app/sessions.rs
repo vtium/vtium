@@ -191,8 +191,7 @@ impl App {
     /// which feeds its output to the console's terminal.
     pub(super) fn watch(&self, h: usize, id: u64, pty: &mut Pty) -> io::Result<()> {
         pty.insert(&self.handle, move |app: &mut App| {
-            let (term, pty) = app.heads.get_mut(h)?.console_mut(id)?.session.parts_mut();
-            pty.map(|p| (p, term))
+            app.heads.get_mut(h)?.console_mut(id)?.session.watched()
         })
     }
 
@@ -288,11 +287,7 @@ impl App {
             .flat_map(Head::consoles_mut)
             .filter_map(|c| {
                 let adopted = c.session.pty().is_some_and(Pty::adopted);
-                c.session
-                    .term_mut()
-                    .exited
-                    .take()
-                    .map(|status| (c.id, status, adopted))
+                c.session.take_exit().map(|status| (c.id, status, adopted))
             })
             .collect();
         for (id, status, adopted) in exited {

@@ -3,14 +3,16 @@
 //! phases, and the times from a key to the frame that shows its echo.
 //!
 //! This module is the session side of the seam between the terminal and
-//! the drawing. The displays read the screen from it as a [`Snapshot`],
-//! and give back plain values: whether a display still owes the finished
-//! frame of a synchronized update ([`Term::drawn`]), how many rows of
-//! history above the screen their frames hold, and when a frame that
-//! carries a key's echo was presented. A console holds its session as
-//! one [`Local`], the terminal with the pty its program runs on. The
-//! module names nothing of the drawing side, so that the session can
-//! later run in a process of its own.
+//! the drawing. A console holds its session as one [`Local`], the
+//! terminal with the pty its program runs on, and the head and the loop
+//! reach the terminal only through the session's methods and the values
+//! that cross the seam. The displays draw from a [`Present`], which
+//! carries the screen as a [`Snapshot`], and give back plain values:
+//! whether a display still owes the finished frame of a synchronized
+//! update, how many rows of history above the screen their frames hold,
+//! and when a frame that carries a key's echo was presented. The module
+//! names nothing of the drawing side, so that the session can later run
+//! in a process of its own.
 //!
 //! References:
 //! - ADR-1400 D4, "One process for each session": what crosses between a session and the compositor.
@@ -30,6 +32,7 @@ mod input;
 mod local;
 mod pictures;
 mod pointer;
+mod present;
 pub mod requests;
 mod settings;
 mod snapshot;
@@ -38,6 +41,7 @@ pub use input::{Answer, Copy, Hints, Input, Report, Select};
 pub use local::Local;
 #[cfg(feature = "images")]
 pub use pictures::{Helper, Offer, PictureInput, PictureRequest, Pictures, REPLY_TIMEOUT, iterm2};
+pub use present::{Phases, Present, Tick};
 pub use snapshot::Snapshot;
 
 pub(crate) use settings::{Recolor, Scrollback, Settings};
@@ -176,6 +180,11 @@ impl Term {
             #[cfg(feature = "scroll-pan")]
             asks: Vec::new(),
         }
+    }
+
+    /// The palette the terminal draws in.
+    pub(crate) fn palette(&self) -> &vtium_term::Palette {
+        self.terminal.palette()
     }
 
     /// Notes the count of rows above the screen that a view asks its

@@ -11,15 +11,17 @@
 //! with the loop, and no view keeps a copy of its display's frame.
 //!
 //! The view is on the drawing side of the seam between the terminal and
-//! the drawing. It reads the console's screen as a [`Snapshot`], and it
-//! still reads the console's [`Term`] for the rest: the terminal's
-//! pictures and pointer shape, the presenting rules and the keys sent.
+//! the drawing. It draws from the [`Present`] the console's session gives
+//! each pass: the screen as a [`Snapshot`], whether a synchronized update
+//! holds it back, the keys sent and answered, and the pointer's shape. It
+//! gives back what it presented: the echo of each key, and when it drew.
 //!
 //! References:
 //! - ADR-1401 D2: the three steps of a frame, and when a display draws.
 //! - ADR-1400 D4, "One process for each session": what crosses the seam.
 
 use std::path::PathBuf;
+#[cfg(feature = "scroll-pan")]
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -38,7 +40,7 @@ use crate::head::DrawHook;
 use crate::pointer::Pointer;
 use crate::pointer_file::Store as PointerFile;
 use crate::sync::{Draw, Wait};
-use crate::term::{Snapshot, Term, echoed};
+use crate::term::{Present, Snapshot};
 use crate::video::Video;
 
 mod overlay;
@@ -684,12 +686,12 @@ pub struct View {
     /// The terminal's checkpoint after this view's last frame was taken.
     since: Age,
     pub wait: Wait,
-    /// The term's [`Term::keys`] when the display's last flip completed,
+    /// The session's [`Present::keys`] when the display's last flip completed,
     /// or `None` after a switch to another console's term until the next
     /// flip completes. While the term has counted a key since, a key's
     /// window is open on this display ([`View::flipped`], ADR-1401 D2).
     flipped_keys: Option<u64>,
-    /// The term's answered keys ([`Term::answered`]) when this view's last
+    /// The session's answered keys ([`Present::answered`]) when this view's last
     /// frame was taken, or `None` before the view's first frame and after a
     /// switch to another console's term, until the next frame is taken. A frame taken while the term has
     /// answered more keys carries the echo of the first of them.
@@ -709,7 +711,7 @@ pub struct View {
     /// A draw waits for the hold's end.
     pub owed: bool,
     /// A synchronized update ended, and this display has not yet taken the
-    /// finished frame to draw ([`Term::unshown`]).
+    /// finished frame to draw ([`Present::finish`]).
     pub unshown: bool,
     /// The display lost its picture and draws whole, through a hold.
     pub lost: bool,
@@ -730,7 +732,7 @@ pub struct View {
     told: Option<(ScrollDraw, ScrollDraw)>,
     /// How many rows of history above the screen this view asks its
     /// frames to hold, which the term reads through a weak reference
-    /// ([`Term::rows_above`]).
+    /// ([`Present::ask_rows_above`]).
     #[cfg(feature = "scroll-pan")]
     rows_above: Rc<std::cell::Cell<usize>>,
     /// The columns and rows the log last said fit on the display, and the
@@ -1002,20 +1004,21 @@ impl View {
         self.echo_owed = None;
     }
 
-    /// The display's flip completed, as its flip event says, while it shows
-    /// `term`. A key opens a window on each display, and the window closes
-    /// at the first flip of that display that completes after the key was
-    /// sent: this one. A key sent while the window is open closes with it
-    /// (ADR-1401 D2).
-    pub fn flipped(&mut self, term: &Term) {
-        self.flipped_keys = Some(term.keys());
+    /// The display's flip completed, as its flip event says, while the
+    /// session it shows had been sent `keys` keys. A key opens a window on
+    /// each display, and the window closes at the first flip of that
+    /// display that completes after the key was sent: this one. A key sent
+    /// while the window is open closes with it (ADR-1401 D2).
+    pub fn flipped(&mut self, keys: u64) {
+        self.flipped_keys = Some(keys);
     }
 
-    /// Whether a key's window is open on the display: a key went to the
-    /// program since the display's last flip completed. Inside the window,
-    /// every change of the screen draws at once.
-    pub(crate) fn after_key(&self, term: &Term) -> bool {
-        self.flipped_keys != Some(term.keys())
+    /// Whether a key's window is open on the display, whose session has
+    /// been sent `keys` keys: a key went to the program since the display's
+    /// last flip completed. Inside the window, every change of the screen
+    /// draws at once.
+    pub(crate) fn after_key(&self, keys: u64) -> bool {
+        self.flipped_keys != Some(keys)
     }
 
     /// Whether the view's renderer draws pictures, which a head needs of
@@ -1391,7 +1394,7 @@ impl View {
     /// in force when the flip ends keeps the frame for its own end.
     pub fn draws(
         &mut self,
-        term: &Term,
+        present: &Present<'_>,
         video: &dyn Video,
         asked: bool,
         frame_end: bool,
@@ -1406,7 +1409,7 @@ impl View {
         // A pending view waits for its display to take a frame, so a
         // display that lends no token never turns the loop.
         let taken = self.pending && video.ready_for_frame(self.id);
-        let after_key = self.after_key(term);
+        let after_key = self.after_key(present.keys());
         // A synchronized update ended, or a hold that owed a draw is over.
         let ended = frame_end || (self.owed && !holding);
         // A hold's draw is owed and decided at the hold's end, so a draw
@@ -1419,24 +1422,15 @@ impl View {
             return true;
         }
         let mut paced = due || taken || ended || self.wait.for_flip();
-        if term.changed {
-            match term.coalesce.decide(
-                holding,
-                &mut self.wait,
-                term.unparsed,
-                after_key,
-                now,
-                self.refresh,
-            ) {
-                Draw::Now => {
-                    if !held {
-                        self.wait.ask(false);
-                    }
-                    return true;
+        match present.draw_after_output(holding, &mut self.wait, after_key, now, self.refresh) {
+            Some(Draw::Now) => {
+                if !held {
+                    self.wait.ask(false);
                 }
-                Draw::Paced => paced = true,
-                Draw::Later(_) => {}
+                return true;
             }
+            Some(Draw::Paced) => paced = true,
+            Some(Draw::Later(_)) | None => {}
         }
         if !paced {
             return false;
@@ -1449,24 +1443,22 @@ impl View {
         true
     }
 
-    /// The prepare step: takes a frame of `term` for the render thread,
+    /// The prepare step: takes a frame of `present` for the render thread,
     /// with the token of the display's buffer it is drawn into, unless a
     /// hold keeps the last frame, the display takes no frame now or a frame
     /// is composing. The pointer goes on the display's cursor plane where
-    /// it has one. The head's frames share `snapshot`, taken at the first
-    /// that needs it.
-    #[expect(clippy::too_many_arguments, reason = "a frame's parts")]
+    /// it has one. The head's frames share the present's snapshot, taken
+    /// at the first that needs it.
     pub fn prepare(
         &mut self,
         key: &(PathBuf, DisplayId),
-        term: &mut Term,
-        snapshot: &mut Option<(Arc<Snapshot>, Age)>,
+        present: &mut Present<'_>,
         video: &mut dyn Video,
         state: &DrawState,
         hook: Option<&DrawHook>,
         clock: &dyn Fn() -> Instant,
     ) -> Prepared {
-        if term.sync.holding(&term.terminal) && !self.lost {
+        if present.held() && !self.lost {
             self.owed = true;
             return Prepared::Later;
         }
@@ -1496,7 +1488,7 @@ impl View {
         #[cfg(feature = "filters")]
         self.hand_colors(video);
         if let Some(drawing) = self.drawing.as_mut() {
-            let shape = term.terminal.pointer_shape();
+            let shape = present.pointer();
             self.pointer.follow(
                 &mut drawing.renderer,
                 &mut self.arrow,
@@ -1519,45 +1511,19 @@ impl View {
         // so a change of width rewraps the rows the capture holds.
         #[cfg(feature = "scroll-pan")]
         let asked = {
-            let screen = term.terminal.screen();
-            let asked = drawing
-                .renderer
-                .rows_above_asked((screen.cols(), screen.rows()));
+            let asked = drawing.renderer.rows_above_asked(present.grid());
             self.rows_above.set(asked);
-            term.ask_rows_above(&self.rows_above);
+            present.ask_rows_above(&self.rows_above);
             asked
         };
-        let (snapshot, upto) = snapshot.get_or_insert_with(|| {
-            #[cfg(feature = "scroll-pan")]
-            #[cfg_attr(not(feature = "images"), expect(unused_mut, reason = "no pictures"))]
-            let mut taken = {
-                let above = term.rows_above();
-                let reach = vtium_term::Reach {
-                    above,
-                    ..vtium_term::Reach::default()
-                };
-                term.terminal.screen_mut().set_reach(reach);
-                Snapshot::take_reaching(&term.terminal, above)
-            };
-            #[cfg(not(feature = "scroll-pan"))]
-            #[cfg_attr(not(feature = "images"), expect(unused_mut, reason = "no pictures"))]
-            let mut taken = Snapshot::take(&term.terminal);
-            // Each animated picture shows the frame the clock chose.
-            #[cfg(feature = "images")]
-            term.animation
-                .show(&mut taken.placements, term.terminal.screen().images());
-            #[cfg(all(feature = "images", feature = "scroll-pan"))]
-            term.animation
-                .show(&mut taken.above.placements, term.terminal.screen().images());
-            (Arc::new(taken), term.terminal.screen_mut().checkpoint())
-        });
+        let (snapshot, upto) = present.frame();
         // A view that asks for more rows above than another view of the
         // pass took the snapshot with draws this frame with the rows the
         // snapshot holds, and draws again in the next pass, whose snapshot
         // holds the rows it asks for.
         #[cfg(feature = "scroll-pan")]
         let short = asked > snapshot.above.asked;
-        let since = std::mem::replace(&mut self.since, *upto);
+        let since = std::mem::replace(&mut self.since, upto);
         let whole = self.lost;
         if whole {
             self.drop_kept();
@@ -1571,7 +1537,7 @@ impl View {
         self.owed = false;
         self.unshown = false;
         self.lost = false;
-        let echo = self.take_echo(term);
+        let echo = self.take_echo(present);
         self.sent = Some(clock());
         // An overlay that changed leaves its old areas to the renderer.
         let gone = if self.overlay_sent.as_ref() == Some(&self.overlay) {
@@ -1585,7 +1551,7 @@ impl View {
             generation: self.generation,
             drawing,
             token,
-            snapshot: Arc::clone(snapshot),
+            snapshot,
             since,
             state,
             tip,
@@ -1677,9 +1643,9 @@ impl View {
     /// a key the term's output answered since this view's last frame was
     /// taken, or one whose echo the display still owes. The view then
     /// remembers the keys this frame answers.
-    fn take_echo(&mut self, term: &Term) -> Option<Instant> {
-        let seen = self.answered.replace(term.answered);
-        let new = seen.and_then(|a| term.first_key_after(a));
+    fn take_echo(&mut self, present: &Present<'_>) -> Option<Instant> {
+        let seen = self.answered.replace(present.answered());
+        let new = seen.and_then(|a| present.first_key_after(a));
         earliest(self.echo_owed.take(), new)
     }
 
@@ -1709,7 +1675,7 @@ impl View {
     pub fn present(
         &mut self,
         composed: Composed,
-        term: &mut Term,
+        present: &mut Present<'_>,
         video: &mut dyn Video,
         awake: bool,
         clock: &dyn Fn() -> Instant,
@@ -1816,7 +1782,7 @@ impl View {
             }
         };
         if queued {
-            echoed(term, cost.echo, clock);
+            present.echoed(cost.echo, clock);
         }
         // the display gave the plane up: the renderer draws the pointer
         self.pending |= self.pointer.after_swap(video, self.id);
@@ -1828,7 +1794,7 @@ impl View {
         }
         let end = clock();
         let start = self.sent.take().unwrap_or(end);
-        term.coalesce.drawn(&mut self.wait, start, end, queued);
+        present.drawn(&mut self.wait, start, end, queued);
         Presented {
             queued,
             compose: if queued { cost.cpu } else { Default::default() },
@@ -1857,8 +1823,8 @@ impl View {
     /// draw pending, so the swap of that draw sends whatever the display
     /// still holds and no frame is lost. The cursor plane follows the
     /// commit as it follows a swap. A kept frame that carries a key's echo
-    /// presents the echo when the commit sends it, which `term` records.
-    pub fn send_kept(&mut self, term: &mut Term, video: &mut dyn Video) -> Presented {
+    /// presents the echo when the commit sends it, which `present` records.
+    pub fn send_kept(&mut self, present: &mut Present<'_>, video: &mut dyn Video) -> Presented {
         if self.lost {
             self.drop_kept();
         }
@@ -1882,8 +1848,8 @@ impl View {
         self.kept = None;
         self.pending |= !queued;
         if queued {
-            let clock = Rc::clone(&term.clock);
-            echoed(term, cost.echo, &*clock);
+            let clock = present.clock();
+            present.echoed(cost.echo, &*clock);
         }
         self.pending |= self.pointer.after_swap(video, self.id);
         if let Some(timer) = &mut self.timer {
@@ -1895,22 +1861,21 @@ impl View {
         }
     }
 
-    /// Draws `term` into the buffer `video` lends and presents it at once,
+    /// Draws `present` into the buffer `video` lends and presents it at once,
     /// the frame composed on the calling thread: [`View::prepare`],
     /// [`Job::compose`] and [`View::present`] in a row. Returns whether a
     /// frame was queued.
     pub fn draw(
         &mut self,
-        term: &mut Term,
+        present: &mut Present<'_>,
         video: &mut dyn Video,
         state: &DrawState,
         clock: &dyn Fn() -> Instant,
     ) -> bool {
         let key = (PathBuf::new(), self.id);
-        let mut snapshot = None;
-        match self.prepare(&key, term, &mut snapshot, video, state, None, clock) {
+        match self.prepare(&key, present, video, state, None, clock) {
             Prepared::Job(job) => {
-                self.present(job.compose(None), term, video, true, clock)
+                self.present(job.compose(None), present, video, true, clock)
                     .queued
             }
             Prepared::Later | Prepared::Nothing => false,
