@@ -355,6 +355,7 @@ fn with_active_counts_a_resource_the_draft_activates_as_active() {
         systemd_root: dir.join("root"),
         console_fonts: Vec::new(),
         batch,
+        gpu: false,
     };
     let f = file.display().to_string();
     let configdir = format!("--configdir={}", dir.display());
