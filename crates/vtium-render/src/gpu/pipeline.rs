@@ -40,7 +40,7 @@
 //!
 //! In a build with `filters`, a chain whose shaders read the time or their
 //! previous frame draws on the frame clock while the head gives the
-//! pipeline a tick for each frame ([`Pipeline::set_tick`]). Every present
+//! pipeline a tick for each frame (`Pipeline::set_tick`). Every present
 //! under a tick draws the whole buffer, even on a frame that composed
 //! nothing, since each pixel may change with the time; the composition
 //! still draws only what changed. Without a tick, a shader that reads the
@@ -945,11 +945,15 @@ impl Pipeline {
     /// dropped for a refused compile reads no time, so a tick changes
     /// nothing for it.
     ///
+    /// Only tests call it until the binary's frame clock gives each clock
+    /// frame its tick, so it builds only for them.
+    ///
     /// References:
     /// - ADR-1305 D5: the tick is vtium-render's, and the head sets it on the pipeline for each frame its display draws on the clock.
     /// - ADR-1305 D6: every present on the clock is whole, an idle screen's included, and composes only what changed.
     /// - ADR-1305 D4: under `look-clock=off` a shader reads time 0 and frame 0, and damage works as for a look that reads neither.
     #[cfg(feature = "filters")]
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn set_tick(&mut self, tick: Option<Tick>) {
         if self.tick.is_some() && tick.is_none() && self.spatial.clocked() {
             self.redraw_whole();
