@@ -137,25 +137,30 @@ impl Conf {
     /// vtium.conf at a reload that applies: the top
     /// level's `login` and the rest of the keys a console takes at its next
     /// session, and each head's own `login`. A key that waits for a
-    /// restart, or for its head to start again, keeps its running value,
-    /// as the drawing process keeps it, so the caps stay as they are. The
-    /// heads the drawing process may name stay too, since its heads keep
-    /// running as they are, and so do the seat, the VT and the
-    /// environment.
+    /// restart keeps its running value, as the drawing process keeps it.
+    /// The caps take their new values, as the drawing process starts its
+    /// heads again under them: a lowered cap ends no session, and no new
+    /// one starts past it. The drawing process may name each head of the
+    /// file from now on, and still each head it ran, since a head the file
+    /// removed keeps running while it holds sessions. The seat, the VT and
+    /// the environment stay.
     ///
     /// References:
     /// - ADR-1406 D3: the class of each key, and the keys a reload leaves running.
+    /// - ADR-1406 D6: a head kept for its sessions, and a lowered cap.
     /// - ADR-1406 D8: the root process reads the keys of the next session again for its own configuration.
     pub fn reload(&mut self, config: &Config, rules: &vtium_settings::Config) {
         use vtium_settings::keys::reload::Reload;
         let running: Vec<&'static keys::Key> = vtium::config::KEYS
             .iter()
-            .filter(|k| matches!(k.reload, Reload::HeadRebuilt | Reload::Restart))
+            .filter(|k| k.reload == Reload::Restart)
             .collect();
         let mut top = config.clone();
         top.take_keys(&self.top, &running);
         self.own = own(&top, rules);
         self.caps = caps(&top);
+        self.known
+            .extend(rules.heads.iter().map(|h| h.name.clone()));
         self.top = top;
     }
 

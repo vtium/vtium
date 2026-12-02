@@ -6,7 +6,7 @@ vtium reads one file, `vtium.conf`, in the configuration directory. The director
 
 vtium never reads `/etc/kmscon`, or a seat file such as `seat0.seat.conf`. To use a `kmscon.conf` from kmscon, you copy it to `/etc/vtium/vtium.conf` by hand. vtium reads the keys that `kmscon` takes, in the ways that the vtium crate's README sets out in "Reading the configuration". With no file, vtium runs its defaults and its compiled-in heads and rules.
 
-vtium reads the file when it starts, and a change to it takes effect when vtium restarts. vtium does not reload its configuration while it runs yet. The Reload column says when a reload will apply a change to each key, as ADR-1406 decides:
+vtium reads the file when it starts, and again each time it reloads, on SIGHUP or `vtium reload`. The Reload column says when a reload applies a change to each key, as ADR-1406 decides:
 
 - **at once**: on every console, while the sessions keep running,
 - **raised: at once; lowered: next session**: a raised scrollback limit applies at once, and a lowered one at each console's next session, so that a reload never drops lines from a screen,
@@ -150,7 +150,7 @@ The keyboard layout and key repeat, the mouse and its pointer, and copy and past
 | `xkb-compose-file` | `--xkb-compose-file=VALUE` | text | unset | 4095 bytes, no control character | vtium-platform | top level, command line | at once | A compose table file, used instead of the locale's. | kmscon's `xkb-compose-file` key |
 | `xkb-repeat-delay` | `--xkb-repeat-delay=VALUE` | number (ms) | 250 | 0 to 999, clamped | vtium-platform | top level, command line | at once | How long a held key waits before it starts to repeat. 0 means 250 ms. | kmscon's `xkb-repeat-delay` key |
 | `xkb-repeat-rate` | `--xkb-repeat-rate=VALUE` | number (ms) | 50 | 0 to 999, clamped | vtium-platform | top level, command line | at once | The time between the repeats of a held key. 0 means 50 ms. | kmscon's `xkb-repeat-rate` key |
-| `mouse` | `--mouse`, `--no-mouse` | switch | on | on or off | vtium-platform | top level, command line | at once | Use mice, touchpads and touchscreens. | kmscon's `mouse` key |
+| `mouse` | `--mouse`, `--no-mouse` | switch | on | on or off | vtium-platform | top level, command line | head restarts | Use mice, touchpads and touchscreens. | kmscon's `mouse` key |
 | `natural-scrolling` | `--natural-scrolling`, `--no-natural-scrolling` | switch | off | on or off | vtium | top level, command line | at once | Reverse the mouse wheel. The wheel then scrolls the other way, both in vtium's scrollback and for programs. This includes the arrow keys vtium sends in full-screen programs (mode 1007). Ctrl with the wheel turned up still zooms in. | kmscon's `natural-scrolling` key |
 | `soft-cursor` | `--soft-cursor`, `--no-soft-cursor` | switch | off | on or off | vtium | top level, command line | at once | Draw the mouse pointer in software on every display, never with the display's hardware cursor. | kmscon's `soft-cursor` key |
 | `pointer-char` | `--pointer-char=VALUE` | character | unset | one character, no control character or space | vtium-render | top level, command line | at once | Show the mouse pointer as this character, drawn with the console's font. When unset, or when the font cannot display the character, the pointer is an arrow. The character fills the character cell under the pointer, white with a dark outline, like the arrow. | [the pointer options issue](https://github.com/vtium/vtium/issues/102) |

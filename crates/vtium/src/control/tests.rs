@@ -96,7 +96,7 @@ fn a_request_to_reload_from_an_allowed_user_is_answered_once_the_reload_has_appl
     let mut asked = served.reloads();
     assert_eq!(asked.len(), 1);
     assert_eq!(served.reloads().len(), 0, "a request taken twice");
-    let line = answer(&Ok(vec![(Waits::NextSession, "login")]));
+    let line = answer(&Ok(vec![(Waits::NextSession, "login".to_owned())]));
     asked.pop().unwrap().answer(&line);
     assert_eq!(heard(&conn), "ok next-session=login");
 }
@@ -321,18 +321,22 @@ fn root_vtiums_own_user_and_a_user_on_one_of_its_consoles_may_ask() {
 }
 
 // `ok` lists the keys that wait for each console's next session, then
-// those that wait for a restart, whatever order the reload found them in;
-// a file that does not apply answers `error not-applied` and its reason.
+// those that wait for a restart, then the heads kept for their sessions,
+// whatever order the reload found them in; a file that does not apply
+// answers `error not-applied` and its reason.
 #[test]
 fn the_answer_is_ok_with_the_keys_that_wait_or_the_reason() {
-    let waits = vec![
+    let waits = [
+        (Waits::SessionsEnd, "desk"),
         (Waits::Restart, "cluster-width"),
         (Waits::NextSession, "login"),
         (Waits::NextSession, "term"),
-    ];
+    ]
+    .map(|(w, k)| (w, k.to_owned()))
+    .to_vec();
     assert_eq!(
         answer(&Ok(waits)),
-        "ok next-session=login next-session=term restart=cluster-width"
+        "ok next-session=login next-session=term restart=cluster-width sessions-end=head:desk"
     );
     assert_eq!(answer(&Ok(Vec::new())), "ok");
     for (why, code) in [

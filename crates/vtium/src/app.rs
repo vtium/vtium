@@ -103,7 +103,6 @@ use vtium_platform::pty::Pty;
 use vtium_platform::udev::DeviceEvent;
 use vtium_platform::udev::DeviceKind;
 use vtium_platform::vt::{FakeVt, Vt};
-use vtium_settings::Policy;
 
 use crate::blank::Order;
 use crate::config::keys;
@@ -155,6 +154,7 @@ mod output_hold;
 mod pointers;
 #[cfg(test)]
 mod rapid;
+mod reheads;
 pub mod reload;
 #[cfg(test)]
 mod reload_tests;
@@ -342,8 +342,15 @@ pub struct App {
     /// The heads, in the head file's order.
     heads: Vec<Head>,
     /// The head file in force: the file's, or the compiled-in
-    /// configuration.
+    /// configuration, with `mouse` applied ([`route::in_force`]).
     rules: vtium_settings::Config,
+    /// The head file's rules as the file reads them, which a reload
+    /// compares the file it reads with, and which a start of the heads
+    /// again with no new file runs.
+    file_rules: vtium_settings::Config,
+    /// A start of the heads again in place that a reload asked for, which
+    /// waits while another VT is shown.
+    reheads: Option<reheads::Reheads>,
     /// Which heads of [`App::rules`] vtium built, the heads of its VT
     /// (ADR-1401 D2), and the VT it places devices for.
     vt_heads: VtHeads,
@@ -647,16 +654,7 @@ impl App {
             config.number(&keys::SB_SIZE_CAP).map(to_usize),
         );
         let rules = route::in_force(vtium_settings::Config::builtin(), &config);
-        let caps = Caps {
-            head: config.number(&keys::HEAD_CONSOLES_MAX).map_or(
-                to_usize(vtium_settings::HEAD_CONSOLES_DEFAULT.into()),
-                to_usize,
-            ),
-            total: config.number(&keys::CONSOLES_MAX).map_or(
-                to_usize(vtium_settings::CONSOLES_TOTAL_DEFAULT.into()),
-                to_usize,
-            ),
-        };
+        let caps = Caps::of(&config);
         let bytes = session::scrollback_bytes(&config, caps, rules.heads.len());
         // The head file's heads replace these before any display comes.
         let heads = session::interim_heads(&rules, &config, ((cap, lines), bytes), caps, &clock);
@@ -706,6 +704,8 @@ impl App {
             blank: Blank::new(dpms, now),
             heads,
             vt_heads: VtHeads::new(&rules, None),
+            file_rules: vtium_settings::Config::builtin(),
+            reheads: None,
             rules,
             outcome: vtium_settings::resolve(&vtium_settings::Read::Missing),
             report: None,
@@ -800,52 +800,20 @@ impl App {
     /// heads, each with no session yet, its rules for each display that
     /// comes, and its console line on every head. Under the closed policy
     /// vtium waits for a display however long it takes (D8), and keeps a
-    /// screen for the display guard to light for a notice alone (D9).
-    pub fn set_heads(&mut self, start: Start) {
+    /// screen for the display guard to light for a notice alone (D9). A
+    /// reload runs a head file the same way, keeping each head's sessions
+    /// (`app/reheads.rs`).
+    pub fn set_heads(&mut self, mut start: Start) {
         let notice = start.notice();
-        let Start {
-            outcome,
-            rules,
-            report,
-            vt,
-            bytes,
-            ..
-        } = start;
-        self.running_file = bytes;
-        let rules = route::in_force(rules, &self.config);
-        // The heads of this VT (D2), or the default head alone where the
-        // policy table gives the built-in default (D3), or with no VT the
-        // display guard's default head, which it lights under open (D9).
-        let vt_heads = VtHeads::new(&rules, vt);
-        let declared = vtium_settings::Config {
-            heads: vt_heads.heads(&rules),
-            ..rules.clone()
-        };
-        let caps = self.caps;
-        self.scrollback_bytes = session::scrollback_bytes(&self.config, caps, declared.heads.len());
-        let scrollback = (self.scrollback, self.scrollback_bytes);
-        self.let_go_of_painters();
-        self.heads = session::heads(&declared, &self.config, scrollback, caps, &self.clock);
+        self.running_file = std::mem::take(&mut start.bytes);
+        if start.outcome.display_wait() == vtium_settings::DisplayWait::Forever {
+            self.wait = Wait::new(None);
+        }
+        self.outcome = start.outcome;
+        self.start_heads(start);
         for head in &mut self.heads {
             head.batch = self.batch_changes;
         }
-        self.built = self.heads.len();
-        self.notices.clear();
-        self.spare_notices.clear();
-        self.silenced.clear();
-        self.wanted.borrow_mut().clear();
-        self.screen = (rules.policy == Policy::Closed).then(|| {
-            let term = crate::head::terminal(&self.config, (0, 0), 0, Rc::clone(&self.clock));
-            self.heads.push(Head::notice_screen(&self.config, term));
-            self.heads.len().saturating_sub(1)
-        });
-        if outcome.display_wait() == vtium_settings::DisplayWait::Forever {
-            self.wait = Wait::new(None);
-        }
-        self.rules = rules;
-        self.vt_heads = vt_heads;
-        self.outcome = outcome;
-        self.report = report;
         self.focus = None;
         self.lit.clear();
         self.unlit.clear();

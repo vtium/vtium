@@ -26,6 +26,10 @@ struct Route {
     /// The anti-lockout guard moved it to the focus while no keyboard
     /// reaches a lit head (D9).
     guarded: bool,
+    /// The head of the app it keeps delivering to whatever the rules say:
+    /// a head that a reload removed while it holds sessions, which keeps
+    /// its inputs until its last session ends (ADR-1406 D6).
+    held: Option<usize>,
 }
 
 impl Route {
@@ -37,6 +41,12 @@ impl Route {
         } else {
             self.place
         }
+    }
+
+    /// The head of `heads` its events go to, with `focus` the head holding
+    /// the focus: the head that holds it, else its place's.
+    fn head(&self, heads: &VtHeads, focus: Option<usize>) -> Option<usize> {
+        self.held.or_else(|| head_of(heads, self.place(), focus))
     }
 }
 
@@ -72,6 +82,7 @@ impl Routes {
             place: heads.walk(rules, identity).place,
             rescued: self.rescued.contains(identity),
             guarded: false,
+            held: None,
         };
         let opened = disposition(rules, route.place(), identity);
         self.devices.insert(node.to_owned(), route);
@@ -163,6 +174,38 @@ impl Routes {
         self.devices.remove(node);
     }
 
+    /// Places every device again by `rules` for the VT of `heads`, as when
+    /// it came, after a reload changed the rules or the heads, which ran
+    /// as `was`. A device tied to a head of `was`, by its rule or by a head
+    /// that held it, that `held` gives a head of the app keeps delivering
+    /// to that head whatever the rules say, and keeps how it is opened.
+    /// The rescue key's moves stand, and the guards run again. Returns the
+    /// node of each other device, its handle where it has one, and how
+    /// vtium opens it now.
+    ///
+    /// References:
+    /// - ADR-1406 D3: a head rebuilt places its inputs again by the rules.
+    /// - ADR-1406 D6: a head kept for its sessions keeps its inputs.
+    pub(crate) fn rewalk(
+        &mut self,
+        rules: &vtium_settings::Config,
+        was: &VtHeads,
+        heads: &VtHeads,
+        held: impl Fn(Option<usize>) -> Option<usize>,
+    ) -> Vec<(PathBuf, Option<DeviceId>, Disposition)> {
+        let mut out = Vec::new();
+        for (node, route) in &mut self.devices {
+            route.held = held(route.held.or_else(|| was.head(route.place())));
+            route.place = heads.walk(rules, &route.identity).place;
+            route.guarded = false;
+            if route.held.is_none() {
+                let now = disposition(rules, route.place(), &route.identity);
+                out.push((node.clone(), route.id, now));
+            }
+        }
+        out
+    }
+
     /// The node of the device the seat's input calls `id`.
     pub(crate) fn node(&self, id: DeviceId) -> Option<&Path> {
         self.devices
@@ -182,8 +225,10 @@ impl Routes {
         node: Option<&Path>,
         focus: Option<usize>,
     ) -> Option<usize> {
-        let place = node.and_then(|n| self.devices.get(n)).map(Route::place);
-        head_of(heads, place.unwrap_or(Place::Roaming), focus)
+        match node.and_then(|n| self.devices.get(n)) {
+            Some(route) => route.head(heads, focus),
+            None => head_of(heads, Place::Roaming, focus),
+        }
     }
 
     /// Whether the VT keys of the keyboard at `node` switch the VT
@@ -194,10 +239,12 @@ impl Routes {
     /// sends to an isolated head does not (D5). A device no rule placed,
     /// as one a test types on, roams.
     pub(crate) fn vt_keys(&self, rules: &vtium_settings::Config, node: Option<&Path>) -> bool {
-        let place = node
-            .and_then(|n| self.devices.get(n))
-            .map_or(Place::Roaming, Route::place);
-        match place {
+        let route = node.and_then(|n| self.devices.get(n));
+        // a device a kept head holds switches VTs as it did
+        if route.is_some_and(|r| r.held.is_some()) {
+            return true;
+        }
+        match route.map_or(Place::Roaming, Route::place) {
             Place::Head(i) | Place::Elsewhere(i) => !rules.isolated(i),
             Place::DefaultHead | Place::Roaming => true,
             Place::Ignore => rules.policy == vtium_settings::Policy::Open,
@@ -211,7 +258,11 @@ impl Routes {
     /// on this VT, and for one the rescue key or the anti-lockout guard
     /// moved to the active head.
     pub(crate) fn elsewhere(&self, node: Option<&Path>) -> Option<usize> {
-        match node.and_then(|n| self.devices.get(n)).map(Route::place) {
+        match node
+            .and_then(|n| self.devices.get(n))
+            .filter(|r| r.held.is_none())
+            .map(Route::place)
+        {
             Some(Place::Elsewhere(i)) => Some(i),
             _ => None,
         }
@@ -222,7 +273,7 @@ impl Routes {
     pub(crate) fn keyboard_elsewhere(&self, head: usize) -> bool {
         self.devices
             .values()
-            .any(|r| r.keyboard && r.place() == Place::Elsewhere(head))
+            .any(|r| r.keyboard && r.held.is_none() && r.place() == Place::Elsewhere(head))
     }
 
     /// Whether a device at `node` was placed and has not gone.
@@ -234,7 +285,7 @@ impl Routes {
     /// no rule placed, as one a test types on, does.
     pub(crate) fn roams(&self, node: Option<&Path>) -> bool {
         node.and_then(|n| self.devices.get(n))
-            .is_none_or(|r| r.place() == Place::Roaming)
+            .is_none_or(|r| r.held.is_none() && r.place() == Place::Roaming)
     }
 
     /// The handles of the devices whose events go to head `h` of `heads`.
@@ -246,7 +297,7 @@ impl Routes {
     ) -> Vec<DeviceId> {
         self.devices
             .values()
-            .filter(|r| head_of(heads, r.place(), focus) == Some(h))
+            .filter(|r| r.head(heads, focus) == Some(h))
             .filter_map(|r| r.id)
             .collect()
     }
@@ -262,7 +313,7 @@ impl Routes {
     ) -> bool {
         self.devices
             .values()
-            .any(|r| r.keyboard && head_of(heads, r.place(), focus) == Some(h) && open(r.id))
+            .any(|r| r.keyboard && r.head(heads, focus) == Some(h) && open(r.id))
     }
 }
 

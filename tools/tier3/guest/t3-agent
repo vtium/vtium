@@ -153,6 +153,11 @@
 #                    unit refuses: the unit has no ExecReload=, because
 #                    systemd resets and hangs up the unit's TTY around
 #                    every process the unit starts
+#   reload-mode      puts mode = 1024x768 at the top of /etc/vtium/vtium.conf
+#                    and reloads as reload-look does, so vtium starts its
+#                    head again in place and sets the display's mode again
+#                    (t3_split.py's split-reload and reload checks); answers
+#                    as reload-look does
 #   unit-state       the active state and the sub-state of vtium's unit on
 #                    tty2
 #   hold-vt          adds a drop-in to vtium's unit on tty2 that keeps
@@ -231,6 +236,21 @@ vtium_age() {
         NR == FNR { up = $1; next }
         { sub(/^.*\) /, ""); printf "vtium %s %.1f\n", pid, up - $20 / hz }
     ' /proc/uptime "/proc/$pid/stat"
+}
+
+# Runs vtium reload --vt=tty2, which asks vtium over its control socket
+# and waits for the answer, and prints each line it printed and whether it
+# exited 0.
+reload_tty2() {
+    local said status
+    said=$(/usr/bin/vtium reload --vt=tty2 2>&1)
+    status=$?
+    printf '%s\n' "$said" | sed 's/^/said /'
+    if [ "$status" = 0 ]; then
+        echo "reloaded ${units[0]}"
+    else
+        echo "reload failed with status $status"
+    fi
 }
 
 # The PID of vtium's drawing process on tty2 under the privilege split: the
@@ -837,14 +857,12 @@ while True:
         reload-look)
             printf '\npalette = nord\n' >> /etc/vtium/vtium.conf
             echo "conf $(tail -n1 /etc/vtium/vtium.conf)"
-            said=$(/usr/bin/vtium reload --vt=tty2 2>&1)
-            status=$?
-            printf '%s\n' "$said" | sed 's/^/said /'
-            if [ "$status" = 0 ]; then
-                echo "reloaded ${units[0]}"
-            else
-                echo "reload failed with status $status"
-            fi
+            reload_tty2
+            ;;
+        reload-mode)
+            sed -i '1i mode = 1024x768' /etc/vtium/vtium.conf
+            echo "conf $(head -n1 /etc/vtium/vtium.conf)"
+            reload_tty2
             ;;
         unit-state)
             echo "unit $(systemctl show -P ActiveState "${units[0]}") $(systemctl show -P SubState "${units[0]}")"

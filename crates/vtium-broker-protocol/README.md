@@ -13,7 +13,7 @@ The crate forbids unsafe code and depends on std and rustix alone. The broker ru
 | `src/lib.rs` | The bounds, `EINVAL`, and `Refusal`, why the reader refused a message. Each public item of the modules below keeps its path at the crate's root. |
 | `src/fields.rs` | The field types `Head`, `DevicePath`, `ConsoleRef`, `Grid`, `Display`, `Helper`, `PowerKey`, `Status` and `Errno`. |
 | `src/kernel_font.rs` | `KernelFont`, the kernel's font, and the sealed memory file that carries its glyphs and its Unicode map. |
-| `src/reload.rs` | A reload under the split: `ConfFile`, vtium.conf's bytes in the sealed memory file that comes with the order to reload, and `Reloaded`, the drawing process's answer. The answer names each changed key that waits as its number in vtium's key table, in a `KeySet`, or gives `NotApplied`, why the file did not apply. |
+| `src/reload.rs` | A reload under the split: `ConfFile`, vtium.conf's bytes in the sealed memory file that comes with the order to reload, and `Reloaded`, the drawing process's answer. The answer names each changed key that waits as its number in vtium's key table, in a `KeySet`, and counts the heads the reload kept for their sessions, or gives `NotApplied`, why the file did not apply. A head's name does not fit in the answer beside the keys, so the drawer names each kept head in a `Request::SessionsEnd` of its own, just before the answer. |
 | `src/sealed.rs` | The writer and the reader of the sealed memory files. The reader takes a file only when it is sealed against writes and against a change of size, and holds exactly the bytes its order names. |
 | `src/messages.rs` | The drawer's `Request` and the broker's `Order`, the number of each kind, their encoders and readers, and the answer to a refused request. |
 | `src/wire.rs` | The writer and the reader of a message's fields. The reader checks each field against the range it allows. |
@@ -34,6 +34,7 @@ The feature `test-hooks` adds `Link::wait_for_close`, which the broker's tests i
 | `SIGNAL_MAX` | signal 64, Linux's highest | The order is refused. |
 | `ERRNO_MAX` | error 4095, Linux's highest | The order is refused. |
 | `CONF_BYTES_MAX` | 65,537 bytes of vtium.conf in a reload's file: the console's bound on vtium.conf and one byte | The order is refused, and the broker makes no such file. |
+| `SESSIONS_END_MAX` | 64 heads kept for their sessions, which one reload's answer counts; each holds a running session, and vtium runs at most 50 consoles | The answer is refused, and the broker names no head past it. |
 | `KEYS_MAX` | 256 key numbers in a `KeySet`; vtium's key table holds fewer | The set takes no number past it, and the broker names no key for a number its table does not hold. |
 
 A console's grid takes 1 to 65535 columns and rows. `cargo test -p vtium-broker-protocol` runs the crate's tests, and the broker's tests in the vtium crate exercise the protocol over a real socket against stand-in drawers.

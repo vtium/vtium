@@ -234,6 +234,10 @@ pub struct Drm2d<K: Kms, S: Source<K> = Dumbs> {
     foreground: bool,
     awake: bool,
     policy: ModePolicy,
+    /// The owner gave a new mode policy or a new count of buffers: the
+    /// next scan chooses each display's mode again and sets every display
+    /// up again, so each one takes them.
+    repick: bool,
     /// udev's `ID_PATH` of the card, for each display's identity.
     card_path: Option<String>,
     dark_policy: Option<Box<DarkPolicy>>,
@@ -359,6 +363,7 @@ impl<K: Kms> Drm2d<K> {
             foreground: false,
             awake: false,
             policy,
+            repick: false,
             card_path: None,
             dark_policy: None,
             scanned: false,
@@ -428,6 +433,19 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     /// connected from the next scan; unset, every display is lit.
     pub fn set_dark(&mut self, dark: Box<DarkPolicy>) {
         self.dark_policy = Some(dark);
+    }
+
+    /// Takes a new mode policy and a new count of buffers for each display,
+    /// as when the owner reads its configuration again while the card runs.
+    /// The next scan, which [`Drm2d::poll`] runs, chooses each
+    /// display's mode again from the modes its monitor lists and sets every
+    /// display up again, under the DRM master the card holds. A display
+    /// whose mode changed reports [`Event::Redraw`] at its new size. A card
+    /// asleep takes them at its next wake-up.
+    pub fn set_modes(&mut self, policy: ModePolicy, buffers: Buffers) {
+        self.policy = policy;
+        self.buffers = buffers;
+        self.repick = true;
     }
 
     /// The identity of a display online.

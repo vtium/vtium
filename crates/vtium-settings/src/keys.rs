@@ -1367,7 +1367,7 @@ pub const MOUSE: Key = Key {
     default: Default::Switch(true),
     scope: Scope::Anywhere,
     levels: TOP,
-    reload: Reload::InPlace,
+    reload: Reload::HeadRebuilt,
     what: "Use mice, touchpads and touchscreens.",
 };
 
@@ -2887,7 +2887,8 @@ mod tests {
     // terminal's permissions.
     //
     // References:
-    // - ADR-1406 D3: the classes and their keys.
+    // - ADR-1406 D3: the classes and their keys, and its note of
+    //   2026-12-01, which moves `mouse` to the head rebuilt class.
     #[test]
     fn each_key_has_the_class_the_reload_record_gives_it() {
         let restart = [
@@ -2916,6 +2917,7 @@ mod tests {
             "scroll-draw",
             "smooth-scroll",
             "partial-row",
+            "mouse",
         ];
         let next = ["login", "oneshot", "term", "reset-env", "backspace-delete"];
         let raised = ["sb-size", "sb-memory", "sb-size-cap"];
@@ -2931,7 +2933,6 @@ mod tests {
             "soft-cursor",
             "focus-mark",
             "bell",
-            "mouse",
             "natural-scrolling",
             "dpms-timeout",
             "sync-timeout",

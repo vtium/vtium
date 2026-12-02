@@ -332,6 +332,19 @@ impl App {
         }
     }
 
+    /// Sends every console a release for each of its keys still held, and
+    /// drops their records, as before a reload starts the heads again and
+    /// places every keyboard again by the rules, which may route it
+    /// elsewhere. Each key's real release then goes nowhere.
+    ///
+    /// References:
+    /// - ADR-1005 D7: a console that stops receiving a keyboard gets its releases at once.
+    pub(super) fn let_go_of_every_held_key(&mut self) {
+        for o in self.held.leave(|_, _| false) {
+            self.send_release(o.to, &o.release);
+        }
+    }
+
     /// The rescue key, `Ctrl-Alt-F<n>` for vtium's own VT, pressed on the
     /// keyboard at `node` (ADR-1401 D9): it follows the focus for the rest
     /// of the boot, opened to deliver where it was watched for the rescue

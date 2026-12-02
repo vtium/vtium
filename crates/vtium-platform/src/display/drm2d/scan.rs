@@ -74,7 +74,9 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         for l in &mut self.left_off {
             l.available = false;
         }
-        let mut needs = scan != Scan::Hotplug;
+        // A new mode policy or count of buffers sets every display up
+        // again, so each one takes them.
+        let mut needs = scan != Scan::Hotplug || self.repick;
         // The set of displays changed: one was bound or let go.
         let mut changed = false;
         // A wake-up after the first scan places each display bound before
@@ -148,7 +150,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 // set stands in for the mode the console left, which is
                 // gone by now, so the display keeps its mode where the new
                 // list has it.
-                if conn.modes != o.modes {
+                if conn.modes != o.modes || self.repick {
                     let wanted = self.policy.wanted.as_ref().and_then(|f| f(&o.name));
                     let use_original = self.policy.use_original;
                     if let Some(choice) =
@@ -156,7 +158,14 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                     {
                         if choice.current != o.mode {
                             let (w, h) = choice.current.size();
-                            log::info!("display {} lists new modes: setting {w}x{h}", o.name);
+                            if conn.modes == o.modes {
+                                log::info!(
+                                    "display {}: setting {w}x{h} for the new mode policy",
+                                    o.name
+                                );
+                            } else {
+                                log::info!("display {} lists new modes: setting {w}x{h}", o.name);
+                            }
                             o.mode = choice.current;
                             needs = true;
                         }
@@ -273,6 +282,8 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 }
             }
         }
+        // Every display bound has chosen its mode under the new policy.
+        self.repick = false;
         let outputs = &self.outputs;
         self.identities
             .retain(|(id, _)| outputs.iter().any(|o| o.id == *id));

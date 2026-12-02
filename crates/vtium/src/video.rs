@@ -7,8 +7,8 @@ use std::io;
 #[cfg(feature = "scroll-pan")]
 use vtium_platform::display::Tall;
 use vtium_platform::display::{
-    Buffers, Card, Density, DisplayId, Dpms, Drm2d, Event, Fb, Fbdev, Identity, Interrupt, Rect,
-    SwapError, Swapped, Token,
+    Buffers, Card, DarkPolicy, Density, DisplayId, Dpms, Drm2d, Event, Fb, Fbdev, Identity,
+    Interrupt, ModePolicy, Rect, SwapError, Swapped, Token,
 };
 use vtium_render::Arrow;
 use vtium_settings::keys::DISPLAY_BUFFERS_BUILD;
@@ -257,6 +257,18 @@ pub trait Video: Any {
     fn gpu_buffers(&self, _: DisplayId) -> bool {
         false
     }
+    /// Takes a new mode policy and count of buffers for every display, as a
+    /// reload that changes `mode`, `use-original-mode` or `display-buffers`
+    /// gives them. A DRM card chooses each display's mode again at the next
+    /// [`Video::hotplug`] and sets the displays up again under the DRM
+    /// master it holds. A device whose mode vtium does not set, as a
+    /// framebuffer, ignores them.
+    fn set_modes(&mut self, _: ModePolicy, _: Buffers) {}
+    /// Sets which displays the device leaves dark, asked of each connector
+    /// it binds from the next [`Video::hotplug`], as a reload that changes
+    /// the head file's rules gives it. A device that leaves no display
+    /// dark, as a framebuffer, ignores it.
+    fn set_dark(&mut self, _: Box<DarkPolicy>) {}
 }
 
 /// A video device's cursor plane, as the pointer drives it.
@@ -358,6 +370,12 @@ macro_rules! drm2d_video {
             }
             fn hotplug(&mut self) -> io::Result<()> {
                 <$device>::poll(self)
+            }
+            fn set_modes(&mut self, policy: ModePolicy, buffers: Buffers) {
+                <$device>::set_modes(self, policy, buffers)
+            }
+            fn set_dark(&mut self, dark: Box<DarkPolicy>) {
+                <$device>::set_dark(self, dark)
             }
             fn set_interrupt(&mut self, interrupt: Interrupt) {
                 <$device>::set_interrupt(self, interrupt);
@@ -606,6 +624,8 @@ mod tests {
             self.gone
         }
         fn set_interrupt(&mut self, _: Interrupt) {}
+        fn set_modes(&mut self, _: ModePolicy, _: Buffers) {}
+        fn set_dark(&mut self, _: Box<DarkPolicy>) {}
         fn let_go_now(&mut self) {}
         #[cfg(feature = "scroll-pan")]
         fn set_tall(&mut self, id: DisplayId, tall: Option<Tall>) -> io::Result<()> {
