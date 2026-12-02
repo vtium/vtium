@@ -232,6 +232,18 @@ const TIME_WRAP: Bound = bound! {
     cite: "ADR-1305 D1: below 4096 s a `highp float` resolves a quarter of a millisecond, and an hour divides evenly by many periods",
 };
 
+#[cfg(any(
+    test,
+    all(feature = "gpu", feature = "filters", feature = "test-hooks")
+))]
+const FLOOR_RUN: Bound = bound! {
+    name: "FLOOR_RUN_FRAMES",
+    value: 8,
+    what: "Frames of the run that measures a vtlook's filters against a display's frame-rate floor, drawn off-screen at the display's size and each timed between two `glFinish` calls, when a vtlook loads or a display changes, in a build with `gpu` and `filters`",
+    past: "The run draws no more; one second over the median frame's time is the measured rate",
+    cite: "ADR-1304 D16: a run of 8 frames, a row of vtium-render's bounds table, costs a few tens of milliseconds on a desktop GPU and up to 1.7 s on the slowest GPU measured, once for each change",
+};
+
 #[cfg(any(test, all(feature = "gpu", feature = "filters")))]
 const COMPILE_LOG: Bound = bound! {
     name: "COMPILE_LOG_MAX",
@@ -270,7 +282,7 @@ const OVERSCAN: Bound = bound! {
 
 /// Every bound, in the README table's order.
 #[cfg(test)]
-pub(crate) const BOUNDS: [Bound; 26] = [
+pub(crate) const BOUNDS: [Bound; 27] = [
     POOL_BYTES,
     ROW_SCRATCH,
     TIMER_SAMPLES,
@@ -293,6 +305,7 @@ pub(crate) const BOUNDS: [Bound; 26] = [
     SPATIAL_FRAMES_ROW,
     HISTORY,
     TIME_WRAP,
+    FLOOR_RUN,
     COMPILE_LOG,
     TWINS,
     COPY_LOG,
@@ -333,6 +346,15 @@ pub(crate) const HISTORY_TEXTURES: usize = HISTORY.value;
 /// Seconds after which the time a spatial shader reads wraps back to 0.
 #[cfg(all(feature = "gpu", feature = "filters"))]
 pub(crate) const TIME_WRAP_SECONDS: u64 = TIME_WRAP.value as u64;
+
+/// Frames of the frame-rate floor's run. Only tests run it until the
+/// binary measures a vtlook against its floor.
+#[cfg(all(
+    feature = "gpu",
+    feature = "filters",
+    any(test, feature = "test-hooks")
+))]
+pub(crate) const FLOOR_RUN_FRAMES: usize = FLOOR_RUN.value;
 
 /// Bytes of a driver's compile log that a log line carries.
 #[cfg(all(feature = "gpu", feature = "filters"))]

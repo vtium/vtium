@@ -363,6 +363,13 @@ impl Composition {
         self.tiles.iter().map(|(tile, t)| (tile, t.texture()))
     }
 
+    /// The border's color the composition last cleared to, `None` before
+    /// its first frame.
+    #[cfg(all(feature = "filters", any(test, feature = "test-hooks")))]
+    pub(crate) fn border(&self) -> Option<u32> {
+        self.border
+    }
+
     /// Whether the next frame must draw the whole upright frame: it is new,
     /// the last frame failed, or the border's color changes to `border`.
     pub(crate) fn needs_whole(&self, border: u32) -> bool {
