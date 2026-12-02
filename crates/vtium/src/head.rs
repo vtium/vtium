@@ -474,7 +474,8 @@ fn pty_size(grid: (usize, usize), cell: (u32, u32)) -> Size {
 fn screen_text(console: &Console) -> Vec<String> {
     use vtium_term::Content;
     console
-        .term
+        .session
+        .term()
         .terminal
         .screen()
         .lines()
@@ -706,7 +707,7 @@ impl Head {
     /// dropped, no hang-up waiting, and no display attached since.
     pub(crate) fn stop(&mut self) {
         for console in self.consoles_mut() {
-            console.pty = None;
+            console.session.set_pty(None);
         }
         self.drop_views(|_| true);
         self.hangup_due = None;
@@ -716,7 +717,7 @@ impl Head {
     /// The line of the head's frame times and key-to-present times, once
     /// it is due at `now`.
     pub(crate) fn figures_line(&mut self, now: std::time::Instant) -> Option<String> {
-        let echoes = self.console.term.echo_figures();
+        let echoes = self.console.session.term_mut().echo_figures();
         self.figures.line(&self.name, echoes, now)
     }
 
@@ -738,12 +739,12 @@ impl Head {
 
     /// The shown console's terminal.
     pub fn term(&self) -> &Term {
-        &self.console.term
+        self.console.session.term()
     }
 
     /// The shown console's pty, while its command runs.
     pub fn pty(&self) -> Option<&Pty> {
-        self.console.pty.as_ref()
+        self.console.session.pty()
     }
 
     /// Whether a console's command has started.
@@ -786,7 +787,8 @@ impl Head {
     /// Whether a console of the head, shown or hidden, holds a
     /// setBackground or setForeground that the seat has not taken yet.
     pub fn display_requested(&self) -> bool {
-        self.consoles().any(|c| c.term.terminal.display_requested())
+        self.consoles()
+            .any(|c| c.session.term().terminal.display_requested())
     }
 
     /// Where the pointer is on the head's grid, in its pixels, while shown.
@@ -855,7 +857,7 @@ impl Head {
     /// - ADR-1200 D5: the name OSC 50's query reports.
     /// - ADR-1401 D1: a hidden console keeps its own grid and cell.
     pub(crate) fn name_font(&mut self, name: &str) {
-        name_terminal(&mut self.console.term.terminal, name);
+        name_terminal(&mut self.console.session.term_mut().terminal, name);
         self.named = Some(name.to_owned());
     }
 
@@ -888,23 +890,31 @@ impl Head {
         self.asked = new.fit.asked;
         let mut old = std::mem::replace(&mut self.console, new);
         old.fit = fit;
-        self.console.term.terminal.set_visible(visible);
+        self.console
+            .session
+            .term_mut()
+            .terminal
+            .set_visible(visible);
         if self.focused {
-            self.console.term.terminal.focus(true);
+            self.console.session.term_mut().terminal.focus(true);
         }
         if !closing {
-            old.term.terminal.set_visible(false);
+            old.session.term_mut().terminal.set_visible(false);
             if self.focused {
-                old.term.terminal.focus(false);
+                old.session.term_mut().terminal.focus(false);
             }
-            old.send_replies();
+            old.session.send_replies();
         }
         self.send_user_bytes();
         self.pointer.drag = None;
         // The pointer is over the shown console alone: the hidden one
         // hovers nothing, and the caller sets the shown one's hover once
         // its grid is laid out ([`Head::hover`]).
-        old.term.terminal.screen_mut().set_pointer(None, false);
+        old.session
+            .term_mut()
+            .terminal
+            .screen_mut()
+            .set_pointer(None, false);
         for v in self.views.values_mut() {
             v.show_another();
         }
@@ -946,7 +956,7 @@ impl Head {
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn consoles_hovered(&self) -> Vec<Option<String>> {
         let hovered = |c: &Console| {
-            let screen = c.term.terminal.screen();
+            let screen = c.session.term().terminal.screen();
             screen
                 .hovered_link()
                 .and_then(|l| screen.link_uri(l))
@@ -975,7 +985,7 @@ impl Head {
     /// The URI the shown console's overlay row shows, for tests.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn link_overlay(&self) -> Option<String> {
-        let terminal = &self.console.term.terminal;
+        let terminal = &self.console.session.term().terminal;
         let frame = terminal
             .screen()
             .frame(terminal.palette(), vtium_term::Age::NEVER);
@@ -1078,7 +1088,7 @@ impl Head {
 
     /// The shown console's replies go to its program.
     pub(crate) fn send_user_bytes(&mut self) {
-        self.console.send_replies();
+        self.console.session.send_replies();
     }
 
     /// The shown console resets as RIS resets it (ADR-1005 D10), through
@@ -1090,11 +1100,12 @@ impl Head {
     /// out, takes output again. The other consoles are left as they are.
     pub(crate) fn reset_shown(&mut self) {
         let console = &mut self.console;
-        console.term.terminal.reset();
+        console.session.term_mut().terminal.reset();
         #[cfg(feature = "images")]
-        console
-            .pictures
-            .end_request(&mut console.term, console.pty.as_mut());
+        {
+            let (term, pty) = console.session.parts_mut();
+            console.pictures.end_request(term, pty);
+        }
         self.draw_now = true;
     }
 
@@ -1106,7 +1117,11 @@ impl Head {
         if !visible {
             self.end_link_hints();
         }
-        self.console.term.terminal.set_visible(visible);
+        self.console
+            .session
+            .term_mut()
+            .terminal
+            .set_visible(visible);
         self.send_user_bytes();
     }
 
@@ -1118,14 +1133,22 @@ impl Head {
         self.end_link_hints();
         let (cw, ch) = self.cell;
         let (w, h) = self.pixels(grid);
-        self.console.term.terminal.set_cell_size(cw, ch);
+        self.console
+            .session
+            .term_mut()
+            .terminal
+            .set_cell_size(cw, ch);
         // The cell pictures are placed in too, so a picture that arrives
         // before the next image turn takes the new cell.
         #[cfg(feature = "images")]
         self.console
             .pictures
-            .give_cell(&mut self.console.term, (cw, ch));
-        self.console.term.terminal.set_display_size(w, h);
+            .give_cell(self.console.session.term_mut(), (cw, ch));
+        self.console
+            .session
+            .term_mut()
+            .terminal
+            .set_display_size(w, h);
         for v in self.views.values_mut() {
             v.lost = true;
         }
@@ -1133,7 +1156,7 @@ impl Head {
         if grid != self.grid {
             self.grid = grid;
             let size = self.pty_size();
-            if let Some(pty) = &mut self.console.pty
+            if let Some(pty) = self.console.session.pty_mut()
                 && let Err(e) = pty.resize(size)
             {
                 log::warn!("cannot resize the pty: {e}");
@@ -1141,7 +1164,11 @@ impl Head {
         }
         // Last, so mode 2048 reports the resize once it is complete, a new
         // font on the same grid included; the report goes out at once.
-        self.console.term.terminal.resize(grid.0, grid.1);
+        self.console
+            .session
+            .term_mut()
+            .terminal
+            .resize(grid.0, grid.1);
         self.send_user_bytes();
         // A new cell or grid puts another cell under the pointer: the
         // overlay and a Ctrl+click name the same link.
@@ -1163,7 +1190,7 @@ impl Head {
     /// once. The regular normal variant comes first, shown or not, and each
     /// other variant only where a cell shows it.
     pub(crate) fn visible(&self) -> Vec<Shown> {
-        let frame = crate::deferred::frame_shown(&self.console.term);
+        let frame = crate::deferred::frame_shown(self.console.session.term());
         let mut all = vec![Shown::default()];
         #[cfg(feature = "bidi")]
         crate::deferred::read_shown(&frame, &mut all, self.ligatures);
@@ -1172,7 +1199,13 @@ impl Head {
         crate::deferred::settle(&mut all);
         // the helper places the clusters in the cells this terminal gives
         // them (ADR-1006 D8)
-        let rule = self.console.term.terminal.screen().cluster_width();
+        let rule = self
+            .console
+            .session
+            .term()
+            .terminal
+            .screen()
+            .cluster_width();
         for shown in &mut all {
             shown.cluster_width = rule;
         }
@@ -1184,13 +1217,13 @@ impl Head {
     /// (DECSCUSR 2, 4 and 6, mode 12 reset, or the starting block with
     /// `blink` off) is drawn in every phase.
     pub(crate) fn draw_state(&self) -> DrawState {
-        let terminal = &self.console.term.terminal;
+        let terminal = &self.console.session.term().terminal;
         let palette = terminal.palette();
         let blinks = terminal.cursor_blinks();
         DrawState {
-            cursor_on: !blinks || self.console.term.blink.cursor_shown(),
-            blink_hidden: !self.console.term.blink.text_shown(),
-            rapid_hidden: !self.console.term.blink.rapid_shown(),
+            cursor_on: !blinks || self.console.session.term().blink.cursor_shown(),
+            blink_hidden: !self.console.session.term().blink.text_shown(),
+            rapid_hidden: !self.console.session.term().blink.rapid_shown(),
             background: palette.bg(),
             pointer: self
                 .pointer

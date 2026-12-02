@@ -5,19 +5,19 @@
 //! just after the one shown, and the one shown leaves it when the chord
 //! closes it.
 
-use vtium_platform::pty::Pty;
-
 use crate::respawn::Respawn;
-use crate::term::Term;
+use crate::term::{Local, Term};
 
-/// One console: its session's terminal and pty.
+/// One console: its session, which holds its terminal and pty, and how
+/// the head shows it.
 pub struct Console {
     /// Never reused within the head: the pty's watch finds its console by
     /// it.
     pub(crate) id: u64,
-    pub(crate) term: Term,
-    pub(crate) pty: Option<Pty>,
-    /// The id the seat gave `pty` when it opened it or took it back,
+    /// Its session's terminal and pty, which the head reaches only
+    /// through the session's accessors.
+    pub(crate) session: Local,
+    /// The id the seat gave the session's pty when it opened it or took it back,
     /// which it never gives another pty in a run: the keeper of the
     /// sessions' masters learns by it which master is kept under the
     /// console's name (ADR-1401 D13).
@@ -60,40 +60,13 @@ impl Console {
     pub(crate) fn new(id: u64, term: Term, fit: Fit) -> Console {
         Console {
             id,
-            term,
-            pty: None,
+            session: Local::new(term),
             pty_id: None,
             respawn: None,
             ended: false,
             fit,
             #[cfg(feature = "images")]
             pictures: crate::head::images::Pictures::default(),
-        }
-    }
-
-    /// Its terminal's replies go to its program.
-    pub(crate) fn send_replies(&mut self) {
-        let bytes = self.term.terminal.take_replies();
-        if let Some(pty) = &mut self.pty
-            && !bytes.is_empty()
-        {
-            pty.write(&bytes);
-        }
-    }
-
-    /// Ends the terminal's hold of the replies and sends them to the
-    /// program as replies, which count against the pty's bound on replies.
-    /// Without a pty they wait in the terminal.
-    pub(crate) fn send_held_replies(&mut self) {
-        if !self.term.terminal.replies_held() {
-            return;
-        }
-        self.term.terminal.release_replies();
-        if let Some(pty) = &mut self.pty {
-            let bytes = self.term.terminal.take_replies();
-            if !bytes.is_empty() {
-                pty.reply(&bytes);
-            }
         }
     }
 
@@ -105,7 +78,7 @@ impl Console {
     /// Whether its session runs: its program started and has not exited,
     /// so its pty is open.
     pub(crate) fn running(&self) -> bool {
-        self.pty.is_some()
+        self.session.pty().is_some()
     }
 }
 

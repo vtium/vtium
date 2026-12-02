@@ -95,14 +95,21 @@ fn a_snapshot_draws_a_mixed_line_in_its_drawn_order() {
 }
 
 /// The files of the session side, each with the drawing side's types it
-/// may name: the terminal, its snapshot, a console with its pty, and the
-/// console's pictures with the login picture, which name none; and the
-/// loop's start and end of each console's session, which reaches the
-/// consoles through the head that holds them, `Head`, and names nothing
-/// else of the drawing side.
-const SESSION_SIDE: [(&str, &str, &[&str]); 6] = [
+/// may name: the terminal, its snapshot, the session that holds the
+/// terminal and its pty, the modules of what crosses the seam, a console,
+/// and the console's pictures with the login picture, which name none;
+/// and the loop's start and end of each console's session, which reaches
+/// the consoles through the head that holds them, `Head`, and names
+/// nothing else of the drawing side.
+const SESSION_SIDE: [(&str, &str, &[&str]); 12] = [
     ("term.rs", include_str!("../term.rs"), &[]),
     ("term/snapshot.rs", include_str!("snapshot.rs"), &[]),
+    ("term/local.rs", include_str!("local.rs"), &[]),
+    ("term/input.rs", include_str!("input.rs"), &[]),
+    ("term/requests.rs", include_str!("requests.rs"), &[]),
+    ("term/settings.rs", include_str!("settings.rs"), &[]),
+    ("term/pointer.rs", include_str!("pointer.rs"), &[]),
+    ("term/pictures.rs", include_str!("pictures.rs"), &[]),
     ("head/console.rs", include_str!("../head/console.rs"), &[]),
     ("head/images.rs", include_str!("../head/images.rs"), &[]),
     (
@@ -140,6 +147,12 @@ const DRAWING_PATHS: [&str; 7] = [
     ".views",
 ];
 
+/// The paths that the terminal's own files, `term.rs` and those under
+/// `term/`, must not name: the head and the loop. A console and its
+/// pictures still live under the head, so only the terminal's files are
+/// held to these.
+const HOST_PATHS: [&str; 2] = ["crate::head", "crate::app"];
+
 /// The names of the types `text` declares, whatever their visibility.
 fn types_declared(text: &str) -> Vec<&str> {
     text.lines()
@@ -173,9 +186,10 @@ fn identifiers(text: &str) -> impl Iterator<Item = &str> {
 // scroll or the head declares, or a path into the view, the painter, the
 // GPU path, the fonts, the renderer or a head's views. The loop's file
 // of sessions names the head alone, through which it reaches the
-// consoles, and asks the head whether it has a display. What a session
-// gives the drawing is the screen as a `Snapshot` and plain values, so
-// the session can later run in a process of its own.
+// consoles, and asks the head whether it has a display. The terminal's
+// own files name neither the head nor the loop. What a session gives the
+// drawing is the screen as a `Snapshot` and plain values, so the session
+// can later run in a process of its own.
 //
 // References:
 // - ADR-1400 D4, "One process for each session": the two sides, and what crosses between them.
@@ -196,6 +210,11 @@ fn the_session_side_names_nothing_of_the_drawing_side() {
         }
         for path in DRAWING_PATHS.iter().filter(|p| text.contains(**p)) {
             named.push(format!("{file}: {path}"));
+        }
+        if file.starts_with("term") {
+            for path in HOST_PATHS.iter().filter(|p| text.contains(**p)) {
+                named.push(format!("{file}: {path}"));
+            }
         }
     }
     assert_eq!(named, Vec::<String>::new(), "the session side names these");

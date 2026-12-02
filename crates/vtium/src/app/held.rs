@@ -305,7 +305,9 @@ mod tests {
         /// the head's displays (ADR-1401 D2) since the last flip.
         fn sent(app: &App) -> bool {
             let head = app.heads.first().unwrap_or_else(|| panic!("a head"));
-            head.views.values().all(|v| v.after_key(&head.console.term))
+            head.views
+                .values()
+                .all(|v| v.after_key(head.console.session.term()))
         }
 
         // ADR-1005 D7: a key the encoder receives is held on the console

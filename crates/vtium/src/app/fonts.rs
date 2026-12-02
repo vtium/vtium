@@ -354,7 +354,7 @@ impl App {
             Ok(()) => {
                 head.switched = Some(head.console.id);
                 if wait {
-                    head.console.term.terminal.hold_replies();
+                    head.console.session.term_mut().terminal.hold_replies();
                 }
                 let refused = std::mem::take(&mut head.font_refused);
                 if refused > 1 {

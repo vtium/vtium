@@ -104,7 +104,8 @@ fn an_activation_between_two_logins_reaches_the_next_login() {
             .first()
             .unwrap()
             .console
-            .term
+            .session
+            .term()
             .terminal
             .palette()
             .bg(),
@@ -628,7 +629,8 @@ fn terminal(app: &mut super::App, h: usize, id: u64) -> &mut vtium_term::Termina
         .unwrap()
         .console_mut(id)
         .unwrap()
-        .term
+        .session
+        .term_mut()
         .terminal
 }
 

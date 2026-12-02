@@ -30,9 +30,10 @@ impl crate::head::Head {
         let name = self.name.as_str();
         let shown = &mut self.console;
         let make = console_host(helpers, name, shown.id);
+        let (term, pty) = shown.session.parts_mut();
         if shown.pictures.turn(
-            &mut shown.term,
-            shown.pty.as_mut(),
+            term,
+            pty,
             (limit, switches, self.cell),
             now,
             make.as_ref().map(|make| make as Make<'_>),
@@ -42,9 +43,10 @@ impl crate::head::Head {
         }
         for console in &mut self.hidden {
             let make = console_host(helpers, name, console.id);
+            let (term, pty) = console.session.parts_mut();
             console.pictures.turn(
-                &mut console.term,
-                console.pty.as_mut(),
+                term,
+                pty,
                 (limit, switches, console.fit.cell),
                 now,
                 make.as_ref().map(|make| make as Make<'_>),
@@ -54,7 +56,7 @@ impl crate::head::Head {
         // after every turn, so a note a reply made reaches the log
         // this turn, and one loop reads every console, shown or hidden
         for console in std::iter::once(&mut self.console).chain(&mut self.hidden) {
-            log_notes(&self.name, console.id, &mut console.term);
+            log_notes(&self.name, console.id, console.session.term_mut());
         }
         let geometry = self.login_geometry();
         // The login picture has a host of its own, since the picture is
@@ -115,7 +117,7 @@ impl crate::head::Head {
         };
         let helper = console.pictures.helper();
         console.pictures.give(
-            &mut console.term,
+            console.session.term_mut(),
             Given {
                 limit,
                 switches: iterm2(switches, limit, helper),
@@ -123,7 +125,8 @@ impl crate::head::Head {
                 helper,
             },
         );
-        self.login_image.place(&mut console.term, draw && limit > 0);
+        self.login_image
+            .place(console.session.term_mut(), draw && limit > 0);
     }
 }
 

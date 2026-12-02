@@ -387,7 +387,7 @@ impl App {
                 };
                 let shown = view.present(
                     composed,
-                    &mut head.console.term,
+                    head.console.session.term_mut(),
                     video.as_mut(),
                     *awake,
                     &**clock,
@@ -487,9 +487,9 @@ fn draw_head(
         head.notice_due = Some(after(now, crate::head::NOTICE_SHOWN));
     }
     head.arm_kernel(now);
-    let frame_end = std::mem::take(&mut head.console.term.present);
+    let frame_end = std::mem::take(&mut head.console.session.term_mut().present);
     let now_all = std::mem::take(&mut head.draw_now);
-    let term = &mut head.console.term;
+    let term = head.console.session.term_mut();
     let holding = term.sync.holding(&term.terminal);
     let base = head.cell;
     let mut snapshot = None;

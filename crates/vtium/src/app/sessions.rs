@@ -11,7 +11,6 @@ use vtium_settings::Policy;
 use crate::child::{self, Display as SessionDisplay, Place};
 use crate::config::keys;
 use crate::head::Head;
-use crate::head::console::Console;
 use crate::head::session::{self, AfterExit};
 use crate::respawn;
 
@@ -179,7 +178,7 @@ impl App {
         let pty_id = self.next_pty_id();
         if let Some(console) = self.heads.get_mut(h).and_then(|head| head.console_mut(id)) {
             console.pty_id = Some(pty_id);
-            console.pty = Some(pty);
+            console.session.set_pty(Some(pty));
         }
         if let Some(head) = self.heads.get_mut(h) {
             head.told_truecolor(id, truecolor);
@@ -191,8 +190,8 @@ impl App {
     /// which feeds its output to the console's terminal.
     pub(super) fn watch(&self, h: usize, id: u64, pty: &mut Pty) -> io::Result<()> {
         pty.insert(&self.handle, move |app: &mut App| {
-            let Console { pty, term, .. } = app.heads.get_mut(h)?.console_mut(id)?;
-            pty.as_mut().map(|p| (p, term))
+            let (term, pty) = app.heads.get_mut(h)?.console_mut(id)?.session.parts_mut();
+            pty.map(|p| (p, term))
         })
     }
 
@@ -287,8 +286,12 @@ impl App {
             .into_iter()
             .flat_map(Head::consoles_mut)
             .filter_map(|c| {
-                let adopted = c.pty.as_ref().is_some_and(Pty::adopted);
-                c.term.exited.take().map(|status| (c.id, status, adopted))
+                let adopted = c.session.pty().is_some_and(Pty::adopted);
+                c.session
+                    .term_mut()
+                    .exited
+                    .take()
+                    .map(|status| (c.id, status, adopted))
             })
             .collect();
         for (id, status, adopted) in exited {
@@ -387,15 +390,15 @@ impl App {
         // well as the shown one's.
         let mut bell = false;
         for console in head.consoles_mut() {
-            if let Some(selection) = console.term.terminal.take_clipboard_write()
+            if let Some(selection) = console.session.term_mut().terminal.take_clipboard_write()
                 && self.clipboard_write
             {
                 self.selection = Some(selection);
             }
-            bell |= console.term.terminal.take_bell();
+            bell |= console.session.term_mut().terminal.take_bell();
         }
         // The terminal takes OSC 50 only under `allow-font-ops`.
-        if let Some(request) = head.console.term.terminal.take_font_switch() {
+        if let Some(request) = head.console.session.term_mut().terminal.take_font_switch() {
             self.font_request(h, request, now);
         }
         // A live trial that vtium-config did not end ends by itself.
@@ -404,7 +407,7 @@ impl App {
         let grid = self
             .heads
             .get_mut(h)
-            .and_then(|head| head.console.term.terminal.take_grid_request());
+            .and_then(|head| head.console.session.term_mut().terminal.take_grid_request());
         if let Some(request) = grid {
             self.request_grid(h, request);
         }
@@ -414,10 +417,13 @@ impl App {
         // After the exit, whose respawn's RIS returns the blank to
         // `dpms-timeout` for the next session.
         self.child_exited(h, now);
-        let request = self
-            .heads
-            .get_mut(h)
-            .and_then(|head| head.console.term.terminal.take_blank_request());
+        let request = self.heads.get_mut(h).and_then(|head| {
+            head.console
+                .session
+                .term_mut()
+                .terminal
+                .take_blank_request()
+        });
         if let Some(request) = request
             && self.program_blank
         {
