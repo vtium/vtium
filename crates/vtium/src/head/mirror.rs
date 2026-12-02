@@ -1,0 +1,662 @@
+//! The compositor's side of the screen's codec: its own copy of one
+//! console's screen, read from the screen file the console's session
+//! process writes.
+//!
+//! A [`Mirror`] holds the screen's rows as vtium-term lines, with their
+//! orders and selected columns, the palette, the cursor, the placements,
+//! the rows of history above the screen and the labels of link hints. At
+//! each frame message it copies the rows that the frame names out of the
+//! file, checks each part, and builds each line again through
+//! vtium-term's checked constructor. Only once every part of the frame
+//! passed does it take any of them, so a frame it refuses changes nothing.
+//!
+//! The mirror keeps damage ages of its own, which mark each row a frame
+//! sent and everything when the palette, reverse video or the overlay
+//! row changed. A display draws from the [`Snapshot`] the mirror builds,
+//! as it draws from one the session's terminal takes in a vtium that runs
+//! as one process, and keeps its own age of the mirror's damage. The
+//! session marks a row as changed whenever vtium-term marks it, so the
+//! rows a frame sends cover every row whose drawing changed. The scroll
+//! record does not cross, so a display reads a scroll as a change of
+//! every row it moved.
+//!
+//! References:
+//! - ADR-1400 D4, "One process for each session": the compositor checks every field a session process sends.
+//! - ADR-1400 D4, "The third slice's design": the compositor copies the rows a frame names out of the screen file before it checks them.
+//! - ADR-1400 D4, the note of 2026-12-02 on a frame: the compositor keeps its own copy of the rows.
+//! - ADR-1400 D4, the note of 2026-12-02 on what the protocol does not carry yet: the compositor checks that each row's order is a permutation of the row's columns.
+
+use std::fmt;
+use std::ops::Range;
+use std::sync::Arc;
+
+use vtium_session_protocol as protocol;
+use vtium_term::{
+    Age, Attrs, Color, Content, Cursor, Damage, Line, LineId, LineParts, LineSize, LinkHint,
+    LinkId, Palette, PartsError, PointerShape, Style, Width,
+};
+
+use crate::term::Snapshot;
+use crate::term::wire::{FLAGS, SCRIPT_SHIFT, SCRIPTS, UNDERLINE_SHIFT, UNDERLINES};
+
+pub use protocol::{Frame, Layout, ScreenFile};
+
+/// Why the mirror refused a frame. It took no part of the frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// The screen file or the frame message failed the protocol's check.
+    Protocol(protocol::Refusal),
+    /// A row's parts are not a line that vtium-term keeps, or the rows'
+    /// orders are not an order.
+    Parts(PartsError),
+    /// The named part of the frame is one this build does not draw, or
+    /// does not fit the mirror's grid.
+    Field(&'static str),
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Refused::Protocol(r) => write!(f, "{r}"),
+            Refused::Parts(e) => write!(f, "a row is not a line vtium keeps: {e}"),
+            Refused::Field(name) => write!(f, "the frame's {name} does not fit"),
+        }
+    }
+}
+
+impl From<protocol::Refusal> for Refused {
+    fn from(r: protocol::Refusal) -> Refused {
+        Refused::Protocol(r)
+    }
+}
+
+impl From<PartsError> for Refused {
+    fn from(e: PartsError) -> Refused {
+        Refused::Parts(e)
+    }
+}
+
+/// What the compositor holds of the pictures a console's frames place:
+/// for each picture's id, a placement of the picture that carries its
+/// image, its pixels and its keys. The mirror sets the geometry each
+/// frame's placement carries on it.
+#[cfg(feature = "images")]
+pub trait Pictures {
+    /// Picture `id`, or `None` for an id the compositor does not hold,
+    /// which refuses the frame that places it.
+    fn picture(&self, id: u32) -> Option<&vtium_image::FramePlacement>;
+}
+
+/// What the mirror holds of the rows of history above the screen.
+#[cfg(feature = "scroll-pan")]
+#[derive(Default)]
+struct Above {
+    lines: Vec<Line>,
+    selection: Vec<Range<usize>>,
+    #[cfg(feature = "bidi")]
+    orders: Vec<Option<vtium_term::RowOrderParts>>,
+    #[cfg(feature = "bidi")]
+    order: vtium_term::Order,
+    #[cfg(feature = "images")]
+    placements: Vec<vtium_image::FramePlacement>,
+}
+
+/// The compositor's copy of one console's screen, laid out for the grid
+/// of the newest screen file.
+pub struct Mirror {
+    layout: Layout,
+    lines: Vec<Line>,
+    selection: Vec<Range<usize>>,
+    /// Each row's order, kept apart so a frame that sends some rows
+    /// builds the whole screen's order again and checks it.
+    #[cfg(feature = "bidi")]
+    orders: Vec<Option<vtium_term::RowOrderParts>>,
+    #[cfg(feature = "bidi")]
+    order: vtium_term::Order,
+    damage: Damage,
+    palette: Palette,
+    cursor: Cursor,
+    reverse: bool,
+    hovered: Option<LinkId>,
+    pointer: PointerShape,
+    overlay: Option<(usize, String)>,
+    link_hints: Vec<LinkHint>,
+    labelled: Vec<LinkId>,
+    #[cfg(feature = "images")]
+    placements: Vec<vtium_image::FramePlacement>,
+    #[cfg(feature = "scroll-pan")]
+    above: Above,
+    /// How many rows above the screen the displays ask for.
+    #[cfg(feature = "scroll-pan")]
+    asked: usize,
+    /// The id the next line built takes.
+    next_line: u64,
+}
+
+impl Mirror {
+    /// An empty screen for `layout`, every position changed, until the
+    /// first frame fills it.
+    pub fn new(layout: Layout) -> Mirror {
+        let (cols, rows) = (usize::from(layout.cols), usize::from(layout.rows));
+        let mut mirror = Mirror {
+            layout,
+            lines: Vec::new(),
+            selection: vec![0..0; rows],
+            #[cfg(feature = "bidi")]
+            orders: vec![None; rows],
+            #[cfg(feature = "bidi")]
+            order: vtium_term::Order::default(),
+            damage: Damage::new(cols, rows),
+            palette: Palette::default(),
+            cursor: Cursor::default(),
+            reverse: false,
+            hovered: None,
+            pointer: PointerShape::default(),
+            overlay: None,
+            link_hints: Vec::new(),
+            labelled: Vec::new(),
+            #[cfg(feature = "images")]
+            placements: Vec::new(),
+            #[cfg(feature = "scroll-pan")]
+            above: Above::default(),
+            #[cfg(feature = "scroll-pan")]
+            asked: 0,
+            next_line: 0,
+        };
+        mirror.lines = (0..rows).map(|_| mirror.blank()).collect();
+        mirror
+    }
+
+    /// The grid the mirror is laid out for.
+    pub fn layout(&self) -> Layout {
+        self.layout
+    }
+
+    /// The pointer's shape that the newest frame names.
+    pub fn pointer(&self) -> PointerShape {
+        self.pointer
+    }
+
+    /// Notes how many rows above the screen the displays ask for, which
+    /// the snapshot carries for them.
+    #[cfg(feature = "scroll-pan")]
+    pub fn ask_rows_above(&mut self, above: usize) {
+        self.asked = above;
+    }
+
+    /// Shows `overlay`, a row and its text, over the screen, or none. The
+    /// compositor draws the hovered link's address there, from the text
+    /// a copy of the link answers, or a note of its own.
+    pub fn set_overlay(&mut self, overlay: Option<(usize, String)>) {
+        if overlay == self.overlay {
+            return;
+        }
+        for (row, _) in self.overlay.iter().chain(&overlay) {
+            self.damage.mark_rows(*row..row.saturating_add(1));
+        }
+        self.overlay = overlay;
+    }
+
+    /// A line of no cells, which draws the default style.
+    fn blank(&mut self) -> Line {
+        let id = self.line_id();
+        Line::new(id, 0)
+    }
+
+    fn line_id(&mut self) -> LineId {
+        let id = LineId::new(self.next_line);
+        self.next_line = self.next_line.wrapping_add(1);
+        id
+    }
+
+    /// Reads the frame `frame` names out of `file`, the newest screen
+    /// file, checks every part of it, and takes it. `pictures` holds the
+    /// pictures its placements name.
+    pub fn read(
+        &mut self,
+        file: &ScreenFile,
+        frame: &Frame,
+        #[cfg(feature = "images")] pictures: &dyn Pictures,
+    ) -> Result<(), Refused> {
+        let layout = self.layout;
+        if file.layout() != layout {
+            return Err(Refused::Field("screen file"));
+        }
+        if !frame.fits(&layout) {
+            return Err(Refused::Field("rows"));
+        }
+        // the rows the frame sent, each a checked line
+        let rows = file.rows(frame)?;
+        let mut lines = Vec::with_capacity(rows.len());
+        #[cfg(feature = "bidi")]
+        let mut orders = self.orders.clone();
+        let mut selection = self.selection.clone();
+        for (row, r) in rows.iter().zip(usize::from(frame.first)..) {
+            lines.push(self.line(row)?);
+            #[cfg(feature = "bidi")]
+            if let Some(slot) = orders.get_mut(r) {
+                *slot = row.order.as_ref().map(order_from);
+            }
+            if let Some(slot) = selection.get_mut(r) {
+                *slot = range(&row.selection);
+            }
+        }
+        #[cfg(feature = "bidi")]
+        let order = vtium_term::Order::from_parts(orders.clone(), usize::from(layout.cols))?;
+        let palette = match frame.palette {
+            true => Some(palette_from(&file.palette()?)),
+            false => None,
+        };
+        #[cfg(feature = "images")]
+        let placements = {
+            let size = |id: u32| {
+                pictures
+                    .picture(id)
+                    .map(|p| (p.image_width, p.image_height))
+            };
+            file.placements(frame.placements, size)?
+                .iter()
+                .map(|p| placement_from(p, pictures))
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        #[cfg(not(feature = "images"))]
+        if frame.placements != 0 || frame.above_placements != 0 {
+            return Err(Refused::Field("placements"));
+        }
+        #[cfg(feature = "scroll-pan")]
+        let above = self.above_from(
+            file,
+            frame,
+            #[cfg(feature = "images")]
+            pictures,
+        )?;
+        #[cfg(not(feature = "scroll-pan"))]
+        if frame.above != 0 {
+            return Err(Refused::Field("rows above"));
+        }
+        let link_hints: Vec<LinkHint> = file.hints(frame)?.iter().map(hint_from).collect();
+        let mut labelled: Vec<LinkId> = link_hints.iter().map(|h| h.link).collect();
+        labelled.sort_unstable();
+        labelled.dedup();
+        let cursor = cursor_from(&frame.cursor);
+        // every part passed: the frame is taken whole
+        let first = usize::from(frame.first);
+        for (line, r) in lines.into_iter().zip(first..) {
+            if let Some(slot) = self.lines.get_mut(r) {
+                *slot = line;
+            }
+        }
+        self.damage.mark_rows(first..usize::from(frame.end));
+        if let Some(palette) = palette
+            && palette != self.palette
+        {
+            self.palette = palette;
+            self.damage.mark_all();
+        }
+        if frame.reverse != self.reverse {
+            self.reverse = frame.reverse;
+            self.damage.mark_all();
+        }
+        self.selection = selection;
+        #[cfg(feature = "bidi")]
+        {
+            self.orders = orders;
+            self.order = order;
+        }
+        #[cfg(feature = "images")]
+        {
+            self.placements = placements;
+        }
+        #[cfg(feature = "scroll-pan")]
+        {
+            self.above = above;
+        }
+        self.cursor = cursor;
+        self.hovered = frame.hovered.map(|l| LinkId::new(u32::from(l)));
+        self.pointer = pointer_from(frame.pointer);
+        self.link_hints = link_hints;
+        self.labelled = labelled;
+        Ok(())
+    }
+
+    /// The rows above the screen once `frame`'s changed span of them is
+    /// read out of `file` over those the mirror holds.
+    #[cfg(feature = "scroll-pan")]
+    fn above_from(
+        &mut self,
+        file: &ScreenFile,
+        frame: &Frame,
+        #[cfg(feature = "images")] pictures: &dyn Pictures,
+    ) -> Result<Above, Refused> {
+        let held = usize::from(frame.above);
+        let mut lines: Vec<Line> = self.above.lines.iter().take(held).cloned().collect();
+        while lines.len() < held {
+            lines.push(self.blank());
+        }
+        let mut selection = self.above.selection.clone();
+        selection.resize(held, 0..0);
+        #[cfg(feature = "bidi")]
+        let mut orders = self.above.orders.clone();
+        #[cfg(feature = "bidi")]
+        orders.resize(held, None);
+        let first = usize::from(frame.above_first);
+        for (row, r) in file.rows_above(frame)?.iter().zip(first..) {
+            let line = self.line(row)?;
+            if let Some(slot) = lines.get_mut(r) {
+                *slot = line;
+            }
+            if let Some(slot) = selection.get_mut(r) {
+                *slot = range(&row.selection);
+            }
+            #[cfg(feature = "bidi")]
+            if let Some(slot) = orders.get_mut(r) {
+                *slot = row.order.as_ref().map(order_from);
+            }
+        }
+        // the orders are checked as the screen's are
+        #[cfg(feature = "bidi")]
+        let order = vtium_term::Order::from_parts(orders.clone(), usize::from(self.layout.cols))?;
+        #[cfg(feature = "images")]
+        let placements = {
+            let size = |id: u32| {
+                pictures
+                    .picture(id)
+                    .map(|p| (p.image_width, p.image_height))
+            };
+            file.placements_above(frame, size)?
+                .iter()
+                .map(|p| placement_from(p, pictures))
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        Ok(Above {
+            lines,
+            selection,
+            #[cfg(feature = "bidi")]
+            orders,
+            #[cfg(feature = "bidi")]
+            order,
+            #[cfg(feature = "images")]
+            placements,
+        })
+    }
+
+    /// The line `row` holds, once vtium-term's checks pass. A row drawn in
+    /// another order is refused in a build that draws only logical order.
+    fn line(&mut self, row: &protocol::Row) -> Result<Line, Refused> {
+        #[cfg(not(feature = "bidi"))]
+        if row.order.is_some() {
+            return Err(Refused::Field("order"));
+        }
+        let parts = parts_from(row)?;
+        let id = self.line_id();
+        Ok(Line::from_parts(id, parts)?)
+    }
+
+    /// The screen as the displays draw it now, with the mirror's
+    /// checkpoint after it, the age a display that draws it keeps.
+    pub fn snapshot(&mut self) -> (Arc<Snapshot>, Age) {
+        let snapshot = Snapshot {
+            lines: self.lines.clone(),
+            damage: self.damage.clone(),
+            palette: self.palette.clone(),
+            cursor: self.cursor,
+            reverse: self.reverse,
+            selection: self.selection.clone(),
+            hovered: self.hovered,
+            overlay: self.overlay.clone(),
+            link_hints: self.link_hints.clone(),
+            labelled: self.labelled.clone(),
+            #[cfg(feature = "images")]
+            placements: self.placements.clone(),
+            #[cfg(feature = "bidi")]
+            order: self.order.clone(),
+            #[cfg(feature = "scroll-pan")]
+            above: self.above_snapshot(),
+        };
+        (Arc::new(snapshot), self.damage.checkpoint())
+    }
+
+    /// The rows above the screen as a snapshot holds them.
+    #[cfg(feature = "scroll-pan")]
+    fn above_snapshot(&self) -> crate::term::Above {
+        let above = &self.above;
+        crate::term::Above {
+            asked: self.asked,
+            lines: above.lines.clone(),
+            selection: above.selection.clone(),
+            #[cfg(feature = "images")]
+            placements: above.placements.clone(),
+            #[cfg(feature = "bidi")]
+            order: above.order.clone(),
+        }
+    }
+}
+
+fn range(r: &Range<u16>) -> Range<usize> {
+    usize::from(r.start)..usize::from(r.end)
+}
+
+fn rgb_from(c: protocol::Rgb) -> vtium_term::Rgb {
+    vtium_term::Rgb {
+        r: c.r,
+        g: c.g,
+        b: c.b,
+    }
+}
+
+fn color_from(c: protocol::Color) -> Color {
+    match c {
+        protocol::Color::Default => Color::Default,
+        protocol::Color::Indexed(i) => Color::Indexed(i),
+        protocol::Color::Rgb(c) => Color::Rgb(rgb_from(c)),
+    }
+}
+
+fn style_from(s: &protocol::Style) -> Style {
+    let mut attrs = Attrs::empty();
+    for (f, i) in FLAGS.iter().zip(0u16..) {
+        if s.attrs & 1 << i != 0 {
+            attrs.insert(*f);
+        }
+    }
+    // the protocol's reader holds both numbers to their tables
+    let underline = usize::from(s.attrs >> UNDERLINE_SHIFT & 0b111);
+    let script = usize::from(s.attrs >> SCRIPT_SHIFT & 0b11);
+    attrs.set_underline(UNDERLINES.get(underline).copied().unwrap_or_default());
+    attrs.set_script(SCRIPTS.get(script).copied().unwrap_or_default());
+    Style {
+        fg: color_from(s.fg),
+        bg: color_from(s.bg),
+        underline_color: color_from(s.underline),
+        attrs,
+    }
+}
+
+fn cell_from(c: &protocol::Cell) -> Result<vtium_term::Cell, Refused> {
+    let content = match c.content {
+        protocol::Content::Empty => Content::Empty,
+        protocol::Content::Char(ch) => Content::Char(ch),
+        protocol::Content::Cluster(o) => Content::Cluster(
+            vtium_term::ClusterOffset::new(o).ok_or(Refused::Field("cluster offset"))?,
+        ),
+    };
+    let width = match c.width {
+        protocol::Width::Narrow => Width::Narrow,
+        protocol::Width::Wide => Width::Wide,
+        protocol::Width::WideTail => Width::WideTail,
+        protocol::Width::Pad => Width::Pad,
+    };
+    Ok(vtium_term::Cell::from_parts(
+        content,
+        width,
+        vtium_term::StyleIndex::new(c.style),
+        vtium_term::LinkIndex::new(c.link),
+        c.run,
+    ))
+}
+
+fn run_from(r: &protocol::SizedRun) -> Result<vtium_term::SizedRun, Refused> {
+    let size = vtium_term::TextSize {
+        scale: r.scale,
+        width: r.width,
+        numerator: r.numerator,
+        denominator: r.denominator,
+        vertical: r.vertical,
+        horizontal: r.horizontal,
+    };
+    vtium_term::SizedRun::from_parts(
+        usize::from(r.col),
+        usize::from(r.cols),
+        usize::from(r.row),
+        size,
+    )
+    .ok_or(Refused::Field("sized run"))
+}
+
+/// vtium-term's parts of the line `row` holds, before vtium-term checks
+/// them as a whole.
+fn parts_from(row: &protocol::Row) -> Result<LineParts, Refused> {
+    Ok(LineParts {
+        cells: row.cells.iter().map(cell_from).collect::<Result<_, _>>()?,
+        styles: row.styles.iter().map(style_from).collect(),
+        links: row.links.clone(),
+        arena: row.arena.clone(),
+        runs: row.runs.iter().map(run_from).collect::<Result<_, _>>()?,
+        fill: vtium_term::StyleIndex::new(row.fill),
+        size: match row.size {
+            protocol::LineSize::Single => LineSize::Single,
+            protocol::LineSize::DoubleWidth => LineSize::DoubleWidth,
+            protocol::LineSize::DoubleTop => LineSize::DoubleHeightTop,
+            protocol::LineSize::DoubleBottom => LineSize::DoubleHeightBottom,
+        },
+        wrapped: row.wrapped,
+    })
+}
+
+#[cfg(feature = "bidi")]
+fn order_from(o: &protocol::RowOrder) -> vtium_term::RowOrderParts {
+    vtium_term::RowOrderParts {
+        visual: o.visual.clone(),
+        marks: o
+            .marks
+            .iter()
+            .map(|&m| vtium_term::ColumnMarks {
+                rtl: m & protocol::RowOrder::RTL != 0,
+                joins: vtium_term::Joins {
+                    before: m & protocol::RowOrder::JOINS_BEFORE != 0,
+                    after: m & protocol::RowOrder::JOINS_AFTER != 0,
+                },
+            })
+            .collect(),
+        rtl: o.rtl,
+        box_mirror: o.box_mirror,
+        paragraph: range(&o.paragraph),
+    }
+}
+
+fn cursor_from(c: &protocol::Cursor) -> Cursor {
+    Cursor {
+        row: usize::from(c.row),
+        col: usize::from(c.col),
+        visible: c.visible,
+        shape: match c.shape {
+            protocol::CursorShape::Block => vtium_term::CursorShape::Block,
+            protocol::CursorShape::Underline => vtium_term::CursorShape::Underline,
+            protocol::CursorShape::Bar => vtium_term::CursorShape::Bar,
+        },
+        blink: c.blink,
+        color: c.color.map(rgb_from),
+        #[cfg(feature = "bidi")]
+        rtl: c.rtl,
+    }
+}
+
+fn palette_from(p: &protocol::Palette) -> Palette {
+    let colors = p.colors.map(rgb_from);
+    let mut palette = Palette::new(colors, rgb_from(p.fg), rgb_from(p.bg));
+    for (which, c) in vtium_term::Special::ALL.iter().zip(&p.special) {
+        palette.set_special(*which, c.map(rgb_from));
+    }
+    palette
+}
+
+fn hint_from(h: &protocol::Hint) -> LinkHint {
+    LinkHint {
+        link: LinkId::new(u32::from(h.link)),
+        label: h.label.clone(),
+        shown: h.shown,
+        at: (usize::from(h.col), usize::from(h.row)),
+    }
+}
+
+fn pointer_from(s: protocol::PointerShape) -> PointerShape {
+    use PointerShape as T;
+    use protocol::PointerShape as P;
+    match s {
+        P::Default => T::Default,
+        P::Text => T::Text,
+        P::Pointer => T::Pointer,
+        P::Crosshair => T::Crosshair,
+        P::Wait => T::Wait,
+        P::Progress => T::Progress,
+        P::NotAllowed => T::NotAllowed,
+        P::Move => T::Move,
+        P::EwResize => T::EwResize,
+        P::NsResize => T::NsResize,
+    }
+}
+
+/// The placement `p` names, of a picture `pictures` holds, with the
+/// geometry `p` carries.
+#[cfg(feature = "images")]
+fn placement_from(
+    p: &protocol::Placement,
+    pictures: &dyn Pictures,
+) -> Result<vtium_image::FramePlacement, Refused> {
+    use vtium_image::Layer;
+    let picture = pictures
+        .picture(p.picture)
+        .ok_or(Refused::Field("picture"))?;
+    Ok(vtium_image::FramePlacement {
+        row: i64::from(p.row),
+        col: u32::from(p.col),
+        cols: u32::from(p.cols),
+        rows: u32::from(p.rows),
+        x: p.visible[0],
+        y: p.visible[1],
+        width: p.visible[2],
+        height: p.visible[3],
+        src_x: p.source[0],
+        src_y: p.source[1],
+        src_width: p.source[2],
+        src_height: p.source[3],
+        crop_x: p.crop[0],
+        crop_y: p.crop[1],
+        crop_width: p.crop[2],
+        crop_height: p.crop[3],
+        offset_x: i64::from(p.offset_x),
+        offset_y: i64::from(p.offset_y),
+        drawn_width: u64::from(p.drawn_width),
+        drawn_height: u64::from(p.drawn_height),
+        cell_width: p.cell_width,
+        cell_height: p.cell_height,
+        z: p.z,
+        layer: match p.layer {
+            protocol::PlacementLayer::BelowBackground => Layer::BelowBackground,
+            protocol::PlacementLayer::BelowText => Layer::BelowText,
+            protocol::PlacementLayer::AboveText => Layer::AboveText,
+        },
+        ..picture.clone()
+    })
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    reason = "a test fails by panicking"
+)]
+mod tests;

@@ -15,6 +15,8 @@ pub mod console;
 mod image_turn;
 pub mod images;
 pub(crate) mod look;
+#[cfg(feature = "session-processes")]
+pub mod mirror;
 mod overlays;
 pub(crate) mod pointer;
 pub(crate) mod route;

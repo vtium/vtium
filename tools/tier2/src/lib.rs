@@ -19,6 +19,8 @@
 //! judges them against the CPU path's drawing. [`reference`] holds tier
 //! 2's own Rust versions of the shaders only the GPU path draws, and
 //! [`clock`] what the screens drawn on the frame clock should show.
+//! With the `wire` feature, `wire` takes each frame through the screen's
+//! codec before it draws, when a run asks for the wire option.
 
 pub mod bands;
 pub mod clock;
@@ -39,3 +41,5 @@ pub mod report;
 pub mod runner;
 pub mod screens;
 pub mod tol;
+#[cfg(feature = "wire")]
+pub mod wire;
