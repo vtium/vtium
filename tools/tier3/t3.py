@@ -50,6 +50,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import t3_clock  # noqa: E402
 import t3_common  # noqa: E402
 import t3_evaluate  # noqa: E402
 import t3_impl  # noqa: E402
@@ -413,7 +414,8 @@ def text_fonts(variants, log, fetch=None):
 def summary(impl, metas):
     """The tree, its binary against the budget, the consoles that ran, and
     each variant's guest kernel and its resident memory after the first
-    screen and at its peak."""
+    screen and at its peak, and the frame clock's cost where a variant
+    measured it (t3_clock)."""
     def kib(n):
         return t3_impl.mib(None if n is None else n * 1024)
 
@@ -434,6 +436,9 @@ def summary(impl, metas):
                      % (v, meta.get("kernel") or "not reported", kib(r["first_kib"]),
                         r["first_screen"] or "none", kib(r["peak_kib"]),
                         r["peak_screen"] or "none"))
+        clock = (meta.get("bench") or {}).get(t3_clock.COST)
+        if clock is not None:
+            lines.append("%s: %s" % (v, t3_clock.summary(clock)))
     return "\n".join(lines)
 
 

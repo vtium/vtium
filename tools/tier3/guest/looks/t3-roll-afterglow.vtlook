@@ -1,0 +1,11 @@
+# t3-roll-afterglow.vtlook: the shaders roll and afterglow at their
+# defaults, tier 3's look that reads the time and its previous frame
+# (t3_clock.py). Under look-clock = off, roll draws its band at time 0, at
+# the top of the screen, and afterglow reads the frame it draws, so the
+# screen is one still picture that the variant's golden judges (ADR-1305
+# D5).
+version = 1
+
+[spatial roll]
+
+[spatial afterglow]

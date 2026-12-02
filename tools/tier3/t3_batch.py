@@ -3,8 +3,9 @@
 vtium draws only the fonts that the batch lists. When /etc/vtium/batch.conf
 is missing, the batch is the list of a fresh install: the font files the
 package ships in /usr/share/vtium/fonts, the console font that vconsole.conf
-names, the color schemes in /usr/share/vtium/palettes, and the pointer file
-/usr/share/vtium/pointers.svg. A font beyond that list counts as missing
+names, the color schemes in /usr/share/vtium/palettes, the shaders in
+/usr/share/vtium/shaders, which a tree built with filters installs, and the
+pointer file /usr/share/vtium/pointers.svg. A font beyond that list counts as missing
 until root lists it, so a variant that draws one needs the batch file that
 an administrator would write for it.
 
@@ -39,6 +40,7 @@ from t3_common import GUEST, ROOT
 BATCH_FILE = "/etc/vtium/batch.conf"
 PACKAGE_FONTS = "/usr/share/vtium/fonts"
 PACKAGE_PALETTES = "usr/share/vtium/palettes"
+PACKAGE_SHADERS = "usr/share/vtium/shaders"
 POINTERS = "usr/share/vtium/pointers.svg"
 # The source that holds the fresh-install list's font names, FRESH_FONTS.
 BATCH_RS = os.path.join(ROOT, "crates", "vtium-settings", "src", "batch.rs")
@@ -74,9 +76,13 @@ def fresh_fonts():
 def fresh_list(tar_path):
     """The list of a fresh install: the package's fonts,
     then each color scheme the install tree at `tar_path` puts in
-    /usr/share/vtium/palettes, then its pointer file."""
+    /usr/share/vtium/palettes, then each shader it puts in
+    /usr/share/vtium/shaders, which only a tree built with filters holds,
+    then its pointer file. Without the shaders, a variant that writes a
+    batch file would leave every spatial filter inactive (ADR-1304 D15)."""
     out = [PACKAGE_FONTS + "/" + name for name in fresh_fonts()]
     palettes = []
+    shaders = []
     pointers = []
     with tarfile.open(tar_path) as tar:
         for member in tar.getmembers():
@@ -85,9 +91,11 @@ def fresh_list(tar_path):
                 continue
             if os.path.dirname(name) == PACKAGE_PALETTES:
                 palettes.append("/" + name)
+            elif os.path.dirname(name) == PACKAGE_SHADERS:
+                shaders.append("/" + name)
             elif name == POINTERS:
                 pointers.append("/" + name)
-    return out + sorted(palettes) + pointers
+    return out + sorted(palettes) + sorted(shaders) + pointers
 
 
 def frit_file(name):

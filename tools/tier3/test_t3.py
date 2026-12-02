@@ -47,6 +47,7 @@ import t3_batch  # noqa: E402
 import t3_bench  # noqa: E402
 import t3_apply  # noqa: E402
 import t3_builtin  # noqa: E402
+import t3_clock  # noqa: E402
 import t3_devices  # noqa: E402
 import t3_fonts  # noqa: E402
 import t3_evaluate  # noqa: E402
@@ -649,7 +650,7 @@ class ImplementationTest(unittest.TestCase):
         impl = dict(t3_impl.tree(self.tree, self.tar), text_fonts=cache)
         disc = os.path.join(self.dir.name, "disc")
         drawn = ["2d-1280x800", "2d-1366x768-potato", "2d-7680x2160", "2d-7680x2160-font32",
-                 "gl-1280x800", "gpu-1280x800"]
+                 "gl-1280x800", "gpu-1280x800", *t3_scenario.CLOCK_VARIANTS]
         self.assertEqual(sorted(v for v, conf in t3_scenario.VARIANTS.items()
                                 if conf.get("text_fonts")), sorted(drawn))
         self.assertLessEqual(set(t3_scenario.DEFAULT_VARIANTS), set(drawn))
@@ -1006,7 +1007,8 @@ class BatchTest(unittest.TestCase):
 
     # The list of a fresh install, spelled out: Terminus in each size and
     # weight, GNU Unifont and Cullet Mono's two faces in the package's font
-    # folder, then the tree's color schemes, then its pointer file.
+    # folder, then the tree's color schemes, then the shaders of a tree
+    # built with filters, then its pointer file.
     FRESH = (["/usr/share/vtium/fonts/ter-u%d%s.bdf.gz" % (size, weight)
               for size in (12, 14, 16, 18, 20, 22, 24, 28, 32) for weight in "nb"]
              + ["/usr/share/vtium/fonts/unifont_all-17.0.03.hex",
@@ -1014,6 +1016,8 @@ class BatchTest(unittest.TestCase):
                 "/usr/share/vtium/fonts/CulletMono-Bold.ttf",
                 "/usr/share/vtium/palettes/amber.palette",
                 "/usr/share/vtium/palettes/zenith.palette",
+                "/usr/share/vtium/shaders/afterglow.vtshader",
+                "/usr/share/vtium/shaders/roll.vtshader",
                 "/usr/share/vtium/pointers.svg"])
     # The fonts beyond that list that each variant draws, as its
     # configuration and its frits name them.
@@ -1050,6 +1054,10 @@ class BatchTest(unittest.TestCase):
             "usr/share/vtium/palettes/amber.palette": "p",
             # a license beside the schemes is no scheme of the folder's own
             "usr/share/vtium/palettes/licenses/amber.txt": "l",
+            "usr/share/vtium/shaders/roll.vtshader": "s",
+            "usr/share/vtium/shaders/afterglow.vtshader": "s",
+            # a shader's license beside the shaders is no shader
+            "usr/share/vtium/shaders/licenses/roll.txt": "l",
             "usr/share/vtium/pointers.svg": "<svg/>",
             "usr/share/vtium/fonts/ter-u16n.bdf.gz": "f"}))
         self.impl = t3_impl.tree(tree, os.path.join(self.dir.name, "out", "tree.tar"))
@@ -1063,7 +1071,8 @@ class BatchTest(unittest.TestCase):
     def test_fresh_list(self):
         # The list of a fresh install as the run's tree holds it: the font
         # names of vtium-settings's FRESH_FONTS, every color scheme directly
-        # in the tree's palette folder, and the pointer file.
+        # in the tree's palette folder, every shader directly in its shader
+        # folder, and the pointer file.
         self.assertEqual(t3_batch.fresh_list(self.impl["tar"]), self.FRESH)
 
     def test_a_variant_of_the_fresh_fonts_writes_no_batch(self):
@@ -1390,15 +1399,20 @@ class VtiumGoldenTest(unittest.TestCase):
         #   while smooth scrolling is off, the default, which every variant
         #   runs with, so most of these goldens may match their committed
         #   pixels again; the same redraw shows which.
+        # - 2026-12-02: the frame clock's golden of roll and afterglow under
+        #   look-clock = off (card T3) is new, and provisional until the
+        #   maintainer reviews it.
         moving = ("2d-1280x800", "2d-1366x768-potato", "2d-7680x2160",
                   "2d-7680x2160-font32", "2d-potato-min")
+        new = ["gl-1280x800-clock/clock-off"]
         expected = sorted(
-            "%s/%s" % (v, os.path.splitext(n)[0]) for v in moving
-            for n in os.listdir(os.path.join(t3_evaluate.GOLDEN, v))
-            if n.endswith(".png"))
+            ["%s/%s" % (v, os.path.splitext(n)[0]) for v in moving
+             for n in os.listdir(os.path.join(t3_evaluate.GOLDEN, v))
+             if n.endswith(".png")] + new)
         prov = t3_evaluate.read_provisional()
         self.assertEqual(sorted(prov), expected)
-        self.assertTrue(all("ADR-1310 D10" in prov[g] for g in prov))
+        self.assertTrue(all("ADR-1310 D10" in prov[g] for g in prov if g not in new))
+        self.assertTrue(all("card T3" in prov[g] for g in new))
         self.assertEqual(t3_evaluate.check_goldens(t3_scenario.golden_cases(),
                                                    t3_evaluate.GOLDEN, prov), [])
         with open(os.path.join(t3_common.HERE, "goldens", "README.md")) as f:
@@ -9992,6 +10006,249 @@ class FontSourcesTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "the install tree holds no "
                                         "usr/share/vtium/fonts/ter-u12n.bdf.gz"):
                 t3_fonts.source_glyphs(tree, "g")
+
+
+class ClockTest(unittest.TestCase):
+    """The frame clock's checks (t3_clock.py), without a guest: the mode's
+    refresh rate from the kernel's DRM state, the agent's CPU readings, the
+    render-timer windows and each check's verdict both ways, roll's bar,
+    the cost's figures, and the variants, disc and agent."""
+
+    # The DRM state as the agent's answer gives it, each line without its
+    # tab: a plane, then the CRTC that shows QEMU's 75 Hz 1280x800 mode,
+    # then a connector.
+    PLANES = ["plane[31]: plane-0", "crtc=crtc-0", "mode: \"9x9\": 1 1 1 1 1 1 1 1 1 1 0x0 0x0",
+              "crtc[39]: crtc-0", "enable=1", "active=1", "self_refresh_active=0",
+              "mode: \"1280x800\": 75 107300 1280 1600 1638 1728 800 804 808 828 0x48 0xa",
+              "connector[40]: Virtual-1", "crtc=crtc-0"]
+    HZ = 107300e3 / (1728 * 828)
+
+    @staticmethod
+    def line(t, flips, pid=848, frames=None, cpu=0.03):
+        """A render-timer line as t3_bench.timer_lines reads it."""
+        return {"t": t, "pid": pid, "interval_ms": 1000.0, "flips": float(flips),
+                "frames": float(flips if frames is None else frames), "cpu_ms_mean": cpu,
+                "cpu_ms_p95": 2 * cpu}
+
+    def seconds(self, flips, pid=848, start=100.0):
+        return [self.line(start + n + 1, f, pid) for n, f in enumerate(flips)]
+
+    def test_the_mode_s_refresh_rate(self):
+        self.assertEqual(t3_clock.mode_hz(self.PLANES), ("1280x800", self.HZ))
+        self.assertAlmostEqual(self.HZ, 74.99, places=2)
+        # with its tabs, as the agent's port carries it
+        self.assertEqual(t3_clock.mode_hz(["\t" + x if "[" not in x else x
+                                           for x in self.PLANES]), ("1280x800", self.HZ))
+        # a CRTC that is not active shows no mode, and a mode in another
+        # block is not the CRTC's
+        off = [x.replace("active=1", "active=0") for x in self.PLANES]
+        self.assertIsNone(t3_clock.mode_hz(off))
+        self.assertIsNone(t3_clock.mode_hz(["no readable /sys/kernel/debug/dri/*/state"]))
+
+    def test_the_cpu_readings(self):
+        got = t3_clock.parse_cpu(["uptime 123.45", "thread 800 800 5000 exe",
+                                  "thread 800 801 7000 render console",
+                                  "thread 790 790 10 vtium", "thread 800 802  vtium:disk$0",
+                                  "noise"])
+        self.assertEqual(got["uptime"], 123.45)
+        self.assertEqual(got["threads"], {800: (800, 5000, "exe"),
+                                          801: (800, 7000, "render console"),
+                                          790: (790, 10, "vtium")})
+        self.assertEqual(t3_clock.classify(got["threads"]),
+                         {800: "loop", 801: "render", 790: "rest"})
+
+    def test_the_window_holds_whole_seconds(self):
+        lines = self.seconds([75] * 6)
+        got = t3_clock.inside(lines, 100.5, 105.0)
+        self.assertEqual([x["t"] for x in got], [102.0, 103.0, 104.0, 105.0])
+
+    def test_off_both_ways(self):
+        still = self.seconds([0, 0, 0])
+        self.assertIsNone(t3_clock.judge_still(still, 12, True))
+        self.assertIsNone(t3_clock.judge_still([], 12, True))
+        self.assertIn("reports 75 flips", t3_clock.judge_still(self.seconds([0, 75, 0]), 12, True))
+        self.assertIn("differ", t3_clock.judge_still(still, 12, False))
+        self.assertIn("logged no line before", t3_clock.judge_still([], 0, True))
+
+    def test_refresh_both_ways(self):
+        judge = t3_clock.judge_refresh
+        self.assertIsNone(judge(self.seconds([75, 74, 75, 75]), self.HZ, True))
+        # one second of a busy host does not move the median
+        self.assertIsNone(judge(self.seconds([75, 64, 75, 73]), self.HZ, True))
+        for flips, why in (([37, 38, 37, 38], "outside"),  # waits for two flips
+                           ([60, 60, 60, 60], "outside"),  # paced by a 60 Hz timer
+                           ([150, 150, 150, 150], "outside"),  # flips not paced at all
+                           ([0, 0, 0, 0], "outside"),
+                           ([75, 75], "fewer than 3")):
+            with self.subTest(flips):
+                self.assertIn(why, judge(self.seconds(flips), self.HZ, True))
+        self.assertIn("no active mode", judge(self.seconds([75] * 4), None, True))
+        self.assertIn("did not move", judge(self.seconds([75] * 4), self.HZ, False))
+        two = self.seconds([75, 75]) + self.seconds([75, 75], pid=900, start=102.0)
+        self.assertIn("more than one vtium", judge(two, self.HZ, True))
+
+    def test_a_stop_and_the_flips_after_it(self):
+        tty3 = self.seconds([75, 75, 75], pid=1500)
+        self.assertIsNone(t3_clock.judge_stopped(tty3, {848}, "the switch"))
+        self.assertIn("flipped 3 times in 1 seconds",
+                      t3_clock.judge_stopped(tty3 + self.seconds([0, 3]), {848}, "the switch"))
+        self.assertIn("did not run before", t3_clock.judge_stopped([], set(), "the blank"))
+        self.assertEqual(t3_clock.running(self.seconds([75, 0])), {848})
+        self.assertIsNone(t3_clock.judge_back(self.seconds([75, 75]), {848}, "the wake"))
+        self.assertIn("did not run again",
+                      t3_clock.judge_back(tty3, {848}, "the switch back"))
+
+    def screen(self, centre, height=800, lift=15):
+        """A screen of 3 columns, black but for a white ramp at rows 38 to
+        57 and roll's bar around row `centre`, which wraps over the top and
+        bottom edges, as roll draws it: up to `lift` levels, fading to none
+        half its height of 80 rows away."""
+        rows = []
+        for y in range(height):
+            d = abs(y - centre) % height
+            d = min(d, height - d) / 40.0
+            v = round(lift * (1 - min(d, 1.0) ** 2)) if d < 1 else 0
+            if 38 <= y < 58:
+                v = 252
+            rows.append(bytes([v, v, v]) * 3)
+        return t3img.Image(3, height, b"".join(rows))
+
+    def test_roll_s_bar(self):
+        self.assertEqual(t3_clock.bar_offset(self.screen(27)), 27)
+        self.assertEqual(t3_clock.bar_offset(self.screen(-5)), -5)
+        self.assertEqual(t3_clock.bar_offset(self.screen(300)), 300)
+        self.assertIsNone(t3_clock.bar_offset(self.screen(300, lift=0)))
+        # 2 s after the clock came back, a clock that started at 0 puts the
+        # bar 27 rows down; one that kept 20 s of time puts it 267 down
+        self.assertIsNone(t3_clock.judge_restart(self.screen(27), 2.1, "the switch back"))
+        self.assertIsNone(t3_clock.judge_restart(self.screen(-5), 2.1, "the switch back"))
+        self.assertIn("kept its time",
+                      t3_clock.judge_restart(self.screen(267), 2.1, "the switch back"))
+        self.assertIn("no roll bar",
+                      t3_clock.judge_restart(self.screen(0, lift=0), 2.1, "the wake"))
+
+    def reading(self, uptime, loop, render, rest=0, disk=0):
+        return {"uptime": uptime, "threads": {800: (800, loop, "exe"),
+                                              801: (800, render, "render console"),
+                                              802: (800, disk, "vtium:disk$0"),
+                                              790: (790, rest, "vtium")}}
+
+    def test_the_cost(self):
+        # 6 s at 75 frames a second: the loop ran 72 ms, the render thread
+        # 90 ms; 6 s under off: each ran 0.6 ms
+        on = (self.reading(100.0, 0, 0), self.reading(106.0, 72e6, 90e6))
+        off = (self.reading(110.0, 72e6, 90e6), self.reading(116.0, 72.6e6, 90.6e6))
+        got = t3_clock.cost(on, off, self.seconds([75] * 5), self.HZ, 4)
+        self.assertEqual(got["frames_per_s"], 75.0)
+        self.assertAlmostEqual(got["loop_cpu_ms"], (12 - 0.1) / 75, places=3)
+        self.assertAlmostEqual(got["render_cpu_ms"], (15 - 0.1) / 75, places=3)
+        self.assertEqual(got["rest_cpu_ms"], 0.0)
+        self.assertAlmostEqual(got["frame_cpu_ms"], (11.9 + 14.9) / 75, places=3)
+        self.assertAlmostEqual(got["snapshot_share_max"], 11.9 / 26.8, places=3)
+        self.assertEqual(got["threads_cpu_ms"]["loop exe"], round(11.9 / 75, 4))
+        self.assertEqual(got["mode_hz"], 74.99)
+        self.assertIn("the snapshot's share at most 44%", t3_clock.summary(got))
+        # what cannot be measured fails the check
+        self.assertIn("fewer than 3", t3_clock.cost(on, off, self.seconds([75]), self.HZ,
+                                                     4)["error"])
+        self.assertIn("no frame", t3_clock.cost(on, off, self.seconds([0, 0, 0]), self.HZ,
+                                                4)["error"])
+        bare = ({"uptime": 100.0, "threads": {}}, {"uptime": 106.0, "threads": {}})
+        self.assertIn("no thread", t3_clock.cost(bare, off, self.seconds([75] * 5), self.HZ,
+                                                 4)["error"])
+        no_render = tuple({"uptime": r["uptime"], "threads": {790: r["threads"][790]}}
+                          for r in on)
+        self.assertIn("render thread", t3_clock.cost(no_render, off, self.seconds([75] * 5),
+                                                     self.HZ, 4)["error"])
+        self.assertIn("not measured", t3_clock.summary({"error": "x"}))
+
+    def test_the_figures_reach_the_records(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(t3_clock.saved_figures(d))
+            with open(t3_clock.figures_path(d), "w") as f:
+                json.dump({"frame_cpu_ms": 0.3}, f)
+            self.assertEqual(t3_clock.saved_figures(d), {"frame_cpu_ms": 0.3})
+
+    def test_the_variants(self):
+        for variant in t3_scenario.CLOCK_VARIANTS:
+            with self.subTest(variant):
+                v = t3_scenario.VARIANTS[variant]
+                gl = t3_scenario.VARIANTS["gl-1280x800"]
+                for key in ("device", "display", "conf", "renderer", "capture", "memory_mb"):
+                    self.assertEqual(v[key], gl[key])
+                self.assertIn("filters", v["tree_features"])
+                self.assertLessEqual(set(gl["tree_features"]), set(v["tree_features"]))
+                # it logs in under the built-in vtlook, so its login settles
+                self.assertNotIn("conf_extra", v)
+                self.assertTrue(v["looks"] and v["agent"])
+                self.assertFalse(v["vt_switch"])
+                self.assertEqual(v["screens"], [])
+                self.assertEqual(t3_scenario.variant_cases(variant), v["checks"])
+                for check in v["checks"]:
+                    self.assertIn(check, t3_scenario.CHECK_RUNS)
+                    self.assertEqual(check in t3_evaluate.NO_GOLDEN, check != t3_clock.OFF)
+                    self.assertEqual(t3_evaluate.describe(check), (t3_clock.CHECKS[check], None))
+                self.assertNotIn(variant, t3_scenario.DEFAULT_VARIANTS)
+        four, one = (t3_scenario.VARIANTS[v] for v in t3_scenario.CLOCK_VARIANTS)
+        self.assertEqual((four["cpus"], one["cpus"]), (4, 1))
+        self.assertEqual(four["checks"], [t3_clock.OFF, t3_clock.REFRESH, t3_clock.BLANK,
+                                          t3_clock.SWITCH, t3_clock.COST])
+        self.assertEqual(one["checks"], [t3_clock.COST])
+        # clock-off's capture is the one case a golden judges, provisional
+        # until the maintainer reviews it
+        self.assertEqual(t3_evaluate.golden_for("gl-1280x800-clock", t3_clock.OFF)[0],
+                         os.path.join(t3_common.GOLDEN, "gl-1280x800-clock", "clock-off.png"))
+        self.assertIn("gl-1280x800-clock/clock-off", t3_evaluate.PROVISIONAL)
+        self.assertEqual(t3_evaluate.golden_for("gl-1280x800-clock-1cpu", t3_clock.COST),
+                         (None, None))
+
+    def test_the_looks(self):
+        # the disc carries tier 3's vtlooks and setup installs them where
+        # vtium.conf's vtlook finds them; roll's period in t3-roll is the
+        # one the bar's place is read with
+        looks = os.path.join(t3_common.GUEST, "looks")
+        self.assertEqual(sorted(os.listdir(looks)),
+                         sorted([t3_clock.ROLL + ".vtlook", t3_clock.ROLL_AFTERGLOW + ".vtlook"]))
+        with open(os.path.join(looks, t3_clock.ROLL + ".vtlook")) as f:
+            roll = f.read()
+        self.assertIn("[spatial roll]\nperiod = %d\n" % t3_clock.ROLL_PERIOD, roll)
+        with open(os.path.join(looks, t3_clock.ROLL_AFTERGLOW + ".vtlook")) as f:
+            both = f.read()
+        self.assertLess(both.index("[spatial roll]"), both.index("[spatial afterglow]"))
+        with open(os.path.join(t3_common.GUEST, "setup")) as f:
+            self.assertIn('install -Dm644 -t /etc/vtium/looks "$disc"/looks/*.vtlook', f.read())
+        with tempfile.TemporaryDirectory() as d:
+            tar = os.path.join(d, "tree.tar")
+            with tarfile.open(tar, "w"):
+                pass
+            impl = {"tar": tar, "features": {}}
+            with mock.patch.object(t3_scenario, "make_iso"), \
+                    mock.patch.object(t3_scenario, "TEXT_FONTS", []):
+                t3_scenario.build_disc("gl-1280x800-clock", d, impl)
+            self.assertEqual(sorted(os.listdir(os.path.join(d, "disc", "looks"))),
+                             sorted(os.listdir(looks)))
+            # the screen the checks draw is on the disc with the others
+            self.assertIn(t3_clock.SCREEN + ".sh", os.listdir(os.path.join(d, "disc", "screens")))
+
+    def test_the_agent_refuses_other_clock_values(self):
+        # values the agent writes into vtium.conf and passes to nothing
+        # else; each one outside its pattern is refused before anything runs
+        with open(os.path.join(t3_common.GUEST, "t3-agent")) as f:
+            agent = f.read()
+        for request in ('"clock-conf "*)', "clock-cpu)"):
+            self.assertIn("\n        %s" % request, agent)
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        ask = HeadsTest.start_agent(self, d.name)
+        bad = ["clock-conf t3-roll refresh", "clock-conf t3-roll refresh 0 now",
+               "clock-conf T3-roll refresh 0", "clock-conf ../roll refresh 0",
+               "clock-conf t3-roll fast 0", "clock-conf t3-roll refresh -1",
+               "clock-conf t3-roll refresh 0;id", "clock-conf $(touch pwned) refresh 0",
+               "clock-conf t3-roll off 3&&touch pwned", "clock-conf -roll refresh 0"]
+        for n, request in enumerate(bad, 1):
+            with self.subTest(request):
+                self.assertEqual(ask(n, request), ["refused %s" % request])
+        self.assertEqual(os.listdir(d.name), [])
 
 
 if __name__ == "__main__":

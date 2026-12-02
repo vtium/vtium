@@ -196,6 +196,19 @@
 #                    process on tty2, which kills its session process and
 #                    each one that replaces it, up to 7 times, while the
 #                    session process of vtium on tty3 runs on
+#   clock-conf LOOK CLOCK DPMS
+#                    sets vtlook = LOOK, look-clock = CLOCK and
+#                    dpms-timeout = DPMS in /etc/vtium/vtium.conf, in place
+#                    of any line that set them, and reloads as reload-look
+#                    does (t3_clock.py); LOOK is a name of letters, digits
+#                    and dashes, CLOCK refresh, off or a number, and DPMS a
+#                    number, and any other value is refused; answers the
+#                    lines it set and as reload-look does
+#   clock-cpu        the guest's uptime, then each thread of each process
+#                    in the control group of vtium's unit on tty2: its
+#                    process id, its thread id, the nanoseconds it has run
+#                    (/proc/PID/task/TID/schedstat) and its name
+#                    (t3_clock.py's clock-cost check)
 #   planes           prints the display's DRM atomic state, which the
 #                    kernel keeps in debugfs (/sys/kernel/debug/dri/N/state),
 #                    one line of it a line of the answer, so the showcase
@@ -993,6 +1006,30 @@ while True:
             /usr/local/sbin/t3-probe session-restart --check session-restart --kills 7 \
                 --broker "$(systemctl show -P MainPID "${units[0]}")" \
                 --other "$(session_pid tty3)"
+            ;;
+        "clock-conf "*)
+            read -r look clock dpms extra <<< "${request#clock-conf }"
+            if [ -n "$extra" ] || ! [[ $look =~ ^[a-z0-9][a-z0-9-]*$ ]] \
+                || ! [[ $clock =~ ^(refresh|off|[0-9]+)$ ]] || ! [[ $dpms =~ ^[0-9]+$ ]]; then
+                echo "refused $request"
+            else
+                sed -i -E '/^[[:space:]]*(vtlook|look-clock|dpms-timeout)[[:space:]]*=/d' \
+                    /etc/vtium/vtium.conf
+                printf 'vtlook=%s\nlook-clock=%s\ndpms-timeout=%s\n' "$look" "$clock" "$dpms" \
+                    >> /etc/vtium/vtium.conf
+                grep -E '^(vtlook|look-clock|dpms-timeout)=' /etc/vtium/vtium.conf | sed 's/^/conf /'
+                reload_tty2
+            fi
+            ;;
+        clock-cpu)
+            echo "uptime $(cut -d' ' -f1 /proc/uptime)"
+            cgroup=$(systemctl show -P ControlGroup "${units[0]}")
+            for p in $(cat "/sys/fs/cgroup$cgroup/cgroup.procs" 2>/dev/null); do
+                for t in /proc/"$p"/task/*; do
+                    echo "thread $p ${t##*/} $(cut -d' ' -f1 "$t/schedstat" 2>/dev/null)" \
+                        "$(cat "$t/comm" 2>/dev/null)"
+                done
+            done
             ;;
         planes)
             [ -d "$debugfs/dri" ] || mount -t debugfs debugfs "$debugfs"
