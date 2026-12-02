@@ -1,0 +1,26 @@
+# The image that builds Cullet Mono: Arch Linux with FontForge 20251009-5
+# and woff2 1.0.2-7, the packages that pins.tsv's faces were made with.
+# cullet-mono build builds it once, tagged with the pins below, and runs
+# FontForge and Python in it as the invoking user. README.md explains why.
+#
+# The base is the archlinux image pinned by digest. pacman reads the Arch
+# Linux Archive's repositories as they were on 2026-11-20, so every package
+# in the image is the one Arch shipped that day, whenever the image is
+# built. src/recipe.rs names the same digest and date, and its tests check
+# that this file does.
+FROM docker.io/library/archlinux@sha256:345a872f6c95e082d4b8c050af637eebb57402c6e2177b411c3acf7df84eb33b
+
+# The archive is slow and sometimes drops a download, so each step
+# downloads its packages first, trying up to five times, and installs them
+# once all are there. Each step is a layer of its own, so a build that
+# fails starts again from the last step that ended.
+RUN echo 'Server = https://archive.archlinux.org/repos/2026/11/20/$repo/os/$arch' > /etc/pacman.d/mirrorlist \
+ && pacman -Syy --noconfirm --disable-download-timeout archlinux-keyring \
+ && rm -rf /var/cache/pacman/pkg/*
+RUN for try in 1 2 3 4 5; do pacman -Suuw --noconfirm --disable-download-timeout && break; [ "$try" -lt 5 ] || exit 1; done \
+ && pacman -Suu --noconfirm \
+ && rm -rf /var/cache/pacman/pkg/*
+RUN for try in 1 2 3 4 5; do pacman -Sw --noconfirm --needed --disable-download-timeout fontforge python && break; [ "$try" -lt 5 ] || exit 1; done \
+ && pacman -S --noconfirm --needed fontforge python \
+ && pacman -Q fontforge woff2 python glibc \
+ && rm -rf /var/cache/pacman/pkg/*
