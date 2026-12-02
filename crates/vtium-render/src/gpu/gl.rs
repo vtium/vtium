@@ -467,6 +467,28 @@ pub trait Gl {
     /// Draws a batch of quads.
     fn draw(&mut self, draw: &Draw<'_>) -> Result<(), Error>;
 
+    /// Copies `src`, a rectangle of the upright frame `from`, into the
+    /// upright frame `to`, its top left pixel at `at`, pixel for pixel.
+    /// Both are targets that [`Gl::create_frame`] made, and the copied
+    /// rectangle lies wholly inside each.
+    ///
+    /// `from` and `to` are two frames. GL leaves undefined a pass that
+    /// reads the texture it draws into, so a move of pixels inside one
+    /// frame goes through a scratch frame in two copies: out of the frame
+    /// into the scratch, and back into the frame at its new place. Each
+    /// copy reads what lay in its source before it, since GL runs one
+    /// context's commands in order.
+    ///
+    /// References:
+    /// - ADR-1310 D5, "The move pass": one draw shifts the rows the upright frame already holds, through a scratch strip.
+    fn copy_rect(
+        &mut self,
+        from: &DrawTarget,
+        src: Rect,
+        to: &DrawTarget,
+        at: (u32, u32),
+    ) -> Result<(), Error>;
+
     /// Ends the frame drawn into `target`: sends its queued commands to the
     /// GPU and gives a fence after them, which [`Gl::wait`] waits on before
     /// the display shows the buffer.

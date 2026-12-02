@@ -38,7 +38,7 @@
 
 #[cfg(doc)]
 use super::beside;
-use super::gl::{Input, InputKind, Quad, Size};
+use super::gl::{Input, InputKind, Quad, Size, Source};
 use super::ink::ReceivingJob;
 #[cfg(feature = "images")]
 use super::pictures;
@@ -280,6 +280,23 @@ const PICTURE_OVER_INPUTS: [Input; 7] = [
     BENEATH[1],
     super::pictures::TABLES,
 ];
+
+/// The program an adapter draws [`Gl::copy_rect`] with, where its GL has
+/// no copy of its own: one quad, the rectangle, read from the input `from`
+/// with `texelFetch`, so every pixel lands as it was.
+///
+/// [`Gl::copy_rect`]: super::Gl::copy_rect
+pub const COPY: Source<'static> = Source {
+    vertex: &[CELL_VERT],
+    fragment: &[include_str!("glsl/copy.frag")],
+    inputs: &[
+        TARGET_SIZE,
+        Input {
+            name: "from",
+            kind: InputKind::Texture,
+        },
+    ],
+};
 
 const UNDER_INPUTS: [Input; 2] = [
     TARGET_SIZE,

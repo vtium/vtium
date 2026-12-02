@@ -384,6 +384,7 @@ Every handle that the trait gives out is an owned value that names the context t
 - any program on a GPU without `highp` in fragment shaders;
 - a draw that gives one of its program's inputs no value, a value twice, a value of the wrong kind, or a value for an input the program lacks;
 - a draw that reads the texture it draws into;
+- a copy of a rectangle that does not go from one upright frame to another, or that passes either frame;
 - a read outside its target, or into a buffer of the wrong length;
 - every call once the context is lost.
 
@@ -395,7 +396,7 @@ Each error carries its kind and the batch whose check found it, so that the head
 
 A frame that drew ends with `Gl::submit` and `Gl::wait`. `Gl::submit` gives a fence after the frame's commands. `Gl::wait` waits until the GPU has passed the fence, and frees it. So the buffer goes back to the display finished. vtium-platform makes the fence an EGL fence sync. Where it can make none, it ends the frame with `glFinish` instead. vtium-platform fails a wait that passes `GPU_FENCE_WAIT_MS` as a lost context.
 
-`StandIn` is the tests' GL. It keeps a ledger as the adapter does, so it refuses every call that the list above names. It records the calls that pass. It keeps what each texture is filled with. It draws the clears, and the quads of the cell program, into the upright frames that it made. It draws them through `src/gpu/model.rs`, a model of the cell shader. The model reads the quads, the textures and the uniforms as the shader reads them, and it does each blend with `src/blend.rs`. `StandIn` draws no other program's pixels. So present, the pictures, the arrow, and a text layer over a picture draw nothing there.
+`StandIn` is the tests' GL. It keeps a ledger as the adapter does, so it refuses every call that the list above names. It records the calls that pass. It keeps what each texture is filled with. It draws the clears, the copies of rectangles between frames, and the quads of the cell program, into the upright frames that it made. It draws them through `src/gpu/model.rs`, a model of the cell shader. The model reads the quads, the textures and the uniforms as the shader reads them, and it does each blend with `src/blend.rs`. `StandIn` draws no other program's pixels. So present, the pictures, the arrow, and a text layer over a picture draw nothing there.
 
 A test reads an upright frame with `StandIn::frame_pixels`. A test can give `StandIn` smaller limits, to drive a frame past the largest texture. A test can raise a GL error that the next check reports. A test can make the next texture, frame, import, buffer, compile or wait fail, with a kind that it chooses (`StandIn::fail_next`). It can also make one fail a number of calls later (`StandIn::fail_after`), as a driver would. Tier 2 judges the GPU path's pixels on a real GL, Mesa's llvmpipe. Its `@gpu` cases draw each screen through `Renderer::draw_gpu` and vtium-gpu's adapter, which the console names as `vtium::gpu::PlatformGl`. They compare the result with the CPU path's drawing of the same screen (`tools/tier2/README.md`).
 
