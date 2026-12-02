@@ -52,6 +52,19 @@
 //! head moves between the GPU path and the CPU path. A display that meets
 //! the requirements again draws the vtlook again, with no reread.
 //!
+//! On the GPU path each display is also measured against its frame-rate
+//! floor, the frame rate the vtlook's filters must reach on it: the
+//! higher of `look-min-fps`, the head's, and the vtlook's own `min-fps`,
+//! judged against the display's refresh rate. The display draws 8 frames
+//! of the vtlook off screen at its size, and a display whose filters run
+//! below the floor draws the built-in vtlook alone, while the head's other
+//! displays keep the vtlook. vtium logs one line that names the display,
+//! the measured rate and the floor. That is not an error of the vtlook.
+//! vtium measures when the display joins the head, at each modeset, when
+//! the head moves to the GPU path, and when a reload changes the vtlook or
+//! the floor, never at each frame. A floor of `any` measures nothing, and
+//! a head on the CPU path counts every floor as met.
+//!
 //! A build without the `filters` feature reads no vtlook. It logs once
 //! for each head whose configuration names one, and draws the built-in
 //! vtlook, as the build is meant to.
@@ -68,6 +81,7 @@
 //! - ADR-1304 D3, the maintainer's decision of 2026-11-30: the CPU path draws scanlines and the mask, the package's shaders of those names alone, and skips the other spatial filters with one log line.
 //! - ADR-1304 D3 and D6: a chain whose reach or reads pass a cap at one display's size is an error of the checking stage, which drops the head to the built-in vtlook.
 //! - ADR-1304 D15: the two shader folders, the administrator's first, under the trust rule and the batch.
+//! - ADR-1304 D16: the frame-rate floor, the higher of the machine's and the vtlook's, the run of 8 frames when a look loads or a display changes, the fallback for one display, and its log line.
 
 use crate::config::{Config, keys};
 use crate::term::Term;
@@ -385,6 +399,89 @@ impl Chosen {
             None => Ok(vtium_render::gpu::Spatial::None),
         }
     }
+}
+
+/// The number the next frame-rate floor's run takes. Each run the loop
+/// asks for has its own, so an answer to a run asked for before a newer
+/// question counts for nothing.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+static NEXT_RUN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+#[cfg(all(feature = "filters", feature = "gpu"))]
+impl Chosen {
+    /// The frame-rate floor's run for display `display` on the GPU path,
+    /// with the start of the line vtium logs if the display misses its
+    /// floor. `machine` is the head's `look-min-fps`, and the floor is the
+    /// higher of it and the vtlook's own `min-fps`, judged against the
+    /// display's refresh interval `refresh`, or 60 Hz where the display
+    /// reports none. A head whose `look-clock` is `off` gives a shader
+    /// that reads the time 0 on every frame of the run, as it draws.
+    /// `None` for the built-in vtlook, which has no filters to measure,
+    /// and under a floor of `any`, which measures nothing.
+    ///
+    /// References:
+    /// - ADR-1304 D16: the floor is the higher of `look-min-fps` and the vtlook's `min-fps`, and `any` in a vtlook adds no demand of its own.
+    /// - ADR-1305 D4: the run's ticks from time 0 a refresh apart, or time 0 under `look-clock=off`.
+    pub(crate) fn floor_run(
+        &self,
+        display: &Display<'_>,
+        machine: crate::config::MinFps,
+        refresh: Option<std::time::Duration>,
+        clock: crate::config::LookClock,
+    ) -> Option<(crate::gpu::head::FloorRun, String)> {
+        use vtium_render::gpu::measure::{Floor, Ticks};
+        let look = self.vtlook.as_ref()?;
+        let refresh = refresh.unwrap_or(crate::sync::REFRESH);
+        let floor = floor_of(machine, look, refresh);
+        if floor == Floor::Any {
+            return None;
+        }
+        let ticks = match clock {
+            crate::config::LookClock::Off => Ticks::Still,
+            _ => Ticks::Refresh,
+        };
+        let run = crate::gpu::head::FloorRun {
+            number: NEXT_RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            floor,
+            refresh,
+            ticks,
+        };
+        let start = format!(
+            "vtlook {}: display {} draws the built-in vtlook: measuring: ",
+            look.name,
+            described(display)
+        );
+        Some((run, start))
+    }
+}
+
+/// The frame-rate floor a display that refreshes every `refresh` must
+/// meet under `look`: the higher of `machine`, `look-min-fps`, and the
+/// vtlook's own `min-fps`, the one that gives a frame less time. A
+/// vtlook's `any` adds no demand, so only the machine's `any` with the
+/// vtlook's leaves no floor.
+///
+/// References:
+/// - ADR-1304 D16: a vtlook's `min-fps` can only raise the floor, and only the administrator's `look-min-fps = any` turns it off.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+pub(crate) fn floor_of(
+    machine: crate::config::MinFps,
+    look: &vtlook::Vtlook,
+    refresh: std::time::Duration,
+) -> vtium_render::gpu::measure::Floor {
+    use vtium_render::gpu::measure::Floor;
+    let rate = |n: u32| u16::try_from(n).ok().and_then(std::num::NonZeroU16::new);
+    let mine = match machine {
+        crate::config::MinFps::Any => Floor::Any,
+        crate::config::MinFps::Refresh => Floor::Refresh,
+        crate::config::MinFps::PerSecond(n) => Floor::PerSecond(n),
+    };
+    let theirs = match look.requires.min_fps {
+        vtlook::Fps::Refresh => Floor::Refresh,
+        vtlook::Fps::Rate(n) => rate(n).map_or(Floor::Any, Floor::PerSecond),
+        vtlook::Fps::Any => Floor::Any,
+    };
+    mine.higher(theirs, refresh)
 }
 
 /// Display `display` as a log line names it: its connector, its mode and

@@ -118,6 +118,10 @@ pub struct Job {
     /// frame clock, `None` while it does not.
     #[cfg(all(feature = "gpu", feature = "filters"))]
     tick: Option<vtium_render::gpu::Tick>,
+    /// The frame-rate floor's run the GPU path makes after the frame, as
+    /// the view asks for it until an answer comes back.
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    floor: Option<crate::gpu::head::FloorRun>,
 }
 
 impl Job {
@@ -149,6 +153,7 @@ impl Job {
         #[cfg(all(feature = "gpu", feature = "filters"))]
         if let Some(g) = gpu.as_deref_mut() {
             g.give_tick(self.tick);
+            g.give_floor(self.floor);
         }
         if let Some(hook) = &self.hook {
             hook();
@@ -375,6 +380,8 @@ impl Job {
             echo: self.echo,
             #[cfg(all(feature = "gpu", feature = "filters"))]
             chain_dropped: false,
+            #[cfg(all(feature = "gpu", feature = "filters"))]
+            floor: None,
         }
     }
 
@@ -460,6 +467,8 @@ impl Job {
             echo,
             #[cfg(feature = "filters")]
             chain_dropped: false,
+            #[cfg(feature = "filters")]
+            floor: None,
         };
         match on_gpu {
             Some(OnGpuFrame::Drawn(damage, stats)) => {
@@ -583,6 +592,10 @@ pub struct Composed {
     /// built-in vtlook's.
     #[cfg(all(feature = "gpu", feature = "filters"))]
     pub chain_dropped: bool,
+    /// What the frame-rate floor's run the frame carried found, with the
+    /// run's number, when the GPU path made it after the frame.
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    pub floor: Option<(u64, vtium_render::gpu::measure::Judged)>,
 }
 
 impl Composed {
@@ -800,6 +813,15 @@ pub struct View {
     /// gives the display another chain.
     #[cfg(all(feature = "filters", feature = "gpu"))]
     spatial_dropped: bool,
+    /// The frame-rate floor's run the view asks the GPU path for, with
+    /// each frame until its answer comes back, and the start of the line
+    /// vtium logs if the display misses its floor ([`View::ask_floor`]).
+    #[cfg(all(feature = "filters", feature = "gpu"))]
+    floor: Option<(crate::gpu::head::FloorRun, String)>,
+    /// The display missed its frame-rate floor at its last run, and draws
+    /// the built-in vtlook until it is checked again.
+    #[cfg(all(feature = "filters", feature = "gpu"))]
+    floor_missed: bool,
 }
 
 impl View {
@@ -878,6 +900,10 @@ impl View {
             unmet: None,
             #[cfg(all(feature = "filters", feature = "gpu"))]
             spatial_dropped: false,
+            #[cfg(all(feature = "filters", feature = "gpu"))]
+            floor: None,
+            #[cfg(all(feature = "filters", feature = "gpu"))]
+            floor_missed: false,
         };
         view.install(renderer);
         view
@@ -1085,6 +1111,58 @@ impl View {
     #[cfg(all(feature = "filters", feature = "gpu"))]
     pub fn spatial_dropped(&mut self) {
         self.spatial_dropped = true;
+    }
+
+    /// Asks for the frame-rate floor's run `ask`, its run and the start of
+    /// the line vtium logs if the display misses its floor, or for none.
+    /// The view sends the run with each frame until a frame brings back
+    /// its answer, so a frame that fails or goes back undrawn does not
+    /// lose it. A new question replaces the one before, whose answer then
+    /// counts for nothing.
+    ///
+    /// References:
+    /// - ADR-1304 D16: the run at a load and at each change of the display's mode.
+    #[cfg(all(feature = "filters", feature = "gpu"))]
+    pub fn ask_floor(&mut self, ask: Option<(crate::gpu::head::FloorRun, String)>) {
+        self.floor = ask;
+        self.floor_missed = false;
+    }
+
+    /// Whether the display missed its frame-rate floor at its last run,
+    /// and draws the built-in vtlook for it.
+    #[cfg(all(feature = "filters", feature = "gpu"))]
+    pub fn floor_missed(&self) -> bool {
+        self.floor_missed
+    }
+
+    /// Takes the answer `judged` to the frame-rate floor's run numbered
+    /// `number`. An answer to a run the view no longer asks for changes
+    /// nothing. A display that missed its floor draws the built-in
+    /// vtlook from its next frame: no color table and no chain, so it
+    /// also leaves the frame clock. Gives the line vtium logs for a
+    /// display that missed, or `None`.
+    ///
+    /// References:
+    /// - ADR-1304 D16: a display that misses its floor draws the built-in vtlook alone, and one line names the display, the measured rate and the floor.
+    #[cfg(all(feature = "filters", feature = "gpu"))]
+    pub fn floor_judged(
+        &mut self,
+        number: u64,
+        judged: &vtium_render::gpu::measure::Judged,
+    ) -> Option<String> {
+        if self
+            .floor
+            .as_ref()
+            .is_none_or(|(run, _)| run.number != number)
+        {
+            return None;
+        }
+        let (_, start) = self.floor.take()?;
+        let missed = judged.missed()?;
+        self.floor_missed = true;
+        self.set_colors(None);
+        self.set_spatial(vtium_render::gpu::Spatial::None);
+        Some(format!("{start}{missed}"))
     }
 
     /// Whether the display draws a chain that holds a filter which reads
@@ -1520,6 +1598,8 @@ impl View {
             scroll: self.scroll,
             #[cfg(all(feature = "gpu", feature = "filters"))]
             tick: None,
+            #[cfg(all(feature = "gpu", feature = "filters"))]
+            floor: self.floor.as_ref().map(|(run, _)| *run),
         }))
     }
 
