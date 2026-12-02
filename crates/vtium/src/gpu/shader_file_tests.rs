@@ -5,7 +5,9 @@
 //! alone and in the chains of the `crt` and `crt-afterglow` presets. Each
 //! reads no farther than the reach its header declares: drawn with a far
 //! wider reach it draws the same frame, byte for byte, and drawn in tiles
-//! it draws the frame it draws whole.
+//! it draws the frame it draws whole. The glow, which turns the places it
+//! reads into linear light with a polynomial, draws within one level of
+//! the glow that turns each through `vtToLinear()`.
 //!
 //! Two of them animate. `roll` declares that it reads the time, and draws
 //! its bar where the tick it is given puts it. `afterglow` declares that
@@ -608,6 +610,77 @@ fn curvature_compiles_with_present_and_keeps_to_its_reach_on_llvmpipe() {
 #[test]
 fn glow_compiles_with_present_and_keeps_to_its_reach_on_llvmpipe() {
     judge("glow");
+}
+
+/// The glow as it was written before it took the polynomial, turning each
+/// of its 25 places into linear light through `vtToLinear()`: the code
+/// after the packaged file's header.
+const GLOW_EXACT: &str = r#"
+vec4 apply(vec2 at) {
+    vec4 own = SPATIAL_SMOOTH(at);
+    float spread = float(radius) / 2.0;
+    vec3 light = max(vtToLinear(own.rgb) - threshold, 0.0);
+    float total = 1.0;
+    for (int y = -2; y <= 2; y++) {
+        for (int x = -2; x <= 2; x++) {
+            if (x == 0 && y == 0) continue;
+            vec2 offset = vec2(float(x), float(y)) * spread;
+            float weight = exp(-0.5 * dot(offset, offset) / (spread * spread));
+            vec3 c = vtToLinear(SPATIAL_SMOOTH(at + offset).rgb);
+            light += weight * max(c - threshold, 0.0);
+            total += weight;
+        }
+    }
+    vec3 lit = vtToLinear(own.rgb) + strength * light / total;
+    return vec4(vtToEncoded(min(lit, 1.0)), own.a);
+}
+"#;
+
+/// The packaged glow turns the 24 places around a pixel into linear light
+/// with a polynomial in place of `vtToLinear()`, which costs a GPU far
+/// less. Drawn on llvmpipe at its defaults and at each end of its
+/// parameters' ranges, it draws every channel of every pixel within one
+/// level of the glow that turns each place through `vtToLinear()`, and a
+/// frame with no light above the threshold exactly as that glow does.
+#[test]
+fn glow_draws_within_one_level_of_its_exact_srgb_math_on_llvmpipe() {
+    let packaged = shader("glow");
+    let text = FILES.iter().find(|(n, _)| *n == "glow").unwrap().1;
+    let header = &text[..text.find("vec4 apply(vec2 at)").unwrap()];
+    let file = Path::new(PACKAGE_SHADERS).join(format!("glow{SHADER_SUFFIX}"));
+    let exact = read_shader("glow", &file, format!("{header}{GLOW_EXACT}").as_bytes())
+        .unwrap_or_else(|f| panic!("{f:?}"));
+    let term = colored(18, 5);
+    let chain = |s: &Shader, setting: &Setting| {
+        Spatial::Chain(Chain::new(vec![piece(s, setting, SIZE.width, SIZE.height, 0)]).unwrap())
+    };
+    for setting in ends(&packaged) {
+        let (_, fast) = drawn(&term, chain(&packaged, &setting), SIZE, None);
+        let (_, slow) = drawn(&term, chain(&exact, &setting), SIZE, None);
+        let far = fast
+            .iter()
+            .zip(&slow)
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap();
+        assert!(
+            far <= 1,
+            "glow under {setting:?} draws a channel {far} levels from its exact math"
+        );
+    }
+    // a dark frame: no place reaches the default threshold of 0.5
+    let mut dark = Terminal::new(18, 5, 0);
+    let _ = dark.input(b"\x1b[48;2;40;0;90m\x1b[38;2;120;150;20mdark and dim");
+    let at_defaults = defaults(&packaged);
+    let (_, fast) = drawn(&dark, chain(&packaged, &at_defaults), SIZE, None);
+    let (_, slow) = drawn(&dark, chain(&exact, &at_defaults), SIZE, None);
+    let d = differ(&fast, &slow, SIZE);
+    assert!(
+        d.is_empty(),
+        "{} pixels differ, the first at {:?}",
+        d.len(),
+        d.first()
+    );
 }
 
 /// The `crt` preset's chain, scanlines, curvature, glow and mask, compiles
