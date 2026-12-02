@@ -700,6 +700,8 @@ The C reference loaded its font before its first frame and took the font's cell.
 
 > Note 2026-11-14: ADR-1204, accepted the same day, decides how font sets are organized. The frit made from a family keeps its one source. With no font named, vtium draws the catalog set `terminus`, whose fonts the vtium package installs, before it falls back to the built-in font. Where this decision's text differs, ADR-1204 decides, until the text is rewritten to match.
 
+> Note 2026-12-02: ADR-1204 D2, amended on this date, makes `cullet-mono` the set vtium draws when no font is named. Where it cannot draw, vtium draws `terminus`, and then the built-in font.
+
 > Edited 2026-11-14: the finding that the frit made for `font-name=DejaVu Sans Mono` reached no emoji source, so that every emoji drew from the built-in unifont. The work on text records proposed a second source, Noto Color Emoji, under a key `font-emoji`. The maintainer declined it (`considered`): "I just want to avoid 'deco-collaging' a bunch of fonts together to get coverage, at least without a clear specification for the fonts." The bullet that the frit made from a family stays one font is new, and states what vtium already did.
 
 > Edited 2026-10-30: the operator gave a head's font one path (ADR-1401's `considered`). The first bullet began: "The font is, the most specific first (D16): the head's own `font-name` (ADR-1401 D3); unset, the frit the head's profile names,".

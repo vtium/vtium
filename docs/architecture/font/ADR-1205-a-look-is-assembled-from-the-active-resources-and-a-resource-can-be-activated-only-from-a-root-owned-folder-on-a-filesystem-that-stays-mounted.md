@@ -351,6 +351,8 @@ The program that reads a resource checks the rule on the file it opened, so the 
 
 > Edited 2026-11-27: the maintainer decided that the vtium-fonts package activates the fonts it ships (`considered`, 2026-11-27). The sentence read: "Every other font, those of vtium-fonts included, waits until the person activates it."
 
+> Note 2026-12-02: ADR-1204 D2, amended on this date, makes `cullet-mono` the default set in place of `terminus`. A fresh install activates Cullet Mono, so the default still draws with no setup. Its emoji font, Noto Color Emoji, is not on the fresh install's list, so its emoji draw from Unifont in 1 bit until the font is active.
+
 **Where the batch lives.** The batch is a root-owned file under `/etc/vtium`. The name `/etc/vtium/batch.conf`, with one path to a resource on each line, is this record's agent's call. vtium-config writes the batch through its sudo-backed install, as it writes vtium.conf (ADR-1201 D5). A draft keeps its changes to the batch beside the draft, as it keeps its font set changes (ADR-1403 D8), so the changes install with the draft.
 
 > Note 2026-11-18: the maintainer decided what vtium does when the batch file is missing (`considered`, 2026-11-18). A machine upgraded from an earlier vtium has no `/etc/vtium/batch.conf`. vtium then treats the batch as the list of a fresh install: the built-in font, Cullet Mono, Terminus, Unifont, and the console font that vconsole.conf's `FONT=` names. So the default set `terminus` still draws after the upgrade. `vtium check-config` says that the file is missing and how to create it.
