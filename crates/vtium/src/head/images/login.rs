@@ -752,17 +752,22 @@ mod tests {
     fn console(limit: u64) -> Local {
         let clock: crate::term::Clock = Rc::new(Instant::now);
         let mut terminal = Terminal::new(10, 3, 100);
-        super::super::install(
-            &mut terminal,
-            &super::super::Settings {
-                limit: None,
-                graphic: (10_000, 10_000),
-                registers: 1024,
-                private_registers: true,
-                sixel: true,
-                kitty: true,
-            },
+        terminal.set_image_handler(
+            vtium_term::ImageString::Sixel,
+            Some(Box::new(vtium_image::Sixel::default())),
         );
+        terminal.set_image_handler(
+            vtium_term::ImageString::Kitty,
+            Some(Box::new(vtium_image::Kitty::default())),
+        );
+        terminal.set_image_limits(super::super::limits(&super::super::Settings {
+            limit: None,
+            graphic: (10_000, 10_000),
+            registers: 1024,
+            private_registers: true,
+            sixel: true,
+            kitty: true,
+        }));
         terminal.screen_mut().set_image_limit(limit);
         terminal.screen_mut().set_image_cell(8, 16).expect("cell");
         terminal.set_image_switches(Switches {

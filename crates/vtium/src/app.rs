@@ -120,7 +120,9 @@ use crate::osd::Osd;
 use crate::power::{self, Power};
 #[cfg(doc)]
 use crate::respawn;
-use crate::term::{Clock, Term};
+use crate::term::Clock;
+#[cfg(any(test, feature = "test-hooks"))]
+use crate::term::Term;
 use crate::video::Video;
 use crate::wait::Wait;
 
@@ -1156,7 +1158,8 @@ impl App {
         self.shown().map_or(crate::head::GRID, Head::grid)
     }
 
-    /// The shown head's terminal.
+    /// The shown head's terminal, for tests.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn term(&self) -> Option<&Term> {
         self.shown().map(Head::term)
     }

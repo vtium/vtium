@@ -34,32 +34,6 @@ pub struct Shown {
     pub clusters: Vec<Text>,
 }
 
-/// The frame of `term`'s view that the console reads to ask the helper
-/// for the glyphs its displays draw. In a build with `scroll-pan` the frame
-/// holds the rows of history above the screen that the term's views asked
-/// their last frames to hold: the rows the spare lines above the grid and
-/// the overscan draw. A view asks for them as it takes its frame, so the
-/// glyphs of a row that output moves above the screen are asked for in the
-/// turn before the frame that draws it.
-///
-/// References:
-/// - ADR-1310 D2 and D10: the rows above the screen that a view asks for.
-pub fn frame_shown(term: &crate::term::Term) -> vtium_term::Frame<'_> {
-    let palette = term.terminal.palette();
-    let screen = term.terminal.screen();
-    #[cfg(feature = "scroll-pan")]
-    return screen.frame_reaching(
-        palette,
-        vtium_term::Age::NEVER,
-        vtium_term::Reach {
-            above: term.rows_above(),
-            ..vtium_term::Reach::default()
-        },
-    );
-    #[cfg(not(feature = "scroll-pan"))]
-    return screen.frame(palette, vtium_term::Age::NEVER);
-}
-
 /// Adds to `all` what `frame` shows in a build without the bidi feature:
 /// each character and each cluster whole, in each variant a cell draws its
 /// glyph in, on every row the frame holds (`positions`), and what each

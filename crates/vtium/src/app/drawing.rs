@@ -387,7 +387,7 @@ impl App {
                 };
                 let shown = view.present(
                     composed,
-                    head.console.session.term_mut(),
+                    &mut head.console.session.present(),
                     video.as_mut(),
                     *awake,
                     &**clock,
@@ -487,12 +487,11 @@ fn draw_head(
         head.notice_due = Some(after(now, crate::head::NOTICE_SHOWN));
     }
     head.arm_kernel(now);
-    let frame_end = std::mem::take(&mut head.console.session.term_mut().present);
+    let mut present = head.console.session.present();
+    let frame_end = present.take_frame_end();
     let now_all = std::mem::take(&mut head.draw_now);
-    let term = head.console.session.term_mut();
-    let holding = term.sync.holding(&term.terminal);
+    let holding = present.held();
     let base = head.cell;
-    let mut snapshot = None;
     // A head that holds a GPU path draws every scroll again, into buffers
     // the screen's size, even while a display holds it on the CPU path for
     // now: the GPU path then sees each frame, and takes the head back once
@@ -514,12 +513,12 @@ fn draw_head(
         let asked = now_all || clock_asks.contains(key);
         #[cfg(not(all(feature = "gpu", feature = "filters")))]
         let asked = now_all;
-        let draws = view.draws(term, video.as_ref(), asked, frame_end, holding, now);
+        let draws = view.draws(&present, video.as_ref(), asked, frame_end, holding, now);
         // A frame the display kept from a busy swap goes out once its flip
         // ends, unless this pass composes a newer frame, which is drawn
         // over it and carries it.
         if !draws || (holding && !view.lost) {
-            let sent = view.send_kept(term, video.as_mut());
+            let sent = view.send_kept(&mut present, video.as_mut());
             if sent.queued {
                 head.figures.frame(sent.compose, now);
             }
@@ -556,15 +555,9 @@ fn draw_head(
             not(all(feature = "gpu", feature = "filters")),
             expect(unused_mut, reason = "no frame clock")
         )]
-        let Prepared::Job(mut job) = view.prepare(
-            key,
-            term,
-            &mut snapshot,
-            video.as_mut(),
-            &state,
-            hook,
-            clock,
-        ) else {
+        let Prepared::Job(mut job) =
+            view.prepare(key, &mut present, video.as_mut(), &state, hook, clock)
+        else {
             continue;
         };
         // Every frame of a display on the clock takes the clock's tick,
@@ -584,7 +577,7 @@ fn draw_head(
             }
             None => {
                 let composed = job.compose(None);
-                let shown = view.present(composed, term, video.as_mut(), true, clock);
+                let shown = view.present(composed, &mut present, video.as_mut(), true, clock);
                 if shown.queued {
                     head.figures.frame(shown.compose, now);
                 }
@@ -599,7 +592,7 @@ fn draw_head(
     for (key, view) in &mut head.views {
         view.settle(videos.get(&key.0).map(|v| &**v));
     }
-    term.drawn(head.views.values().any(|v| v.unshown));
+    present.finish(head.views.values().any(|v| v.unshown));
 }
 
 /// Head `head`'s GPU path ended during the run, for `why`: it draws on the

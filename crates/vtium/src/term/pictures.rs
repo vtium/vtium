@@ -253,11 +253,11 @@ impl<W> Pictures<W> {
         self.route(term, pty, now, watch)
     }
 
-    /// Gives `term` the cell `cell` for its pictures at once, as a
-    /// resize gives the cell size, before the next image turn.
-    pub(crate) fn give_cell(&mut self, term: &mut Term, cell: (u32, u32)) {
+    /// Gives `session`'s terminal the cell `cell` for its pictures at
+    /// once, as a resize gives the cell size, before the next image turn.
+    pub(crate) fn give_cell(&mut self, session: &mut Local, cell: (u32, u32)) {
         if let Some(given) = self.given {
-            self.give(term, Given { cell, ..given });
+            self.give(session.term_mut(), Given { cell, ..given });
         }
     }
 
@@ -358,7 +358,8 @@ impl<W> Pictures<W> {
     ///
     /// References:
     /// - ADR-1101 D8: the crash count lasts as long as the session.
-    pub(crate) fn end_session(&mut self, term: &mut Term) {
+    pub(crate) fn end_session(&mut self, session: &mut Local) {
+        let term = session.term_mut();
         if let Some(host) = &mut self.host {
             host.session_ended();
         }
@@ -378,10 +379,11 @@ impl<W> Pictures<W> {
     ///
     /// References:
     /// - ADR-1005 D10: the reset key, as RIS resets the console.
-    pub(crate) fn end_request(&mut self, term: &mut Term, pty: Option<&mut Pty>) {
+    pub(crate) fn end_request(&mut self, session: &mut Local) {
         if self.out.is_none() {
             return;
         }
+        let (term, pty) = session.parts_mut();
         if let Some(host) = &mut self.host {
             host.stop();
         }
@@ -685,7 +687,7 @@ mod tests {
             ..Pictures::default()
         };
         let _ = said();
-        pictures.end_session(session.term_mut());
+        pictures.end_session(&mut session);
         assert!(!session.term().terminal.image_request_pending());
         session.log_picture_notes("main", 3);
         assert_eq!(said(), []);

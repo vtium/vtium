@@ -238,7 +238,7 @@ impl App {
                         self.presented = true;
                         // A key's window on the display closes (ADR-1401
                         // D2).
-                        v.flipped(head.console.session.term());
+                        v.flipped(head.console.session.keys());
                         if let Some(t) = v.timer.as_mut() {
                             t.flip();
                         }

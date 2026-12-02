@@ -144,11 +144,10 @@ mod built {
     use std::path::PathBuf;
     use std::rc::Rc;
 
-    use vtium_image::{Iterm2, Kitty, Limits, Sixel, Switches};
+    use vtium_image::{Limits, Switches};
     use vtium_platform::calloop::generic::Generic;
     use vtium_platform::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken};
     use vtium_platform::image_helper::{ImageHost, Program};
-    use vtium_term::{ImageString, Terminal};
 
     use super::Settings;
     use crate::app::App;
@@ -243,18 +242,6 @@ mod built {
             .find(|(k, _)| k == "TMPDIR")
             .map(|(_, v)| PathBuf::from(v))
             .filter(|p| p.is_absolute())
-    }
-
-    /// The handlers a console's terminal takes pictures through, and the
-    /// limits `settings` give them. The budget and the switches come at
-    /// the head's next image turn: until then the store holds nothing, so
-    /// nothing is offered.
-    pub(crate) fn install(terminal: &mut Terminal, settings: &Settings) {
-        terminal.set_image_handler(ImageString::Sixel, Some(Box::new(Sixel::default())));
-        terminal.set_image_handler(ImageString::Kitty, Some(Box::new(Kitty::default())));
-        terminal.set_image_handler(ImageString::Iterm2, Some(Box::new(Iterm2::default())));
-        terminal.set_image_limits(limits(settings));
-        terminal.set_image_helper(false);
     }
 
     /// The largest picture and the color registers `settings` give a
@@ -446,9 +433,14 @@ mod built {
         }
 
         #[test]
+        #[expect(clippy::disallowed_methods, reason = "a test's clock is the host's")]
         fn a_consoles_terminal_takes_pictures_through_three_handlers() {
-            let mut terminal = Terminal::new(8, 4, 0);
-            install(&mut terminal, &settings());
+            use vtium_image::{Iterm2, Kitty, Sixel};
+            use vtium_term::ImageString;
+            let config = crate::config::load(&[], &mut |_: &std::path::Path| Ok(None)).config;
+            let clock: crate::term::Clock = Rc::new(std::time::Instant::now);
+            let term = crate::head::terminal(&config, (0, 0), 0, clock);
+            let terminal = &term.terminal;
             let installed = |which, is: fn(&dyn core::any::Any) -> bool| {
                 terminal
                     .image_handler(which)

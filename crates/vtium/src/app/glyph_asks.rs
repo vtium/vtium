@@ -196,7 +196,7 @@ impl App {
             if self
                 .heads
                 .get(h)
-                .is_some_and(|head| head.console.session.term().changed)
+                .is_some_and(|head| head.console.session.changed())
             {
                 self.ask_visible(h, now);
             }

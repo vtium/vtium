@@ -1940,7 +1940,7 @@ fn a_key_sent_to_the_program_opens_a_window_its_next_flip_closes() {
         assert!(!head.views.is_empty(), "the head has a display");
         head.views
             .values()
-            .all(|v| v.after_key(head.console.session.term()))
+            .all(|v| v.after_key(head.console.session.keys()))
     };
     let (_lp, mut app) = seat(None, no_fonts());
     app.add_video(
@@ -3661,7 +3661,7 @@ fn key_sent(app: &App) -> bool {
     let head = app.heads.first().unwrap();
     head.views
         .values()
-        .all(|v| v.after_key(head.console.session.term()))
+        .all(|v| v.after_key(head.console.session.keys()))
 }
 
 // ADR-1401 D15: vtium shows a kernel warning over the console of the
@@ -4998,7 +4998,7 @@ fn a_key_draws_a_frame_only_when_it_changes_what_shows() {
         assert!(
             head.views
                 .values()
-                .all(|v| v.after_key(head.console.session.term())),
+                .all(|v| v.after_key(head.console.session.keys())),
             "{c} went to the program"
         );
         head.draw_now
@@ -5095,7 +5095,7 @@ fn a_key_vtium_drops_draws_the_selection_it_cleared() {
             !head
                 .views
                 .values()
-                .any(|v| v.after_key(head.console.session.term())),
+                .any(|v| v.after_key(head.console.session.keys())),
             "{what} does not reach the program"
         );
         assert!(
@@ -5160,7 +5160,7 @@ fn a_ctrl_key_over_a_link_draws_the_uri_it_shows() {
     assert!(
         head.views
             .values()
-            .all(|v| v.after_key(head.console.session.term())),
+            .all(|v| v.after_key(head.console.session.keys())),
         "Ctrl+e went to the program"
     );
     assert_eq!(head.link_overlay().as_deref(), Some("x:there"));
