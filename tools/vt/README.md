@@ -28,7 +28,7 @@ When VAAPI is missing or fails, the script says why and takes the plain download
 
 A console always shows something, at least its cursor, so a frame of one color is a failed capture. The script runs ffmpeg's signalstats filter on the PNG, which gives the least and greatest value of each YUV plane. When each plane's least value equals its greatest, the frame is one color, and the script deletes it and exits 1. A conversion that fails quietly gives such a frame: VAAPI's bgr0 output on Intel's driver is all black. A scrambled frame has many colors, so only the eye can tell it. The script also checks that ffmpeg wrote a PNG, and prints its size.
 
-The mouse pointer does not appear in the capture, because the kernel shows it on a cursor plane of its own and kmsgrab reads one plane.
+The capture shows the mouse pointer, because vtium draws it into the frame that kmsgrab reads.
 
 ### In the acceptance pass
 

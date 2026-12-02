@@ -18,8 +18,8 @@
 //! order, so a busy cursor stands still on its first frame. It skips an
 //! image of nominal size 0, which names no size, so the file's other sizes
 //! still serve. It drops a size
-//! whose picture is wider or taller than [`POINTER_SIDE_MAX`], since no
-//! cursor plane takes it, and keeps the other sizes from the smallest up
+//! whose picture is wider or taller than [`POINTER_SIDE_MAX`], the largest
+//! pointer vtium draws into the frame, and keeps the other sizes from the smallest up
 //! while the pixels kept stay within [`POINTER_THEME_PIXELS_MAX`]. With a
 //! size named, as `pointer-size` names one, it keeps only the size nearest
 //! it, the smaller of two equally near. It ignores the file's version and

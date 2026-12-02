@@ -183,7 +183,6 @@ fn the_pointer_turns_with_the_display() {
         ..DrawState::default()
     };
     r.draw(&s.frame(Age::NEVER), &mut c, 0, &st);
-    assert_eq!(r.pointer_at((20, 9)), Some((24, 23)));
     let turned = r.arrow();
     assert_eq!(
         (turned.width(), turned.height(), turned.hot()),

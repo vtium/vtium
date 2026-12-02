@@ -632,12 +632,6 @@ impl Harness {
                 .expect("a withholding device")
                 .memory;
         }
-        if any.is::<Planed>() {
-            return &mut any
-                .downcast_mut::<Planed>()
-                .expect("a planed device")
-                .memory;
-        }
         any.downcast_mut::<Memory>().expect("the memory device")
     }
 
@@ -4110,125 +4104,25 @@ fn pointer_char_draws_the_glyph_on_the_cell_under_the_pointer() {
     assert!(h.memory().white_at(88 + 4, 80 + 9));
 }
 
-/// A device with a cursor plane: what was set up on it and where it shows.
-struct Planed {
-    memory: Memory,
-    set_ups: u32,
-    shown: Option<(i32, i32)>,
-}
-
-impl Video for Planed {
-    fn backend(&self) -> &'static str {
-        "memory"
-    }
-    fn events(&mut self) -> Vec<Event> {
-        self.memory.events()
-    }
-    fn displays(&self) -> Vec<DisplayId> {
-        self.memory.displays()
-    }
-    fn name(&self, id: DisplayId) -> String {
-        self.memory.name(id)
-    }
-    fn size(&self, id: DisplayId) -> Option<(u32, u32)> {
-        self.memory.size(id)
-    }
-    fn refresh_mhz(&self, id: DisplayId) -> Option<u32> {
-        self.memory.refresh_mhz(id)
-    }
-    fn dpi(&self, id: DisplayId) -> Option<(f64, f64)> {
-        self.memory.dpi(id)
-    }
-    fn lend(&mut self, id: DisplayId) -> Option<Token> {
-        // A display lends a token only while it is ready for a frame.
-        if !self.ready_for_frame(id) {
-            return None;
-        }
-        self.memory.lend(id)
-    }
-    fn give_back(&mut self, token: Token) {
-        self.memory.give_back(token);
-    }
-    fn swap(&mut self, token: Token, damage: &[Rect]) -> Result<Swapped, SwapError> {
-        self.memory.swap(token, damage)
-    }
-    fn is_flipping(&self, id: DisplayId) -> bool {
-        self.memory.is_flipping(id)
-    }
-    fn ready_for_frame(&self, id: DisplayId) -> bool {
-        self.memory.ready_for_frame(id)
-    }
-    fn set_dpms(&mut self, id: DisplayId, dpms: Dpms) -> io::Result<()> {
-        self.memory.set_dpms(id, dpms)
-    }
-    fn sleep(&mut self) {
-        self.memory.sleep();
-    }
-    fn wake_up(&mut self) -> io::Result<()> {
-        self.memory.wake_up()
-    }
-    fn unblank(&mut self) -> io::Result<()> {
-        self.memory.unblank()
-    }
-    fn input(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-    fn hotplug(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-    fn as_any(&mut self) -> &mut dyn Any {
-        self
-    }
-    fn setup_cursor(&mut self, _: DisplayId, _: &vtium_render::Arrow) -> io::Result<()> {
-        self.set_ups += 1;
-        Ok(())
-    }
-    fn show_cursor(&mut self, _: DisplayId, at: (i32, i32)) -> io::Result<()> {
-        self.shown = Some(at);
-        Ok(())
-    }
-    fn hide_cursor(&mut self, _: DisplayId) {
-        self.shown = None;
-    }
-    fn hardware_cursor(&self, _: DisplayId) -> bool {
-        self.set_ups > 0
-    }
-}
-
-/// A display with a cursor plane shows the pointer there; under
-/// `soft-cursor` the renderer draws it and the plane is never set up.
+/// The arrow is drawn into the frame on every display, whatever
+/// `soft-cursor` says: the key is still accepted, and no longer chooses
+/// anything.
 #[test]
-fn soft_cursor_draws_the_pointer_in_software() {
+fn the_pointer_is_drawn_into_the_frame_with_soft_cursor_or_without() {
     for soft in [false, true] {
         let mut args = vec!["--login", "--", "/bin/sh", "-c", "read x"];
         if soft {
             args.insert(0, "--soft-cursor");
         }
-        let planed = Planed {
-            memory: Memory::default(),
-            set_ups: 0,
-            shown: None,
-        };
-        let mut h = Harness::build(&args, FakeVt::new(), Box::new(planed));
+        let mut h = Harness::new(&args);
         assert!(h.until_memory(BOUND, |m| m.frames > 0), "drawn");
         h.point([over(10, 5, None)], Mods::empty());
         let (x, y) = (10 * 8 + 4, 5 * 16 + 8);
-        // A frame drawn after the move shows the pointer one way or the
-        // other.
         h.drawn_now();
-        let p = h
-            .app
-            .videos
-            .get_mut(Path::new("/dev/mem0"))
-            .and_then(|v| v.as_any().downcast_mut::<Planed>())
-            .expect("the planed device");
-        if soft {
-            assert_eq!((p.set_ups, p.shown), (0, None));
-            assert!(p.memory.white_at(x, y + 1), "drawn in software");
-        } else {
-            assert_eq!((p.set_ups, p.shown), (1, Some((84, 88))));
-            assert!(!p.memory.white_at(x, y + 1), "not drawn in software");
-        }
+        assert!(
+            h.memory().white_at(x, y + 1),
+            "the frame draws the arrow, soft-cursor {soft}"
+        );
     }
 }
 
@@ -8008,11 +7902,6 @@ fn the_pointer_moves_within_the_grid_a_late_cell_answer_lays_out() {
     let path = std::fs::canonicalize(terminus_psf()).expect("the fixture");
     let path = path.to_str().expect("a UTF-8 path");
     let name = format!("--font-name={path}");
-    let planed = Planed {
-        memory: Memory::sized(330, 170),
-        set_ups: 0,
-        shown: None,
-    };
     logged();
     let mut h = Harness::boot_with(
         &[
@@ -8025,7 +7914,7 @@ fn the_pointer_moves_within_the_grid_a_late_cell_answer_lays_out() {
             "read x",
         ],
         FakeVt::new(),
-        Some(Box::new(planed)),
+        Some(Box::new(Memory::sized(330, 170))),
         fonts,
     );
     assert_eq!(
@@ -8035,20 +7924,29 @@ fn the_pointer_moves_within_the_grid_a_late_cell_answer_lays_out() {
     );
     takes_the_late_console_font_cell(&mut h, &go, &kinds, path);
     assert_eq!(h.app.grid(), (20, 5), "the font's own cell");
-    let shown_at = |h: &mut Harness, x: i32, y: i32| {
+    // The white pixels of the frame drawn after a move to `x`, `y`.
+    let white = |h: &mut Harness, x: i32, y: i32| -> Vec<(u32, u32)> {
         h.point([PointerEvent::Moved { x, y, held: None }], Mods::empty());
         h.drawn_now();
-        h.app
-            .videos
-            .get_mut(Path::new("/dev/mem0"))
-            .and_then(|v| v.as_any().downcast_mut::<Planed>())
-            .expect("the planed device")
-            .shown
+        let m = h.memory();
+        (0..m.h)
+            .flat_map(|y| (0..m.w).map(move |x| (x, y)))
+            .filter(|&(x, y)| m.white_at(x, y))
+            .collect()
     };
-    assert_eq!(shown_at(&mut h, 0, 0), Some((5, 5)), "the grid's top left");
+    // the grid of 20 by 5 cells of 16×32 lies at 5,5 to 324,164, and the
+    // arrow's hotspot is kept on its last pixel; the arrow's fill starts a
+    // pixel below the hotspot, and the rest of the arrow may reach into
+    // the border
+    let tip = |white: Vec<(u32, u32)>| white.into_iter().min_by_key(|&(x, y)| (y, x));
     assert_eq!(
-        shown_at(&mut h, 10_000, 10_000),
-        Some((324, 164)),
+        tip(white(&mut h, 0, 0)),
+        Some((5, 6)),
+        "the grid's top left"
+    );
+    assert_eq!(
+        tip(white(&mut h, 10_000, 10_000)),
+        Some((324, 165)),
         "the grid's last pixel"
     );
 }

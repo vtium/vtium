@@ -1438,7 +1438,8 @@ pub const SOFT_CURSOR: Key = Key {
     scope: Scope::Anywhere,
     levels: TOP,
     reload: Reload::InPlace,
-    what: "Draw the mouse pointer in software on every display, never with the display's hardware cursor.",
+    what: "This key has no effect: vtium draws the mouse pointer into the picture on every display.\n\n\
+           [docs] A look's filters reach the pointer there. vtium still accepts the key, so a vtium.conf that sets it passes `vtium check-config`, and it logs once that the key has no effect. It once chose between the display's hardware cursor and the picture.",
 };
 
 pub const POINTER_HIDE_TIMEOUT: Key = Key {

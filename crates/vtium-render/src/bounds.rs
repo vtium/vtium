@@ -73,7 +73,7 @@ const POINTER_SIDE: Bound = bound! {
     value: 64,
     what: "Pixels on the longest side of the pointer's arrow, which is a cell tall",
     past: "The arrow stays this tall over taller cells",
-    cite: "64 by 64 is the cursor size DRM reports for `DRM_CAP_CURSOR_WIDTH` and `DRM_CAP_CURSOR_HEIGHT` when a driver sets none, so the arrow fits a cursor plane",
+    cite: "64 by 64 is the cursor size DRM reports for `DRM_CAP_CURSOR_WIDTH` and `DRM_CAP_CURSOR_HEIGHT` when a driver sets none, the size a cursor theme's pictures are made for",
 };
 
 const XCURSOR_FILE: Bound = bound! {

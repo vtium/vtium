@@ -33,13 +33,12 @@ const WHEEL_LINES: usize = 3;
 /// frame's before any filter runs, and the arrow is drawn there. A spatial
 /// filter that moves pixels, as curvature does, moves the arrow's tip
 /// with the cell under it, so the cell the person sees under the tip is
-/// this one, and the test reads no map of the warp. A display whose look
-/// holds no filter shows the arrow on its cursor plane, with nothing to
-/// warp.
+/// this one, and the test reads no map of the warp. Every display draws
+/// the arrow into the frame, with any look or none.
 ///
 /// References:
 /// - ADR-1303 D5: a step that bends the picture bends the pointer with the cell it selects.
-/// - ADR-1304 D7: a look holding any filter draws the arrow into the frame, so every filter reaches it.
+/// - ADR-1304 D7: the arrow is in the frame on every display, so every filter reaches it.
 pub(crate) fn cell_at(at: (u32, u32), cell: (u32, u32), grid: (usize, usize)) -> (usize, usize) {
     let one = |p: u32, size: u32, cells: usize| {
         usize::try_from(p.checked_div(size).unwrap_or(0))

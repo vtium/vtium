@@ -423,8 +423,8 @@ impl App {
     /// Takes the keys the seat reads once from the configuration that a
     /// reload applied: the switches, the key bindings, the blank's
     /// timeout, the on-screen display, who shows the kernel's messages,
-    /// the keyboard's layout and repeat, the pointer's hide time,
-    /// `soft-cursor` on every display, and the scrollback a console opened
+    /// the keyboard's layout and repeat, the pointer's hide time, and the
+    /// scrollback a console opened
     /// from now on gets. A raised scrollback cap reaches every console at
     /// once, in the settings record each takes, and a lowered one waits
     /// for each console's next session. `changed` names the keys the
@@ -476,10 +476,8 @@ impl App {
         if timed || layout {
             self.reinput(layout);
         }
-        let soft = self.config.switch(&keys::SOFT_CURSOR);
-        for view in self.heads.iter_mut().flat_map(|h| h.views.values_mut()) {
-            view.pointer.set_soft(soft);
-        }
+        self.soft_cursor_told =
+            crate::pointer::tell_soft_cursor(&self.config, self.soft_cursor_told);
         let scrollback = crate::head::scrollback(&self.config, self.scrollback, bytes);
         for head in &mut self.heads {
             head.term_settings.scrollback = scrollback;

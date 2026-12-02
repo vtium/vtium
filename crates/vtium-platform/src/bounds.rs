@@ -113,7 +113,7 @@ const EXIT_FEED: Bound = bound! {
 const FLIP_WAIT: Bound = bound! {
     name: "FLIP_WAIT_MS",
     value: 1000,
-    what: "Milliseconds each page flip in flight waits for its completion event: a swap's, a cursor commit's or a modeset's, and a modeset or a sleep waiting on it. A commit the card refused as busy waits as long for the event of the display's next vblank",
+    what: "Milliseconds each page flip in flight waits for its completion event: a swap's or a modeset's, and a modeset or a sleep waiting on it. A commit the card refused as busy waits as long for the event of the display's next vblank",
     past: "The flip is taken as done, logged at warn level for the first lost event until the card delivers one again: the display reports `Event::Flipped`, or nothing for a vblank, and lends its token again, and a modeset or a sleep waiting on it goes ahead. The loop runs on while it waits",
     cite: "The operator's decision on vtium/vtium#18: a lost flip event never leaves a display swapping for good, and no wait stops the loop",
 };

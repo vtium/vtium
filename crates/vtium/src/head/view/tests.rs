@@ -16,7 +16,7 @@ use vtium_platform::pty::Consumer;
 #[cfg(feature = "filters")]
 use vtium_render::Canvas;
 use vtium_render::{
-    Arrow, Colors, Config as RenderConfig, DrawState, Orientation, Rect as RenderRect, RenderTimer,
+    Colors, Config as RenderConfig, DrawState, Orientation, Rect as RenderRect, RenderTimer,
     Renderer,
 };
 
@@ -172,40 +172,29 @@ fn a_composed_notice_passes_the_vtlook_s_color_table() {
     assert!(moved > 0, "the tint moved no pixel of the notice");
 }
 
-/// A display in memory, with a cursor plane or without: what each swap
-/// carried, and where the plane shows the pointer.
-struct Plane {
-    has_plane: bool,
+/// A display in memory: what each swap carried.
+struct Screen {
     pixels: Arc<Mutex<Vec<u8>>>,
     age: u32,
     /// A token is out.
     out: bool,
     /// The VT was let go: a token back now is dropped.
     asleep: bool,
-    arrow: Option<Arrow>,
-    shown: Option<(i32, i32)>,
-    /// The plane's state the last swap sent.
-    sent: Option<(i32, i32)>,
     /// The number of damage rectangles each swap carried.
     swaps: Vec<usize>,
-    /// The next swap showing the cursor fails with it and takes
-    /// without it, so the plane is given up.
-    fails_with_cursor: bool,
+    /// The damage rectangles the last swap carried.
+    damage: Vec<DisplayRect>,
 }
 
-impl Plane {
-    fn new(has_plane: bool) -> Plane {
-        Plane {
-            has_plane,
+impl Screen {
+    fn new() -> Screen {
+        Screen {
             pixels: Arc::new(Mutex::new(vec![0; (SIZE.0 * SIZE.1 * 4) as usize])),
             age: 0,
             out: false,
             asleep: false,
-            arrow: None,
-            shown: None,
-            sent: None,
             swaps: Vec::new(),
-            fails_with_cursor: false,
+            damage: Vec::new(),
         }
     }
 
@@ -213,6 +202,11 @@ impl Plane {
     fn pixel(&self, x: u32, y: u32) -> u32 {
         let i = ((y * SIZE.0 + x) * 4) as usize;
         u32::from_ne_bytes(self.pixels.lock().unwrap()[i..i + 4].try_into().unwrap())
+    }
+
+    /// A copy of every pixel the display shows.
+    fn copy(&self) -> Vec<u8> {
+        self.pixels.lock().unwrap().clone()
     }
 }
 
@@ -222,9 +216,9 @@ fn token(memory: &Arc<Mutex<Vec<u8>>>, age: u32) -> Token {
     Token::new(ID, SIZE, SIZE.0 * 4, age, memory)
 }
 
-impl Video for Plane {
+impl Video for Screen {
     fn backend(&self) -> &'static str {
-        "plane"
+        "screen"
     }
     fn events(&mut self) -> Vec<Event> {
         Vec::new()
@@ -233,7 +227,7 @@ impl Video for Plane {
         vec![ID]
     }
     fn name(&self, _: DisplayId) -> String {
-        "PLANE-1".into()
+        "SCREEN-1".into()
     }
     fn size(&self, _: DisplayId) -> Option<(u32, u32)> {
         Some(SIZE)
@@ -256,18 +250,11 @@ impl Video for Plane {
             self.age = 0;
             return Err(SwapError::Dropped);
         }
-        if damage.is_empty() && !self.need_commit(ID) {
+        if damage.is_empty() {
             return Ok(Swapped::Nothing);
         }
         self.swaps.push(damage.len());
-        if self.fails_with_cursor && self.shown.is_some() {
-            self.arrow = None;
-            self.shown = None;
-        }
-        self.sent = self.shown;
-        if damage.is_empty() {
-            return Ok(Swapped::Cursor);
-        }
+        self.damage = damage.to_vec();
         self.age = 1;
         Ok(Swapped::Frame)
     }
@@ -297,27 +284,6 @@ impl Video for Plane {
     }
     fn as_any(&mut self) -> &mut dyn Any {
         self
-    }
-    fn setup_cursor(&mut self, _: DisplayId, arrow: &Arrow) -> io::Result<()> {
-        if !self.has_plane {
-            return Err(io::ErrorKind::Unsupported.into());
-        }
-        self.arrow = Some(arrow.clone());
-        self.shown = None;
-        Ok(())
-    }
-    fn show_cursor(&mut self, _: DisplayId, at: (i32, i32)) -> io::Result<()> {
-        self.shown = Some(at);
-        Ok(())
-    }
-    fn hide_cursor(&mut self, _: DisplayId) {
-        self.shown = None;
-    }
-    fn hardware_cursor(&self, _: DisplayId) -> bool {
-        self.arrow.is_some()
-    }
-    fn need_commit(&self, _: DisplayId) -> bool {
-        self.shown != self.sent
     }
 }
 
@@ -681,7 +647,7 @@ fn what_is_drawn_does_not_depend_on_what_the_buffer_held() {
     let mut shown = Vec::new();
     for fill in [0x00, 0xa5] {
         let (mut term, mut view) = view();
-        let mut video = Plane::new(false);
+        let mut video = Screen::new();
         video.pixels.lock().unwrap().fill(fill);
         term.terminal.input(b"\x1b[4;31mA\x1b[mB");
         draw(&mut term, &mut view, &mut video, Some((5, 6)));
@@ -871,7 +837,7 @@ impl Video for Large {
 #[test]
 fn a_frame_of_an_older_renderer_gives_its_token_back() {
     let (mut term, mut view) = view();
-    let mut video = Plane::new(false);
+    let mut video = Screen::new();
     let key = (PathBuf::new(), ID);
     let Prepared::Job(job) = view.prepare(
         &key,
@@ -906,7 +872,7 @@ fn a_frame_of_an_older_renderer_gives_its_token_back() {
 #[test]
 fn a_frame_of_a_view_replaced_is_not_shown() {
     let (mut term, mut old) = view();
-    let mut video = Plane::new(false);
+    let mut video = Screen::new();
     let key = (PathBuf::new(), ID);
     let Prepared::Job(job) = old.prepare(
         &key,
@@ -950,7 +916,7 @@ fn a_frame_of_a_view_replaced_is_not_shown() {
 #[test]
 fn a_job_refused_keeps_its_display_lost() {
     let (mut term, mut view) = view();
-    let mut video = Plane::new(false);
+    let mut video = Screen::new();
     assert!(view.lost, "a new view draws whole");
     let key = (PathBuf::new(), ID);
     let Prepared::Job(job) = view.prepare(
@@ -973,7 +939,7 @@ fn a_job_refused_keeps_its_display_lost() {
 #[test]
 fn a_job_refused_gives_its_token_back() {
     let (mut term, mut view) = view();
-    let mut video = Plane::new(false);
+    let mut video = Screen::new();
     let key = (PathBuf::new(), ID);
     let state = DrawState::default();
     let Prepared::Job(job) = view.prepare(
@@ -993,96 +959,95 @@ fn a_job_refused_gives_its_token_back() {
     assert_eq!(video.swaps, [1], "the next draw lends and shows");
 }
 
-/// Whether the display shows anything but black.
-fn lit(video: &Plane) -> bool {
-    (0..SIZE.1).any(|y| (0..SIZE.0).any(|x| video.pixel(x, y) != 0))
+/// The pixels of `after` that differ from `before`, as `x`, `y`.
+fn changed(before: &[u8], after: &[u8]) -> Vec<(u32, u32)> {
+    (0..SIZE.1)
+        .flat_map(|y| (0..SIZE.0).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let i = ((y * SIZE.0 + x) * 4) as usize;
+            before[i..i + 4] != after[i..i + 4]
+        })
+        .collect()
 }
 
-// The pointer on a display's cursor plane (vtium/vtium#92): the plane
-// takes the renderer's arrow, and moving or hiding the pointer draws
-// nothing and swaps the plane's change alone.
+/// Whether the pixel at `x`, `y` is white, the arrow's fill.
+fn white(video: &Screen, x: u32, y: u32) -> bool {
+    video.pixel(x, y) & 0xff_ff_ff == 0xff_ff_ff
+}
+
+// The renderer draws the arrow into the frame on every display, with the
+// built-in vtlook too, since no display sets its cursor plane up. A move
+// redraws the arrow's old and new places and no other part of the
+// screen, and a hidden pointer leaves the frame as it was before.
 #[test]
-fn a_cursor_plane_shows_the_pointer_and_nothing_is_drawn() {
+fn the_frame_draws_the_arrow_and_a_move_redraws_its_old_and_new_places() {
     let (mut term, mut view) = view();
-    let mut video = Plane::new(true);
-    draw(&mut term, &mut view, &mut video, Some((5, 6)));
-    assert_eq!(video.arrow.as_ref(), Some(view.arrow()));
-    assert_eq!(video.sent, Some((7, 7)), "the first frame carries it");
-    assert!(!lit(&video), "the frame draws no arrow");
-    draw(&mut term, &mut view, &mut video, Some((9, 9)));
-    assert_eq!(video.sent, Some((11, 10)));
-    assert_eq!(video.swaps, [1, 0], "the move swaps the plane alone");
-    draw(&mut term, &mut view, &mut video, Some((9, 9)));
-    assert_eq!(video.swaps, [1, 0], "nothing changed, nothing swapped");
+    let mut video = Screen::new();
     draw(&mut term, &mut view, &mut video, None);
-    assert_eq!(video.sent, None);
-    assert_eq!(video.swaps, [1, 0, 0]);
-}
-
-/// How a test gives a view's head a vtlook of spatial filters alone, or
-/// takes it away again.
-#[cfg(feature = "filters")]
-type SpatialLook = fn(&mut View, bool);
-
-/// The look `set` gives takes the pointer off the cursor plane, hides
-/// the plane and has the renderer draw the arrow into the frame, so the
-/// filters reach it; a move redraws the frame; the built-in vtlook puts
-/// the arrow back on the plane.
-#[cfg(feature = "filters")]
-fn takes_the_pointer_off_the_plane(set: SpatialLook) {
-    let (mut term, mut view) = view();
-    let mut video = Plane::new(true);
+    let bare = video.copy();
+    // the grid is centred, 2,1 from the display's corner, so the grid's
+    // pixel 5,6 is the display's 7,7; the arrow's fill starts a pixel
+    // below its hotspot
     draw(&mut term, &mut view, &mut video, Some((5, 6)));
-    assert_eq!(video.sent, Some((7, 7)), "the plane shows it at first");
-    assert!(!lit(&video));
-    set(&mut view, true);
-    draw(&mut term, &mut view, &mut video, Some((5, 6)));
-    assert_eq!(video.sent, None, "the plane is hidden");
-    assert!(lit(&video), "the frame draws the arrow");
-    let swaps = video.swaps.len();
+    assert!(white(&video, 7, 8), "the frame draws the arrow");
+    let before = video.copy();
     draw(&mut term, &mut view, &mut video, Some((9, 9)));
-    assert_eq!(video.sent, None);
+    assert!(white(&video, 11, 11), "the arrow at its new place");
+    assert!(!white(&video, 7, 8), "and gone from its old place");
+    let moved = changed(&before, &video.copy());
+    let inside = |&(x, y): &(u32, u32)| {
+        video
+            .damage
+            .iter()
+            .any(|r| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)
+    };
     assert!(
-        video.swaps.len() > swaps && video.swaps.last() != Some(&0),
-        "a move draws the frame again: {:?}",
-        video.swaps
+        moved.iter().all(inside),
+        "every pixel the move changed is in its damage"
     );
-    set(&mut view, false);
-    draw(&mut term, &mut view, &mut video, Some((9, 9)));
-    assert_eq!(video.sent, Some((11, 10)), "back on the plane");
+    // the grid's last column, at 26 to 33, which the arrow never reaches
+    assert!(
+        !inside(&(30, 9)) && !inside(&(30, 25)),
+        "the move redraws the arrow's two places, not the screen: {:?}",
+        video.damage
+    );
+    draw(&mut term, &mut view, &mut video, None);
+    assert_eq!(
+        changed(&bare, &video.copy()),
+        [],
+        "a hidden pointer leaves no trace"
+    );
 }
 
-// A vtlook of scanlines alone, a spatial filter the CPU path draws, takes
-// the pointer off the cursor plane as a color filter does.
+// A change of vtlook leaves the arrow in the frame: scanlines, a spatial
+// filter the CPU path draws, reach it while the look holds, and the
+// built-in vtlook draws it in the frame too.
 #[cfg(feature = "filters")]
 #[test]
-fn a_look_of_cpu_spatial_filters_alone_takes_the_pointer_off_the_plane() {
-    takes_the_pointer_off_the_plane(|view, on| {
-        let scanlines = vtium_render::filter::CpuSpatial::Scanlines {
-            period: 3,
-            strength: 0.3,
-        };
-        view.set_spatial_cpu(if on { vec![scanlines] } else { Vec::new() });
-    });
-}
-
-// A vtlook whose only filter is a spatial one the GPU path draws, as
-// curvature is, takes the pointer off the cursor plane, so the filter
-// bends the arrow with the cell under it.
-#[cfg(all(feature = "filters", feature = "gpu"))]
-#[test]
-fn a_look_of_a_gpu_chain_alone_takes_the_pointer_off_the_plane() {
-    takes_the_pointer_off_the_plane(|view, on| {
-        use vtium_render::gpu::{Chain, Piece, Spatial};
-        let spatial = if on {
-            let code = "vec4 apply(vec2 at) { return SPATIAL_IN(at + vec2(1.0, 0.0)); }";
-            let piece = Piece::new("bend", Arc::from(code), 1, 1, Vec::new()).unwrap();
-            Spatial::Chain(Chain::new(vec![piece]).unwrap())
-        } else {
-            Spatial::None
-        };
-        view.set_spatial(spatial);
-    });
+fn a_change_of_look_leaves_the_arrow_in_the_frame() {
+    let (mut term, mut view) = view();
+    let mut video = Screen::new();
+    draw(&mut term, &mut view, &mut video, Some((5, 6)));
+    let plain = video.copy();
+    assert!(white(&video, 7, 8));
+    let scanlines = vtium_render::filter::CpuSpatial::Scanlines {
+        period: 3,
+        strength: 0.3,
+    };
+    view.set_spatial_cpu(vec![scanlines]);
+    draw(&mut term, &mut view, &mut video, Some((5, 6)));
+    assert_ne!(
+        changed(&plain, &video.copy()),
+        [],
+        "the look's filter reaches the arrow"
+    );
+    view.set_spatial_cpu(Vec::new());
+    draw(&mut term, &mut view, &mut video, Some((5, 6)));
+    assert_eq!(
+        changed(&plain, &video.copy()),
+        [],
+        "the built-in vtlook draws it as before"
+    );
 }
 
 // A frame composed while the VT was ours that comes back after its
@@ -1092,7 +1057,7 @@ fn a_look_of_a_gpu_chain_alone_takes_the_pointer_off_the_plane() {
 #[test]
 fn a_frame_back_once_asleep_is_not_shown() {
     let (mut term, mut view) = view();
-    let mut video = Plane::new(false);
+    let mut video = Screen::new();
     let key = (PathBuf::new(), ID);
     let state = DrawState::default();
     let Prepared::Job(job) = view.prepare(
@@ -1126,7 +1091,7 @@ fn a_frame_back_once_asleep_is_not_shown() {
 #[test]
 fn a_frame_that_changed_nothing_presents_nothing() {
     let (mut term, mut view) = view();
-    let mut video = Plane::new(false);
+    let mut video = Screen::new();
     draw(&mut term, &mut view, &mut video, None);
     let key = (PathBuf::new(), ID);
     let state = DrawState::default();
@@ -1175,102 +1140,6 @@ fn a_new_renderer_keeps_the_displays_depth() {
     assert_eq!(view.depth(), vtium_render::Depth::One);
 }
 
-// A new renderer, as a zoom or a rotation makes, gives the plane its
-// arrow at the next draw.
-#[test]
-fn a_new_renderer_gives_the_plane_its_arrow() {
-    let (mut term, mut view) = view();
-    let mut video = Plane::new(true);
-    draw(&mut term, &mut view, &mut video, Some((5, 6)));
-    let config = RenderConfig {
-        orientation: vtium_render::Orientation::Right,
-        ..RenderConfig::default()
-    };
-    let face: DisplayFace = Box::new(Unifont::new(16));
-    view.rebuild(Font::new(face), 16, config);
-    draw(&mut term, &mut view, &mut video, Some((5, 6)));
-    let turned = Arrow::new(16, vtium_render::Orientation::Right);
-    assert_eq!(video.arrow, Some(turned));
-    // turned right, the grid's pixel 5,6 lands at 2 + 32 - 1 - 6, 1 + 5
-    assert_eq!(video.sent, Some((27, 6)));
-}
-
-// The pointer's log line names the display as the video device names
-// it, by its connector.
-#[test]
-fn the_pointer_line_names_the_display_by_its_connector() {
-    let (mut term, mut view) = view();
-    let mut video = Plane::new(true);
-    crate::pointer::said();
-    draw(&mut term, &mut view, &mut video, Some((5, 6)));
-    assert_eq!(
-        crate::pointer::said(),
-        [(
-            log::Level::Info,
-            "display PLANE-1 shows it on its cursor plane".to_owned()
-        )]
-    );
-}
-
-// Each zoom rebuilds the view, and the next draw offers the new arrow
-// to the plane again. The decision, the same each time, is logged at
-// info level once and after that at debug level.
-#[test]
-fn a_zoom_twice_logs_the_pointers_route_at_info_once() {
-    let (mut term, mut view) = view();
-    let mut video = Plane::new(true);
-    crate::pointer::said();
-    draw(&mut term, &mut view, &mut video, Some((5, 6)));
-    for height in [32, 16] {
-        let face: DisplayFace = Box::new(Unifont::new(height));
-        view.rebuild(Font::new(face), height, RenderConfig::default());
-        draw(&mut term, &mut view, &mut video, Some((5, 6)));
-        assert_eq!(
-            video.arrow.as_ref(),
-            Some(view.arrow()),
-            "the plane took the new arrow"
-        );
-    }
-    let line = "display PLANE-1 shows it on its cursor plane".to_owned();
-    assert_eq!(
-        crate::pointer::said(),
-        [
-            (log::Level::Info, line.clone()),
-            (log::Level::Debug, line.clone()),
-            (log::Level::Debug, line),
-        ]
-    );
-}
-
-// A plane the display gave up after a failed commit: the view asks to
-// draw again, and draws the arrow in software.
-#[test]
-fn a_plane_given_up_hands_the_arrow_to_the_renderer() {
-    let (mut term, mut view) = view();
-    let mut video = Plane::new(true);
-    video.fails_with_cursor = true;
-    draw(&mut term, &mut view, &mut video, Some((5, 6)));
-    assert_eq!(video.arrow, None, "the plane is given up");
-    assert!(!lit(&video));
-    assert!(view.pending, "a draw is owed");
-    draw(&mut term, &mut view, &mut video, Some((5, 6)));
-    assert!(lit(&video), "the arrow is drawn in software");
-    assert_eq!(video.pixel(7, 8) & 0xff_ff_ff, 0xff_ff_ff);
-}
-
-// A display without a cursor plane has the renderer draw the arrow.
-#[test]
-fn without_a_cursor_plane_the_arrow_is_drawn() {
-    let (mut term, mut view) = view();
-    let mut video = Plane::new(false);
-    draw(&mut term, &mut view, &mut video, Some((5, 6)));
-    assert_eq!(video.arrow, None);
-    assert!(lit(&video), "the frame draws the arrow");
-    // its tip's fill, one pixel below the hotspot at 7,7
-    assert_eq!(video.pixel(7, 8) & 0xff_ff_ff, 0xff_ff_ff);
-    assert_eq!(video.swaps, [1]);
-}
-
 // ADR-1100 D16: when the console's session ends, its open uploads are
 // dropped silently, so the child's exit gives back an upload it left
 // open and the next session's first chunk-like command is its own.
@@ -1315,9 +1184,9 @@ fn the_display_draws_the_frame_the_clock_chose() {
         s.push_str(&format!("\x1b_G{apc}\x1b\\"));
     }
     t.input(s.as_bytes());
-    let mut video = Plane::new(false);
+    let mut video = Screen::new();
     let t0 = Instant::now();
-    let color = |video: &Plane| video.pixel(5, 8) & 0xff_ff_ff;
+    let color = |video: &Screen| video.pixel(5, 8) & 0xff_ff_ff;
     assert!(
         !term
             .animation
@@ -2918,8 +2787,8 @@ fn a_sixel_picture_composes_one_frame_at_its_end() {
 fn an_edit_to_the_frame_a_picture_shows_is_drawn() {
     let (mut term, mut view) = view();
     offer_pictures(&mut term);
-    let mut video = Plane::new(false);
-    let color = |video: &Plane| video.pixel(5, 8) & 0xff_ff_ff;
+    let mut video = Screen::new();
+    let color = |video: &Screen| video.pixel(5, 8) & 0xff_ff_ff;
     let place = format!(
         "\x1b[?25l\x1b_Ga=T,f=32,s=8,v=16,i=1,q=2;{}\x1b\\",
         kitty_fill([255, 0, 0, 255])
@@ -2943,9 +2812,9 @@ fn an_edit_to_the_frame_a_picture_shows_is_drawn() {
 fn a_virtual_parents_child_is_drawn_when_placed_edited_and_deleted() {
     let (mut term, mut view) = view();
     offer_pictures(&mut term);
-    let mut video = Plane::new(false);
+    let mut video = Screen::new();
     // the middle of cell 2 of the first row
-    let color = |video: &Plane| video.pixel(2 + 2 * 8 + 3, 8) & 0xff_ff_ff;
+    let color = |video: &Screen| video.pixel(2 + 2 * 8 + 3, 8) & 0xff_ff_ff;
     let parent = format!(
         "\x1b[?25l\x1b_Ga=t,f=32,s=8,v=16,i=42,q=2;{}\x1b\\\
          \x1b_Ga=p,U=1,i=42,p=5,c=1,r=1,q=2\x1b\\\
@@ -2996,29 +2865,35 @@ fn a_transmission_alone_composes_no_frame() {
 }
 
 // OSC 22 changes the pointer's shape and no cell: the screen changed,
-// and the next draw hands the shape's picture to the cursor plane. A
-// set of the shape it already has changes nothing.
+// and the next draw draws the shape's picture into the frame. A set of
+// the shape it already has changes nothing.
 // covers: window.pointer-shape
 #[test]
-fn a_pointer_shape_changes_the_screen_and_goes_to_the_plane() {
+fn a_pointer_shape_changes_the_screen_and_the_frame() {
     let (mut term, mut view) = view();
-    let mut video = Plane::new(true);
+    let mut video = Screen::new();
     draw(&mut term, &mut view, &mut video, Some((5, 6)));
-    let arrow = view.arrow().clone();
+    let arrow = video.copy();
     term.changed = false;
     term.parse(b"\x1b]22;pointer\x1b\\", &mut |_| {});
     assert!(term.changed, "a new shape changes the screen");
     draw(&mut term, &mut view, &mut video, Some((5, 6)));
-    assert_ne!(view.arrow(), &arrow);
-    assert_eq!(video.arrow.as_ref(), Some(view.arrow()));
+    assert_ne!(
+        changed(&arrow, &video.copy()),
+        [],
+        "the frame draws the hand"
+    );
     term.changed = false;
     term.parse(b"\x1b]22;=hand2\x1b\\", &mut |_| {});
     assert!(!term.changed, "the same shape again changes nothing");
     term.parse(b"\x1b]22;\x1b\\", &mut |_| {});
     assert!(term.changed, "the default shape again");
     draw(&mut term, &mut view, &mut video, Some((5, 6)));
-    assert_eq!(view.arrow(), &arrow);
-    assert_eq!(video.arrow.as_ref(), Some(&arrow));
+    assert_eq!(
+        changed(&arrow, &video.copy()),
+        [],
+        "the frame draws the arrow again"
+    );
 }
 
 // What output changes of a frame beyond its cells is the cursor: its

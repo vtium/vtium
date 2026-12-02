@@ -38,8 +38,8 @@
 # only the eye can tell it. The script also checks that ffmpeg wrote a PNG,
 # and reads its size from the PNG's header.
 #
-# kmsgrab reads one plane, the one the console draws on. The mouse pointer,
-# which the kernel shows on a cursor plane of its own, does not appear.
+# kmsgrab reads one plane, the one the console draws on. vtium draws the
+# mouse pointer into that plane's frame, so the capture shows it.
 #
 # --serve=DIR answers the acceptance pass (accept.sh, ACCEPT_SHOTS=DIR). DIR
 # holds two FIFOs, request and reply, which vt.sh makes. Each request line is
@@ -227,7 +227,6 @@ shoot() {
 
 notes() {
 	[ ${#root[@]} -eq 0 ] || warn "kmsgrab needs root (CAP_SYS_ADMIN): ffmpeg runs through sudo"
-	warn "the mouse pointer, on a cursor plane of its own, does not appear"
 }
 
 if [ -z "$serve" ]; then

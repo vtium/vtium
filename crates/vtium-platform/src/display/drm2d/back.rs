@@ -12,7 +12,7 @@ use super::super::kms::Kms;
 use super::buffers::Source;
 use super::matching::index_bit;
 use super::output::{Moved, Output};
-use super::{Drm2d, Failure, drop_cursor, placement_refused};
+use super::{Drm2d, Failure, placement_refused};
 
 /// Where the placement put a display it moved: the display, the CRTC and
 /// that CRTC's index into the card's list of CRTCs.
@@ -131,10 +131,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     }
 
     /// Settles the displays on the placement [`Self::relight`] lit, from
-    /// the CRTCs `placed` they were on: each display that moved says so,
-    /// its cursor plane shows nothing of vtium's yet, and one whose new CRTC
-    /// has no cursor plane gives its pointer image up, so the owner draws
-    /// the pointer itself.
+    /// the CRTCs `placed` they were on: each display that moved says so.
     fn relit(&mut self, placed: &[(u32, usize, Option<super::output::Planes>)]) {
         for (o, &(was, _, _)) in self.outputs.iter_mut().zip(placed) {
             if o.crtc == was {
@@ -145,10 +142,6 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 o.name,
                 o.crtc
             );
-            if o.planes.as_ref().is_some_and(|p| p.cursor.is_none()) {
-                drop_cursor(&self.card, o);
-            }
-            o.cursor_set = None;
         }
     }
 

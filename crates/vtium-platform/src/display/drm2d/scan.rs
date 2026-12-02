@@ -19,8 +19,7 @@ use super::output::{
     ColorProps, Moved, Output, PLANE_CURSOR, PLANE_PRIMARY, Planes, Props, connector_name, value,
 };
 use super::{
-    Drm2d, Found, Master, New, Placed, Scan, card_removed, drop_cursor, physical_size, released,
-    same_monitor,
+    Drm2d, Found, Master, New, Placed, Scan, card_removed, physical_size, released, same_monitor,
 };
 
 #[expect(private_bounds, reason = "the card is a Card outside the crate")]
@@ -537,8 +536,6 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             lease: 0,
             clear_owed: false,
             fresh: false,
-            cursor: None,
-            cursor_set: None,
             dpms,
             down: false,
             online: false,
@@ -833,10 +830,9 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     }
 
     /// Moves display `o` to `crtc`, at `pipe` in the card's list of CRTCs,
-    /// with that CRTC's planes, or says why it cannot. Where the new CRTC
-    /// has no cursor plane, the display gives its pointer image up, and the
-    /// owner draws the pointer itself. Where the display asked for tall
-    /// buffers, the next modeset tests the pan on the new primary plane.
+    /// with that CRTC's planes, or says why it cannot. Where the display
+    /// asked for tall buffers, the next modeset tests the pan on the new
+    /// primary plane.
     ///
     /// References:
     /// - ADR-1401 D2, "A buffer taller than the screen": the pan is tested
@@ -856,9 +852,6 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 .take()
                 .map(|p| p.connector_props)
                 .unwrap_or_default();
-            if planes.cursor.is_none() {
-                drop_cursor(&self.card, o);
-            }
             o.planes = Some(planes);
             // The new primary plane has not shown a window of tall buffers
             // yet, so the next modeset tests the pan on it afresh, whether
@@ -876,8 +869,6 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         );
         o.crtc = crtc;
         o.pipe = pipe;
-        // The new cursor plane shows nothing of vtium's yet.
-        o.cursor_set = None;
         Ok(())
     }
 

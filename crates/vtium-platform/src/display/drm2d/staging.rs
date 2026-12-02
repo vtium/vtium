@@ -12,6 +12,7 @@ use super::super::kms::Kms;
 #[cfg(feature = "scroll-pan")]
 use super::super::kms::Request;
 use super::super::{Ages, lock};
+use super::Drm2d;
 #[cfg(feature = "scroll-pan")]
 use super::Staged;
 use super::buffers::{Buffer, Source};
@@ -21,7 +22,6 @@ use super::buffers::{create_gpu, destroy_gpu};
 use super::card_removed;
 use super::output::Output;
 use super::source::Clock;
-use super::{Drm2d, drop_cursor};
 
 #[expect(private_bounds, reason = "the card is a Card outside the crate")]
 impl<K: Kms, S: Source<K>> Drm2d<K, S> {
@@ -297,7 +297,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         }
     }
 
-    /// Frees display `o`'s buffers, cursor and mode. Where a flip of its
+    /// Frees display `o`'s buffers and mode. Where a flip of its
     /// own is in flight, the CRTC it was committed on owes an event that no
     /// display waits for, bounded by a timer of its own ([`Self::stale`]).
     pub(super) fn free(&mut self, mut o: Output<S::Memory>) {
@@ -312,7 +312,6 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             self.stale.push((o.flip_crtc, timer));
         }
         self.free_buffers(&mut o);
-        drop_cursor(&self.card, &mut o);
         if o.mode_blob != 0 && !self.card.removed() {
             let _ = self.card.destroy_blob(o.mode_blob);
         }
