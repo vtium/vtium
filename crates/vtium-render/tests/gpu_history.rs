@@ -200,6 +200,21 @@ fn a_display_holds_a_history_only_while_it_draws_a_feedback_chain_on_the_clock()
     assert!(off[0].empty && !pair.contains(&off[0].write), "{off:?}");
     assert_eq!(gl.live_frames().len(), 2);
 
+    // GL out of memory while the history is made fails the frame, as any
+    // allocation's error, and leaves no texture of it behind; the next
+    // clock frame makes it whole
+    n += 1;
+    p.set_tick(&mut gl, Some(tick(n))).unwrap();
+    let before = gl.live_frames();
+    gl.fail_after(Op::CreateFrame, 1, ErrorKind::OutOfMemory);
+    let e = p.frame(&mut gl, &idle(), &buffer, 1).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::OutOfMemory);
+    assert_eq!(gl.live_frames(), before);
+    n += 1;
+    assert!(clock_frame(&mut gl, &mut p, &buffer, tick(n))[0].empty);
+    assert_eq!(gl.live_frames().len(), 3);
+    p.set_tick(&mut gl, None).unwrap();
+
     // the fall to the built-in vtlook, when a color table fails under the
     // chain, frees the history with the chain
     n += 1;
