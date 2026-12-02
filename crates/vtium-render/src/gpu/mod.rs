@@ -11,7 +11,9 @@
 //! effects, and present into the display's buffer. In a build with
 //! `filters`, the spatial slot holds a vtlook's spatial filters as a
 //! `Chain` of `Piece`s, and a chain whose shaders read the time takes
-//! each frame's `Tick` from `Pipeline::set_tick`. The renderer decides
+//! each frame's `Tick` from `Pipeline::set_tick`. A chain with a shader
+//! that reads its previous frame keeps a history of two textures a tile
+//! while it draws on the frame clock. The renderer decides
 //! what each frame draws, as on the CPU path, and draws it through the
 //! pipeline with `Renderer::draw_gpu`.
 
@@ -20,6 +22,8 @@ mod box_lines;
 pub(crate) mod compose;
 mod gl;
 pub(crate) mod glyphs;
+#[cfg(feature = "filters")]
+mod history;
 mod ink;
 mod ledger;
 #[cfg(any(test, feature = "test-hooks"))]

@@ -20,6 +20,17 @@
 //! draws into an intermediate frame, and the last is present's own. So
 //! scanlines then sharpen is one pass, and crt then bloom is two.
 //!
+//! A filter whose shader declares that it reads its previous frame ends
+//! its pass, so nothing in its pass runs it at another pixel, and the
+//! filter after it begins the next. That pass draws into the display's
+//! history while the display draws on the frame clock, and into an
+//! intermediate frame otherwise. Such a filter last in the chain leaves
+//! present a pass with no piece, which reads the history as it is. Before
+//! that filter alone the chain defines `SPATIAL_PREV()`, the filter's own
+//! output from the previous frame at the pixel it writes, or its own input
+//! there while the history is empty. The macro takes no place, so no
+//! filter reads the history at another pixel.
+//!
 //! Within a pass, the first piece's `SPATIAL_IN` reads the pass's input:
 //! the upright frame for the first pass, and the frame the pass before
 //! drew for each later one. Each later piece's `SPATIAL_IN` runs the piece
@@ -50,7 +61,7 @@
 //!
 //! References:
 //! - ADR-1305 D1: the time, the frame count and the delta a shader that declares the time reads.
-//! - ADR-1305 D2: a shader declares that it reads the time or its previous frame, the names exist only for a shader that declares them, and either declaration puts its display on the clock.
+//! - ADR-1305 D2: a shader declares that it reads the time or its previous frame, the names exist only for a shader that declares them, and either declaration puts its display on the clock; `SPATIAL_PREV()` reads only the pixel being written, one frame back, and an empty history reads as the shader's own input.
 //! - ADR-1304 D1: a parameter reaches its piece as the uniform `<filter>_<param>`, of its kind's type, which the ledger checks.
 //! - ADR-1304 D3: the chain, its passes, `SPATIAL_IN`, its clamp, the reach and reads of a chain, and the caps.
 //! - ADR-1304 D15: `apply` and each parameter defined before a piece and undefined after it.
@@ -79,6 +90,23 @@ const TIME_INPUTS: [Input<'static>; 2] = [
     Input {
         name: "vtClockFrame",
         kind: InputKind::UVec4,
+    },
+];
+
+/// The previous frame's part of the prelude: the history a pass that ends
+/// at a feedback piece reads, and whether it is empty.
+const SPATIAL_FEEDBACK: &str = include_str!("glsl/spatial_feedback.frag");
+
+/// The inputs of a pass that ends at a feedback piece: the history's
+/// texture it reads, and whether the history is empty.
+const HISTORY_INPUTS: [Input<'static>; 2] = [
+    Input {
+        name: "vtHistory",
+        kind: InputKind::Texture,
+    },
+    Input {
+        name: "vtHistoryEmpty",
+        kind: InputKind::Bool,
     },
 ];
 
@@ -322,6 +350,9 @@ pub(crate) struct Pass {
     /// Whether one of its pieces reads the time, so that the pass declares
     /// the uniforms that carry a tick.
     time: bool,
+    /// Whether its last piece reads its previous frame, so that the pass
+    /// reads the history and its output is the history's next frame.
+    feedback: bool,
 }
 
 impl Pass {
@@ -335,8 +366,16 @@ impl Pass {
         self.smooth
     }
 
-    /// The uniforms of the pieces' parameters, and the tick's where a
-    /// piece reads the time, as the pass's inputs.
+    /// Whether its last piece reads its previous frame: the pass reads the
+    /// history, `vtHistory`, which `vtHistoryEmpty` says is empty, and
+    /// what it draws is the history's next frame.
+    pub(crate) fn feedback(&self) -> bool {
+        self.feedback
+    }
+
+    /// The uniforms of the pieces' parameters, the tick's where a piece
+    /// reads the time, and the history's where the pass ends at a piece
+    /// that reads its previous frame, as the pass's inputs.
     pub(crate) fn inputs(&self) -> impl Iterator<Item = Input<'_>> {
         self.uniforms
             .iter()
@@ -345,9 +384,11 @@ impl Pass {
                 kind: p.kind(),
             })
             .chain(TIME_INPUTS.into_iter().filter(|_| self.time))
+            .chain(HISTORY_INPUTS.into_iter().filter(|_| self.feedback))
     }
 
-    /// The value of each of the pass's uniforms, for a draw at `tick`.
+    /// The value of each of the pass's uniforms, for a draw at `tick`. The
+    /// history's two inputs are the drawing pass's to give.
     pub(crate) fn values(&self, tick: Tick) -> impl Iterator<Item = (&str, Value<'static>)> {
         self.uniforms
             .iter()
@@ -358,17 +399,28 @@ impl Pass {
 
 /// Where each pass of `pieces` starts: at the first piece; at each piece
 /// that reads other pixels, its reach past 0, but the first such piece of
-/// the chain; and at each piece that reads through `SPATIAL_SMOOTH`, since
+/// the chain; at each piece that reads through `SPATIAL_SMOOTH`, since
 /// the GPU's filter blends the pass's input texture and cannot blend what
-/// a piece before it in the same pass gives.
+/// a piece before it in the same pass gives; and after each piece that
+/// reads its previous frame, whose output the history keeps. After such a
+/// piece last in the chain, a pass with no piece starts at the end, so
+/// present reads the history.
+///
+/// References:
+/// - ADR-1305 D2: the filters up to and including the feedback shader run in a draw of their own, and present's filters after it read that draw's output.
 fn starts(pieces: &[Piece]) -> Vec<usize> {
     let mut out = Vec::new();
     let mut read_others = false;
+    let mut after_feedback = false;
     for (i, p) in pieces.iter().enumerate() {
-        if i == 0 || p.smooth || (p.reach > 0 && read_others) {
+        if i == 0 || after_feedback || p.smooth || (p.reach > 0 && read_others) {
             out.push(i);
         }
         read_others |= p.reach > 0;
+        after_feedback = p.feedback;
+    }
+    if after_feedback {
+        out.push(pieces.len());
     }
     out
 }
@@ -433,6 +485,7 @@ impl Chain {
                 smooth: run.first().is_some_and(|p| p.smooth),
                 reads: u32::try_from(reads).unwrap_or(u32::MAX),
                 time: run.iter().any(|p| p.time),
+                feedback: run.last().is_some_and(|p| p.feedback),
             });
         }
         Ok(Chain { pieces, passes })
@@ -453,8 +506,14 @@ impl Chain {
         self.pieces.iter().any(|p| p.time || p.feedback)
     }
 
-    /// How many passes the chain draws: one more than the intermediate
-    /// frames it draws into, since the last pass is present's.
+    /// Whether a piece of the chain reads its previous frame, so that a
+    /// display drawing the chain on the frame clock holds a history.
+    pub(crate) fn feedback(&self) -> bool {
+        self.pieces.iter().any(|p| p.feedback)
+    }
+
+    /// How many passes the chain draws: the passes before present's, each
+    /// drawing into an intermediate frame or the history, and present's.
     pub fn passes(&self) -> usize {
         self.passes.len()
     }
@@ -500,7 +559,10 @@ const TIME_NAMES: &str = "#define vtTime vtClockTime.x\n#define vtTimeDelta vtCl
 /// the piece's reach of `spatial_at_N`, the center of the pixel it
 /// writes, and for a piece that reads the time, `vtTime`, `vtTimeDelta`
 /// and `vtFrame` as the parts of the tick's uniforms, which the pass
-/// declares first. Before the pass's first piece alone, `SPATIAL_SMOOTH` is the
+/// declares first. Before a piece that reads its previous frame,
+/// `SPATIAL_PREV()` is the history at that center, or the piece's own
+/// `SPATIAL_IN` there while the history is empty; the pass declares the
+/// history first. Before the pass's first piece alone, `SPATIAL_SMOOTH` is the
 /// GPU's linear blend of the pass's input at a place within the reach less
 /// half a pixel of that center, along each axis, so that every pixel the
 /// blend touches lies within the reach; at a reach of 0 it reads the
@@ -514,10 +576,14 @@ const TIME_NAMES: &str = "#define vtTime vtClockTime.x\n#define vtTimeDelta vtCl
 ///
 /// References:
 /// - ADR-1304 D18: the smooth read through GL_LINEAR, its clamp at the reach less half a pixel, and a plain read of the pixel at a reach of 0.
+/// - ADR-1305 D2: `SPATIAL_PREV()` takes no place and is defined before the feedback shader's piece alone, and an empty history reads as the shader's own input.
 fn join(run: &[Piece], first: usize) -> String {
     let mut out = String::new();
     if run.iter().any(|p| p.time) {
         out.push_str(SPATIAL_TIME);
+    }
+    if run.iter().any(|p| p.feedback) {
+        out.push_str(SPATIAL_FEEDBACK);
     }
     let mut input = String::from("spatial_frame");
     for (k, p) in run.iter().enumerate() {
@@ -540,6 +606,12 @@ fn join(run: &[Piece], first: usize) -> String {
             "#define SPATIAL_IN(p) {input}(clamp((p), spatial_at_{n} - {r}.0, spatial_at_{n} + {r}.0))",
             r = p.reach,
         );
+        if p.feedback {
+            let _ = writeln!(
+                out,
+                "#define SPATIAL_PREV() (vtHistoryEmpty ? SPATIAL_IN(spatial_at_{n}) : spatial_prev(spatial_at_{n}))"
+            );
+        }
         if k == 0 {
             match p.reach.checked_sub(1) {
                 None => {
@@ -570,6 +642,9 @@ fn join(run: &[Piece], first: usize) -> String {
         }
         if p.time {
             out.push_str("#undef vtTime\n#undef vtTimeDelta\n#undef vtFrame\n");
+        }
+        if p.feedback {
+            out.push_str("#undef SPATIAL_PREV\n");
         }
         let _ = writeln!(
             out,
@@ -918,6 +993,103 @@ mod tests {
         assert!(c.clocked());
         assert!(!c.last().unwrap().glsl().contains("vtClock"));
         assert_eq!(c.last().unwrap().inputs().count(), 0);
+    }
+
+    // A piece that reads its previous frame ends its pass, so the piece
+    // after it begins the next even where it would have joined, and one
+    // last in the chain leaves present a pass with no piece, which reads
+    // what the feedback pass drew. The feedback pass alone declares the
+    // history and lists it among its inputs, and only its feedback piece
+    // sees `SPATIAL_PREV()`.
+    #[test]
+    fn a_piece_that_reads_its_previous_frame_ends_its_pass_and_alone_reads_the_history() {
+        let glow = || {
+            Piece::new(
+                "afterglow",
+                Arc::from("vec4 apply(vec2 at) { return max(SPATIAL_IN(at), SPATIAL_PREV()); }"),
+                0,
+                1,
+                Vec::new(),
+            )
+            .unwrap()
+            .with_feedback(true)
+        };
+        // crt with the afterglow after scanlines: no pass more than crt's
+        let c = Chain::new(vec![
+            piece("scanlines", 0, 1),
+            glow(),
+            smooth_piece("curvature", 40, 1),
+            smooth_piece("glow", 8, 25),
+            piece("mask", 0, 1),
+        ])
+        .unwrap();
+        assert!(c.feedback() && c.clocked());
+        assert_eq!(
+            passes(&c),
+            [
+                vec!["scanlines", "afterglow"],
+                vec!["curvature"],
+                vec!["glow", "mask"]
+            ]
+        );
+        let feedback: Vec<bool> = c.before().iter().map(Pass::feedback).collect();
+        assert_eq!(feedback, [true, false]);
+        assert!(!c.last().unwrap().feedback());
+
+        // a piece that reads only its own pixel after it begins a pass
+        let c = Chain::new(vec![piece("a", 0, 1), glow(), piece("b", 0, 1)]).unwrap();
+        assert_eq!(passes(&c), [vec!["a", "afterglow"], vec!["b"]]);
+
+        // last in the chain, it leaves present a pass with no piece, which
+        // reads its input at the pixel present writes
+        let c = Chain::new(vec![glow()]).unwrap();
+        assert_eq!(passes(&c), [vec!["afterglow"], vec![]]);
+        assert_eq!(c.passes(), 2);
+        let last = c.last().unwrap();
+        assert_eq!(last.inputs().count(), 0);
+        assert_eq!(
+            last.glsl(),
+            "vec4 spatial_step(ivec2 t) {\n    return spatial_frame(vec2(t + spatial_tile.xy) + 0.5);\n}\n"
+        );
+
+        // the feedback pass declares the history and the flag, and lists
+        // them among its inputs after the parameters and the tick
+        let roll = piece("roll", 0, 1).with_time(true);
+        let c = Chain::new(vec![roll, glow(), piece("mask", 0, 1)]).unwrap();
+        let pass = &c.before()[0];
+        assert!(pass.feedback());
+        let inputs: Vec<(&str, InputKind)> = pass.inputs().map(|i| (i.name, i.kind)).collect();
+        assert_eq!(
+            inputs,
+            [
+                ("vtClockTime", InputKind::Vec2),
+                ("vtClockFrame", InputKind::UVec4),
+                ("vtHistory", InputKind::Texture),
+                ("vtHistoryEmpty", InputKind::Bool),
+            ]
+        );
+        let glsl = pass.glsl();
+        assert!(glsl.contains(SPATIAL_FEEDBACK), "{glsl}");
+        let afterglow = piece_lines(glsl, "afterglow");
+        for line in [
+            "#define SPATIAL_PREV() (vtHistoryEmpty ? SPATIAL_IN(spatial_at_afterglow) : spatial_prev(spatial_at_afterglow))",
+            "#undef SPATIAL_PREV",
+        ] {
+            assert!(afterglow.contains(&line), "{line} in {afterglow:#?}");
+        }
+        let roll = piece_lines(glsl, "roll");
+        assert!(
+            !roll.iter().any(|l| l.contains("SPATIAL_PREV")),
+            "{roll:#?}"
+        );
+        // the pass after it knows nothing of the history
+        let after = c.last().unwrap();
+        assert!(!after.glsl().contains("vtHistory") && after.inputs().count() == 0);
+
+        // a chain with no such piece declares no history anywhere
+        let plain = Chain::new(vec![piece("mask", 0, 1), piece("sharpen", 1, 5)]).unwrap();
+        assert!(!plain.feedback());
+        assert!(!plain.last().unwrap().glsl().contains("vtHistory"));
     }
 
     #[test]

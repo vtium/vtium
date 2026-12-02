@@ -215,6 +215,15 @@ const SPATIAL_FRAMES_ROW: Bound = bound! {
 };
 
 #[cfg(any(test, all(feature = "gpu", feature = "filters")))]
+const HISTORY: Bound = bound! {
+    name: "HISTORY_TEXTURES",
+    value: 2,
+    what: "Textures of a display's history for each tile of the upright frame, held while the display draws on the frame clock under a vtlook with a spatial filter that reads its previous frame, each RGBA8 and the tile's size: 15.8 MiB at 1920×1080 and 63.3 MiB at 3840×2160 in one tile, outside the glyph and picture budgets, in a build with `gpu` and `filters`",
+    past: "One texture is read and the other written, and they swap after each frame that succeeds, since GL ES 3.0 leaves undefined a draw that reads the texture it writes",
+    cite: "ADR-1305 D2: two RGBA8 textures for each tile of the upright frame, made only while a feedback look draws on the clock, in no budget, with a bounds row of their own",
+};
+
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
 const TIME_WRAP: Bound = bound! {
     name: "TIME_WRAP_SECONDS",
     value: 3600,
@@ -261,7 +270,7 @@ const OVERSCAN: Bound = bound! {
 
 /// Every bound, in the README table's order.
 #[cfg(test)]
-pub(crate) const BOUNDS: [Bound; 25] = [
+pub(crate) const BOUNDS: [Bound; 26] = [
     POOL_BYTES,
     ROW_SCRATCH,
     TIMER_SAMPLES,
@@ -282,6 +291,7 @@ pub(crate) const BOUNDS: [Bound; 25] = [
     SPATIAL_REACH,
     SPATIAL_READS,
     SPATIAL_FRAMES_ROW,
+    HISTORY,
     TIME_WRAP,
     COMPILE_LOG,
     TWINS,
@@ -315,6 +325,10 @@ pub const SPATIAL_READS_MAX: u32 = SPATIAL_READS.value as u32;
 /// several passes.
 #[cfg(all(feature = "gpu", feature = "filters"))]
 pub(crate) const SPATIAL_FRAMES: usize = SPATIAL_FRAMES_ROW.value;
+
+/// Textures of a display's history for each tile of the upright frame.
+#[cfg(all(feature = "gpu", feature = "filters"))]
+pub(crate) const HISTORY_TEXTURES: usize = HISTORY.value;
 
 /// Seconds after which the time a spatial shader reads wraps back to 0.
 #[cfg(all(feature = "gpu", feature = "filters"))]
