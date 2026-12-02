@@ -348,9 +348,10 @@ impl Damage {
         self.scroll(n, true);
     }
 
-    /// The whole view moved `n` rows down, as a reverse index on the top
-    /// row or SD with the margins at the screen's edges moves it, or as
-    /// the view moving back through the scrollback does. The count goes
+    /// The whole view moved `n` rows down, as the view moving back through
+    /// the scrollback does. A reverse index on the top row and SD with the
+    /// margins at the screen's edges are moves of a range of rows instead,
+    /// since they take no line out of the scrollback. The count goes
     /// down by `n`, the ages move down with the rows, the `n` rows that
     /// come in at the top are changed in place, and every row is marked by
     /// position.
