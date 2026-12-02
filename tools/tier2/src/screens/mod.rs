@@ -17,6 +17,7 @@ use font_sets::{FONT_SET_CASES, MERGED_CASES};
 use grid::GRID_CASES;
 use images::{OUTLINE_PICTURE_CASES, PICTURE_CASES};
 use ink::INK_CASES;
+use isolated::ISOLATED_CASES;
 use lines::LINE_CASES;
 use login::LOGIN_CASES;
 use looks::{GPU_ONLY_CASES, LOOK_CASES};
@@ -31,6 +32,7 @@ mod font_sets;
 mod grid;
 mod images;
 mod ink;
+mod isolated;
 mod lines;
 mod login;
 mod looks;
@@ -146,6 +148,7 @@ const BASE_PARTS: &[&[Case]] = &[
     SMALL_CASES,
     OVERLAY_CASES,
     PICTURE_CASES,
+    ISOLATED_CASES,
     OUTLINE_CASES,
     OUTLINE_PICTURE_CASES,
     FONT_SET_CASES,
