@@ -54,6 +54,7 @@ import t3_heads  # noqa: E402
 import t3_images  # noqa: E402
 import t3_impl  # noqa: E402
 import t3_pictures  # noqa: E402
+import t3_sessions  # noqa: E402
 import t3_split  # noqa: E402
 import t3_pointer  # noqa: E402
 import t3_power  # noqa: E402
@@ -4590,7 +4591,10 @@ class HeadsTest(unittest.TestCase):
                     "bare now", "Bare", "bare;id", "bare && touch pwned-bare",
                     "planes now", "Planes", "planes;id", "planes && touch pwned-planes",
                     "apply-root now", "Apply-root", "apply-root;id", "apply-root /tmp/x",
-                    "apply-root && touch pwned-apply"]
+                    "apply-root && touch pwned-apply", "sessions now", "Sessions",
+                    "sessions;id", "session-reach 1", "session-reach;id", "Session-reach",
+                    "session-restart 9", "session-restart;id",
+                    "session-restart && touch pwned-restart"]
         for n, request in enumerate(requests, 1):
             with self.subTest(request):
                 self.assertEqual(ask(n, request), ["refused %s" % request.strip()])
@@ -8923,6 +8927,182 @@ def figures_line(t, frames, echoes=None, head="Virtual-1", pid=505, before=""):
     if echoes:
         line += ", %d key echoes, key to present mean %d max %d us" % echoes
     return line
+
+
+class SessionsTest(unittest.TestCase):
+    """The checks of the session processes (t3_sessions.py), without a guest,
+    on the answers of a run of split-sessions."""
+
+    # The agent's answer to `sessions` for two consoles whose session
+    # processes are set up as ADR-1400 D4 says.
+    SESSIONS = ["unit tty2 vtium@tty2.service 776",
+                "console tty2 783 /dev/pts/0",
+                "session tty2 784 parent 776",
+                "status 784 Uid: 967 967 967 967",
+                "status 784 Gid: 967 967 967 967",
+                "status 784 Groups: 967",
+                *["status 784 %s: 0000000000000000" % c for c in t3_sessions.CAP_SETS],
+                "status 784 NoNewPrivs: 1",
+                "status 784 Seccomp: 2",
+                "proc-owner 784 0:0",
+                "pty 784 0",
+                "unit tty3 vtium@tty3.service 852",
+                "console tty3 859 /dev/pts/1",
+                "session tty3 860 parent 852",
+                "status 860 Uid: 967 967 967 967",
+                "status 860 Gid: 967 967 967 967",
+                "status 860 Groups: 967",
+                *["status 860 %s: 0000000000000000" % c for c in t3_sessions.CAP_SETS],
+                "status 860 NoNewPrivs: 1",
+                "status 860 Seccomp: 2",
+                "proc-owner 860 0:0",
+                "pty 860 1",
+                "account vtium-session 967 967"]
+    ENOSYS = "errno 38 (Function not implemented (os error 38))"
+    REACH = ["ROOTCHECK session-reach yama ptrace_scope: 1",
+             "ROOTCHECK session-reach target: pid 784",
+             "ROOTCHECK session-reach other: runs, pid 860",
+             "ROOTCHECK session-reach the probe's socket: listens on @t3-probe-reach-1036",
+             "ROOTCHECK session-reach attach: ok",
+             "ROOTCHECK session-reach getpid: returned 784",
+             "ROOTCHECK session-reach kill 860 0: " + ENOSYS,
+             "ROOTCHECK session-reach socket AF_UNIX SOCK_STREAM: " + ENOSYS,
+             "ROOTCHECK session-reach connect @t3-probe-reach-1036: " + ENOSYS,
+             "ROOTCHECK session-reach the probe's socket saw: no connection",
+             "ROOTCHECK session-reach other after: runs, pid 860"]
+    RESTART = ["ROOTCHECK session-restart root process: pid 776",
+               "ROOTCHECK session-restart start: pid 784 pty 0",
+               "ROOTCHECK session-restart other at the start: runs, pid 860"]
+    for n, pid in enumerate([784, 1057, 1058, 1059, 1060, 1061, 1062], 1):
+        RESTART += ["ROOTCHECK session-restart kill %d: pid %d 1 ms after it was seen" % (n, pid),
+                    "ROOTCHECK session-restart replacement %d: %s" % (
+                        n, "pid %d pty 0 after 5 ms" % (pid + 1 if n > 1 else 1057)
+                        if n < 7 else "none within 5 s"),
+                    "ROOTCHECK session-restart other after kill %d: runs, pid 860" % n]
+    del n, pid
+    JOURNAL = "".join(
+        ["[   24.84] vtium[776]: broker: head console: console 1: %s. The session runs on.\n"
+         % t3_sessions.RESTARTED] * 6
+        + ["[   24.88] vtium[776]: broker: head console: console 1: %s.\n" % t3_sessions.TOO_QUICK,
+           "[   24.89] vtium[777]: broker: head console console 1: the session process ended "
+           "for good: Signal(9)\n"])
+
+    def judge(self, lines):
+        return t3_sessions.judge_sessions(t3_sessions.parse_sessions(lines))
+
+    def test_session_processes_set_up_as_the_record_says_pass(self):
+        self.assertIsNone(self.judge(self.SESSIONS))
+
+    def test_each_departure_from_the_setup_fails(self):
+        for old, new, why in (
+                ("session tty2 784 parent 776", "session tty2 784 parent 1",
+                 "not of the root process 776"),
+                ("status 784 Uid: 967 967 967 967", "status 784 Uid: 967 0 967 967", "user ids"),
+                ("status 860 Gid: 967 967 967 967", "status 860 Gid: 967 967 967 5",
+                 "group ids"),
+                ("status 784 Groups: 967", "status 784 Groups: 967 5", "supplementary groups"),
+                ("status 784 CapEff: 0000000000000000", "status 784 CapEff: 0000000000200000",
+                 "CapEff 0000000000200000"),
+                ("status 860 CapBnd: 0000000000000000", "status 860 CapBnd: 000001ffffffffff",
+                 "CapBnd"),
+                ("status 784 NoNewPrivs: 1", "status 784 NoNewPrivs: 0", "NoNewPrivs is"),
+                ("status 784 Seccomp: 2", "status 784 Seccomp: 0", "Seccomp is ['0']"),
+                ("proc-owner 860 0:0", "proc-owner 860 967:967", "is dumpable"),
+                ("pty 784 0", "pty 784 1", "holds the master of /dev/pts/1"),
+                ("console tty3 859 /dev/pts/1", "console tty3 859 /dev/pts/0", "on tty3 runs on"),
+                ("unit tty3 vtium@tty3.service 852", "unit tty3 vtium@tty3.service 0",
+                 "does not run on tty3"),
+                ("account vtium-session 967 967", "account vtium-session 0 0",
+                 "no account vtium-session")):
+            with self.subTest(new):
+                self.assertIn(new, "\n".join(self.SESSIONS + [new]))
+                lines = [new if line == old else line for line in self.SESSIONS]
+                self.assertIn(why, self.judge(lines) or "")
+        for drop, why in (("session tty2", "runs 0 session processes"),
+                          ("pty 860", "holds the pty masters []")):
+            with self.subTest(drop):
+                self.assertIn(why, self.judge(
+                    [line for line in self.SESSIONS if not line.startswith(drop)]) or "")
+        # two session processes on one console, and the same pty on both
+        two = self.SESSIONS + ["session tty3 870 parent 852"]
+        self.assertIn("runs 2 session processes", self.judge(two))
+        same = [line.replace("pts/1", "pts/0").replace("pty 860 1", "pty 860 0")
+                for line in self.SESSIONS]
+        self.assertIn("hold the same pty", self.judge(same))
+
+    def test_each_call_must_get_the_filters_enosys(self):
+        self.assertIsNone(t3_sessions.judge_reach(self.REACH))
+        for key, value, why in (
+                ("kill 860 0", "returned 0", "kill returned 0; it must fail"),
+                ("kill 860 0", "errno 1 (Operation not permitted (os error 1))",
+                 "kill failed with errno 1 (Operation not permitted (os error 1)), not ENOSYS"),
+                ("socket AF_UNIX SOCK_STREAM", "returned 5", "socket returned 5"),
+                ("connect @t3-probe-reach-1036", "errno 111 (Connection refused (os error 111))",
+                 "connect failed with errno 111"),
+                ("getpid", "returned 1", "did not run in it"),
+                ("the probe's socket saw", "a connection", "socket saw a connection"),
+                ("other after", "gone, pid 860", "after the calls: gone"),
+                ("attach", "no", "did not attach")):
+            with self.subTest(value):
+                prefix = "ROOTCHECK session-reach %s: " % key
+                lines = [prefix + value if line.startswith(prefix) else line
+                         for line in self.REACH]
+                self.assertNotEqual(lines, self.REACH)
+                self.assertIn(why, t3_sessions.judge_reach(lines) or "")
+        refused = self.REACH[:4] + ["ROOTCHECK session-reach ptrace: PTRACE_SEIZE refused: "
+                                    "Operation not permitted (os error 1)"]
+        self.assertIn("PTRACE_SEIZE refused", t3_sessions.judge_reach(refused))
+        self.assertIn("stops at session-status's facts", t3_sessions.judge_reach(refused))
+        self.assertIn("did not inject kill", t3_sessions.judge_reach(
+            [line for line in self.REACH if " kill " not in line]))
+
+    def test_the_restarts_stop_after_the_sixth_quick_death(self):
+        self.assertIsNone(t3_sessions.judge_restart(self.RESTART, self.JOURNAL))
+        for key, value, why in (
+                ("replacement 6", "none within 5 s", "kill 6 was not started again"),
+                ("replacement 3", "pid 1059 pty 2 after 5 ms", "holds pty 2, not 0"),
+                ("replacement 7", "pid 1063 pty 0 after 5 ms", "was started again"),
+                ("kill 4", "pid 1059 2300 ms after it was seen", "not within 2000 ms"),
+                ("other after kill 5", "gone, pid 860", "after kill 5: gone"),
+                ("start", "pid 784 pty none", "found no session process")):
+            with self.subTest(value):
+                prefix = "ROOTCHECK session-restart %s: " % key
+                lines = [prefix + value if line.startswith(prefix) else line
+                         for line in self.RESTART]
+                self.assertNotEqual(lines, self.RESTART)
+                self.assertIn(why, t3_sessions.judge_restart(lines, self.JOURNAL) or "")
+        # the first kill, of the process that ran since vtium started, may
+        # come any time after it was seen
+        late = [line.replace("kill 1: pid 784 1 ms", "kill 1: pid 784 9000 ms")
+                for line in self.RESTART]
+        self.assertIsNone(t3_sessions.judge_restart(late, self.JOURNAL))
+        one_less = self.JOURNAL.replace(t3_sessions.RESTARTED, "x", 1)
+        self.assertIn("logged 5 restarts", t3_sessions.judge_restart(self.RESTART, one_less))
+        other_root = self.JOURNAL.replace("vtium[776]", "vtium[852]")
+        self.assertIn("logged 0 restarts", t3_sessions.judge_restart(self.RESTART, other_root))
+        no_end = self.JOURNAL.replace(t3_sessions.TOO_QUICK, "x")
+        self.assertIn("did not log", t3_sessions.judge_restart(self.RESTART, no_end))
+
+    def test_the_variant(self):
+        v = t3_scenario.VARIANTS["split-sessions"]
+        self.assertTrue(v["agent"] and v["probe"])
+        self.assertEqual(v["tree_features"], ["split"])
+        self.assertEqual(t3.feature_list(v["features"]), ["session-processes", "split"])
+        self.assertEqual(v["checks"], [t3_sessions.STATUS, t3_sessions.REACH,
+                                       t3_sessions.RESTART])
+        self.assertEqual(t3_evaluate.GOLDENS_OF["split-sessions"], "2d-potato-min")
+        for check in v["checks"]:
+            self.assertIn(check, t3_scenario.CHECK_RUNS)
+            self.assertEqual(t3_evaluate.describe(check), (t3_sessions.CHECKS[check], None))
+        # the variant runs only when named
+        self.assertNotIn("split-sessions", t3_scenario.DEFAULT_VARIANTS)
+
+    def test_the_agent_answers_the_session_requests(self):
+        with open(os.path.join(t3_common.GUEST, "t3-agent")) as f:
+            agent = f.read()
+        for request in ("sessions)", "session-reach)", "session-restart)"):
+            self.assertIn("\n        %s" % request, agent)
+        self.assertIn("--kills %d" % t3_sessions.KILLS, agent)
 
 
 class KeyEchoTest(unittest.TestCase):

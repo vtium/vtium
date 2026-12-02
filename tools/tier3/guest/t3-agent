@@ -176,6 +176,26 @@
 #                    graphical program, which becomes the master of
 #                    /dev/dri/card0 once vtium has let the card go, and
 #                    answers its lines and the VT shown
+#   sessions         under the privilege split with session processes
+#                    (t3_sessions.py), for vtium on tty2 and on tty3: the
+#                    unit and its root process; each child whose first
+#                    argument is "session", with its parent, the lines of
+#                    /proc/PID/status that hold its ids, its capability
+#                    sets, NoNewPrivs and Seccomp, the owner of
+#                    /proc/PID/status, which is root's for a process that
+#                    is not dumpable, and the index of the pty whose master
+#                    it holds; for each other child, the console's session,
+#                    each pty that it or a process below it has as its
+#                    controlling terminal; and the ids of the account
+#                    vtium-session
+#   session-reach    runs t3-probe session-reach as root on the session
+#                    process of vtium on tty2, which it makes call kill on
+#                    the session process of vtium on tty3 and connect to an
+#                    abstract socket the probe bound, through ptrace
+#   session-restart  runs t3-probe session-restart as root on vtium's root
+#                    process on tty2, which kills its session process and
+#                    each one that replaces it, up to 7 times, while the
+#                    session process of vtium on tty3 runs on
 #   planes           prints the display's DRM atomic state, which the
 #                    kernel keeps in debugfs (/sys/kernel/debug/dri/N/state),
 #                    one line of it a line of the answer, so the showcase
@@ -273,6 +293,67 @@ child_of_vtium() {
             return 0
         fi
     done
+}
+
+# vtium's unit on $1, tty2 or tty3, of the same template as tty2's.
+unit_on() { echo "${vtium_unit%"$vt.service"}$1.service"; }
+
+# The session process of vtium on $1, tty2 or tty3: the child of the unit's
+# main process whose first argument is "session" (ADR-1400 D4).
+session_pid() {
+    local main c
+    main=$(systemctl show -P MainPID "$(unit_on "$1")")
+    [ "${main:-0}" != 0 ] || return 0
+    for c in $(ps -o pid= --ppid "$main"); do
+        if [ "$(tr '\0' '\n' < "/proc/$c/cmdline" 2>/dev/null | sed -n 2p)" = session ]; then
+            echo "$c"
+            return 0
+        fi
+    done
+}
+
+# Every descendant of process $1, one PID a line.
+descendants() {
+    local c
+    for c in $(ps -o pid= --ppid "$1"); do
+        echo "$c"
+        descendants "$c"
+    done
+}
+
+# The request `sessions`: the facts of each session process and of each
+# console's pty, for vtium on tty2 and on tty3.
+sessions() {
+    local t unit main c role fd tty
+    for t in tty2 tty3; do
+        unit=$(unit_on "$t")
+        main=$(systemctl show -P MainPID "$unit")
+        echo "unit $t $unit ${main:-0}"
+        [ "${main:-0}" != 0 ] || continue
+        for c in $(ps -o pid= --ppid "$main"); do
+            role=$(tr '\0' '\n' < "/proc/$c/cmdline" 2>/dev/null | sed -n 2p)
+            if [ "$role" = session ]; then
+                echo "session $t $c parent $(awk '/^PPid:/ { print $2 }' "/proc/$c/status")"
+                grep -E '^(Uid|Gid|Groups|CapInh|CapPrm|CapEff|CapBnd|CapAmb|NoNewPrivs|Seccomp):' \
+                    "/proc/$c/status" | tr -s '\t ' '  ' | sed "s/^/status $c /"
+                echo "proc-owner $c $(stat -c %u:%g "/proc/$c/status")"
+                for fd in /proc/"$c"/fd/*; do
+                    case $(readlink "$fd") in
+                        */ptmx) echo "pty $c $(awk '/^tty-index:/ { print $2 }' \
+                                    "/proc/$c/fdinfo/${fd##*/}")" ;;
+                    esac
+                done
+            elif [ "$role" != drawer ]; then
+                for tty in $( { echo "$c"; descendants "$c"; } | xargs -n1 ps -o tty= -p |
+                        sort -u); do
+                    case $tty in
+                        pts/*) echo "console $t $c /dev/$tty" ;;
+                    esac
+                done
+            fi
+        done
+    done
+    echo "account vtium-session $(id -u vtium-session 2>&1) $(id -g vtium-session 2>&1)"
 }
 
 # The drop-in that hold-vt adds: no restart, no fallback, and no reset of
@@ -902,6 +983,16 @@ while True:
             timeout 20 /usr/local/sbin/t3-probe take-master --check split-switch \
                 --card /dev/dri/card0
             echo "shown $(fgconsole)"
+            ;;
+        sessions) sessions ;;
+        session-reach)
+            /usr/local/sbin/t3-probe session-reach --check session-reach \
+                --target "$(session_pid tty2)" --other "$(session_pid tty3)"
+            ;;
+        session-restart)
+            /usr/local/sbin/t3-probe session-restart --check session-restart --kills 7 \
+                --broker "$(systemctl show -P MainPID "${units[0]}")" \
+                --other "$(session_pid tty3)"
             ;;
         planes)
             [ -d "$debugfs/dri" ] || mount -t debugfs debugfs "$debugfs"
