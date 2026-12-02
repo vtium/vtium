@@ -440,37 +440,39 @@ fn cross(t: &term::Terminal, what: &str, seen: &mut Seen) {
         cols: n16(cols),
         rows: n16(rows),
     };
-    let writer = ScreenWriter::new(layout).unwrap();
+    let mut writer = ScreenWriter::new(layout).unwrap();
 
     let order = frame.order().to_parts();
     let mut screen_rows = Vec::new();
+    let mut span = writer.span(0);
     for y in 0..rows {
         let line = frame.line(y).unwrap();
         let selection = frame.selection().get(y).cloned().unwrap_or(0..0);
         let row_order = order.get(y).cloned().flatten();
         let row = row_to(&line.to_parts(), row_order.as_ref(), selection);
-        writer
-            .write_row(n16(y), &row)
+        span.push(&row)
             .unwrap_or_else(|e| panic!("{what}: row {y} not written: {e}"));
         seen.note(&row, cols, false);
         screen_rows.push((line, row_order, row));
     }
+    let bytes = span.finish().unwrap();
 
     let above = frame.lines_above();
     let (selection_above, _) = frame.selection_beyond();
     let (order_above, _) = frame.order_beyond();
     let order_above = order_above.to_parts();
     let mut above_rows = Vec::new();
+    let mut span = writer.span_above(0);
     for (i, line) in above.iter().enumerate() {
         let selection = selection_above.get(i).cloned().unwrap_or(0..0);
         let row_order = order_above.get(i).cloned().flatten();
         let row = row_to(&line.to_parts(), row_order.as_ref(), selection);
-        writer
-            .write_row_above(n16(i), &row)
+        span.push(&row)
             .unwrap_or_else(|e| panic!("{what}: row {i} above not written: {e}"));
         seen.note(&row, cols, true);
         above_rows.push((*line, row_order, row));
     }
+    let above_bytes = span.finish().unwrap();
     let n = n16(above.len());
 
     let file = ScreenFile::open(writer.as_fd().try_clone_to_owned().unwrap(), layout).unwrap();
@@ -480,6 +482,8 @@ fn cross(t: &term::Terminal, what: &str, seen: &mut Seen) {
         above: n,
         above_first: 0,
         above_end: n,
+        bytes,
+        above_bytes,
         ..wire::Frame::default()
     };
     let read = file

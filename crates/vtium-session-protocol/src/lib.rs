@@ -91,7 +91,9 @@ pub use fields::{
 pub use link::{Got, Link, Refused};
 pub use messages::{Frame, FromSession, ToSession};
 pub use row::{Cell, Content, LineSize, Row, RowOrder, SizedRun, Width};
-pub use screen::{Hint, Layout, Palette, Placement, PlacementLayer, ScreenFile, ScreenWriter};
+pub use screen::{
+    Hint, Layout, Palette, Placement, PlacementLayer, ScreenFile, ScreenWriter, Span,
+};
 pub use sealed::{read_sealed, write_sealed};
 pub use settings::{BlinkText, ClusterWidth, Settings, TextDirection};
 

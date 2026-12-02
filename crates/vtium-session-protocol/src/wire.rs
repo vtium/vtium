@@ -185,6 +185,15 @@ impl<'a> In<'a> {
         }
     }
 
+    /// Nothing, once every byte is read: a byte left over refuses the
+    /// whole as `field`.
+    pub(crate) fn done(self, field: &'static str) -> Result<(), Refusal> {
+        match self.at == self.bytes.len() {
+            true => Ok(()),
+            false => Err(Refusal::Field(field)),
+        }
+    }
+
     /// The value, once every byte past the fields is checked to be zero.
     pub(crate) fn end<T>(self, value: T) -> Result<T, Refusal> {
         let rest = self.bytes.get(self.at..).unwrap_or_default();

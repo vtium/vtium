@@ -326,12 +326,34 @@ impl Row {
         cluster_at(&self.arena, offset).ok()
     }
 
+    /// The bytes of the row's record: its header, its cells, its tables
+    /// and its arena, with nothing past them.
+    pub(crate) fn record_bytes(&self) -> usize {
+        let entries = self.order.as_ref().map_or(0, |o| o.visual.len());
+        let tables = [
+            self.cells.len().saturating_mul(CELL),
+            self.styles.len().saturating_mul(Style::BYTES),
+            self.links.len().saturating_mul(LINK),
+            self.runs.len().saturating_mul(SizedRun::BYTES),
+            entries.saturating_mul(ORDER),
+            self.arena.len(),
+        ];
+        tables.into_iter().fold(HEADER, usize::saturating_add)
+    }
+
     /// The row's record, or `None` when its tables are larger than its
     /// cells allow, or it has more cells or order entries than a screen
     /// has columns, so the record would not fit the slot of the widest
     /// screen. A writer checks the row's cells and entries against its
     /// own screen's columns.
     pub fn encode(&self) -> Option<Vec<u8>> {
+        let mut bytes = Vec::new();
+        self.encode_into(&mut bytes).then_some(bytes)
+    }
+
+    /// Appends the row's record to `bytes`, as [`Row::encode`] gives it,
+    /// or appends nothing and gives false where that gives `None`.
+    pub(crate) fn encode_into(&self, bytes: &mut Vec<u8>) -> bool {
         let cells = self.cells.len();
         let order = self.order.as_ref();
         let entries = order.map_or(0, |o| o.visual.len());
@@ -342,10 +364,13 @@ impl Row {
             && entries <= usize::from(COLUMNS_MAX)
             && self.arena.len() <= cells.saturating_mul(ARENA_BYTES_PER_CELL);
         if !fits {
-            return None;
+            return false;
         }
         let count = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
-        let mut o = Out::plain(Row::slot_bytes(count(cells.max(entries))));
+        let mut o = Out {
+            bytes: std::mem::take(bytes),
+        };
+        o.bytes.reserve(self.record_bytes());
         o.u16(count(cells));
         o.u16(count(self.styles.len()));
         o.u16(count(self.links.len()));
@@ -383,9 +408,10 @@ impl Row {
                 Content::Cluster(offset) => CLUSTER | (offset & VALUE),
             };
             let run = if cell.run { RUN } else { 0 };
-            o.u32(value | (width << WIDTH_SHIFT) | run);
-            o.u16(cell.style);
-            o.u16(cell.link);
+            let [w0, w1, w2, w3] = (value | (width << WIDTH_SHIFT) | run).to_le_bytes();
+            let [s0, s1] = cell.style.to_le_bytes();
+            let [l0, l1] = cell.link.to_le_bytes();
+            o.put(&[w0, w1, w2, w3, s0, s1, l0, l1]);
         }
         for style in &self.styles {
             style.write(&mut o);
@@ -404,7 +430,8 @@ impl Row {
             }
         }
         o.put(&self.arena);
-        Some(o.bytes)
+        *bytes = o.bytes;
+        true
     }
 
     /// The row whose record starts `bytes`, for a screen of `cols`
@@ -412,13 +439,19 @@ impl Row {
     /// cells, each cell's style and link and the fill's style are in its
     /// row's tables, each cluster lies inside the arena and holds 1 to
     /// [`CLUSTER_MAX`] codepoints of UTF-8, each wide cell has its tail
-    /// beside it, and the selection lies inside the screen's columns. Each sized run lies inside the row, after the run
-    /// before it, with its keys in their ranges, and covers exactly the
-    /// cells marked as a run's. An order has one entry for each column the
-    /// row shows on the screen, and its entries are a permutation of those
-    /// columns. Bytes past the record are not read.
+    /// beside it, and the selection lies inside the screen's columns.
+    /// Each sized run lies inside the row, after the run before it, with
+    /// its keys in their ranges, and covers exactly the cells marked as a
+    /// run's. An order has one entry for each column the row shows on the
+    /// screen, and its entries are a permutation of those columns. Bytes
+    /// past the record are not read.
     pub fn decode(bytes: &[u8], cols: u16) -> Result<Row, Refusal> {
-        let mut r = In::plain(bytes);
+        Row::read(&mut In::plain(bytes), cols)
+    }
+
+    /// The row whose record `r` reads next, checked as [`Row::decode`]
+    /// says, with `r` left just past the record.
+    pub(crate) fn read(r: &mut In<'_>, cols: u16) -> Result<Row, Refusal> {
         let cells = r.u16_in(0, cols, "row's cells")?;
         let styles = r.u16_in(0, cells.saturating_add(1), "row's styles")?;
         let links = r.u16_in(0, cells, "row's links")?;
@@ -455,25 +488,23 @@ impl Row {
         }
         let fill = r.u16_in(0, styles, "row's fill")?;
 
-        let mut words = Vec::with_capacity(usize::from(cells));
-        for _ in 0..cells {
-            words.push((
-                r.u32("cell")?,
-                r.u16("cell's style")?,
-                r.u16("cell's link")?,
-            ));
-        }
+        // the cells are read in one pass below, once the tables and the
+        // arena they name are read
+        let words = r.take(usize::from(cells).saturating_mul(CELL), "cell")?;
         let mut row_styles = Vec::with_capacity(usize::from(styles));
         for _ in 0..styles {
-            row_styles.push(Style::read(&mut r)?);
+            row_styles.push(Style::read(r)?);
         }
-        let mut row_links = Vec::with_capacity(usize::from(links));
-        for _ in 0..links {
-            row_links.push(r.u16("link")?);
-        }
+        let row_links = r
+            .take(usize::from(links).saturating_mul(LINK), "link")?
+            .as_chunks::<LINK>()
+            .0
+            .iter()
+            .map(|b| u16::from_le_bytes(*b))
+            .collect();
         let mut row_runs: Vec<SizedRun> = Vec::with_capacity(usize::from(runs));
         for _ in 0..runs {
-            let run = SizedRun::read(&mut r)?;
+            let run = SizedRun::read(r)?;
             let after = row_runs.last().map_or(0, |before| before.span().end);
             if u32::from(run.col) < after || run.span().end > u32::from(cells) {
                 return Err(Refusal::Field("sized run"));
@@ -482,20 +513,23 @@ impl Row {
         }
         let order = match entries {
             0 => None,
-            n => Some(read_order(&mut r, n, flags, first..last)?),
+            n => Some(read_order(r, n, flags, first..last)?),
         };
         let arena_bytes = usize::try_from(arena).map_err(|_| Refusal::Field("row's arena"))?;
         let row_arena = r.take(arena_bytes, "row's arena")?.to_vec();
 
-        let mut row_cells = Vec::with_capacity(words.len());
+        let mut row_cells = Vec::with_capacity(usize::from(cells));
         let mut covering = row_runs.iter().peekable();
-        for (col, &(word, style, link)) in words.iter().enumerate() {
+        // the width of the cell before, which a wide cell's tail follows
+        let mut before = None;
+        for (col, raw) in (0u32..).zip(words.as_chunks::<CELL>().0) {
+            let [w0, w1, w2, w3, s0, s1, l0, l1] = *raw;
+            let word = u32::from_le_bytes([w0, w1, w2, w3]);
             if word >> 25 != 0 {
                 return Err(Refusal::Field("cell"));
             }
             // the runs lie apart in order, so the one that covers this
             // column, if any, is the first that does not end before it
-            let col = u32::try_from(col).unwrap_or(u32::MAX);
             while covering.next_if(|r| r.span().end <= col).is_some() {}
             let run = covering.peek().is_some_and(|r| r.span().contains(&col));
             if (word & RUN != 0) != run {
@@ -516,9 +550,20 @@ impl Row {
                 2 => Width::WideTail,
                 _ => Width::Pad,
             };
+            // a wide cell's tail follows it, and only it
+            let paired = match width {
+                Width::WideTail => before == Some(Width::Wide),
+                Width::Narrow | Width::Wide | Width::Pad => before != Some(Width::Wide),
+            };
+            if !paired {
+                return Err(Refusal::Field("wide cell"));
+            }
+            before = Some(width);
+            let style = u16::from_le_bytes([s0, s1]);
             if style > styles {
                 return Err(Refusal::Field("cell's style"));
             }
+            let link = u16::from_le_bytes([l0, l1]);
             if link > links {
                 return Err(Refusal::Field("cell's link"));
             }
@@ -530,23 +575,9 @@ impl Row {
                 run,
             });
         }
-        let widths = row_cells.iter().map(|c| c.width);
-        let next = row_cells
-            .iter()
-            .map(|c| Some(c.width))
-            .skip(1)
-            .chain([None]);
-        let mut before = None;
-        for (width, after) in widths.zip(next) {
-            let paired = match width {
-                Width::Wide => after == Some(Width::WideTail),
-                Width::WideTail => before == Some(Width::Wide),
-                Width::Narrow | Width::Pad => true,
-            };
-            if !paired {
-                return Err(Refusal::Field("wide cell"));
-            }
-            before = Some(width);
+        // nor does a row end on a wide cell without its tail
+        if before == Some(Width::Wide) {
+            return Err(Refusal::Field("wide cell"));
         }
         Ok(Row {
             cells: row_cells,

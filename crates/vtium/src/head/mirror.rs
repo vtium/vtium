@@ -231,8 +231,7 @@ impl Mirror {
         #[cfg(feature = "bidi")]
         let mut orders = self.orders.clone();
         let mut selection = self.selection.clone();
-        for (row, r) in rows.iter().zip(usize::from(frame.first)..) {
-            lines.push(self.line(row)?);
+        for (row, r) in rows.into_iter().zip(usize::from(frame.first)..) {
             #[cfg(feature = "bidi")]
             if let Some(slot) = orders.get_mut(r) {
                 *slot = row.order.as_ref().map(order_from);
@@ -240,6 +239,7 @@ impl Mirror {
             if let Some(slot) = selection.get_mut(r) {
                 *slot = range(&row.selection);
             }
+            lines.push(self.line(row)?);
         }
         #[cfg(feature = "bidi")]
         let order = vtium_term::Order::from_parts(orders.clone(), usize::from(layout.cols))?;
@@ -340,17 +340,17 @@ impl Mirror {
         #[cfg(feature = "bidi")]
         orders.resize(held, None);
         let first = usize::from(frame.above_first);
-        for (row, r) in file.rows_above(frame)?.iter().zip(first..) {
-            let line = self.line(row)?;
-            if let Some(slot) = lines.get_mut(r) {
-                *slot = line;
-            }
+        for (row, r) in file.rows_above(frame)?.into_iter().zip(first..) {
             if let Some(slot) = selection.get_mut(r) {
                 *slot = range(&row.selection);
             }
             #[cfg(feature = "bidi")]
             if let Some(slot) = orders.get_mut(r) {
                 *slot = row.order.as_ref().map(order_from);
+            }
+            let line = self.line(row)?;
+            if let Some(slot) = lines.get_mut(r) {
+                *slot = line;
             }
         }
         // the orders are checked as the screen's are
@@ -382,7 +382,7 @@ impl Mirror {
 
     /// The line `row` holds, once vtium-term's checks pass. A row drawn in
     /// another order is refused in a build that draws only logical order.
-    fn line(&mut self, row: &protocol::Row) -> Result<Line, Refused> {
+    fn line(&mut self, row: protocol::Row) -> Result<Line, Refused> {
         #[cfg(not(feature = "bidi"))]
         if row.order.is_some() {
             return Err(Refused::Field("order"));
@@ -514,13 +514,13 @@ fn run_from(r: &protocol::SizedRun) -> Result<vtium_term::SizedRun, Refused> {
 }
 
 /// vtium-term's parts of the line `row` holds, before vtium-term checks
-/// them as a whole.
-fn parts_from(row: &protocol::Row) -> Result<LineParts, Refused> {
+/// them as a whole. The links and the arena move over as they are.
+fn parts_from(row: protocol::Row) -> Result<LineParts, Refused> {
     Ok(LineParts {
         cells: row.cells.iter().map(cell_from).collect::<Result<_, _>>()?,
         styles: row.styles.iter().map(style_from).collect(),
-        links: row.links.clone(),
-        arena: row.arena.clone(),
+        links: row.links,
+        arena: row.arena,
         runs: row.runs.iter().map(run_from).collect::<Result<_, _>>()?,
         fill: vtium_term::StyleIndex::new(row.fill),
         size: match row.size {

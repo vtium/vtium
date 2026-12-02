@@ -33,6 +33,8 @@ fn frame() -> Frame {
         above_end: 3,
         above_placements: 2,
         hints: 2,
+        bytes: 1000,
+        above_bytes: 500,
     }
 }
 
@@ -464,6 +466,41 @@ fn every_field_a_session_process_sends_is_bounded() {
         &le16(HINTS_MAX),
         &le16(HINTS_MAX + 1),
         "link hints",
+    );
+    // each span's bytes lie within as many slots of the widest screen as
+    // the span has rows: none for an empty span
+    let slot = u32::try_from(Row::slot_bytes(COLUMNS_MAX)).unwrap();
+    bound(d, f, 49, &le32(0), &le32(1), "row bytes");
+    let two_rows = patch(f, 6, &le16(2));
+    bound(
+        d,
+        two_rows,
+        49,
+        &le32(2 * slot),
+        &le32(2 * slot + 1),
+        "row bytes",
+    );
+    let all_rows = patch(f, 6, &le16(ROWS_MAX));
+    let most = u32::from(ROWS_MAX) * slot;
+    bound(d, all_rows, 49, &le32(most), &le32(most + 1), "row bytes");
+    bound(d, f, 53, &le32(0), &le32(1), "rows above's bytes");
+    bound(
+        d,
+        to_three,
+        53,
+        &le32(slot),
+        &le32(slot + 1),
+        "rows above's bytes",
+    );
+    let all_above = patch(patch(f, 39, &le16(ABOVE_MAX)), 43, &le16(ABOVE_MAX));
+    let most = u32::from(ABOVE_MAX) * slot;
+    bound(
+        d,
+        all_above,
+        53,
+        &le32(most),
+        &le32(most + 1),
+        "rows above's bytes",
     );
 
     let p = FromSession::Picture {
@@ -1193,6 +1230,22 @@ fn the_settings_record_reads_back_and_each_field_is_bounded() {
 fn a_frame_and_a_pointer_event_fit_their_grid() {
     let layout = Layout { cols: 8, rows: 6 };
     assert!(frame().fits(&layout));
+    // the rows' bytes lie within the slots of the frame's three rows
+    let slots = 3 * u32::try_from(Row::slot_bytes(8)).unwrap();
+    assert!(
+        Frame {
+            bytes: slots,
+            ..frame()
+        }
+        .fits(&layout)
+    );
+    assert!(
+        !Frame {
+            bytes: slots + 1,
+            ..frame()
+        }
+        .fits(&layout)
+    );
     let mut f = frame();
     f.end = 7;
     assert!(!f.fits(&layout));
@@ -1396,50 +1449,48 @@ fn a_row_reads_back_as_written_and_fits_its_slot() {
     slot.resize(Row::slot_bytes(COLS), 0xff);
     assert_eq!(Row::decode(&slot, COLS).unwrap(), row());
 
-    // the largest record a row of each width can have fills its slot
+    // the largest record a row of each width can have fills its slot, and
+    // reads back
     for cols in [1, 80, COLUMNS_MAX] {
-        let n = usize::from(cols);
-        let full = Row {
-            cells: vec![Cell::default(); n],
-            styles: vec![Style::default(); n + 1],
-            links: vec![0; n],
-            runs: vec![SizedRun::default(); n],
-            order: Some(RowOrder {
-                visual: (0..cols).collect(),
-                marks: vec![0; n],
-                ..RowOrder::default()
-            }),
-            arena: vec![0; n * ARENA_BYTES_PER_CELL],
-            fill: cols + 1,
-            ..Row::default()
-        };
+        let full = largest_row(cols);
         let record = full.encode().unwrap();
         assert_eq!(record.len(), Row::slot_bytes(cols));
-        // and reads back, once its runs lie apart inside the row and mark
-        // its cells
-        let runs = (0..cols)
-            .map(|col| SizedRun { col, ..sized_run() })
-            .map(|r| SizedRun {
-                cols: 1,
-                row: 0,
-                ..r
-            })
-            .collect();
-        let cells = vec![
+        assert_eq!(Row::decode(&record, cols).unwrap(), full);
+    }
+}
+
+/// The row of `cols` cells with the largest record: every table as large
+/// as the cells allow, its arena full, its runs apart inside the row and
+/// marking its cells, so it reads back.
+fn largest_row(cols: u16) -> Row {
+    let n = usize::from(cols);
+    let runs = (0..cols)
+        .map(|col| SizedRun {
+            col,
+            cols: 1,
+            row: 0,
+            ..sized_run()
+        })
+        .collect();
+    Row {
+        cells: vec![
             Cell {
                 run: true,
                 ..Cell::default()
             };
             n
-        ];
-        let full = Row {
-            runs,
-            cells,
-            ..full
-        };
-        let record = full.encode().unwrap();
-        assert_eq!(record.len(), Row::slot_bytes(cols));
-        assert_eq!(Row::decode(&record, cols).unwrap(), full);
+        ],
+        styles: vec![Style::default(); n + 1],
+        links: vec![0; n],
+        runs,
+        order: Some(RowOrder {
+            visual: (0..cols).collect(),
+            marks: vec![0; n],
+            ..RowOrder::default()
+        }),
+        arena: vec![0; n * ARENA_BYTES_PER_CELL],
+        fill: cols + 1,
+        ..Row::default()
     }
 }
 
@@ -2334,13 +2385,39 @@ fn a_sealed_file_needs_every_seal_before_its_size_is_trusted() {
     assert_eq!(read_sealed(&empty, 0).unwrap(), Vec::<u8>::new());
 }
 
+/// Writes `rows` as the span of the screen's rows from row `first`, and
+/// gives the bytes the frame names for them.
+fn write_span(writer: &mut ScreenWriter, first: u16, rows: &[Row]) -> u32 {
+    let mut span = writer.span(first);
+    for row in rows {
+        span.push(row).unwrap();
+    }
+    span.finish().unwrap()
+}
+
+/// Writes `rows` as the span of the rows above the screen from row
+/// `first`, and gives the bytes the frame names for them.
+fn write_span_above(writer: &mut ScreenWriter, first: u16, rows: &[Row]) -> u32 {
+    let mut span = writer.span_above(first);
+    for row in rows {
+        span.push(row).unwrap();
+    }
+    span.finish().unwrap()
+}
+
+/// The bytes of each of `rows`' records, one after another.
+fn records(rows: &[Row]) -> u32 {
+    let bytes: usize = rows.iter().map(|r| r.encode().unwrap().len()).sum();
+    u32::try_from(bytes).unwrap()
+}
+
 #[test]
 fn a_frame_crosses_the_screen_file() {
     let layout = Layout {
         cols: COLS,
         rows: 5,
     };
-    let writer = ScreenWriter::new(layout).unwrap();
+    let mut writer = ScreenWriter::new(layout).unwrap();
     let seals = rustix::fs::fcntl_get_seals(&writer).unwrap();
     assert!(seals.contains(SealFlags::SHRINK | SealFlags::GROW | SealFlags::SEAL));
     assert!(!seals.contains(SealFlags::WRITE));
@@ -2348,17 +2425,22 @@ fn a_frame_crosses_the_screen_file() {
         cells: vec![Cell::default(); usize::from(COLS)],
         ..Row::default()
     };
-    for i in 0..5 {
-        writer.write_row(i, &blank).unwrap();
-    }
-    writer.write_row(2, &row()).unwrap();
-    writer.write_row(3, &row()).unwrap();
+    let span = [blank.clone(), row(), row()];
+    let bytes = write_span(&mut writer, 1, &span);
+    assert_eq!(bytes, records(&span));
     writer.write_palette(&palette()).unwrap();
     assert_eq!(writer.write_placements(&[placement(); 2]).unwrap(), 2);
     // a row past the screen, or wider than it, is not written
     let refused = |r: std::io::Result<()>| r.unwrap_err().kind();
     assert_eq!(
-        refused(writer.write_row(5, &row())),
+        refused(writer.span(5).push(&row())),
+        std::io::ErrorKind::InvalidInput
+    );
+    let mut to_the_end = writer.span(3);
+    to_the_end.push(&row()).unwrap();
+    to_the_end.push(&row()).unwrap();
+    assert_eq!(
+        refused(to_the_end.push(&row())),
         std::io::ErrorKind::InvalidInput
     );
     let wider = Row {
@@ -2366,7 +2448,7 @@ fn a_frame_crosses_the_screen_file() {
         ..Row::default()
     };
     assert_eq!(
-        refused(writer.write_row(0, &wider)),
+        refused(writer.span(0).push(&wider)),
         std::io::ErrorKind::InvalidInput
     );
     // nor one whose order has more entries than the screen's columns
@@ -2377,9 +2459,13 @@ fn a_frame_crosses_the_screen_file() {
         ..RowOrder::default()
     });
     assert_eq!(
-        refused(writer.write_row(0, &long_order)),
+        refused(writer.span(0).push(&long_order)),
         std::io::ErrorKind::InvalidInput
     );
+    // a span whose pushes were refused writes nothing
+    let mut spoiled = writer.span(1);
+    assert!(spoiled.push(&wider).is_err());
+    assert_eq!(spoiled.finish().unwrap(), 0);
 
     let fd = rustix::io::dup(&writer).unwrap();
     let file = ScreenFile::open(fd, layout).unwrap();
@@ -2387,9 +2473,10 @@ fn a_frame_crosses_the_screen_file() {
         first: 1,
         end: 4,
         cursor: Cursor::default(),
+        bytes,
         ..Frame::default()
     };
-    assert_eq!(file.rows(&f).unwrap(), vec![blank.clone(), row(), row()]);
+    assert_eq!(file.rows(&f).unwrap(), span.to_vec());
     assert_eq!(file.rows(&Frame::default()).unwrap(), vec![]);
     assert_eq!(file.palette().unwrap(), palette());
     assert_eq!(file.placements(2, pictures).unwrap(), vec![placement(); 2]);
@@ -2408,9 +2495,79 @@ fn a_frame_crosses_the_screen_file() {
     let past = Frame { end: 6, ..f };
     assert_eq!(file.rows(&past), Err(Refusal::Field("frame")));
     // a row the session process spoiled in the file is refused once copied
-    let at = file_row_at(layout, 3);
+    let at = file_row_at(layout, 1) + u64::from(records(&span[..2]));
     rustix::io::pwrite(&writer, &(COLS + 1).to_le_bytes(), at).unwrap();
     assert_eq!(file.rows(&f), Err(Refusal::Field("row's cells")));
+}
+
+#[test]
+fn a_frame_copies_only_the_bytes_its_rows_use() {
+    let layout = Layout {
+        cols: COLS,
+        rows: 5,
+    };
+    let mut writer = ScreenWriter::new(layout).unwrap();
+    let file = ScreenFile::open(rustix::io::dup(&writer).unwrap(), layout).unwrap();
+    let short = Row {
+        cells: vec![Cell::default(); 1],
+        ..Row::default()
+    };
+    let span = [row(), short.clone(), row()];
+    let bytes = write_span(&mut writer, 1, &span);
+    // each record follows the one before it, and the frame's bytes are
+    // theirs alone, far fewer than the slots of its rows
+    assert_eq!(bytes, records(&span));
+    let slot = u32::try_from(Row::slot_bytes(COLS)).unwrap();
+    assert!(bytes < slot, "{bytes} of {slot}");
+    let f = Frame {
+        first: 1,
+        end: 4,
+        bytes,
+        ..Frame::default()
+    };
+    // the bytes past the span's records are not copied
+    let past = file_row_at(layout, 1) + u64::from(bytes);
+    rustix::io::pwrite(&writer, &[0xff; 64], past).unwrap();
+    assert_eq!(file.rows(&f).unwrap(), span.to_vec());
+    // the rows' records must take exactly the bytes the frame names: one
+    // byte fewer cuts the last record short, and one more is left over
+    let fewer = Frame {
+        bytes: bytes - 1,
+        ..f
+    };
+    assert_eq!(file.rows(&fewer), Err(Refusal::Field("row's arena")));
+    let more = Frame {
+        bytes: bytes + 1,
+        ..f
+    };
+    assert_eq!(file.rows(&more), Err(Refusal::Field("row bytes")));
+    // and they lie within the slots of the frame's rows, which the frame's
+    // check against the file's layout holds before anything is copied
+    let slots = 3 * slot;
+    let zeros = vec![0u8; 3 * Row::slot_bytes(COLS)];
+    rustix::io::pwrite(&writer, &zeros, file_row_at(layout, 1)).unwrap();
+    let blanks = vec![Row::default(); 3];
+    let all = Frame { bytes: slots, ..f };
+    assert_eq!(file.rows(&all), Err(Refusal::Field("row bytes")));
+    let over = Frame {
+        bytes: slots + 1,
+        ..f
+    };
+    assert!(!over.fits(&layout));
+    assert_eq!(file.rows(&over), Err(Refusal::Field("frame")));
+    let rows = Frame {
+        bytes: records(&blanks),
+        ..f
+    };
+    assert_eq!(file.rows(&rows).unwrap(), blanks);
+    // a span with no rows copies no bytes
+    let empty = Frame {
+        first: 2,
+        end: 2,
+        bytes: 1,
+        ..Frame::default()
+    };
+    assert_eq!(file.rows(&empty), Err(Refusal::Field("frame")));
 }
 
 #[test]
@@ -2419,7 +2576,7 @@ fn the_rows_above_their_placements_and_the_labels_cross_the_screen_file() {
         cols: COLS,
         rows: 5,
     };
-    let writer = ScreenWriter::new(layout).unwrap();
+    let mut writer = ScreenWriter::new(layout).unwrap();
     let file = ScreenFile::open(rustix::io::dup(&writer).unwrap(), layout).unwrap();
     let blank = Row {
         cells: vec![Cell::default(); usize::from(COLS)],
@@ -2429,15 +2586,13 @@ fn the_rows_above_their_placements_and_the_labels_cross_the_screen_file() {
         order: None,
         ..row()
     };
-    writer.write_row_above(0, &blank).unwrap();
-    writer.write_row_above(1, &above).unwrap();
-    writer.write_row_above(2, &blank).unwrap();
     // the area's last slot lies just before the screen's first row
-    writer.write_row_above(ABOVE_MAX - 1, &above).unwrap();
-    writer.write_row(0, &blank).unwrap();
+    let last = write_span_above(&mut writer, ABOVE_MAX - 1, std::slice::from_ref(&above));
+    let screen = write_span(&mut writer, 0, std::slice::from_ref(&blank));
+    let changed = write_span_above(&mut writer, 1, &[above.clone(), blank.clone()]);
     let refused = |r: std::io::Result<()>| r.unwrap_err().kind();
     assert_eq!(
-        refused(writer.write_row_above(ABOVE_MAX, &above)),
+        refused(writer.span_above(ABOVE_MAX).push(&above)),
         std::io::ErrorKind::InvalidInput
     );
     let wider = Row {
@@ -2445,7 +2600,7 @@ fn the_rows_above_their_placements_and_the_labels_cross_the_screen_file() {
         ..Row::default()
     };
     assert_eq!(
-        refused(writer.write_row_above(0, &wider)),
+        refused(writer.span_above(0).push(&wider)),
         std::io::ErrorKind::InvalidInput
     );
     assert_eq!(writer.write_placements_above(&[placement(); 2]).unwrap(), 2);
@@ -2453,14 +2608,23 @@ fn the_rows_above_their_placements_and_the_labels_cross_the_screen_file() {
     assert_eq!(writer.write_hints(&labels).unwrap(), 2);
 
     // the frame names what of the rows above and the tables to read
-    let e = frame();
+    let e = Frame {
+        above_bytes: changed,
+        ..frame()
+    };
     // only the changed rows above are read
     assert_eq!(
         file.rows_above(&e).unwrap(),
         vec![above.clone(), blank.clone()]
     );
+    let all = write_span_above(
+        &mut writer,
+        0,
+        &[blank.clone(), above.clone(), blank.clone()],
+    );
     let all = Frame {
         above_first: 0,
+        above_bytes: all,
         ..e
     };
     assert_eq!(
@@ -2471,14 +2635,52 @@ fn the_rows_above_their_placements_and_the_labels_cross_the_screen_file() {
         above: ABOVE_MAX,
         above_first: ABOVE_MAX - 1,
         above_end: ABOVE_MAX,
+        above_bytes: last,
         ..e
     };
     assert_eq!(file.rows_above(&whole).unwrap(), vec![above.clone()]);
     // writing the rows above leaves the screen's first row as it was
     let first = Frame {
         end: 1,
+        bytes: screen,
         ..Frame::default()
     };
+    assert_eq!(file.rows(&first).unwrap(), vec![blank.clone()]);
+    // the changed rows above take exactly the bytes the frame names,
+    // within the slots of their span
+    let more = Frame {
+        above_bytes: changed + 1,
+        ..e
+    };
+    assert_eq!(
+        file.rows_above(&more),
+        Err(Refusal::Field("rows above's bytes"))
+    );
+    let fewer = Frame {
+        above_bytes: changed - 1,
+        ..e
+    };
+    assert!(file.rows_above(&fewer).is_err());
+    let slots = 2 * u32::try_from(Row::slot_bytes(COLS)).unwrap();
+    let over = Frame {
+        above_bytes: slots + 1,
+        ..e
+    };
+    assert_eq!(
+        file.rows_above(&over),
+        Err(Refusal::Field("rows above's bytes"))
+    );
+    // the area's last slot holds the largest record, and the area ends
+    // where the screen's rows start
+    let largest = largest_row(COLS);
+    let largest_bytes =
+        write_span_above(&mut writer, ABOVE_MAX - 1, std::slice::from_ref(&largest));
+    assert_eq!(largest_bytes, slots / 2);
+    let whole = Frame {
+        above_bytes: largest_bytes,
+        ..whole
+    };
+    assert_eq!(file.rows_above(&whole).unwrap(), vec![largest]);
     assert_eq!(file.rows(&first).unwrap(), vec![blank.clone()]);
     assert_eq!(
         file.placements_above(&e, pictures).unwrap(),
@@ -2557,7 +2759,7 @@ fn an_orders_paragraph_lies_among_the_screens_rows() {
         cols: COLS,
         rows: 4,
     };
-    let writer = ScreenWriter::new(layout).unwrap();
+    let mut writer = ScreenWriter::new(layout).unwrap();
     let file = ScreenFile::open(rustix::io::dup(&writer).unwrap(), layout).unwrap();
     let to = |end: u16| {
         let mut r = row();
@@ -2566,24 +2768,24 @@ fn an_orders_paragraph_lies_among_the_screens_rows() {
     };
     let f = Frame {
         end: 1,
+        bytes: write_span(&mut writer, 0, &[to(4)]),
         ..Frame::default()
     };
-    writer.write_row(0, &to(4)).unwrap();
     assert_eq!(file.rows(&f).unwrap(), vec![to(4)]);
-    writer.write_row(0, &to(5)).unwrap();
+    write_span(&mut writer, 0, &[to(5)]);
     assert_eq!(file.rows(&f), Err(Refusal::Field("order's paragraph")));
     // a row above the screen is held to the same rows
-    writer.write_row_above(0, &to(5)).unwrap();
     let e = Frame {
         above: 1,
         above_end: 1,
+        above_bytes: write_span_above(&mut writer, 0, &[to(5)]),
         ..Frame::default()
     };
     assert_eq!(
         file.rows_above(&e),
         Err(Refusal::Field("order's paragraph"))
     );
-    writer.write_row_above(0, &to(4)).unwrap();
+    write_span_above(&mut writer, 0, &[to(4)]);
     assert_eq!(file.rows_above(&e).unwrap(), vec![to(4)]);
 }
 

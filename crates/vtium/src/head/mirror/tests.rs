@@ -404,12 +404,15 @@ fn read_row(link: &mut Link, row: &protocol::Row) -> Result<(), Refused> {
     let layout = link.mirror.layout();
     // a file of its own, written as a session process that crafted its
     // rows would
-    let raw = protocol::ScreenWriter::new(layout).unwrap();
-    raw.write_row(0, row).unwrap();
+    let mut raw = protocol::ScreenWriter::new(layout).unwrap();
+    let mut span = raw.span(0);
+    span.push(row).unwrap();
+    let bytes = span.finish().unwrap();
     let file = ScreenFile::open(raw.as_fd().try_clone_to_owned().unwrap(), layout).unwrap();
     let frame = protocol::Frame {
         first: 0,
         end: 1,
+        bytes,
         ..protocol::Frame::default()
     };
     link.mirror.read(

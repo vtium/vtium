@@ -424,7 +424,7 @@ impl Run<'_> {
         let mut since = Age::NEVER;
         let mut tally = Tally::default();
         let mut parts = Vec::new();
-        let (mut bytes, mut rows) = (0u64, 0u64);
+        let (mut bytes, mut rows, mut most) = (0u64, 0u64, 0u64);
         let mut started = None;
         let total = self.plan.warmup + self.plan.frames;
         for frame in 0..total {
@@ -442,6 +442,7 @@ impl Run<'_> {
             // The copy alone, apart from the frame, so the read's decode is
             // the rest of it.
             let (pread, copied) = c.pread()?;
+            most = most.max(copied);
             if frame >= self.plan.warmup {
                 bytes += copied;
                 rows += u64::from(compositor.rows);
@@ -461,9 +462,10 @@ impl Run<'_> {
         row.fps = self.plan.frames as f64 / elapsed.max(1e-9);
         row.counts = [0.0, 0.0, bytes as f64 / n, rows as f64 / n];
         row.memory = memory::needs(g, Way::Redraw, self.count, tally.pitch, 0, Unit::Rows);
-        // The screen file's rows, which a frame in which every row changed
-        // writes whole.
-        row.memory.system = u64::from(g.rows()) * c.slot_bytes();
+        // The screen file's rows: the bytes of the longest frame, which a
+        // frame in which every row changed writes, each row's record after
+        // the one before it.
+        row.memory.system = most;
         row.memory.added = row.memory.system;
         tally.into(&mut row);
         Ok((row, parts))

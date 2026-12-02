@@ -35,16 +35,16 @@ pub enum Color {
 }
 
 impl Color {
-    pub(crate) fn write(self, o: &mut Out) {
-        o.put(&match self {
+    fn bytes(self) -> [u8; 4] {
+        match self {
             Color::Default => [0, 0, 0, 0],
             Color::Indexed(i) => [i, 0, 0, 1],
             Color::Rgb(Rgb { r, g, b }) => [r, g, b, 2],
-        });
+        }
     }
 
-    pub(crate) fn read(r: &mut In<'_>, field: &'static str) -> Result<Color, Refusal> {
-        match r.u32(field)?.to_le_bytes() {
+    fn from_bytes(bytes: [u8; 4], field: &'static str) -> Result<Color, Refusal> {
+        match bytes {
             [0, 0, 0, 0] => Ok(Color::Default),
             [i, 0, 0, 1] => Ok(Color::Indexed(i)),
             [r, g, b, 2] => Ok(Color::Rgb(Rgb { r, g, b })),
@@ -74,19 +74,44 @@ impl Style {
     const SCRIPT_MAX: u16 = 2;
 
     pub(crate) fn write(&self, o: &mut Out) {
-        self.fg.write(o);
-        self.bg.write(o);
-        self.underline.write(o);
-        o.u16(self.attrs);
-        o.u16(0);
+        let [f0, f1, f2, f3] = self.fg.bytes();
+        let [b0, b1, b2, b3] = self.bg.bytes();
+        let [u0, u1, u2, u3] = self.underline.bytes();
+        let [a0, a1] = self.attrs.to_le_bytes();
+        o.put(&[f0, f1, f2, f3, b0, b1, b2, b3, u0, u1, u2, u3, a0, a1, 0, 0]);
     }
 
+    /// The style `r` reads next, its 16 bytes taken at once.
     pub(crate) fn read(r: &mut In<'_>) -> Result<Style, Refusal> {
+        let bytes = r.take(Self::BYTES, "foreground")?;
+        let Some(
+            [
+                f0,
+                f1,
+                f2,
+                f3,
+                b0,
+                b1,
+                b2,
+                b3,
+                u0,
+                u1,
+                u2,
+                u3,
+                a0,
+                a1,
+                p0,
+                p1,
+            ],
+        ) = bytes.first_chunk::<{ Self::BYTES }>().copied()
+        else {
+            return Err(Refusal::Field("foreground"));
+        };
         let style = Style {
-            fg: Color::read(r, "foreground")?,
-            bg: Color::read(r, "background")?,
-            underline: Color::read(r, "underline color")?,
-            attrs: r.u16("attributes")?,
+            fg: Color::from_bytes([f0, f1, f2, f3], "foreground")?,
+            bg: Color::from_bytes([b0, b1, b2, b3], "background")?,
+            underline: Color::from_bytes([u0, u1, u2, u3], "underline color")?,
+            attrs: u16::from_le_bytes([a0, a1]),
         };
         let underline = (style.attrs >> 10) & 0b111;
         let script = (style.attrs >> 13) & 0b11;
@@ -96,7 +121,7 @@ impl Style {
         {
             return Err(Refusal::Field("attributes"));
         }
-        if r.u16("style")? != 0 {
+        if [p0, p1] != [0, 0] {
             return Err(Refusal::Padding);
         }
         Ok(style)
