@@ -53,6 +53,7 @@
 //! - ADR-1400 D4, "One process for each session": what crosses each way, and the compositor's checks.
 //! - ADR-1400 D4, "The third slice's design": the screen's memory file, one fixed-size message for each frame, and the copy before the check.
 //! - ADR-1400 D4, "One process for each session", its edit of 2026-12-02: the terminal's settings cross from the compositor as one record.
+//! - ADR-1400 D4, the later note of 2026-12-02 on the input: what the pointer's gesture, the keys and the overlay send a session process.
 
 #![forbid(unsafe_code)]
 // Determinism under hostile input (docs/architecture.md, "Determinism"):
@@ -84,8 +85,8 @@ mod wire;
 
 pub use fields::{
     Asked, Blank, Color, CopyWhat, Cursor, CursorShape, DisplayRequest, Extent, FontTrial, Grid,
-    HintStep, Key, KeyEvent, Letters, LoginPicture, MouseTracking, Offer, Pointer, PointerAction,
-    PointerShape, Recolor, Rgb, Style, TextKind,
+    HintStep, Hover, Key, KeyEvent, Letters, LoginPicture, MouseTracking, Offer, Pointer,
+    PointerAction, PointerButton, PointerShape, Recolor, Rgb, Select, Style, TextKind,
 };
 pub use link::{Got, Link, Refused};
 pub use messages::{Frame, FromSession, ToSession};
@@ -205,9 +206,10 @@ pub const VIEW_SCROLL_MAX: u32 = 1 << 17;
 /// console caps it.
 pub const BLANK_MINUTES_MAX: u8 = 60;
 
-/// The highest pointer button: 1 to 3 the main buttons, 4 to 7 the wheel,
-/// 8 to 11 the extra buttons.
-pub const BUTTON_MAX: u8 = 11;
+/// The most bytes of vtium's note on the overlay row: the longest note
+/// is a copied link's address of [`ADDRESS_BYTES_MAX`] bytes after the
+/// note's words, and this holds the words in any language.
+pub const NOTE_BYTES_MAX: u32 = 4096;
 
 /// Why the reader refused a message, a row, a placement or a file. The
 /// reader acts on no part of what it refused.

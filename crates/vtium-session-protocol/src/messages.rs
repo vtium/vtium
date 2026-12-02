@@ -9,10 +9,11 @@
 use crate::fields::{read_points, write_points};
 use crate::wire::{In, Out};
 use crate::{
-    ABOVE_MAX, Asked, Blank, COLUMNS_MAX, CopyWhat, Cursor, DisplayRequest, Extent,
-    FONT_NAME_BYTES_MAX, Grid, HINTS_MAX, HintStep, Key, Layout, LoginPicture, MouseTracking,
-    Offer, PASTE_BYTES_MAX, PICTURE_BYTES_MAX, PICTURE_SIDE_MAX, PLACEMENTS_MAX, Pointer,
-    PointerShape, ROWS_MAX, Recolor, Refusal, SIZE, Settings, TextKind, VIEW_SCROLL_MAX,
+    ABOVE_MAX, Asked, Blank, CELL_MAX, COLUMNS_MAX, CopyWhat, Cursor, DisplayRequest, Extent,
+    FONT_NAME_BYTES_MAX, Grid, HINTS_MAX, HintStep, Hover, Key, Layout, LoginPicture,
+    MouseTracking, NOTE_BYTES_MAX, Offer, PASTE_BYTES_MAX, PICTURE_BYTES_MAX, PICTURE_SIDE_MAX,
+    PLACEMENTS_MAX, Pointer, PointerShape, ROWS_MAX, Recolor, Refusal, SIZE, Select, Settings,
+    TextKind, VIEW_SCROLL_MAX,
 };
 
 /// What a session process sends the compositor. The compositor trusts no
@@ -138,7 +139,8 @@ pub enum ToSession {
     Size(Grid),
     /// A key, after the keymap.
     Key(Key),
-    /// A pointer event, in cells and in pixels.
+    /// A pointer event reported to a program that tracks the pointer, in
+    /// cells and in pixels.
     Pointer(Pointer),
     /// Pasted text in a sealed memory file of `bytes` bytes, which comes
     /// with the message when `bytes` is not 0.
@@ -208,6 +210,30 @@ pub enum ToSession {
     /// The login picture, whose pixels come with the message in a sealed
     /// memory file of [`LoginPicture::bytes`] bytes.
     LoginPicture(LoginPicture),
+    /// The reset key: the terminal resets as RIS resets it.
+    Reset,
+    /// The view jumps to the prompt above or below the one at its top.
+    Prompt { up: bool },
+    /// A change to vtium's selection, which the compositor's gesture made.
+    Select(Select),
+    /// The cell the pointer is over, and whether Ctrl is held.
+    Hover(Hover),
+    /// A wheel step that no program takes as a report, of `lines`: up
+    /// when negative, down when positive. On the alternate screen it
+    /// becomes cursor keys while the program asks for that (mode 1007),
+    /// and otherwise it scrolls the view as [`ToSession::ScrollView`]
+    /// does.
+    Wheel { lines: i32 },
+    /// vtium's note on the overlay row, as UTF-8 text in a sealed memory
+    /// file of `bytes` bytes, which comes with the message when `bytes`
+    /// is not 0. 0 bytes takes the note away.
+    Note { bytes: u32 },
+    /// The size in pixels of the display the grid fills, which XTWINOPS
+    /// 15 reports. The compositor sends it before the `Size` it goes
+    /// with. Each side is at least 1 pixel, and at most the largest
+    /// grid's: [`COLUMNS_MAX`] or [`ROWS_MAX`] cells of [`CELL_MAX`]
+    /// pixels.
+    DisplaySize { width: u32, height: u32 },
 }
 
 // The kinds. The compositor's start at 0x100, so a message read the wrong
@@ -243,6 +269,13 @@ const TRIAL: u16 = 0x111;
 const OFFER: u16 = 0x112;
 const IMAGE_HELPER: u16 = 0x113;
 const LOGIN_PICTURE: u16 = 0x114;
+const RESET: u16 = 0x115;
+const PROMPT: u16 = 0x116;
+const SELECT: u16 = 0x117;
+const HOVER: u16 = 0x118;
+const WHEEL: u16 = 0x119;
+const NOTE: u16 = 0x11a;
+const DISPLAY_SIZE: u16 = 0x11b;
 
 impl FromSession {
     /// Whether the message carries a descriptor.
@@ -415,7 +448,8 @@ impl ToSession {
             | ToSession::ImageHelper { started: true } => true,
             ToSession::Paste { bytes }
             | ToSession::FontName { bytes }
-            | ToSession::Trial { bytes, .. } => *bytes != 0,
+            | ToSession::Trial { bytes, .. }
+            | ToSession::Note { bytes } => *bytes != 0,
             _ => false,
         }
     }
@@ -450,6 +484,10 @@ impl ToSession {
             }
             ToSession::ScrollView { lines } => {
                 o = Out::message(SCROLL_VIEW);
+                o.i32(*lines);
+            }
+            ToSession::Wheel { lines } => {
+                o = Out::message(WHEEL);
                 o.i32(*lines);
             }
             ToSession::Copy { id, what } => {
@@ -504,6 +542,28 @@ impl ToSession {
                 o = Out::message(LOGIN_PICTURE);
                 picture.write(&mut o);
             }
+            ToSession::Reset => o = Out::message(RESET),
+            ToSession::Prompt { up } => {
+                o = Out::message(PROMPT);
+                o.bool(*up);
+            }
+            ToSession::Select(select) => {
+                o = Out::message(SELECT);
+                select.write(&mut o);
+            }
+            ToSession::Hover(hover) => {
+                o = Out::message(HOVER);
+                hover.write(&mut o);
+            }
+            ToSession::Note { bytes } => {
+                o = Out::message(NOTE);
+                o.u32(*bytes);
+            }
+            ToSession::DisplaySize { width, height } => {
+                o = Out::message(DISPLAY_SIZE);
+                o.u32(*width);
+                o.u32(*height);
+            }
         }
         o.finish()
     }
@@ -522,13 +582,9 @@ impl ToSession {
             },
             FOCUS => ToSession::Focus(r.bool("focus")?),
             SHOWN => ToSession::Shown(r.bool("shown")?),
-            SCROLL_VIEW => {
-                let lines = r.i32("view scroll")?;
-                if lines.unsigned_abs() > VIEW_SCROLL_MAX {
-                    return Err(Refusal::Field("view scroll"));
-                }
-                ToSession::ScrollView { lines }
-            }
+            SCROLL_VIEW => ToSession::ScrollView {
+                lines: read_lines(&mut r, "view scroll")?,
+            },
             COPY => ToSession::Copy {
                 id: r.id("copy id")?,
                 what: CopyWhat::read(&mut r)?,
@@ -567,8 +623,38 @@ impl ToSession {
                 started: r.bool("image helper started")?,
             },
             LOGIN_PICTURE => ToSession::LoginPicture(LoginPicture::read(&mut r)?),
+            RESET => ToSession::Reset,
+            PROMPT => ToSession::Prompt {
+                up: r.bool("prompt up")?,
+            },
+            SELECT => ToSession::Select(Select::read(&mut r)?),
+            HOVER => ToSession::Hover(Hover::read(&mut r)?),
+            WHEEL => ToSession::Wheel {
+                lines: read_lines(&mut r, "wheel lines")?,
+            },
+            NOTE => ToSession::Note {
+                bytes: r.u32_in(0, NOTE_BYTES_MAX, "note bytes")?,
+            },
+            DISPLAY_SIZE => {
+                let wide = u32::from(COLUMNS_MAX).saturating_mul(CELL_MAX);
+                let tall = u32::from(ROWS_MAX).saturating_mul(CELL_MAX);
+                ToSession::DisplaySize {
+                    width: r.u32_in(1, wide, "display width")?,
+                    height: r.u32_in(1, tall, "display height")?,
+                }
+            }
             other => return Err(Refusal::Kind(other)),
         };
         r.end(message)
     }
+}
+
+/// A count of lines to scroll, up when negative: at most
+/// [`VIEW_SCROLL_MAX`] either way.
+fn read_lines(r: &mut In<'_>, field: &'static str) -> Result<i32, Refusal> {
+    let lines = r.i32(field)?;
+    if lines.unsigned_abs() > VIEW_SCROLL_MAX {
+        return Err(Refusal::Field(field));
+    }
+    Ok(lines)
 }
