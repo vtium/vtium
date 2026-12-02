@@ -5,9 +5,11 @@
 # each bright stroke, and the phosphor mask shows through, an aperture grille
 # by default. Each filter is a shader file in /usr/share/vtium/shaders.
 #
-# The curvature and the glow need the GPU path. A head drawn on the CPU path
-# skips them and logs which filters it skipped. The CPU path does not draw
-# the scanlines and the mask yet either, so there the screen shows unchanged.
+# On the GPU path, vtium draws all four filters. On the CPU path, it draws
+# the scanlines and the mask as the GPU path draws them, and leaves out the
+# curvature and the glow, which need a GPU. vtium logs which filters it left
+# out. The CPU path draws the scanlines and the mask only from the shader
+# files in /usr/share/vtium/shaders, not from a copy in /etc/vtium/shaders.
 #
 # vtium ships this vtlook in /usr/share/vtium/looks. To change it, copy it to
 # /etc/vtium/looks under the same name and edit the copy: vtium reads the
