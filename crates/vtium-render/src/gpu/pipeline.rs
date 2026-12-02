@@ -1075,6 +1075,63 @@ impl Pipeline {
         Ok(())
     }
 
+    /// Readies the pipeline for the frame-rate floor's run: frees the
+    /// history, so that a chain with a filter that reads its previous
+    /// frame runs from an empty one, and gives the tick the display drew
+    /// with, which [`Pipeline::end_run`] gives back.
+    ///
+    /// References:
+    /// - ADR-1305 D4: the run starts a feedback look's history empty and draws its frames in sequence.
+    #[cfg(feature = "filters")]
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub(crate) fn start_run<G: Gl>(&mut self, gl: &mut G) -> Result<Option<Tick>, Error> {
+        let tick = self.tick;
+        self.free_history(gl).map(|()| tick)
+    }
+
+    /// Draws one frame of the frame-rate floor's run into `target`, a
+    /// buffer of the display's size that no display shows, at `tick`, or
+    /// at time 0 with no history under `None`. The frame composes no cell
+    /// into the upright frame, which holds what the head shows, and runs
+    /// every pass of the chain and present over the whole of it. A chain
+    /// with a filter that reads its previous frame makes its history on the
+    /// first frame at a tick, and each frame after reads what the frame
+    /// before wrote.
+    #[cfg(feature = "filters")]
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub(crate) fn run_frame<G: Gl>(
+        &mut self,
+        gl: &mut G,
+        target: &DrawTarget,
+        tick: Option<Tick>,
+    ) -> Result<(), Error> {
+        self.tick = tick;
+        let border = self.composition.border().unwrap_or(0);
+        self.frame(gl, &Work::new(border, &[], &[]), target, 0)
+            .map(drop)
+    }
+
+    /// Ends the frame-rate floor's run: gives back `tick`, the tick the
+    /// display drew with, and keeps the history the run made only when
+    /// `keep` says the display met its floor. The next frame composes and
+    /// presents whole, since the run's frames drew into no buffer the
+    /// display shows, and the composition forgot the notices it drew.
+    ///
+    /// References:
+    /// - ADR-1305 D4: the run frees the history it made if the display misses its floor.
+    #[cfg(feature = "filters")]
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub(crate) fn end_run<G: Gl>(
+        &mut self,
+        gl: &mut G,
+        tick: Option<Tick>,
+        keep: bool,
+    ) -> Result<(), Error> {
+        self.tick = tick;
+        self.redraw_whole();
+        if keep { Ok(()) } else { self.free_history(gl) }
+    }
+
     /// Whether every present draws the whole buffer: the spatial step reads
     /// other pixels than the one it writes, or it reads the time or its
     /// previous frame and the pipeline has a tick, so the display draws
