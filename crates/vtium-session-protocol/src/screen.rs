@@ -111,8 +111,12 @@ impl Palette {
         o.bytes
     }
 
-    /// The palette in `bytes`, once every entry is checked.
+    /// The palette in `bytes`, exactly [`Palette::BYTES`] of them, once
+    /// every entry is checked.
     pub fn decode(bytes: &[u8]) -> Result<Palette, Refusal> {
+        if bytes.len() != Self::BYTES {
+            return Err(Refusal::Size(bytes.len()));
+        }
         let mut r = In::plain(bytes);
         let mut palette = Palette::default();
         let plain = |r: &mut In<'_>| -> Result<Rgb, Refusal> {
@@ -222,13 +226,17 @@ impl Placement {
         o.bytes
     }
 
-    /// The placement in `bytes`, once every field is checked: `picture`
+    /// The placement in `bytes`, exactly [`Placement::BYTES`] of them,
+    /// once every field is checked: `picture`
     /// gives the width and height of each picture the compositor holds,
     /// and `None` for an id it does not, which refuses the placement.
     pub fn decode(
         bytes: &[u8],
         picture: impl Fn(u32) -> Option<(u32, u32)>,
     ) -> Result<Placement, Refusal> {
+        if bytes.len() != Self::BYTES {
+            return Err(Refusal::Size(bytes.len()));
+        }
         let mut r = In::plain(bytes);
         let id = r.id("picture")?;
         let (pw, ph) = picture(id).ok_or(Refusal::Field("picture"))?;

@@ -1229,3 +1229,20 @@ fn the_fuzz_seeds_are_the_accepted_messages() {
     names.sort();
     assert_eq!(on_disk, names, "a seed the tests do not make");
 }
+
+#[test]
+fn a_placement_and_the_palette_have_exactly_their_size() {
+    // zeros past the record, found by the fuzz target: the record has a
+    // fixed size, so a longer or shorter one is refused
+    let mut long = placement().encode();
+    long.extend_from_slice(&[0; 8]);
+    assert_eq!(Placement::decode(&long, pictures), Err(Refusal::Size(104)));
+    let short = &placement().encode()[..95];
+    assert_eq!(Placement::decode(short, pictures), Err(Refusal::Size(95)));
+    let mut long = palette().encode();
+    long.push(0);
+    assert_eq!(
+        Palette::decode(&long),
+        Err(Refusal::Size(Palette::BYTES + 1))
+    );
+}

@@ -140,7 +140,8 @@ pub const BUTTON_MAX: u8 = 11;
 /// reader acts on no part of what it refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// The message is not [`SIZE`] bytes long.
+    /// The message is not [`SIZE`] bytes long, or a placement or the
+    /// palette is not its own fixed size.
     Size(usize),
     /// The socket cut the message or its descriptors short.
     Truncated,
@@ -165,7 +166,7 @@ pub enum Refusal {
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Refusal::Size(n) => write!(f, "the message has {n} bytes, not {SIZE}"),
+            Refusal::Size(n) => write!(f, "it has {n} bytes, not the size of its kind"),
             Refusal::Truncated => write!(f, "the socket cut the message short"),
             Refusal::Kind(k) => write!(f, "the message's kind {k} is not one vtium knows"),
             Refusal::Field(name) => write!(f, "the {name} is out of range"),
