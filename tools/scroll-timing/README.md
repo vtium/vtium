@@ -72,7 +72,7 @@ The wire way's rows:
 |---|---|
 | `term-redraw` | The frame in one process: from the buffer's lend to the commit's return, with the snapshot and the draw. Its `draw_median_ms` is the renderer's draw alone. |
 | `term-snapshot` | The one-process snapshot alone. |
-| `wire` | The frame across two processes: the compositor's frame, from the read of `Frame` to the send of `Drawn`, plus the session process's encode, its send of `Frame` and its read of `Drawn`. Its `system_bytes` are the bytes of the rows a frame copies out of the screen file, and `rows_drawn` the rows a frame sends. Its `system_memory` is the screen file's rows. |
+| `wire` | The frame across two processes: the compositor's frame, from the read of `Frame` to the send of `Drawn`, plus the session process's encode, its send of `Frame` and its read of `Drawn`. Its `system_bytes` are the bytes of the rows' records a frame copies out of the screen file, and `rows_drawn` the rows a frame sends. Its `system_memory` is the most bytes one frame's records took. |
 | `wire-encode` | The encoder's write of the frame's rows into the screen file. |
 | `wire-socket` | Both ends of the socket: the send and the read of `Frame` and of `Drawn`. |
 | `wire-pread` | One `pread` of the frame's rows, timed apart from the frame, after it. |
@@ -109,7 +109,7 @@ Two rows a cell, `row-display` and `row-system`, give the cost of drawing one te
 
 `memory` gives the same column. Only the pan's memory differs between the units: at pixel steps each of its buffers is one text row taller.
 
-The dated files in `results/` hold the runs reported to the maintainer. The files dated 2026-12-02 whose names end in `wire` hold the wire way's runs: one for each size in tier 3's guest, and one in memory on the machine the card was built on. `2026-11-24-padnoir-look.tsv` holds what the maintainer saw on padnoir's display in each of the 24 whole-row runs, one way, buffer count and cell size each, in the maintainer's own words. `2026-11-24-padnoir-look-pixels.tsv` holds the same for the 12 runs at 1, 2, 4 and 8 pixel lines a frame with the text look, which add `pan-ahead` and the pan's spare rows.
+The dated files in `results/` hold the runs reported to the maintainer. The files dated 2026-12-02 whose names end in `wire` hold the wire way's runs: one for each size in tier 3's guest, and one in memory on the machine the card was built on. Those whose names end in `wire-slim` hold the same runs once the screen file carries only the bytes each row uses and a line that only moved crosses as the record kept for it. Those that end in `wire-slim-new-rows` scroll a screenful at every frame, at 8×16 cells, so every row is new. `2026-11-24-padnoir-look.tsv` holds what the maintainer saw on padnoir's display in each of the 24 whole-row runs, one way, buffer count and cell size each, in the maintainer's own words. `2026-11-24-padnoir-look-pixels.tsv` holds the same for the 12 runs at 1, 2, 4 and 8 pixel lines a frame with the text look, which add `pan-ahead` and the pan's spare rows.
 
 ## What it leaves out
 
