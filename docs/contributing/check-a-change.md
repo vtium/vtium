@@ -66,7 +66,7 @@ Every commit to vtium is signed with an SSH key. The section [Licence](https://g
 
 ## Before you push
 
-`make ci-local` runs the workspace's tests in a container that matches the Ubuntu 24.04 runner CI uses. A test that passes on your machine and fails on CI then shows up before the push. It needs podman or docker, and it takes several minutes. `BUILDS=default` runs only the default build, which halves the time.
+`make ci-local` runs the workspace's tests in a container that matches the Ubuntu 24.04 runner CI uses. A test that passes on your machine and fails on CI then shows up before the push. It needs podman or docker, and it takes several minutes. `BUILDS=default` runs only the default build, which halves the time. `TEST_ARGS` takes the place of `--workspace` in both cargo commands, so `make ci-local TEST_ARGS='-p vtium-term'` runs only vtium-term's tests. `tools/ci-local/run --dry-run` with the same arguments prints the commands that each build would run, and runs nothing.
 
 ## Open the pull request
 
