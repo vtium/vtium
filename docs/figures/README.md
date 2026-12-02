@@ -138,3 +138,4 @@ for p in save:save fresh-install:settings-typing cullet-mono-11:looks-card-list 
   cp DIR/${p#*:}-100x30.png docs/figures/howto-${p%%:*}.png
 done
 ```
+| `looks-crt-afterglow-btop.png` | [looks.md](../looks.md): btop on a 1920×1080 console under the `crt-afterglow` preset, on the GPU path of an Intel UHD 630 laptop, 2026-12-02 | Captured from the running console over ssh with ffmpeg's KMS grabber, detiled through VAAPI: `sudo ffmpeg -device /dev/dri/card1 -f kmsgrab -i - -frames:v 1 -vf "hwmap=derive_device=vaapi,scale_vaapi=format=nv12,hwdownload,format=nv12" shot.png`. NV12 halves the color resolution, so thin colored details are softer than on the screen. The mouse arrow sits on the display's cursor plane, which the grabber does not read. |
