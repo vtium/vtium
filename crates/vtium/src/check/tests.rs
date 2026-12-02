@@ -4417,6 +4417,93 @@ fn check_config_reads_shader_files_and_notes_the_filters_the_cpu_path_skips() {
     assert_eq!(notes, Vec::<String>::new());
 }
 
+// On the GPU path check-config marks each animated vtlook with a note:
+// the crt-afterglow preset, whose afterglow reads the frame before, and a
+// vtlook that adds roll, which reads the time, each with what each filter
+// reads. The crt preset stays still and gets no note. On the CPU path,
+// which draws neither shader, no vtlook is marked.
+//
+// References:
+// - ADR-1305 D2: check-config marks a vtlook whose shaders read the time or their previous frame as animated, and names its afterglow.
+// - ADR-1305 D9, its note of 2026-12-01: crt stays still, and crt-afterglow adds the afterglow.
+#[cfg(feature = "filters")]
+#[test]
+fn check_config_marks_an_animated_vtlook_and_leaves_a_still_one_unmarked() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Scratch::new("check-vtlook-animated");
+    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755));
+    let trust = Trust::owner(rustix::process::geteuid().as_raw()).below(&dir);
+    let install = Path::new(env!("CARGO_MANIFEST_DIR")).join("install");
+    let copy = |from: PathBuf| {
+        let to = dir.join(from.file_name().unwrap_or_default());
+        let text = std::fs::read(&from).unwrap_or_default();
+        crate::scratch::file(&to, &text, 0o644);
+    };
+    for name in ["crt", "crt-afterglow"] {
+        copy(install.join("looks").join(format!("{name}.vtlook")));
+    }
+    for entry in std::fs::read_dir(install.join("shaders"))
+        .into_iter()
+        .flatten()
+    {
+        copy(entry.map(|e| e.path()).unwrap_or_default());
+    }
+    crate::scratch::file(
+        &dir.join("rolling.vtlook"),
+        b"version = 1\n[spatial roll]\n[spatial scanlines]\n[spatial afterglow]\n",
+        0o644,
+    );
+    let conf = Path::new("/etc/vtium/vtium.conf");
+    let looks = [
+        ("still".to_owned(), "crt".to_owned(), 3),
+        ("glowing".to_owned(), "crt-afterglow".to_owned(), 5),
+        ("rolling".to_owned(), "rolling".to_owned(), 7),
+    ];
+    let folders: [&Path; 1] = [&dir];
+    let shading = |gpu| Shading {
+        folders: &folders,
+        gpu,
+        #[cfg(feature = "gpu")]
+        floors: None,
+    };
+    let (counted, notes) = vtlook_findings(
+        None,
+        conf,
+        &looks,
+        &[&dir],
+        &shading(true),
+        &trust,
+        &palette_gate(&dir),
+    );
+    assert_eq!(counted, Vec::<String>::new());
+    let afterglow = super::words::reads_frame_before("afterglow");
+    assert_eq!(
+        notes,
+        [
+            super::words::animated("crt-afterglow", &afterglow),
+            super::words::animated(
+                "rolling",
+                &format!("{}, and {afterglow}", super::words::reads_time("roll"))
+            ),
+        ]
+    );
+    let (_, notes) = vtlook_findings(
+        None,
+        conf,
+        &looks,
+        &[&dir],
+        &shading(false),
+        &trust,
+        &palette_gate(&dir),
+    );
+    // each note says which filter the CPU path skips, at its line
+    assert_eq!(notes.len(), 7, "{notes:#?}");
+    assert!(
+        notes.iter().all(|n| n.contains(": The spatial filter ")),
+        "{notes:#?}"
+    );
+}
+
 // A vtlook that names a planned filter reads, so check-config counts
 // nothing against the file and notes each planned filter at its line. A
 // planned filter's value out of range is still an error of the vtlook.

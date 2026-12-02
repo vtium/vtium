@@ -1,8 +1,8 @@
 //! Words that `vtium check-config` shows on standard output: the note on
 //! each key whose value a candidate vtium.conf changes from the installed
-//! file, and the notes on each vtlook's frame rate measured on the
-//! machine's GPU. The rest of check-config's words are in
-//! [`crate::notice::check_config`].
+//! file, the notes on each vtlook's frame rate measured on the machine's
+//! GPU, and the note on each animated vtlook. The rest of check-config's
+//! words are in [`crate::notice::check_config`].
 
 /// The note on the top-level key `key`, whose value the candidate file
 /// changes from the installed vtium.conf. `when` is the key's sentence on
@@ -78,3 +78,31 @@ pub fn no_render_node(dir: &str) -> String {
 /// vtlook's measure names it.
 #[cfg(all(feature = "gpu", feature = "filters"))]
 pub const REFRESH_FLOOR: &str = "60 (refresh)";
+
+/// The note on the vtlook `look`, whose spatial filters animate it on the
+/// GPU path: `reads` says what each such filter reads, as one or more of
+/// [`reads_time`] and [`reads_frame_before`] joined into one clause. It
+/// says what the animation costs and which keys limit it.
+#[cfg(feature = "filters")]
+pub fn animated(look: &str, reads: &str) -> String {
+    format!(
+        "vtlook {look} is animated: {reads}. A display that shows it on the GPU path redraws at each refresh, which costs power. look-clock caps or stops the redraws, and dpms-timeout stops them while the displays are blank."
+    )
+}
+
+/// What the spatial filter `filter` of an animated vtlook reads, when it
+/// reads the time, in [`animated`]'s note.
+#[cfg(feature = "filters")]
+pub fn reads_time(filter: &str) -> String {
+    format!("the filter {filter} reads the time")
+}
+
+/// What the spatial filter `filter` of an animated vtlook reads, when it
+/// reads its previous frame, in [`animated`]'s note: the afterglow, and
+/// the memory it holds.
+#[cfg(feature = "filters")]
+pub fn reads_frame_before(filter: &str) -> String {
+    format!(
+        "the filter {filter} draws an afterglow from the frame before, which vtium keeps in two textures the size of each display"
+    )
+}
