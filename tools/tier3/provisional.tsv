@@ -163,3 +163,4 @@
 2d-potato-min/underline-colour	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-potato-min/underline-styles	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
 2d-potato-min/wide-margin	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+gl-1280x800-clock/clock-off	new with the frame clock checks, card T3: roll and afterglow under look-clock = off on the GPU path, for the maintainer to review
