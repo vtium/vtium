@@ -23,6 +23,11 @@ basis:
 agent:
   name: Claude
   model: claude-opus-5-5
+considered:
+  - operator: aaronsb
+    said: "ok, provisionally. I'd like to see an example"
+    via: the maintainer's answers to the overnight list, in conversation, 2026-12-02
+    covers: [placement, bitmap]
 status: proposed
 date: 2026-12-02
 deciders:
@@ -41,8 +46,10 @@ related:
 - **Decided:** A proportional outline font in a font set's text role draws by the rules that draw any first source. Its cell is as wide as its W. Each glyph keeps its own size and shape, centred on its advance in the cell. The few glyphs wider than W reach into their neighbours, at most one cell. Nothing is squeezed or drawn smaller. A proportional bitmap font keeps every glyph: a narrower one is centred in the cell, and a wider one is squeezed as any wider bitmap glyph is.
 - **Trades away:** columns and an even look. W is nearly an em wide, so a proportional font gives 60 to 70 percent of the columns that DejaVu Sans Mono gives at the same height. Narrow letters such as i and l stand alone in wide cells, so words look spaced out.
 - **One-way?** No. The rule lives in the glyph helper, and no stored format or terminal width depends on it.
-- **Probes:** *Not confident (placement):* a proportional text font can draw three ways. Today it draws in a cell as wide as its W, each glyph at its own size and centred. A narrower cell, such as the width of its digit zero, gives more columns, and wide letters such as W and M then overlap their neighbours. That narrower cell can also squeeze each wider letter to fit, the way vtium squeezes Indic clusters, so nothing overlaps but W and M look condensed. Should vtium keep today's drawing? The lean is yes. *Not confident (bitmap):* a proportional bitmap font, such as a BDF file marked proportional, loses today every letter whose width differs from the commonest one. The next font draws those letters. Should vtium draw those letters itself, centred, and squeeze the wider ones? The lean is yes.
+- **Probes:** *Not confident (placement):* a proportional text font can draw three ways. Today it draws in a cell as wide as its W, each glyph at its own size and centred. A narrower cell, such as the width of its digit zero, gives more columns, and wide letters such as W and M then overlap their neighbours. That narrower cell can also squeeze each wider letter to fit, the way vtium squeezes Indic clusters, so nothing overlaps but W and M look condensed. Should vtium keep today's drawing? The lean is yes. (Answered provisionally 2026-12-02; see `considered`.) *Not confident (bitmap):* a proportional bitmap font, such as a BDF file marked proportional, loses today every letter whose width differs from the commonest one. The next font draws those letters. Should vtium draw those letters itself, centred, and squeeze the wider ones? The lean is yes. (Answered provisionally 2026-12-02; see `considered`.)
 - **Inversion:** The choice sits between drawing the font as it is, spaced out, and remaking it into a monospace font, condensed. The lean draws it as it is, because the maintainer chose to let a person use such a font as it looks.
+
+> Note 2026-12-02: the maintainer took both leans provisionally: "ok, provisionally. I'd like to see an example" (`considered`, 2026-12-02). So the record stays Proposed. Before it is accepted, a picture of a proportional font drawn on the console goes to the maintainer. The picture needs a proportional font pinned for tier 2 or tier 3 (ADR-1503 D9), because no such font is pinned yet.
 
 ## Context
 

@@ -29,7 +29,12 @@ basis:
 agent:
   name: Claude
   model: claude-opus-5-5
-status: proposed
+considered:
+  - operator: aaronsb
+    said: "agree [a step's screen text is the screen vtium-config drew, from the player's step file; the cases that name devices the guest lacks map onto the guest's devices]"
+    via: the maintainer's answers to the overnight list, in conversation, 2026-12-02
+    covers: [where "the text on screen" comes from, cases that name devices the guest lacks]
+status: accepted
 date: 2026-12-02
 deciders:
   - aaronsb
@@ -60,9 +65,11 @@ observable:
 - **Trades away:** A case in tier 3 takes tens of seconds, so the variant runs when named and on the schedule, never as a gate on each card. The checks read the console's own account of itself, through its log, so a console that logs one thing and draws another passes them; tier 2 and the screen goldens judge the drawing. A check of the bytes vtium-config sent runs only on the stand-in.
 - **One-way?** No. The plans are generated, the three steps are a few lines of grammar, and the head line is one log line. The cases are the costly part, and they exist already.
 - **Probes:**
-  - *Not confident (where "the text on screen" comes from):* in tier 3, a check of the text on screen reads the screen vtium-config drew, as the player writes it once the TUI rests. The runner also saves the real screen as a PNG, but reads no text from it. Is that what you want? For: it needs no new request in vtium, and the grid and cell checks catch a console that holds a different grid than vtium-config drew for. Against: it is vtium-config's account of the screen, so a console that loses or misplaces text passes the check. The other way is a control socket request that answers the shown console's text. Lean: the player's screen. The control socket takes one request, `reload`, from any user logged in on the console (control.rs). A screen request there would let one logged-in user read another's session.
-  - *Not confident (cases that name devices the guest lacks):* five cases name displays and keyboards by connector, EDID and name, such as `HDMI-A-1 GSM:0x5b88:LEFT0001`. The guest's devices have other names. The runner maps each device a case names onto a device of the guest, in order, and rewrites the case's labels and checks to the guest's names before it plays. Is that what you want? For: every case runs against reality, as you asked. Against: in the VM the case shows other labels than the help page that is generated from it. The other way leaves those cases to the stand-in alone, listed with the reason, beside tier 3's head variants. Lean: map them. The Flow tab labels a display by its connector and picks a device by the keys it reports, its EDID or else its connector (paths.rs, `own_key`), so the names are the only difference.
+  - *Not confident (where "the text on screen" comes from):* in tier 3, a check of the text on screen reads the screen vtium-config drew, as the player writes it once the TUI rests. The runner also saves the real screen as a PNG, but reads no text from it. Is that what you want? For: it needs no new request in vtium, and the grid and cell checks catch a console that holds a different grid than vtium-config drew for. Against: it is vtium-config's account of the screen, so a console that loses or misplaces text passes the check. The other way is a control socket request that answers the shown console's text. Lean: the player's screen. The control socket takes one request, `reload`, from any user logged in on the console (control.rs). A screen request there would let one logged-in user read another's session. (Answered 2026-12-02; see `considered`.)
+  - *Not confident (cases that name devices the guest lacks):* five cases name displays and keyboards by connector, EDID and name, such as `HDMI-A-1 GSM:0x5b88:LEFT0001`. The guest's devices have other names. The runner maps each device a case names onto a device of the guest, in order, and rewrites the case's labels and checks to the guest's names before it plays. Is that what you want? For: every case runs against reality, as you asked. Against: in the VM the case shows other labels than the help page that is generated from it. The other way leaves those cases to the stand-in alone, listed with the reason, beside tier 3's head variants. Lean: map them. The Flow tab labels a display by its connector and picks a device by the keys it reports, its EDID or else its connector (paths.rs, `own_key`), so the names are the only difference. (Answered 2026-12-02; see `considered`.)
 - **Inversion:** The decision sits between two ends. At one end, a test drives a pty and reads characters back, knowing nothing of the TUI or the console's state. At the other, every check is a stand-in's word, so the test passes wherever the stand-in is wrong. Here a case speaks in a person's words, the player resolves them from the TUI's own state, and the checks read what the real console, its log and the real files say.
+
+> Note 2026-12-02: the maintainer agreed with the lean of both probes, and the record is accepted (`considered`, 2026-12-02). A step's screen text is the screen vtium-config drew, and the five cases that name devices the guest lacks map onto the guest's devices.
 
 ## Context
 
