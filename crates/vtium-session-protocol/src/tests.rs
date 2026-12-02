@@ -241,14 +241,8 @@ fn every_field_a_session_process_sends_is_bounded() {
     bound(d, f, 19, &[1], &[2], "cursor direction");
     bound(d, f, 20, &[1], &[2], "reverse video");
     bound(d, f, 21, &[1], &[2], "palette changed");
-    bound(
-        d,
-        f,
-        22,
-        &le16(PLACEMENTS_MAX),
-        &le16(PLACEMENTS_MAX + 1),
-        "placements",
-    );
+    // one frame places up to 4096 pictures, vtium-image's own bound
+    bound(d, f, 22, &le16(4096), &le16(4097), "placements");
     bound(d, f, 24, &[1], &[2], "hovered link");
     bound(d, f, 25, &le16(0), &le16(1), "hovered link");
 
@@ -276,9 +270,12 @@ fn every_field_a_session_process_sends_is_bounded() {
         &le32(PICTURE_SIDE_MAX + 1),
         "picture height",
     );
-    // 16384 × 16384 pixels are exactly 1 GiB; one more row passes it
-    let square = patch(p, 8, &le32(16384));
-    bound(d, square, 12, &le32(16384), &le32(16385), "picture size");
+    // 16384 × 8192 pixels are exactly 512 MiB; one more row passes it
+    let wide = patch(p, 8, &le32(16384));
+    bound(d, wide, 12, &le32(8192), &le32(8193), "picture size");
+    // a picture at the default max-graphic-size, 10000 × 10000, crosses
+    let default_max = patch(patch(p, 8, &le32(10_000)), 12, &le32(10_000));
+    assert!(FromSession::decode(&default_max).is_ok());
 
     let gone = FromSession::PictureGone { id: 1 }.encode();
     bound(d, gone, 4, &le32(1), &le32(0), "picture");
@@ -293,10 +290,11 @@ fn every_field_a_session_process_sends_is_bounded() {
     bound(d, t, 5, &le32(0), &le32(1), "copy id");
     let copied = patch(t, 4, &[3, 1, 0, 0, 0]);
     bound(d, copied, 5, &le32(1), &le32(0), "copy id");
+    // a copy's text holds up to 16 MiB
     for (tag, max) in [
         (1, CLIPBOARD_BYTES_MAX),
         (2, FONT_NAME_BYTES_MAX),
-        (3, COPY_BYTES_MAX),
+        (3, 16 << 20),
     ] {
         let kind = patch(copied, 4, &[tag]);
         let kind = if tag == 3 {
@@ -387,12 +385,13 @@ fn every_field_the_compositor_sends_is_bounded() {
     bound(d, p, 14, &le32(tall - 1), &le32(tall), "pointer y");
 
     let paste = ToSession::Paste { bytes: 0 }.encode();
+    // a paste holds up to 16 MiB
     bound(
         d,
         paste,
         4,
-        &le32(PASTE_BYTES_MAX),
-        &le32(PASTE_BYTES_MAX + 1),
+        &le32(16 << 20),
+        &le32((16 << 20) + 1),
         "paste bytes",
     );
 
@@ -1036,8 +1035,15 @@ fn a_frame_crosses_the_screen_file() {
     assert_eq!(file.rows(&Frame::default()).unwrap(), vec![]);
     assert_eq!(file.palette().unwrap(), palette());
     assert_eq!(file.placements(2, pictures).unwrap(), vec![placement(); 2]);
+    // the table holds 4096 placements, and a writer given more writes
+    // only those
+    assert_eq!(writer.write_placements(&[placement(); 4097]).unwrap(), 4096);
     assert_eq!(
-        file.placements(PLACEMENTS_MAX + 1, pictures),
+        file.placements(4096, pictures).unwrap(),
+        vec![placement(); 4096]
+    );
+    assert_eq!(
+        file.placements(4097, pictures),
         Err(Refusal::Field("placements"))
     );
     // a frame that does not fit the file's layout reads nothing
@@ -1050,7 +1056,8 @@ fn a_frame_crosses_the_screen_file() {
 }
 
 fn file_row_at(layout: Layout, row: u16) -> u64 {
-    let rows_at = Palette::BYTES + usize::from(PLACEMENTS_MAX) * Placement::BYTES;
+    // the palette, then a table of 4096 placements
+    let rows_at = Palette::BYTES + 4096 * Placement::BYTES;
     (rows_at + usize::from(row) * Row::slot_bytes(layout.cols)) as u64
 }
 

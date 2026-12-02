@@ -12,7 +12,8 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-vtium-session-protocol = { path = ".." }
+# The crate's items stand behind test-hooks until a process calls them.
+vtium-session-protocol = { path = "..", features = ["test-hooks"] }
 
 [[bin]]
 name = "session"
