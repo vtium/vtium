@@ -184,6 +184,9 @@ considered:
     said: "On upgrade, files the package newly ships are added to an existing batch.conf; anything the administrator removed stays removed. The upgrade leaves a backup copy of the batch.conf it changed (for example /etc/vtium/batch.conf.backup) so the person can roll it back; an older backup is overwritten. A fresh install is unchanged."
     via: the steering session's brief of 2026-12-02, relaying the maintainer's decision of that day after the test install on padnoir of 2026-12-01
     paraphrase: true
+  - operator: aaronsb
+    said: "agree [the batch's backup stays batch.conf.bak, the existing convention]"
+    via: the maintainer's answers to the overnight list, in conversation, 2026-12-02
 observable:
   - "vtium-config's tabs read Fonts, Effects, Looks, Flow, Settings and Help, and vtium-config opens on Flow"
   - "The Effects tab lists the color maps and shaders in the folders that ADR-1304 gives them, shows each one's trust mark, activates or deactivates each with the same controls as the Fonts tab, and previews an effect as a picture of the console"
