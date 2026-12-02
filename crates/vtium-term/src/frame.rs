@@ -566,12 +566,10 @@ impl<'a> Frame<'a> {
     /// outside it in place, as a scroll inside the top and bottom margins,
     /// a scroll on the alternate screen, IL and DL make. A display that
     /// kept what it drew can apply each move in turn, then redraw only the
-    /// rows and cells that
-    /// [`row_changed_after_moves`](Self::row_changed_after_moves) and
-    /// [`changed_after_moves`](Self::changed_after_moves) mark. `None`
-    /// when the record cannot say, as [`Damage::moves`] lists; the display
-    /// then redraws what [`row_changed`](Self::row_changed) and
-    /// [`FrameCell::changed`] mark.
+    /// rows and cells that `row_changed_after_moves` and
+    /// `changed_after_moves` mark. `None` when the record cannot say, as
+    /// [`Damage::moves`] lists; the display then redraws what
+    /// [`row_changed`](Self::row_changed) and [`FrameCell::changed`] mark.
     ///
     /// References:
     /// - ADR-1310 D2, "Moves of a range of rows": the moves the frame
@@ -583,6 +581,7 @@ impl<'a> Frame<'a> {
     /// Whether any cell of `row` still differs for this display once it
     /// applied every one of [`moves`](Self::moves) to its picture. While
     /// the record cannot say, it is [`row_changed`](Self::row_changed).
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn row_changed_after_moves(&self, row: usize) -> bool {
         if self.moves().is_none() {
             return self.row_changed(row);
@@ -599,7 +598,10 @@ impl<'a> Frame<'a> {
     /// Whether the cell drawn at `row`, column `col` from the left still
     /// differs for this display once it applied every one of
     /// [`moves`](Self::moves) to its picture. While the record cannot
-    /// say, it is the cell's [`FrameCell::changed`].
+    /// say, it is the cell's [`FrameCell::changed`]. No renderer applies
+    /// the moves yet, so only tests and the `test-hooks` feature build it
+    /// and `row_changed_after_moves`.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn changed_after_moves(&self, row: usize, col: usize) -> bool {
         if self.moves().is_none() {
             #[cfg(feature = "bidi")]

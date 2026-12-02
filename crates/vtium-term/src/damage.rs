@@ -42,7 +42,7 @@
 //! the order they happened, with the moves of the whole view among them,
 //! and [`Damage::moves`] gives a display the moves since its own age. A
 //! display that applies every move to what it drew redraws only what
-//! [`Damage::changed_after_moves`] and [`Damage::row_changed_after_moves`]
+//! `Damage::changed_after_moves` and `Damage::row_changed_after_moves`
 //! tell it. The count keeps its meaning, a move of the whole main screen,
 //! so a display that reads only the count sees each row a range move
 //! carried as changed in place, as before the move log.
@@ -505,8 +505,8 @@ impl Damage {
     /// whole main screen that [`scrolled`](Self::scrolled) counts and the
     /// moves of a range of rows, in the order they happened. A display
     /// that applies each of them to what it drew at `since` redraws only
-    /// what [`changed_after_moves`](Self::changed_after_moves) marks.
-    /// `None` when [`scrolled`](Self::scrolled) cannot say, or when the
+    /// what `changed_after_moves` marks. `None` when
+    /// [`scrolled`](Self::scrolled) cannot say, or when the
     /// move log let go of a move after `since`; the display then redraws
     /// what [`changed`](Self::changed) marks.
     ///
@@ -586,7 +586,9 @@ impl Damage {
     /// display applied every one of [`moves`](Self::moves) to what it drew
     /// at `since`: it changed in place, or its row came in with a move.
     /// It holds only while [`moves`](Self::moves) can say; a display reads
-    /// [`changed`](Self::changed) otherwise.
+    /// [`changed`](Self::changed) otherwise. No renderer applies the moves
+    /// yet, so only tests and the `test-hooks` feature build it.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn changed_after_moves(&self, row: usize, col: usize, since: Age) -> bool {
         self.ages(row, col)
             .is_some_and(|(r, cell)| self.all.max(r.whole).max(cell) > since.0)
@@ -594,6 +596,7 @@ impl Damage {
 
     /// Whether any cell of `row` changed after `since` once a display
     /// applied every one of [`moves`](Self::moves).
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn row_changed_after_moves(&self, row: usize, since: Age) -> bool {
         self.ages(row, 0)
             .is_some_and(|(r, _)| self.all.max(r.whole).max(r.any) > since.0)
