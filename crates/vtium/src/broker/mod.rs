@@ -53,6 +53,8 @@ pub mod watch;
 // The process jobs: sessions, helpers, the power keys and the store.
 pub mod helpers;
 pub mod power;
+#[cfg(feature = "session-processes")]
+pub mod session_processes;
 pub mod sessions;
 pub mod store;
 
@@ -80,11 +82,11 @@ pub use begun::Begun;
 pub use serve::{Jobs, Served};
 #[cfg(test)]
 pub use serve::{Processes, Serve, Unserved};
-#[cfg(any(test, doc))]
+#[cfg(doc)]
 pub use split_plan::plan;
 pub use split_plan::split;
 #[cfg(test)]
-pub use split_plan::{Facts, Plan, Seat, may_connect};
+pub use split_plan::{Facts, Plan, Seat, may_connect, plan_at};
 pub use turns::run;
 
 /// The internal switch that turns the privilege split on. It is on in
@@ -175,7 +177,12 @@ fn now() -> Instant {
     Instant::now()
 }
 
-fn broker(args: &[OsString], account: &Account, mode: Mode) -> io::Result<u8> {
+fn broker(
+    args: &[OsString],
+    account: &Account,
+    mode: Mode,
+    session: Option<Account>,
+) -> io::Result<u8> {
     // Before the loop blocks any signal, since a holder of the pty masters
     // started here inherits the mask.
     let mut begun = Begun::read(args);
@@ -194,6 +201,21 @@ fn broker(args: &[OsString], account: &Account, mode: Mode) -> io::Result<u8> {
             .sessions
             .on_logind_seat(Box::new(vtium::app::login_scope));
     }
+    #[cfg(feature = "session-processes")]
+    if let Some(session) = session {
+        let handle = lp.handle();
+        let arg0 = std::env::args_os()
+            .next()
+            .unwrap_or_else(|| OsString::from("vtium"));
+        processes.session_processes = Some(session_processes::SessionProcesses::new(
+            session,
+            session_processes::SessionProcesses::program(arg0, &env),
+            true,
+            Box::new(move |pidfd| sessions::wake_at_exit(&handle, pidfd)),
+        ));
+    }
+    #[cfg(not(feature = "session-processes"))]
+    let _ = session;
     processes.listen(&mut lp)?;
     processes.name_kept();
     // The broker holds the VT before it says it is ready and before the

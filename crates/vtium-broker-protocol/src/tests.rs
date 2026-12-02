@@ -131,6 +131,10 @@ fn requests() -> Vec<Request> {
         Request::Reloaded(Reloaded::NotApplied(NotApplied::Untrusted)),
         Request::Reloaded(Reloaded::NotApplied(NotApplied::Missing)),
         Request::Reloaded(Reloaded::NotApplied(NotApplied::ClosedPolicy)),
+        Request::StartSessionProcess {
+            console: long_console(),
+        },
+        Request::StartSessionProcess { console: console() },
     ]
 }
 
@@ -232,6 +236,22 @@ fn orders() -> Vec<Order> {
             bytes: CONF_BYTES_MAX,
         }),
         Order::Reload(ConfFile { bytes: 0 }),
+        Order::SessionProcess {
+            console: long_console(),
+            started: Ok(()),
+        },
+        Order::SessionProcess {
+            console: console(),
+            started: Err(Errno(ERRNO_MAX)),
+        },
+        Order::SessionProcessEnd {
+            console: long_console(),
+            status: Status::Code(255),
+        },
+        Order::SessionProcessEnd {
+            console: console(),
+            status: Status::Signal(SIGNAL_MAX),
+        },
     ]
 }
 
@@ -640,12 +660,12 @@ fn the_frame_around_the_fields_is_checked() {
         Err(Refusal::Kind(0))
     );
     assert_eq!(
-        Request::decode(&with(ready, 0, &[17, 0])),
-        Err(Refusal::Kind(17))
+        Request::decode(&with(ready, 0, &[18, 0])),
+        Err(Refusal::Kind(18))
     );
     assert_eq!(
-        Order::decode(&with(ready, 0, &[0x11, 1])),
-        Err(Refusal::Kind(0x111))
+        Order::decode(&with(ready, 0, &[0x13, 1])),
+        Err(Refusal::Kind(0x113))
     );
     assert_eq!(
         Request::decode(&with(ready, 2, &[1])),
@@ -854,6 +874,15 @@ fn a_refused_request_that_waits_for_an_answer_gets_an_error() {
                 started: einval,
             },
         ),
+        (
+            Request::StartSessionProcess {
+                console: console.clone(),
+            },
+            Order::SessionProcess {
+                console: console.clone(),
+                started: einval,
+            },
+        ),
     ];
     for (request, answer) in cases {
         let mut bytes = request.encode();
@@ -863,7 +892,10 @@ fn a_refused_request_that_waits_for_an_answer_gets_an_error() {
         assert_eq!(Request::refused_answer(&bytes), Some(answer.clone()));
         // the kind and the id only, as from a message cut short
         let short = &request.encode()[..12];
-        if !matches!(request, Request::OpenSession { .. }) {
+        if !matches!(
+            request,
+            Request::OpenSession { .. } | Request::StartSessionProcess { .. }
+        ) {
             assert_eq!(Request::refused_answer(short), Some(answer));
         }
     }
@@ -1069,7 +1101,7 @@ fn the_fuzz_seeds_are_accepted_messages() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 17);
+    assert_eq!(seen, 20);
 }
 
 /// The drawer takes descriptor 3 only when it is a Unix

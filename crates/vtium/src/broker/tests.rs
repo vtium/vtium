@@ -974,6 +974,10 @@ struct Stand {
     logind: bool,
     /// The drawer's account may connect to seatd's socket.
     reaches_seatd: bool,
+    /// The account the session processes run as.
+    session: Option<Account>,
+    /// The landlock ABI the kernel reports, or its error number.
+    abi: Result<u32, i32>,
 }
 
 impl Stand {
@@ -987,6 +991,8 @@ impl Stand {
             seatd_only: false,
             logind: false,
             reaches_seatd: false,
+            session: Some(session_account()),
+            abi: Ok(6),
         }
     }
 }
@@ -996,8 +1002,11 @@ impl Facts for Stand {
         self.root
     }
     fn account(&self, name: &str) -> Option<Account> {
-        assert_eq!(name, "vtium");
-        self.account.clone()
+        match name {
+            "vtium" => self.account.clone(),
+            "vtium-session" => self.session.clone(),
+            other => panic!("no account {other} is asked for"),
+        }
     }
     fn seat(&self) -> Seat {
         Seat {
@@ -1010,6 +1019,17 @@ impl Facts for Stand {
     fn reaches_seatd(&self, account: &Account) -> bool {
         assert_eq!(Some(account), self.account.as_ref());
         self.reaches_seatd
+    }
+    fn landlock_abi(&self) -> std::io::Result<u32> {
+        self.abi.map_err(std::io::Error::from_raw_os_error)
+    }
+}
+
+fn session_account() -> Account {
+    Account {
+        uid: 968,
+        gid: 968,
+        groups: Some(vec![968]),
     }
 }
 
@@ -1070,8 +1090,8 @@ fn in_a_logind_session_of_its_own_vtium_runs_as_one_process() {
             seat_manager: true,
             ..Stand::root(account)
         };
-        let Plan::Seat(line) = plan(&seated) else {
-            panic!("one process under logind: {:?}", plan(&seated));
+        let Plan::Seat(line) = plan_at(&seated, false) else {
+            panic!("one process under logind: {:?}", plan_at(&seated, false));
         };
         assert!(line.contains("logind session"), "{line}");
         assert!(line.contains("vtium-seat-split@.service"), "{line}");
@@ -1082,7 +1102,7 @@ fn in_a_logind_session_of_its_own_vtium_runs_as_one_process() {
         seat_manager: true,
         ..Stand::root(None)
     };
-    assert_eq!(plan(&user), Plan::OneProcess(None));
+    assert_eq!(plan_at(&user, false), Plan::OneProcess(None));
 }
 
 /// On the split's seat unit, which names logind and opens no session,
@@ -1096,19 +1116,20 @@ fn on_the_split_seat_unit_vtium_splits_under_logind() {
         ..Stand::root(Some(account()))
     };
     assert_eq!(
-        plan(&unit),
+        plan_at(&unit, false),
         Plan::Split {
             account: account(),
             mode: Mode::Logind,
-            seatd_only: false
+            seatd_only: false,
+            session: None,
         }
     );
     let missing = Stand {
         account: None,
         ..unit
     };
-    let Plan::OneProcess(Some(line)) = plan(&missing) else {
-        panic!("one process with a line: {:?}", plan(&missing));
+    let Plan::OneProcess(Some(line)) = plan_at(&missing, false) else {
+        panic!("one process with a line: {:?}", plan_at(&missing, false));
     };
     assert!(line.contains("account vtium does not exist"), "{line}");
     let user = Stand {
@@ -1116,7 +1137,7 @@ fn on_the_split_seat_unit_vtium_splits_under_logind() {
         logind: true,
         ..Stand::root(Some(account()))
     };
-    assert_eq!(plan(&user), Plan::OneProcess(None));
+    assert_eq!(plan_at(&user, false), Plan::OneProcess(None));
 }
 
 /// Where seatd serves the seat, vtium splits in seat mode, and the
@@ -1133,19 +1154,20 @@ fn under_seatd_vtium_splits_in_seat_mode() {
         ..Stand::root(Some(account()))
     };
     assert_eq!(
-        plan(&seatd),
+        plan_at(&seatd, false),
         Plan::Split {
             account: account(),
             mode: Mode::Seatd,
-            seatd_only: false
+            seatd_only: false,
+            session: None,
         }
     );
     let refused = Stand {
         reaches_seatd: false,
         ..seatd
     };
-    let Plan::OneProcess(Some(line)) = plan(&refused) else {
-        panic!("one process with a line: {:?}", plan(&refused));
+    let Plan::OneProcess(Some(line)) = plan_at(&refused, false) else {
+        panic!("one process with a line: {:?}", plan_at(&refused, false));
     };
     assert!(
         line.contains("vtium cannot connect to seatd's socket"),
@@ -1157,7 +1179,7 @@ fn under_seatd_vtium_splits_in_seat_mode() {
         account: None,
         ..refused
     };
-    let Plan::OneProcess(Some(line)) = plan(&missing) else {
+    let Plan::OneProcess(Some(line)) = plan_at(&missing, false) else {
         panic!("one process with a line");
     };
     assert!(line.contains("account vtium does not exist"), "{line}");
@@ -1200,24 +1222,99 @@ fn an_account_connects_to_a_socket_its_class_may_write() {
 fn vtium_splits_only_as_root_with_the_account() {
     let split = Stand::root(Some(account()));
     assert_eq!(
-        plan(&split),
+        plan_at(&split, false),
         Plan::Split {
             account: account(),
             mode: Mode::Direct,
-            seatd_only: false
+            seatd_only: false,
+            session: None,
         }
     );
     let user = Stand {
         root: false,
         ..Stand::root(Some(account()))
     };
-    assert_eq!(plan(&user), Plan::OneProcess(None));
+    assert_eq!(plan_at(&user, false), Plan::OneProcess(None));
     let missing = Stand::root(None);
-    let Plan::OneProcess(Some(line)) = plan(&missing) else {
+    let Plan::OneProcess(Some(line)) = plan_at(&missing, false) else {
         panic!("one process with a line");
     };
     assert!(line.contains("account vtium does not exist"), "{line}");
     assert!(!line.contains('\n'), "{line}");
+}
+
+/// Where the kernel floor applies, a kernel whose landlock ABI is below 6,
+/// or that reports none, gets one process, as root, and one line that
+/// names what the kernel reported. At the floor vtium splits, and needs
+/// the session processes' account too. Where the floor does not apply,
+/// the kernel does not matter.
+///
+/// References:
+/// - ADR-1400 D4, "The kernel floor".
+#[test]
+fn below_the_kernel_floor_vtium_runs_as_one_process_and_says_so() {
+    for (abi, found) in [
+        (Ok(5), "landlock ABI 5"),
+        (Ok(1), "landlock ABI 1"),
+        (Err(libc::EOPNOTSUPP), "no landlock ABI"),
+        (Err(libc::ENOSYS), "no landlock ABI"),
+    ] {
+        let old = Stand {
+            abi,
+            ..Stand::root(Some(account()))
+        };
+        let Plan::OneProcess(Some(line)) = plan_at(&old, true) else {
+            panic!("one process with a line: {:?}", plan_at(&old, true));
+        };
+        assert!(line.contains("below vtium's floor"), "{line}");
+        assert!(line.contains(found), "{line}");
+        assert!(line.contains("one process, as root"), "{line}");
+        assert!(!line.contains('\n'), "{line}");
+        assert_eq!(
+            plan_at(&old, false),
+            Plan::Split {
+                account: account(),
+                mode: Mode::Direct,
+                seatd_only: false,
+                session: None,
+            },
+            "the floor applies only with session processes"
+        );
+    }
+    for abi in [6, 7, 10] {
+        let new = Stand {
+            abi: Ok(abi),
+            ..Stand::root(Some(account()))
+        };
+        assert_eq!(
+            plan_at(&new, true),
+            Plan::Split {
+                account: account(),
+                mode: Mode::Direct,
+                seatd_only: false,
+                session: Some(session_account()),
+            },
+            "ABI {abi}"
+        );
+    }
+    let no_session = Stand {
+        session: None,
+        ..Stand::root(Some(account()))
+    };
+    let Plan::OneProcess(Some(line)) = plan_at(&no_session, true) else {
+        panic!("one process with a line");
+    };
+    assert!(
+        line.contains("account vtium-session does not exist"),
+        "{line}"
+    );
+    // without root nothing is asked and nothing is logged
+    let user = Stand {
+        root: false,
+        abi: Ok(5),
+        ..Stand::root(Some(account()))
+    };
+    assert_eq!(plan_at(&user, true), Plan::OneProcess(None));
 }
 
 /// The tests run as a user without root, so the split's own entry

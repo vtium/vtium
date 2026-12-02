@@ -122,6 +122,7 @@ fn to_session_all() -> Vec<ToSession> {
             id: 2,
             what: CopyWhat::Link(u16::MAX),
         },
+        ToSession::Pty,
     ]
 }
 

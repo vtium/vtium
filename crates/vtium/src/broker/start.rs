@@ -34,6 +34,14 @@ use super::protocol::{Link, Request};
 /// The system account the drawer runs as.
 pub const ACCOUNT: &str = "vtium";
 
+/// The system account the session processes run as, one for each
+/// console's session.
+///
+/// References:
+/// - ADR-1400 D4, "One process for each session": the session processes
+///   share one account, and the compositor runs as another.
+pub const SESSION_ACCOUNT: &str = "vtium-session";
+
 /// The word on the drawer's command line, before vtium's own arguments,
 /// that tells vtium it runs as the drawer.
 pub const DRAWER: &str = "drawer";
@@ -193,7 +201,7 @@ const DRAWER_KEEPS_PREFIX: [&str; 11] = [
 /// Whether the drawer keeps the variable `name` of the broker's
 /// environment: [`DRAWER_KEEPS`] names it, or it starts with one of
 /// [`DRAWER_KEEPS_PREFIX`].
-fn kept(name: &std::ffi::OsStr) -> bool {
+pub(super) fn kept(name: &std::ffi::OsStr) -> bool {
     let name = name.as_bytes();
     DRAWER_KEEPS.iter().any(|k| name == k.as_bytes())
         || DRAWER_KEEPS_PREFIX

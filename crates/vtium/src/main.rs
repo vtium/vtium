@@ -45,6 +45,8 @@ use vtium_platform::vt::{FakeVt, KernelVt, Switch, Tty};
 
 #[cfg(feature = "split")]
 mod broker;
+#[cfg(feature = "session-processes")]
+mod session_process;
 
 fn help() -> String {
     let mut out = vtium::notice::usage::lines();
@@ -125,6 +127,12 @@ fn main() -> ExitCode {
     // the broker for the rest of the run.
     #[cfg(feature = "split")]
     let mut args = args;
+    // A session process, which the root process starts for one console's
+    // session, and which runs nothing else.
+    #[cfg(feature = "session-processes")]
+    if let Some(status) = session_process::role(&args) {
+        return ExitCode::from(status);
+    }
     // The worker that opens and leads the drawer's greeter session under
     // logind, which the broker starts and which runs nothing else.
     #[cfg(feature = "split")]
@@ -882,6 +890,7 @@ mod tests {
             ("libseat", cfg!(feature = "libseat")),
             ("logind", cfg!(feature = "logind")),
             ("scroll-pan", cfg!(feature = "scroll-pan")),
+            ("session-processes", cfg!(feature = "session-processes")),
             ("smooth-scroll", cfg!(feature = "smooth-scroll")),
             ("split", cfg!(feature = "split")),
         ]
