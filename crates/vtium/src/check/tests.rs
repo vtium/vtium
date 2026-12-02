@@ -743,6 +743,17 @@ fn a_key_not_built_yet_warns() {
             1
         )
     );
+    // the frame clock's two keys are read and not yet used
+    assert_eq!(
+        run_with(&[], "look-clock=off\nlook-min-fps=any\n"),
+        (
+            vec![
+                "look-clock has no effect yet, so vtium ignores it".to_owned(),
+                "look-min-fps has no effect yet, so vtium ignores it".to_owned()
+            ],
+            1
+        )
+    );
     // A value vtium cannot take leaves the key unset: its report
     // alone.
     let (lines, _) = run_with(&[], "display-buffers=4\n");

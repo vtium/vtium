@@ -780,6 +780,8 @@ Some keys that a `kmscon` configuration file may hold are not in the key table. 
 
 vtium takes `font-hinting`, checks its value, and warns when it is set, but nothing uses the value. The font helper hints as the frit says. [The font-hinting issue](https://github.com/vtium/vtium/issues/459) tracks giving the key an effect after 0.1.0.
 
+vtium takes `look-clock` and `look-min-fps` at the top level and in a head's section, and checks their values. It warns when the top level sets one, because nothing uses the values yet. Each head's configuration gives both, through `Config::look_clock` and `Config::look_min_fps`, which only tests call so far. The frame clock that redraws an animated vtlook will read `look-clock`, and the measured frame rate that judges a display's floor will read `look-min-fps`. [The frame filters issue](https://github.com/vtium/vtium/issues/219) tracks both.
+
 ## Left to tier 3
 
 Each needs a real VT or display, which the boot tests stand in for:
