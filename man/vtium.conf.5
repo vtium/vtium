@@ -34,7 +34,9 @@ The console's font.
 .IP
 The value is the name of a font set (a frit file, \fBNAME.vtfrit\fR in \fB/etc/vtium/fonts\fR). It can also be the name of a kbd console font, or the absolute path of a font file, such as a PSF, BDF or TrueType font; vtium then uses that one font.
 .IP
-When unset, vtium uses the font from vconsole.conf, or else the font set \fBterminus\fR. If vtium cannot find the font, it uses its built-in font and logs why.
+When unset, vtium uses vconsole.conf's font, else the font set \fBcullet\-mono\fR, then \fBterminus\fR. If vtium cannot find the font, it uses its built-in font and logs why.
+.IP
+vtium uses \fBterminus\fR when it cannot use \fBcullet\-mono\fR, and the minspec build, the smallest build, uses \fBterminus\fR alone.
 .IP
 It takes text: at most 4095 bytes, with no control character. Default: unset.
 .IP
@@ -645,7 +647,9 @@ Set it in the top level, or on vtium's command line with \fB\-\-natural\-scrolli
 A reload applies a change at once, and the sessions keep running.
 .TP
 \fBsoft-cursor\fR
-Draw the mouse pointer in software on every display, never with the display's hardware cursor.
+This key has no effect: vtium draws the mouse pointer into the picture on every display.
+.IP
+A look's filters reach the pointer there. vtium still accepts the key, so a vtium.conf that sets it passes \fBvtium check\-config\fR, and it logs once that the key has no effect. It once chose between the display's hardware cursor and the picture.
 .IP
 It takes a switch, on or off. Default: off.
 .IP
