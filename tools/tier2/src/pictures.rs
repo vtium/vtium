@@ -67,6 +67,7 @@ fn base64(bytes: &[u8]) -> String {
 
 /// A kitty picture placement: where its top left cell is, the cells it is
 /// stretched over, `(0, 0)` for its own size, and its z.
+#[derive(Debug)]
 pub struct Kitty {
     pub id: u32,
     pub size: (u32, u32),
@@ -421,6 +422,159 @@ pub fn tiled(f: &mut Feed) -> Result<(), String> {
             z: -5,
         },
     ]))
+}
+
+// The isolated picture screens' pictures (vtium/vtium#426): each small
+// screen shows one of the kitty screen's interactions in a few cells, so a
+// moved golden names its cause. The layer screens share one text and put
+// one picture at its own size over it; the selection screens are the layer
+// screens with a selection; the scale screens put their pictures on blank
+// cells.
+
+/// The text under the layer screens' picture, four rows of ten cells: a
+/// row above the picture, two rows under it with text on blue, green, red
+/// and default backgrounds, and a row below it.
+pub const LAYER_TEXT: &[u8] = concat!(
+    "text above\r\n",
+    "te\x1b[44mxt\x1b[0m \x1b[42m  \x1b[0m on\r\n",
+    "\x1b[41mred\x1b[0m  \x1b[1mbold\x1b[0m \r\n",
+    "text below",
+)
+.as_bytes();
+
+/// The layer screens' grid, in cells across and down.
+pub const LAYER_GRID: (usize, usize) = (10, 4);
+
+/// A layer screen's one picture: `rule` at its own size, 80x32, which in
+/// unifont's 8x16 cells covers the second and third of [`LAYER_TEXT`]'s
+/// rows from edge to edge, at `z`.
+const fn layer_picture(rule: Rule, z: i32) -> [Kitty; 1] {
+    [Kitty {
+        id: 1,
+        size: (80, 32),
+        rule,
+        at: (0, 1),
+        cells: (0, 0),
+        z,
+    }]
+}
+
+/// An opaque picture below the cell backgrounds.
+pub const LAYER_BELOW_BACKGROUNDS: &[Kitty] = &layer_picture(rings, BELOW_BACKGROUNDS);
+/// An opaque picture below the text.
+pub const LAYER_BELOW_TEXT: &[Kitty] = &layer_picture(pattern, BELOW_TEXT);
+/// An opaque picture above the text.
+pub const LAYER_ABOVE_TEXT: &[Kitty] = &layer_picture(pattern, ABOVE_TEXT);
+/// A half transparent picture above the text.
+pub const LAYER_HALF_TRANSPARENT: &[Kitty] = &layer_picture(glass, ABOVE_TEXT);
+
+/// Four opaque pictures shrunk on blank cells, as the kitty screen shrinks
+/// them: by 1.5, 2.5 and 4 into 4 by 2 cells, and by 8 into 4 by 1.
+pub const SHRUNK: &[Kitty] = &[
+    Kitty {
+        id: 1,
+        size: (48, 48),
+        rule: pattern,
+        at: (0, 0),
+        cells: (4, 2),
+        z: ABOVE_TEXT,
+    },
+    Kitty {
+        id: 2,
+        size: (80, 80),
+        rule: rings,
+        at: (5, 0),
+        cells: (4, 2),
+        z: ABOVE_TEXT,
+    },
+    Kitty {
+        id: 3,
+        size: (128, 128),
+        rule: pattern,
+        at: (10, 0),
+        cells: (4, 2),
+        z: ABOVE_TEXT,
+    },
+    Kitty {
+        id: 4,
+        size: (256, 128),
+        rule: rings,
+        at: (15, 0),
+        cells: (4, 1),
+        z: ABOVE_TEXT,
+    },
+];
+
+/// Two opaque pictures grown on blank cells, as the kitty screen grows
+/// them: by 2 into 4 by 2 cells, and by 3 into 3 by 3.
+pub const GROWN: &[Kitty] = &[
+    Kitty {
+        id: 1,
+        size: (16, 16),
+        rule: pattern,
+        at: (0, 0),
+        cells: (4, 2),
+        z: ABOVE_TEXT,
+    },
+    Kitty {
+        id: 2,
+        size: (8, 16),
+        rule: rings,
+        at: (5, 0),
+        cells: (3, 3),
+        z: ABOVE_TEXT,
+    },
+];
+
+/// One opaque picture on blank cells, 64x8 put in 4 by 2 cells, a box of
+/// another shape, which vtium fits it into keeping its shape: shrunk by 2
+/// to 32x4 and centred down the box.
+pub const FITTED: &[Kitty] = &[Kitty {
+    id: 1,
+    size: (64, 8),
+    rule: pattern,
+    at: (1, 0),
+    cells: (4, 2),
+    z: ABOVE_TEXT,
+}];
+
+/// One half transparent picture on blank cells, 108x72 drawn in 9 by 3
+/// cells, 72x48: shrunk by 1.5, filling its box.
+pub const HALF_TRANSPARENT_SCALED: &[Kitty] = &[Kitty {
+    id: 1,
+    size: (108, 72),
+    rule: glass,
+    at: (1, 0),
+    cells: (9, 3),
+    z: ABOVE_TEXT,
+}];
+
+/// A half transparent picture over an opaque one on blank cells, both at
+/// their own size: the rings 64x48 over 8 by 3 cells, and the glass 40x32
+/// over 5 by 2 cells inside them, from the third column of the second row.
+pub const HALF_TRANSPARENT_OVER_OPAQUE: &[Kitty] = &[
+    Kitty {
+        id: 1,
+        size: (64, 48),
+        rule: rings,
+        at: (0, 0),
+        cells: (0, 0),
+        z: ABOVE_TEXT,
+    },
+    Kitty {
+        id: 2,
+        size: (40, 32),
+        rule: glass,
+        at: (2, 1),
+        cells: (0, 0),
+        z: ABOVE_TEXT + 1,
+    },
+];
+
+/// The command that sends and places each of `pictures`, one after the
+/// other, as a screen feeds them.
+pub fn feed(f: &mut Feed, pictures: &[Kitty]) -> Result<(), String> {
+    f.bytes(&all(pictures))
 }
 
 // The outline picture screens' pictures (vtium/vtium#24): four pictures
