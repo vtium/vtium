@@ -94,6 +94,9 @@ considered:
     said: "I think we can set that up as an issue for alpha 14. … but in this work, vtium-config, we'll establish the words pattern now"
     via: in conversation, 2026-11-28 evening
     covers: [the order]
+  - operator: aaronsb
+    said: "land it [the ADR-1514 note: the words check's list may name part of a crate]"
+    via: the maintainer's answer to decision list item in conversation, 2026-12-02 morning
 status: accepted
 date: 2026-11-28
 deciders:
