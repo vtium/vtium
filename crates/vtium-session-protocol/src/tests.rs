@@ -52,7 +52,7 @@ fn key() -> Key {
 fn pointer() -> Pointer {
     Pointer {
         action: PointerAction::Press,
-        button: 3,
+        button: PointerButton::Right,
         col: 4,
         row: 5,
         x: 40,
@@ -250,6 +250,58 @@ fn to_session_all() -> Vec<ToSession> {
         ToSession::LoginPicture(LoginPicture {
             prompt_row: None,
             ..login_picture()
+        }),
+        ToSession::Reset,
+        ToSession::Prompt { up: true },
+        ToSession::Prompt { up: false },
+        ToSession::Select(Select::Start(COLUMNS_MAX - 1, ROWS_MAX - 1)),
+        ToSession::Select(Select::To(1, 2)),
+        ToSession::Select(Select::Word(3, 4)),
+        ToSession::Select(Select::Line(5, 6)),
+        ToSession::Select(Select::Output(7, 8)),
+        ToSession::Select(Select::Clear),
+        ToSession::Hover(Hover {
+            at: Some((COLUMNS_MAX - 1, ROWS_MAX - 1)),
+            ctrl: true,
+        }),
+        ToSession::Hover(Hover {
+            at: None,
+            ctrl: false,
+        }),
+        ToSession::Wheel {
+            lines: VIEW_SCROLL_MAX as i32,
+        },
+        ToSession::Wheel { lines: -3 },
+        ToSession::Note {
+            bytes: NOTE_BYTES_MAX,
+        },
+        ToSession::Note { bytes: 0 },
+        ToSession::DisplaySize {
+            width: u32::from(COLUMNS_MAX) * CELL_MAX,
+            height: u32::from(ROWS_MAX) * CELL_MAX,
+        },
+        // every button of a report, motion with none held among them
+        ToSession::Pointer(Pointer {
+            action: PointerAction::Motion,
+            button: PointerButton::None,
+            ..pointer()
+        }),
+        ToSession::Pointer(Pointer {
+            button: PointerButton::Left,
+            ..pointer()
+        }),
+        ToSession::Pointer(Pointer {
+            action: PointerAction::Release,
+            button: PointerButton::Middle,
+            ..pointer()
+        }),
+        ToSession::Pointer(Pointer {
+            button: PointerButton::WheelUp,
+            ..pointer()
+        }),
+        ToSession::Pointer(Pointer {
+            button: PointerButton::WheelDown,
+            ..pointer()
         }),
     ]
 }
@@ -577,7 +629,9 @@ fn every_field_the_compositor_sends_is_bounded() {
 
     let p = ToSession::Pointer(pointer()).encode();
     bound(d, p, 4, &[3], &[4], "pointer action");
-    bound(d, p, 5, &[BUTTON_MAX], &[BUTTON_MAX + 1], "button");
+    // none, three buttons and the wheel's two steps, as vtium-term names
+    // them
+    bound(d, p, 5, &[5], &[6], "button");
     bound(
         d,
         p,
@@ -839,6 +893,108 @@ fn every_field_the_compositor_sends_is_bounded() {
     );
     let background = patch(login, 21, &[0, 0, 0]);
     bound(d, background, 22, &le16(0), &le16(1), "prompt row");
+
+    let prompt = ToSession::Prompt { up: false }.encode();
+    bound(d, prompt, 4, &[1], &[2], "prompt up");
+
+    let select = ToSession::Select(Select::Start(0, 0)).encode();
+    bound(d, select, 4, &[6], &[7], "selection");
+    bound(d, select, 4, &[1], &[0], "selection");
+    bound(
+        d,
+        select,
+        5,
+        &le16(COLUMNS_MAX - 1),
+        &le16(COLUMNS_MAX),
+        "selection column",
+    );
+    bound(
+        d,
+        select,
+        7,
+        &le16(ROWS_MAX - 1),
+        &le16(ROWS_MAX),
+        "selection row",
+    );
+    // a clear names no cell
+    let clear = ToSession::Select(Select::Clear).encode();
+    bound(d, clear, 5, &le16(0), &le16(1), "selection cell");
+    bound(d, clear, 7, &le16(0), &le16(1), "selection cell");
+
+    let hover = ToSession::Hover(Hover {
+        at: Some((0, 0)),
+        ctrl: false,
+    })
+    .encode();
+    bound(d, hover, 4, &[1], &[2], "hovered cell");
+    bound(
+        d,
+        hover,
+        5,
+        &le16(COLUMNS_MAX - 1),
+        &le16(COLUMNS_MAX),
+        "hovered column",
+    );
+    bound(
+        d,
+        hover,
+        7,
+        &le16(ROWS_MAX - 1),
+        &le16(ROWS_MAX),
+        "hovered row",
+    );
+    bound(d, hover, 9, &[1], &[2], "ctrl");
+    // a pointer over no cell names none
+    let nowhere = patch(hover, 4, &[0]);
+    bound(d, nowhere, 5, &le16(0), &le16(1), "hovered cell");
+    bound(d, nowhere, 7, &le16(0), &le16(1), "hovered cell");
+
+    let wheel = ToSession::Wheel { lines: 0 }.encode();
+    bound(
+        d,
+        wheel,
+        4,
+        &max.to_le_bytes(),
+        &(max + 1).to_le_bytes(),
+        "wheel lines",
+    );
+    bound(
+        d,
+        wheel,
+        4,
+        &(-max).to_le_bytes(),
+        &i32::MIN.to_le_bytes(),
+        "wheel lines",
+    );
+
+    let note = ToSession::Note { bytes: 0 }.encode();
+    bound(
+        d,
+        note,
+        4,
+        &le32(NOTE_BYTES_MAX),
+        &le32(NOTE_BYTES_MAX + 1),
+        "note bytes",
+    );
+
+    let display = ToSession::DisplaySize {
+        width: 1,
+        height: 1,
+    }
+    .encode();
+    let wide = u32::from(COLUMNS_MAX) * CELL_MAX;
+    let tall = u32::from(ROWS_MAX) * CELL_MAX;
+    bound(d, display, 4, &le32(wide), &le32(wide + 1), "display width");
+    bound(d, display, 4, &le32(1), &le32(0), "display width");
+    bound(
+        d,
+        display,
+        8,
+        &le32(tall),
+        &le32(tall + 1),
+        "display height",
+    );
+    bound(d, display, 8, &le32(1), &le32(0), "display height");
 }
 
 #[test]
@@ -861,6 +1017,8 @@ fn each_message_carries_exactly_the_descriptors_its_kind_names() {
         bytes: 0,
         points: None
     }));
+    assert!(carries(ToSession::Note { bytes: 1 }));
+    assert!(!carries(ToSession::Note { bytes: 0 }));
     for m in [
         ToSession::Drawn { owed: true },
         ToSession::Reach { above: 1 },
@@ -868,6 +1026,18 @@ fn each_message_carries_exactly_the_descriptors_its_kind_names() {
         ToSession::HoldReplies(true),
         ToSession::Answered(Asked::Grid),
         ToSession::Offer(offer()),
+        ToSession::Reset,
+        ToSession::Prompt { up: true },
+        ToSession::Select(Select::Word(1, 1)),
+        ToSession::Hover(Hover {
+            at: Some((1, 1)),
+            ctrl: true,
+        }),
+        ToSession::Wheel { lines: 3 },
+        ToSession::DisplaySize {
+            width: 640,
+            height: 480,
+        },
     ] {
         assert!(!carries(m), "{m:?}");
     }
@@ -1056,14 +1226,45 @@ fn a_frame_and_a_pointer_event_fit_their_grid() {
             row: 6,
             ..pointer()
         },
-        Pointer { x: 50, ..pointer() },
-        Pointer {
-            y: 120,
-            ..pointer()
-        },
     ] {
         assert!(!p.within(&grid), "{p:?}");
     }
+    // a report from the strip a display leaves past the grid names the
+    // grid's nearest cell and the pixels past it
+    let strip = Pointer {
+        col: 4,
+        row: 5,
+        x: 55,
+        y: 125,
+        ..pointer()
+    };
+    assert!(strip.within(&grid));
+
+    // a change of the selection and the hovered cell lie inside the grid
+    for select in [
+        Select::Start(4, 5),
+        Select::To(0, 0),
+        Select::Word(4, 0),
+        Select::Line(0, 5),
+        Select::Output(4, 5),
+        Select::Clear,
+    ] {
+        assert!(select.within(&grid), "{select:?}");
+    }
+    for select in [
+        Select::Start(5, 0),
+        Select::To(0, 6),
+        Select::Word(5, 5),
+        Select::Line(0, 6),
+        Select::Output(5, 0),
+    ] {
+        assert!(!select.within(&grid), "{select:?}");
+    }
+    let hover = |at| Hover { at, ctrl: false };
+    assert!(hover(Some((4, 5))).within(&grid));
+    assert!(hover(None).within(&grid));
+    assert!(!hover(Some((5, 0))).within(&grid));
+    assert!(!hover(Some((0, 6))).within(&grid));
 }
 
 // --- rows -------------------------------------------------------------
@@ -2505,6 +2706,31 @@ fn a_message_crosses_the_socket_with_exactly_its_descriptors() {
         other => panic!("{other:?}"),
     }
     assert!(compositor.send_to_session(&given, None).is_err());
+
+    // vtium's note on the overlay row crosses as sealed text, and a note
+    // taken away crosses with no file
+    let words = "No links are on the screen.".as_bytes();
+    let note = ToSession::Note {
+        bytes: words.len() as u32,
+    };
+    let file = write_sealed("note", words).unwrap();
+    compositor
+        .send_to_session(&note, Some(file.as_fd()))
+        .unwrap();
+    match session.next_to_session().unwrap() {
+        Got::Message(Ok((m, Some(fd)))) => {
+            assert_eq!(m, note);
+            assert_eq!(read_sealed(&fd, words.len() as u64).unwrap(), words);
+        }
+        other => panic!("{other:?}"),
+    }
+    let gone = ToSession::Note { bytes: 0 };
+    compositor.send_to_session(&gone, None).unwrap();
+    assert!(matches!(
+        session.next_to_session().unwrap(),
+        Got::Message(Ok((ToSession::Note { bytes: 0 }, None)))
+    ));
+    assert!(compositor.send_to_session(&note, None).is_err());
 }
 
 #[test]

@@ -9,7 +9,7 @@
 
 use crate::wire::{In, Out};
 use crate::{
-    BLANK_MINUTES_MAX, BUTTON_MAX, CELL_MAX, CLIPBOARD_BYTES_MAX, COLUMNS_MAX, COPY_BYTES_MAX,
+    BLANK_MINUTES_MAX, CELL_MAX, CLIPBOARD_BYTES_MAX, COLUMNS_MAX, COPY_BYTES_MAX,
     FONT_NAME_BYTES_MAX, IMAGE_BUDGET_MAX, LABEL_BYTES_MAX, PICTURE_BYTES_MAX, PICTURE_SIDE_MAX,
     ROWS_MAX, Refusal, TRIAL_POINTS_MAX,
 };
@@ -279,20 +279,66 @@ pub enum PointerAction {
     Motion,
 }
 
-/// A pointer event over a console, in cells and in pixels from the
-/// grid's top left.
+/// The button of a pointer event, as vtium-term's `MouseButton` names
+/// it. One byte: 0 for none, as motion with nothing held reports, 1 to 3
+/// for the left, middle and right buttons, and 4 and 5 for a step of the
+/// wheel up and down, reported as a press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PointerButton {
+    None,
+    Left,
+    Middle,
+    Right,
+    WheelUp,
+    WheelDown,
+}
+
+impl PointerButton {
+    const ALL: [PointerButton; 6] = [
+        PointerButton::None,
+        PointerButton::Left,
+        PointerButton::Middle,
+        PointerButton::Right,
+        PointerButton::WheelUp,
+        PointerButton::WheelDown,
+    ];
+
+    fn write(self, o: &mut Out) {
+        let at = Self::ALL.iter().position(|&b| b == self).unwrap_or(0);
+        o.u8(u8::try_from(at).unwrap_or(0));
+    }
+
+    fn read(r: &mut In<'_>) -> Result<PointerButton, Refusal> {
+        Self::ALL
+            .get(usize::from(r.u8("button")?))
+            .copied()
+            .ok_or(Refusal::Field("button"))
+    }
+}
+
+/// A pointer event reported to a program that tracks the pointer, in
+/// cells and in pixels from the grid's top left. The compositor keeps the
+/// gesture: it decides from the frame's mouse modes whether an event is
+/// the program's, and sends only those. vtium's own selection crosses as
+/// [`Select`], and a wheel step that no program takes as
+/// [`crate::ToSession::Wheel`].
+///
+/// References:
+/// - ADR-1400 D4, the later note of 2026-12-02 on the input: the gesture stays with the compositor, and a report's button is one of six.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pointer {
     pub action: PointerAction,
-    /// 0 for none, 1 to [`BUTTON_MAX`].
-    pub button: u8,
-    /// Below the console's columns.
+    pub button: PointerButton,
+    /// Below the console's columns. In the strip a display leaves past
+    /// the grid, the grid's nearest cell.
     pub col: u16,
     /// Below the console's rows.
     pub row: u16,
-    /// Below the grid's width in pixels.
+    /// The pointer's place in pixels, which the pixel reports (mode 1016)
+    /// give. It may lie in the strip a display leaves past the grid, so
+    /// it is held only to the largest grid.
     pub x: u32,
-    /// Below the grid's height in pixels.
+    /// As `x`, down from the grid's top.
     pub y: u32,
     pub mods: u8,
 }
@@ -304,7 +350,7 @@ impl Pointer {
             PointerAction::Release => 2,
             PointerAction::Motion => 3,
         });
-        o.u8(self.button);
+        self.button.write(o);
         o.u16(self.col);
         o.u16(self.row);
         o.u32(self.x);
@@ -322,10 +368,7 @@ impl Pointer {
                 3 => PointerAction::Motion,
                 _ => return Err(Refusal::Field("pointer action")),
             },
-            button: match r.u8("button")? {
-                b @ 0..=BUTTON_MAX => b,
-                _ => return Err(Refusal::Field("button")),
-            },
+            button: PointerButton::read(r)?,
             col: r.u16_in(0, COLUMNS_MAX - 1, "pointer column")?,
             row: r.u16_in(0, ROWS_MAX - 1, "pointer row")?,
             x: r.u32_in(0, wide.saturating_sub(1), "pointer x")?,
@@ -334,13 +377,129 @@ impl Pointer {
         })
     }
 
-    /// Whether the event falls inside `grid`, the grid the compositor set
-    /// last. The reader checks only the largest grid, so the session
-    /// process checks this against its own before it acts.
+    /// Whether the event's cell falls inside `grid`, the grid the
+    /// compositor set last. The reader checks only the largest grid, so
+    /// the session process checks this against its own before it acts.
+    /// The pixels are not held to `grid`, since a display's strip past
+    /// the grid reports pixels past it.
     pub fn within(&self, grid: &Grid) -> bool {
-        let wide = u32::from(grid.cols).saturating_mul(grid.cell_width);
-        let tall = u32::from(grid.rows).saturating_mul(grid.cell_height);
-        self.col < grid.cols && self.row < grid.rows && self.x < wide && self.y < tall
+        self.col < grid.cols && self.row < grid.rows
+    }
+}
+
+/// A change to vtium's selection, at a column and a row of the view. The
+/// compositor keeps the gesture, which button's press is vtium's, the
+/// clicks and the drag, and sends the session process each change it
+/// makes. Five bytes: the change, from 1 to 6, then the column and the
+/// row, which a clear leaves zero.
+///
+/// References:
+/// - ADR-1400 D4, the later note of 2026-12-02 on the input: the gesture's changes to the selection cross.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Select {
+    /// A selection of characters starts at the cell.
+    Start(u16, u16),
+    /// The selection extends to the cell.
+    To(u16, u16),
+    /// The word at the cell is selected.
+    Word(u16, u16),
+    /// The line at the cell is selected.
+    Line(u16, u16),
+    /// The output of the command at the cell, as OSC 133 marked it, is
+    /// selected as whole lines; anywhere else the selection clears.
+    Output(u16, u16),
+    /// The selection clears.
+    Clear,
+}
+
+impl Select {
+    pub(crate) fn write(self, o: &mut Out) {
+        let (tag, (col, row)) = match self {
+            Select::Start(c, r) => (1, (c, r)),
+            Select::To(c, r) => (2, (c, r)),
+            Select::Word(c, r) => (3, (c, r)),
+            Select::Line(c, r) => (4, (c, r)),
+            Select::Output(c, r) => (5, (c, r)),
+            Select::Clear => (6, (0, 0)),
+        };
+        o.u8(tag);
+        o.u16(col);
+        o.u16(row);
+    }
+
+    pub(crate) fn read(r: &mut In<'_>) -> Result<Select, Refusal> {
+        let tag = r.u8("selection")?;
+        let col = r.u16_in(0, COLUMNS_MAX - 1, "selection column")?;
+        let row = r.u16_in(0, ROWS_MAX - 1, "selection row")?;
+        match tag {
+            1 => Ok(Select::Start(col, row)),
+            2 => Ok(Select::To(col, row)),
+            3 => Ok(Select::Word(col, row)),
+            4 => Ok(Select::Line(col, row)),
+            5 => Ok(Select::Output(col, row)),
+            6 if (col, row) == (0, 0) => Ok(Select::Clear),
+            6 => Err(Refusal::Field("selection cell")),
+            _ => Err(Refusal::Field("selection")),
+        }
+    }
+
+    /// Whether the change's cell falls inside `grid`, the grid the
+    /// compositor set last; a clear names no cell. The reader checks only
+    /// the largest grid, so the session process checks this against its
+    /// own before it acts.
+    pub fn within(&self, grid: &Grid) -> bool {
+        match *self {
+            Select::Start(c, r)
+            | Select::To(c, r)
+            | Select::Word(c, r)
+            | Select::Line(c, r)
+            | Select::Output(c, r) => c < grid.cols && r < grid.rows,
+            Select::Clear => true,
+        }
+    }
+}
+
+/// The cell the pointer is over, and whether Ctrl is held, which shows
+/// the hovered link's address on the overlay row. Six bytes: whether the
+/// pointer is over a cell, the column and the row, zero when it is over
+/// none, then Ctrl.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hover {
+    /// The column and the row, or `None` while the pointer hides or is in
+    /// the strip a display leaves past the grid.
+    pub at: Option<(u16, u16)>,
+    pub ctrl: bool,
+}
+
+impl Hover {
+    pub(crate) fn write(&self, o: &mut Out) {
+        let (col, row) = self.at.unwrap_or((0, 0));
+        o.bool(self.at.is_some());
+        o.u16(col);
+        o.u16(row);
+        o.bool(self.ctrl);
+    }
+
+    pub(crate) fn read(r: &mut In<'_>) -> Result<Hover, Refusal> {
+        let over = r.bool("hovered cell")?;
+        let col = r.u16_in(0, COLUMNS_MAX - 1, "hovered column")?;
+        let row = r.u16_in(0, ROWS_MAX - 1, "hovered row")?;
+        let at = match over {
+            true => Some((col, row)),
+            false if (col, row) == (0, 0) => None,
+            false => return Err(Refusal::Field("hovered cell")),
+        };
+        Ok(Hover {
+            at,
+            ctrl: r.bool("ctrl")?,
+        })
+    }
+
+    /// Whether the cell falls inside `grid`, the grid the compositor set
+    /// last; no cell does. The reader checks only the largest grid, so
+    /// the session process checks this against its own before it acts.
+    pub fn within(&self, grid: &Grid) -> bool {
+        self.at.is_none_or(|(c, r)| c < grid.cols && r < grid.rows)
     }
 }
 
