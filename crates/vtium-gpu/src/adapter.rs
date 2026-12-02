@@ -391,6 +391,13 @@ impl Gl for PlatformGl {
         self.settle(waited, met)
     }
 
+    /// `glFinish` (vtium-platform's `Context::finish`): it returns once
+    /// the GPU has done every command sent before it.
+    fn finish(&mut self) -> Result<(), Error> {
+        self.ledger.alive()?;
+        self.gl.finish().map_err(|e| self.fail(e))
+    }
+
     fn check(&mut self, batch: Batch) -> Result<(), Error> {
         self.ledger.alive()?;
         self.gl.check().map_err(|e| Error {

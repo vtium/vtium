@@ -151,6 +151,94 @@ void main() {
     gl.check(Batch::Uploads).unwrap();
 }
 
+/// A finish returns only once the GPU has done the work sent before it.
+/// A fence made after a slow draw, which sends the draw to the GPU, has
+/// passed when the finish returns, asked without waiting. A finish that
+/// returned at once would find llvmpipe still drawing.
+///
+/// References:
+/// - ADR-1304 D16: the frame-rate floor's run times each frame between two finishes.
+#[test]
+fn a_finish_returns_after_the_gl_work_sent_before_it() {
+    const VERT: &str = "#version 300 es
+precision highp float;
+precision highp int;
+layout(location = 0) in ivec4 quad_dst;
+uniform vec2 target_size;
+void main() {
+    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+    vec2 at = vec2(quad_dst.xy) + corner * vec2(quad_dst.zw);
+    gl_Position = vec4(at / target_size * 2.0 - 1.0, 0.0, 1.0);
+}
+";
+    // a loop whose length is a uniform, so the compiler cannot fold it
+    const FRAG: &str = "#version 300 es
+precision highp float;
+precision highp int;
+uniform int spins;
+out vec4 color;
+void main() {
+    float acc = gl_FragCoord.x * 0.001 + gl_FragCoord.y;
+    for (int i = 0; i < spins; i++) {
+        acc = fract(sin(acc * 12.9898 + float(i)) * 43758.5453);
+    }
+    color = vec4(acc, acc, acc, 1.0);
+}
+";
+    const SIDE: u32 = 512;
+    let mut gl = software();
+    assert!(gl.gl.fence_syncs(), "llvmpipe makes fence syncs");
+    let inputs = [
+        Input {
+            name: "target_size",
+            kind: InputKind::Vec2,
+        },
+        Input {
+            name: "spins",
+            kind: InputKind::Int,
+        },
+    ];
+    let program = gl
+        .compile(&Source {
+            vertex: &[VERT],
+            fragment: &[FRAG],
+            inputs: &inputs,
+        })
+        .unwrap();
+    let target = gl.create_frame(Size::new(SIDE, SIDE)).unwrap();
+    let side = i32::try_from(SIDE).unwrap();
+    gl.draw(&Draw {
+        target: &target,
+        program: &program,
+        inputs: &[
+            ("target_size", Value::Vec2([512.0, 512.0])),
+            ("spins", Value::Int(SPINS)),
+        ],
+        quads: &[Quad {
+            dst: [0, 0, side, side],
+            src: [0, 0, 0, 0],
+            params: [0, 0, 0, 0],
+        }],
+        blend: Blend::Replace,
+        scissor: None,
+    })
+    .unwrap();
+    // the fence after the draw, made on the context beside the ledger
+    let fence = gl.gl.submit().unwrap();
+    gl.finish().unwrap();
+    assert!(
+        gl.gl.passed(fence).unwrap(),
+        "the GPU passed the draw's fence when the finish returned"
+    );
+    gl.gl.wait(fence).unwrap();
+    gl.check(Batch::Frame).unwrap();
+    gl.free_target(target).unwrap();
+    gl.free_program(program).unwrap();
+}
+
+/// The iterations of the slow draw's loop for each pixel.
+const SPINS: i32 = 2000;
+
 #[test]
 fn a_shader_the_driver_refuses_is_a_compile_error_with_its_log() {
     let mut gl = software();

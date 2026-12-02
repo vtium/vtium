@@ -232,10 +232,7 @@ const TIME_WRAP: Bound = bound! {
     cite: "ADR-1305 D1: below 4096 s a `highp float` resolves a quarter of a millisecond, and an hour divides evenly by many periods",
 };
 
-#[cfg(any(
-    test,
-    all(feature = "gpu", feature = "filters", feature = "test-hooks")
-))]
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
 const FLOOR_RUN: Bound = bound! {
     name: "FLOOR_RUN_FRAMES",
     value: 8,
@@ -347,13 +344,8 @@ pub(crate) const HISTORY_TEXTURES: usize = HISTORY.value;
 #[cfg(all(feature = "gpu", feature = "filters"))]
 pub(crate) const TIME_WRAP_SECONDS: u64 = TIME_WRAP.value as u64;
 
-/// Frames of the frame-rate floor's run. Only tests run it until the
-/// binary measures a vtlook against its floor.
-#[cfg(all(
-    feature = "gpu",
-    feature = "filters",
-    any(test, feature = "test-hooks")
-))]
+/// Frames of the frame-rate floor's run.
+#[cfg(all(feature = "gpu", feature = "filters"))]
 pub(crate) const FLOOR_RUN_FRAMES: usize = FLOOR_RUN.value;
 
 /// Bytes of a driver's compile log that a log line carries.

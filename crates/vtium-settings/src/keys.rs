@@ -1879,7 +1879,7 @@ pub const LOOK_CLOCK: Key = Key {
     what: "How often an animated vtlook redraws each display.\n\n\
            `refresh` redraws at the display's refresh rate, a number caps the frames a second, and `off` shows a still picture.\n\n\
            [docs] A vtlook animates when one of its filters reads the time or its own previous frame, such as a bar that rolls down the screen. Each frame waits for the one before it to reach the screen, and a number at or above the refresh rate works as `refresh`. vtium redraws on this clock only while the head draws with the GPU, its VT is shown, and the displays are not blanked. Each frame costs GPU time and power, and a laptop's panel cannot enter its self-refresh mode. `off` and the screen blank (`dpms-timeout`) save that power.\n\n\
-           [docs] A head's value wins over the top level's. vtium does not animate a vtlook yet, so this key changes nothing on screen.",
+           [docs] A head's value wins over the top level's. No shader that vtium ships reads the time yet, so only a shader added to `/etc/vtium/shaders` animates.",
 };
 
 /// The words `look-min-fps` takes beside a number of frames a second.
@@ -1904,7 +1904,7 @@ pub const LOOK_MIN_FPS: Key = Key {
     what: "The lowest frame rate a vtlook must reach on a display, or the display draws the built-in vtlook.\n\n\
            `refresh` is the display's refresh rate, a number is frames a second, and `any` sets no floor.\n\n\
            [docs] vtium measures the rate by drawing 8 frames of the vtlook off screen at the display's size, each time the vtlook loads or a display changes. A display that misses the floor draws the built-in vtlook, the head's other displays keep the vtlook, and vtium logs the rate it measured. The floor judges what the GPU can draw, not the rate that `look-clock` sets.\n\n\
-           [docs] A vtlook's own `min-fps` can raise the floor but never lower it. A head's value wins over the top level's. vtium does not measure the rate yet, so every vtlook meets the floor.",
+           [docs] A vtlook's own `min-fps` can raise the floor but never lower it. A head's value wins over the top level's. A head that draws without the GPU meets every floor. `vtium check-config` measures each vtlook on the machine's GPU at 1920×1080 and notes the rate.",
 };
 
 pub const RENDER_TIMER: Key = Key {
@@ -2886,9 +2886,8 @@ pub const SECTIONS: [Section; 11] = [
 
 /// The keys vtium takes and does not act on yet, which the crate
 /// README's "Not yet built" lists; `check::semantics` warns when one is
-/// set. `look-clock` and `look-min-fps` leave the list when the frame
-/// clock and the measured frame rate read them.
-pub const NOT_BUILT: [&Key; 3] = [&FONT_HINTING, &LOOK_CLOCK, &LOOK_MIN_FPS];
+/// set.
+pub const NOT_BUILT: [&Key; 1] = [&FONT_HINTING];
 
 /// The names four key bindings had before the maintainer renamed them to
 /// more accepted terms (ADR-1005 D10): vtium still reads each old name as

@@ -365,7 +365,7 @@ impl Composition {
 
     /// The border's color the composition last cleared to, `None` before
     /// its first frame.
-    #[cfg(all(feature = "filters", any(test, feature = "test-hooks")))]
+    #[cfg(feature = "filters")]
     pub(crate) fn border(&self) -> Option<u32> {
         self.border
     }
