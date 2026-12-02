@@ -346,9 +346,13 @@ fn glyphs() -> Vec<(char, Glyph)> {
     all
 }
 
-/// The font's bytes.
+/// The font's bytes, marked fixed-pitch, as a monospace font marks
+/// itself. The font maps only the characters the ink screens need, so
+/// without the mark the font helper would call it proportional and size
+/// its cell by its zero, which it lacks (ADR-1311 D1). Marked, it keeps
+/// the W rule's cell, as it was drawn in.
 pub fn bytes() -> Vec<u8> {
-    font().build()
+    vtium_font_helper::outline::mark_fixed_pitch(font().build())
 }
 
 /// The font, before it is written as bytes: a test can change a table

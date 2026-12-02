@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use vtium_font::set::{Set, SetFace};
 use vtium_font::{Cell, Face};
+use vtium_font_helper::outline::mark_fixed_pitch;
 use vtium_font_helper::serve::{
     ASK, ASK_PARTS, FILL, FRAME_DONE, FRAME_FAILED, FRAME_FILL, FRAME_FILLED, FRAME_GLYPHS,
     FRAME_NO_OWN_CELL, FRAME_OUTLINE_CELL, FRAME_OWN_CELL, FRAME_SANDBOX, FRAME_STOPPED, FritText,
@@ -666,7 +667,8 @@ fn each_fill_sends_the_cells_coverage_in_full_once() {
 fn an_outline_frits_cell_query_answers_the_w_rule_at_its_height() {
     let dir = Scratch::new("outline-cell");
     let font = dir.join("mono.ttf");
-    std::fs::write(&font, ttf::test_mono().build()).unwrap();
+    // a monospace face, so the W rule sizes the cell
+    std::fs::write(&font, mark_fixed_pitch(ttf::test_mono().build())).unwrap();
     let query = |text: String, height: u32| ServeRequest {
         doubled: None,
         cluster_width: Default::default(),
