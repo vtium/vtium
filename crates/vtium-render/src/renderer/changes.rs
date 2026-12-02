@@ -52,7 +52,7 @@ impl<F: Face> Renderer<F> {
         let Some(row) = p.screen_row(row) else {
             return self.above_changed(frame, p.at(row));
         };
-        if self.ring.after_moves() {
+        if self.reads_after_moves() {
             return frame.row_changed_after_moves(row);
         }
         if self.ring.in_place() {
@@ -65,7 +65,26 @@ impl<F: Face> Renderer<F> {
     /// place on the screen.
     #[cfg(not(feature = "scroll-pan"))]
     pub(super) fn row_changed(&self, frame: &Frame<'_>, row: usize) -> bool {
+        if self.reads_after_moves() {
+            return frame.row_changed_after_moves(row);
+        }
         frame.row_changed(row)
+    }
+
+    /// Whether the frame being drawn applied every move of rows its scroll
+    /// record holds, with the pixels of the rows, and so reads which cells
+    /// still differ after the moves: the copy's ring applies them, and so
+    /// does the GPU path's upright frame.
+    fn reads_after_moves(&self) -> bool {
+        #[cfg(feature = "scroll-pan")]
+        if self.ring.after_moves() {
+            return true;
+        }
+        #[cfg(feature = "gpu")]
+        if self.gpu.after_moves() {
+            return true;
+        }
+        false
     }
 
     /// Whether the row of history at the frame's position `at`, above the
@@ -97,7 +116,7 @@ impl<F: Face> Renderer<F> {
         let Some(row) = p.screen_row(row) else {
             return self.above_changed(frame, p.at(row));
         };
-        if self.ring.after_moves() {
+        if self.reads_after_moves() {
             return frame.changed_after_moves(row, col);
         }
         if self.ring.in_place() {
@@ -115,7 +134,9 @@ impl<F: Face> Renderer<F> {
         (col, row): (usize, usize),
         fc: &FrameCell<'_>,
     ) -> bool {
-        let _ = (frame, col, row);
+        if self.reads_after_moves() {
+            return frame.changed_after_moves(row, col);
+        }
         fc.changed
     }
 

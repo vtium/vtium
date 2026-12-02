@@ -1,0 +1,26 @@
+# The session protocol's fuzz target, run with cargo-fuzz on nightly:
+#   cargo +nightly fuzz run session
+# Its own workspace, so the main workspace and CI do not build it.
+[package]
+name = "vtium-session-protocol-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+# The crate's items stand behind test-hooks until a process calls them.
+vtium-session-protocol = { path = "..", features = ["test-hooks"] }
+
+[[bin]]
+name = "session"
+path = "fuzz_targets/session.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]

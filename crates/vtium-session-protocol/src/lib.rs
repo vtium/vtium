@@ -1,0 +1,241 @@
+//! The messages between the compositor and a session process, the socket
+//! that carries them, and the memory files that carry what does not fit
+//! in a message: each console's screen, its pictures and its text.
+//!
+//! Under the privilege split, each console's session runs in a session
+//! process of its own: the process holds the console's pty master, parses
+//! the console's output and keeps its terminal. The compositor holds the
+//! displays, the input devices and the fonts, and draws every console. A
+//! session process that crafted output has taken over must not reach the
+//! compositor, so everything a session process sends is untrusted input
+//! to the compositor, and the compositor checks every field before it uses
+//! the field.
+//!
+//! Each message is exactly `SIZE` bytes on one `SOCK_SEQPACKET` socket,
+//! which keeps each message whole. A descriptor travels with the one
+//! message it belongs to, as `SCM_RIGHTS`. The reader refuses the whole
+//! message for a kind it does not know, a field outside its range, a byte
+//! set past the fields, a message of another size, or a descriptor where
+//! none belongs. The encoding is canonical, so a message the reader
+//! accepts encodes back to the same bytes, which the fuzz target `session`
+//! checks. All numbers are little-endian. Bytes 0 and 1 hold the kind,
+//! bytes 2 and 3 are zero, and the body follows from byte 4.
+//!
+//! The screen crosses through one memory file for each console, the
+//! screen file, which the session process writes and the compositor only
+//! reads. For each frame, the session process writes the changed rows
+//! into the file and sends one `FromSession::Frame` that names them.
+//! The compositor copies the named rows out of the file before it checks
+//! them, because the session process can still write the file while the
+//! compositor reads it. Pictures, the text of a copy and the text a
+//! program puts in the clipboard cross as memory files sealed against any
+//! change. The reader of every memory file checks its seals before it
+//! trusts the file's size.
+//!
+//! The crate depends on std and rustix only, so the compositor and the
+//! session process can both depend on it.
+//!
+//! No process calls the crate yet, so every item stands behind the
+//! feature `test-hooks`, which only the crate's own tests and its fuzz
+//! target turn on. The card that first calls an item takes the item out
+//! from under the feature, with whatever the item itself names.
+//!
+//! References:
+//! - ADR-1400 D4, "One process for each session": what crosses each way, and the compositor's checks.
+//! - ADR-1400 D4, "The third slice's design": the screen's memory file, one fixed-size message for each frame, and the copy before the check.
+
+#![forbid(unsafe_code)]
+// Determinism under hostile input (docs/architecture.md, "Determinism"):
+// the compositor reads what every session process sends, so nothing a
+// session process sends can panic it.
+#![deny(
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo
+)]
+
+#[cfg(any(test, feature = "test-hooks"))]
+use std::{fmt, io};
+
+#[cfg(any(test, feature = "test-hooks"))]
+mod fields;
+#[cfg(any(test, feature = "test-hooks"))]
+mod link;
+#[cfg(any(test, feature = "test-hooks"))]
+mod messages;
+#[cfg(any(test, feature = "test-hooks"))]
+mod row;
+#[cfg(any(test, feature = "test-hooks"))]
+mod screen;
+#[cfg(any(test, feature = "test-hooks"))]
+mod sealed;
+#[cfg(any(test, feature = "test-hooks"))]
+mod wire;
+
+#[cfg(any(test, feature = "test-hooks"))]
+pub use fields::{
+    Blank, Color, CopyWhat, Cursor, CursorShape, Grid, Key, KeyEvent, Pointer, PointerAction, Rgb,
+    Style, TextKind,
+};
+#[cfg(any(test, feature = "test-hooks"))]
+pub use link::{Got, Link, Refused};
+#[cfg(any(test, feature = "test-hooks"))]
+pub use messages::{Frame, FromSession, ToSession};
+#[cfg(any(test, feature = "test-hooks"))]
+pub use row::{Cell, Content, LineSize, Row, Width};
+#[cfg(any(test, feature = "test-hooks"))]
+pub use screen::{Layout, Palette, Placement, PlacementLayer, ScreenFile, ScreenWriter};
+#[cfg(any(test, feature = "test-hooks"))]
+pub use sealed::{read_sealed, write_sealed};
+
+/// The size of every message, in bytes.
+#[cfg(any(test, feature = "test-hooks"))]
+pub const SIZE: usize = 64;
+
+/// The most columns a screen has, as vtium-term bounds a screen's width.
+#[cfg(any(test, feature = "test-hooks"))]
+pub const COLUMNS_MAX: u16 = 8192;
+
+/// The most rows a screen has, as vtium-term bounds a screen's height.
+#[cfg(any(test, feature = "test-hooks"))]
+pub const ROWS_MAX: u16 = 2048;
+
+/// The widest or tallest character cell, in pixels.
+#[cfg(any(test, feature = "test-hooks"))]
+pub const CELL_MAX: u32 = 1024;
+
+/// The most codepoints one grapheme cluster holds, as vtium-term keeps
+/// at most 32.
+#[cfg(any(test, feature = "test-hooks"))]
+pub const CLUSTER_MAX: usize = 32;
+
+/// The bytes of grapheme clusters a row's arena holds for each of its
+/// cells: room for a cluster of the kitty graphics protocol's Unicode
+/// placeholder in every cell, 17 bytes with its length byte. vtium-term
+/// keeps 6 bytes a cell on average for every other cluster.
+#[cfg(any(test, feature = "test-hooks"))]
+pub const ARENA_BYTES_PER_CELL: usize = 17;
+
+/// The most pictures one frame places, as vtium-image's
+/// `PLACEMENTS_PER_BUFFER` bounds the placements one screen buffer holds.
+#[cfg(any(test, feature = "test-hooks"))]
+pub const PLACEMENTS_MAX: u16 = 4096;
+
+/// The widest or tallest picture, in pixels, as vtium-image bounds an
+/// image's side.
+#[cfg(any(test, feature = "test-hooks"))]
+pub const PICTURE_SIDE_MAX: u32 = 65_535;
+
+/// The most bytes of pixels one picture holds, four bytes a pixel:
+/// 512 MiB, which holds a picture at the default `max-graphic-size` of
+/// 10000 by 10000 pixels.
+#[cfg(any(test, feature = "test-hooks"))]
+pub const PICTURE_BYTES_MAX: u64 = 1 << 29;
+
+/// The most bytes of text one OSC 52 puts in the clipboard, as vtium-term
+/// bounds it: 512 KiB.
+#[cfg(any(test, feature = "test-hooks"))]
+pub const CLIPBOARD_BYTES_MAX: u32 = 512 * 1024;
+
+/// The most bytes of a font's name that one OSC 50 asks for.
+#[cfg(any(test, feature = "test-hooks"))]
+pub const FONT_NAME_BYTES_MAX: u32 = 4096;
+
+/// The most bytes of a link's address, as vtium-term bounds an OSC 8 URI.
+#[cfg(any(test, feature = "test-hooks"))]
+pub const ADDRESS_BYTES_MAX: u32 = 2083;
+
+/// The most bytes of selected text one copy hands the compositor: 16 MiB.
+#[cfg(any(test, feature = "test-hooks"))]
+pub const COPY_BYTES_MAX: u32 = 16 << 20;
+
+/// The most bytes of text one paste hands a session process: 16 MiB.
+#[cfg(any(test, feature = "test-hooks"))]
+pub const PASTE_BYTES_MAX: u32 = 16 << 20;
+
+/// The most lines one scroll of the view moves, either way: past the
+/// largest scrollback and screen together.
+#[cfg(any(test, feature = "test-hooks"))]
+pub const VIEW_SCROLL_MAX: u32 = 1 << 17;
+
+/// The longest blank timeout a program sets, in minutes, as the Linux
+/// console caps it.
+#[cfg(any(test, feature = "test-hooks"))]
+pub const BLANK_MINUTES_MAX: u8 = 60;
+
+/// The highest pointer button: 1 to 3 the main buttons, 4 to 7 the wheel,
+/// 8 to 11 the extra buttons.
+#[cfg(any(test, feature = "test-hooks"))]
+pub const BUTTON_MAX: u8 = 11;
+
+/// Why the reader refused a message, a row, a placement or a file. The
+/// reader acts on no part of what it refused.
+#[cfg(any(test, feature = "test-hooks"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The message is not [`SIZE`] bytes long, or a placement or the
+    /// palette is not its own fixed size.
+    Size(usize),
+    /// The socket cut the message or its descriptors short.
+    Truncated,
+    /// The message's kind is not one this direction carries.
+    Kind(u16),
+    /// The named field is outside the values it allows.
+    Field(&'static str),
+    /// A byte past the fields is not zero.
+    Padding,
+    /// The message came with this many descriptors, where its kind
+    /// carries a different number.
+    Descriptors(usize),
+    /// A memory file lacks the seals its kind needs.
+    Unsealed,
+    /// A memory file holds this many bytes, not the bytes its message
+    /// names.
+    FileSize(u64),
+    /// A memory file could not be read.
+    Read(io::ErrorKind),
+}
+
+#[cfg(any(test, feature = "test-hooks"))]
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Refusal::Size(n) => write!(f, "it has {n} bytes, not the size of its kind"),
+            Refusal::Truncated => write!(f, "the socket cut the message short"),
+            Refusal::Kind(k) => write!(f, "the message's kind {k} is not one vtium knows"),
+            Refusal::Field(name) => write!(f, "the {name} is out of range"),
+            Refusal::Padding => write!(f, "the message has bytes set past its fields"),
+            Refusal::Descriptors(n) => {
+                write!(f, "the message came with {n} descriptors, the wrong number")
+            }
+            Refusal::Unsealed => write!(f, "the memory file lacks its seals"),
+            Refusal::FileSize(n) => {
+                write!(
+                    f,
+                    "the memory file holds {n} bytes, not the bytes its message names"
+                )
+            }
+            Refusal::Read(kind) => write!(f, "the memory file could not be read: {kind}"),
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "a test fails by panicking"
+)]
+mod tests;

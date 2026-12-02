@@ -38,6 +38,7 @@ mod passes;
 pub(crate) mod pictures;
 mod pipeline;
 mod region;
+mod shift;
 #[cfg(feature = "filters")]
 mod spatial;
 #[cfg(any(test, feature = "test-hooks"))]
@@ -49,7 +50,7 @@ pub(crate) mod turn;
 #[cfg(feature = "filters")]
 mod words;
 
-pub use compose::{ArrowAt, Work};
+pub use compose::{ArrowAt, COPY, Work};
 pub use gl::{
     Batch, Blend, ContextId, Draw, DrawTarget, Error, ErrorKind, Fence, Filter, Format, Gl, Input,
     InputKind, Limits, Program, Quad, Size, Source, Texture, VOLUME_SIDE_MAX, Value,
@@ -58,6 +59,7 @@ pub use ledger::{Checked, Ledger, Resolved, TargetInfo, TextureInfo};
 #[cfg(feature = "images")]
 pub use pictures::PictureStep;
 pub use pipeline::{Color, Config, Pipeline, Spatial};
+pub use shift::shift_band;
 #[cfg(feature = "filters")]
 pub use spatial::{Chain, Param, Piece, Refused};
 #[cfg(any(test, feature = "test-hooks"))]

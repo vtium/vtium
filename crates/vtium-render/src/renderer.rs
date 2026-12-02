@@ -29,6 +29,8 @@ use crate::target::{Orientation, Rect};
 pub(crate) mod double;
 #[cfg(feature = "gpu")]
 mod gpu;
+#[cfg(feature = "gpu")]
+mod moves;
 // the ring lives beside the renderer, whose record of drawn cells it moves
 #[cfg(feature = "scroll-pan")]
 #[path = "ring.rs"]

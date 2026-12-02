@@ -28,8 +28,8 @@ use vtium_platform::display::{DmaBuf, Rect as PlatformRect};
 use vtium_platform::gpu as platform;
 use vtium_render::Rect;
 use vtium_render::gpu::{
-    Batch, Blend, Draw, DrawTarget, Error, ErrorKind, Fence, Filter, Format, Gl, Ledger, Limits,
-    Program, Resolved, Size, Source, Texture,
+    Batch, Blend, COPY, Draw, DrawTarget, Error, ErrorKind, Fence, Filter, Format, Gl, Ledger,
+    Limits, Program, Resolved, Size, Source, Texture,
 };
 
 use crate::words;
@@ -42,6 +42,19 @@ pub struct PlatformGl {
     /// Each program's inputs, by the program's GL name, with the place the
     /// driver gave each.
     uniforms: BTreeMap<u32, Vec<(String, Option<platform::Location>)>>,
+    /// The program that [`Gl::copy_rect`] draws with, compiled at the first
+    /// copy, with the places of its two inputs: the target's size and the
+    /// frame it reads. It is the adapter's own, so the ledger does not
+    /// count it, and it goes with the context.
+    copier: Option<Copier>,
+}
+
+/// The copy's program and the places of its inputs.
+#[derive(Debug, Clone, Copy)]
+struct Copier {
+    program: u32,
+    target_size: Option<platform::Location>,
+    from: Option<platform::Location>,
 }
 
 /// The kind of a platform error, as vtium-render sorts it.
@@ -135,6 +148,7 @@ impl PlatformGl {
             gl,
             ledger: Ledger::new(limits),
             uniforms: BTreeMap::new(),
+            copier: None,
         }
     }
 
@@ -169,6 +183,34 @@ impl PlatformGl {
             self.ledger.lose();
         }
         error
+    }
+
+    /// The copy's program, compiled from vtium-render's [`COPY`] on the
+    /// first call.
+    fn copier(&mut self) -> Result<Copier, Error> {
+        if let Some(c) = self.copier {
+            return Ok(c);
+        }
+        let made = (|| {
+            let program = self
+                .gl
+                .compile(&COPY.vertex_text(), &COPY.fragment_text())?;
+            let place = |gl: &mut platform::Context, name| {
+                gl.uniform_location(program, name).inspect_err(|_| {
+                    let _ = gl.free_program(program);
+                })
+            };
+            let target_size = place(&mut self.gl, "target_size")?;
+            let from = place(&mut self.gl, "from")?;
+            Ok(Copier {
+                program,
+                target_size,
+                from,
+            })
+        })();
+        let copier = made.map_err(|e| self.fail(e))?;
+        self.copier = Some(copier);
+        Ok(copier)
     }
 
     /// The result of one of the ledger's calls, whose closure kept in `met`
@@ -367,6 +409,49 @@ impl Gl for PlatformGl {
                     Blend::Over => platform::Blend::Over,
                 },
                 scissor: draw.scissor.map(rect),
+            })
+            .map_err(|e| self.fail(e))
+    }
+
+    /// One draw of a quad through the adapter's copy program, which reads
+    /// each texel of `src` with `texelFetch` and writes it at its place
+    /// in `to`, blending nothing. vtium-platform's context has no copy of
+    /// its own, such as `glBlitFramebuffer`.
+    fn copy_rect(
+        &mut self,
+        from: &DrawTarget,
+        src: Rect,
+        to: &DrawTarget,
+        at: (u32, u32),
+    ) -> Result<(), Error> {
+        let (_, texture, dest) = self.ledger.copy_rect(from, src, to, at)?;
+        let copier = self.copier()?;
+        let side = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
+        let size = dest.size;
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a frame's side is far below 2^24, where an f32 holds it exactly"
+        )]
+        let target_size = [size.width as f32, size.height as f32];
+        self.gl
+            .draw(&platform::DrawCall {
+                framebuffer: dest.name,
+                size: (size.width, size.height),
+                program: copier.program,
+                uniforms: &[
+                    (copier.target_size, platform::Uniform::Vec2(target_size)),
+                    (
+                        copier.from,
+                        platform::Uniform::Texture(texture, platform::Filter::Nearest),
+                    ),
+                ],
+                instances: &[platform::Instance {
+                    dst: [side(at.0), side(at.1), side(src.width), side(src.height)],
+                    src: [src.x, src.y, 0, 0],
+                    params: [0; 4],
+                }],
+                blend: platform::Blend::Replace,
+                scissor: None,
             })
             .map_err(|e| self.fail(e))
     }

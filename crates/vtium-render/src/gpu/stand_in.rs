@@ -1,10 +1,11 @@
 //! [`StandIn`], a GL context for the renderer's tests: it records the calls
 //! that reach it (ADR-1303 D7), keeps what each texture was filled with,
-//! and draws the clears and the cell program's quads into the upright
-//! frames it made, the cells through a model of the cell shader in
-//! `model.rs`. It draws no other program's pixels, so a test reads from it
-//! the cells the GPU path composes, and nothing that present, the
-//! pictures, the arrow or a text layer over a picture draws.
+//! and draws the clears, the copies of rectangles between frames and the
+//! cell program's quads into the upright frames it made, the cells through
+//! a model of the cell shader in `model.rs`. It draws no other program's
+//! pixels, so a test reads from it the cells the GPU path composes and
+//! moves, and nothing that present, the pictures, the arrow or a text layer
+//! over a picture draws.
 //!
 //! It checks each call through a [`Ledger`], as the binary's adapter does,
 //! so it refuses every call the ledger refuses; the crate's README lists
@@ -49,6 +50,9 @@ pub enum Call {
     Compile(String),
     FreeProgram,
     Clear(Rect, u32),
+    /// A copy of a rectangle from one upright frame into another, with
+    /// where its top left lands.
+    CopyRect(Rect, (u32, u32)),
     /// A draw: its quads, its blend and the names of its inputs.
     Draw {
         quads: Vec<Quad>,
@@ -593,6 +597,52 @@ impl Gl for StandIn {
             }
         }
         self.calls.push(Call::Clear(rect, color));
+        Ok(())
+    }
+
+    /// Copies the frame's pixels as GL would: every pixel of `src` is
+    /// read before any is written, which two frames make safe.
+    fn copy_rect(
+        &mut self,
+        from: &DrawTarget,
+        src: Rect,
+        to: &DrawTarget,
+        at: (u32, u32),
+    ) -> Result<(), Error> {
+        let (source, _, dest) = self.ledger.copy_rect(from, src, to, at)?;
+        let read = self.pixels.get(&source.name).map(|(size, px)| {
+            let (w, at) = (u64::from(size.width), |v: u64| usize::try_from(v).ok());
+            (src.y..src.y.saturating_add(src.height))
+                .flat_map(|y| {
+                    let start = u64::from(y)
+                        .saturating_mul(w)
+                        .saturating_add(u64::from(src.x));
+                    at(start)
+                        .zip(at(start.saturating_add(u64::from(src.width))))
+                        .and_then(|(a, b)| px.get(a..b))
+                        .unwrap_or_default()
+                        .iter()
+                        .copied()
+                })
+                .collect::<Vec<u32>>()
+        });
+        if let (Some(read), Some((size, px))) = (read, self.pixels.get_mut(&dest.name)) {
+            let w = u64::from(size.width);
+            let line = usize::try_from(src.width).unwrap_or(0).max(1);
+            for (dy, row) in (0u64..).zip(read.chunks(line)) {
+                let start = u64::from(at.1)
+                    .saturating_add(dy)
+                    .saturating_mul(w)
+                    .saturating_add(u64::from(at.0));
+                let Ok(start) = usize::try_from(start) else {
+                    continue;
+                };
+                if let Some(d) = px.get_mut(start..start.saturating_add(row.len())) {
+                    d.copy_from_slice(row);
+                }
+            }
+        }
+        self.calls.push(Call::CopyRect(src, at));
         Ok(())
     }
 
