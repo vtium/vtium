@@ -7,7 +7,7 @@
 //! scroll-timing run [--device /dev/dri/card0] [--sizes preferred|WxH,...]
 //!                   [--cells 8x16,16x32] [--speeds 1,4,16|none]
 //!                   [--pixel-speeds 1,2,4,8|none] [--buffers 1,2,3]
-//!                   [--ways redraw,copy,move,pan,pan-ahead] [--spare 0,screen]
+//!                   [--ways redraw,copy,move,pan,pan-ahead,wire] [--spare 0,screen]
 //!                   [--look random|text]
 //!                   [--frames 120] [--warmup 10] [--tsv FILE]
 //! ```
@@ -15,6 +15,15 @@
 //! `--speeds` gives speeds in whole text rows a frame, and `--pixel-speeds`
 //! in pixel lines a frame, as a smooth scroll moves. The move runs only at
 //! whole-row speeds.
+//!
+//! The way `wire` runs only when `--ways` names it. It times a scroll at
+//! the bottom line drawn by vtium's renderer, in one process and across a
+//! session process and the compositor, at whole-row speeds and at the
+//! cells unifont draws. Its session process is this binary again, run as
+//! `scroll-timing wire-session --size WxH --cell WxH --speed N` with its
+//! end of the socket as its standard input. With `--device memory` the
+//! wire way draws into buffers in system memory and shows them nowhere,
+//! at the `--sizes` given. The other ways need a KMS device.
 //!
 //! `memory` prints what each way needs and opens no device. `run` takes
 //! DRM master of the card, so it runs only where no other program shows
@@ -29,19 +38,25 @@ mod kms;
 mod run;
 
 use std::io::Write;
+use std::os::fd::AsFd;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use vtium_scroll_timing::memory;
 use vtium_scroll_timing::pattern::Look;
 use vtium_scroll_timing::ways::Way;
+use vtium_scroll_timing::wire;
 use vtium_scroll_timing::{Geometry, Unit};
+use vtium_session_protocol::Link;
 
 use run::{Facts, Measured, Plan};
 
 const USAGE: &str = "usage: scroll-timing memory [--sizes WxH,...] [--cells WxH,...] [--buffers 1,2,3] [--spare 0,screen]\n       \
 scroll-timing run [--device /dev/dri/cardN] [--sizes preferred|WxH,...] [--cells WxH,...] [--speeds N,...] \
-[--pixel-speeds N,...] [--buffers 1,2,3] [--ways redraw,copy,move,pan,pan-ahead] [--spare N|screen,...] [--look random|text] [--frames N] [--warmup N] [--tsv FILE]";
+[--pixel-speeds N,...] [--buffers 1,2,3] [--ways redraw,copy,move,pan,pan-ahead,wire] [--spare N|screen,...] [--look random|text] [--frames N] [--warmup N] [--tsv FILE]";
+
+/// The name of the wire way in `--ways`.
+const WIRE: &str = "wire";
 
 fn usage(problem: &str) -> ExitCode {
     eprintln!("scroll-timing: {problem}\n{USAGE}");
@@ -103,6 +118,7 @@ fn options(args: &[String]) -> Result<Options, String> {
             spares: vec![Some(0), None],
             frames: 120,
             warmup: 10,
+            wire: false,
         },
         tsv: None,
     };
@@ -129,7 +145,16 @@ fn options(args: &[String]) -> Result<Options, String> {
                 o.plan.buffers = list(value, |s| s.parse().ok().filter(|n| (1..=3).contains(n)))
                     .ok_or_else(bad)?
             }
-            "--ways" => o.plan.ways = list(value, Way::parse).ok_or_else(bad)?,
+            "--ways" => {
+                // The wire way is no way to scroll, so it runs apart from
+                // the others.
+                o.plan.wire = value.split(',').any(|w| w == WIRE);
+                let ways = value.split(',').filter(|&w| w != WIRE);
+                o.plan.ways = ways
+                    .map(Way::parse)
+                    .collect::<Option<_>>()
+                    .ok_or_else(bad)?
+            }
             "--look" => o.plan.look = Look::parse(value).ok_or_else(bad)?,
             "--spare" => {
                 o.plan.spares = list(value, |s| match s {
@@ -263,12 +288,60 @@ fn emit(lines: &[String], tsv: Option<&str>) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The wire way's session process: serves its end of the socket, its
+/// standard input, until the compositor closes it, then writes its report
+/// to its standard output.
+fn wire_session(args: &[String]) -> ExitCode {
+    let run = || -> Result<(), String> {
+        let (mut size, mut cell, mut speed) = (None, None, None);
+        let mut it = args.iter();
+        while let Some(flag) = it.next() {
+            let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
+            match flag.as_str() {
+                "--size" => size = parse_size(value),
+                "--cell" => cell = parse_size(value),
+                "--speed" => speed = value.parse::<u32>().ok(),
+                _ => return Err(format!("unknown option {flag}")),
+            }
+        }
+        let ((width, height), (cell_width, cell_height), speed) = (
+            size.ok_or("no --size")?,
+            cell.ok_or("no --cell")?,
+            speed.ok_or("no --speed")?,
+        );
+        let g = Geometry {
+            width,
+            height,
+            cell_width,
+            cell_height,
+        };
+        let end = std::io::stdin()
+            .as_fd()
+            .try_clone_to_owned()
+            .map_err(|e| e.to_string())?;
+        let link = Link::passed(end).map_err(|e| e.to_string())?;
+        let mut session = wire::Session::new(g).map_err(|e| e.to_string())?;
+        wire::serve(&link, &mut session, speed, &mut std::io::stdout().lock())
+            .map_err(|e| e.to_string())
+    };
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("scroll-timing: the session process: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let _ = log::set_logger(&Stderr).map(|()| log::set_max_level(log::LevelFilter::Warn));
     let args: Vec<String> = std::env::args().collect();
     let Some(command) = args.get(1) else {
         return usage("no command");
     };
+    if command == wire::SESSION_COMMAND {
+        return wire_session(&args[2..]);
+    }
     let o = match options(&args[2..]) {
         Ok(o) => o,
         Err(e) => return usage(&e),
@@ -286,7 +359,7 @@ fn main() -> ExitCode {
             let mut results = Vec::new();
             let mut failed = false;
             for &size in &o.sizes {
-                for step in [run::drm2d_ways, run::pan_way] {
+                for step in [run::drm2d_ways, run::pan_way, run::wire::wire_way] {
                     match step(&o.device, size, &o.plan, &mut facts) {
                         Ok(rows) => results.extend(rows),
                         Err(e) => {
@@ -368,6 +441,21 @@ mod tests {
             assert_eq!(fields.last(), Some(&name));
             assert_eq!(fields[3], "2");
         }
+    }
+
+    #[test]
+    fn the_wire_way_runs_only_when_named() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let o = options(&[]).unwrap();
+        assert!(!o.plan.wire);
+        assert_eq!(o.plan.ways, Way::ALL);
+        let o = options(&args(&["--ways", "wire"])).unwrap();
+        assert!(o.plan.wire);
+        assert!(o.plan.ways.is_empty());
+        let o = options(&args(&["--ways", "redraw,wire"])).unwrap();
+        assert!(o.plan.wire);
+        assert_eq!(o.plan.ways, [Way::Redraw]);
+        assert!(options(&args(&["--ways", "wire,wires"])).is_err());
     }
 
     #[test]

@@ -19,6 +19,7 @@ pub mod memory;
 pub mod pattern;
 pub mod stats;
 pub mod ways;
+pub mod wire;
 
 /// A screen and the character cell its text is drawn in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

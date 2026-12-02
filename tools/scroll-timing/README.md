@@ -2,6 +2,8 @@
 
 The tool times three ways to scroll the CPU path's display, beside the redraw that vtium does today. ADR-1310 D6 asks for this measurement before smooth scrolling's CPU half is built, and the maintainer picks a way from its numbers. The tool also shows what the faster-scroll work would cost on a slow CPU, where a scroll at the bottom line redraws every row.
 
+The tool also times the screen's wire under the privilege split, the `wire` way. ADR-1400 D4 sets its budget: a frame in which every row changed may take the split at most 10% longer than vtium takes for the same frame as one process.
+
 The tool runs on a KMS device and takes DRM master of the card. It drives the card through vtium-platform's drm2d where drm2d can do the work: its dumb buffers, its atomic commits and its flip events. drm2d has no pan yet, so the pan runs through a small stand-in of the tool's own, in `src/kms.rs`.
 
 ## Running it
@@ -10,6 +12,8 @@ The tool runs on a KMS device and takes DRM master of the card. It drives the ca
 make scroll-timing                                   # in tier 3's 1-vCPU guest, at 1920x1080 and 1366x768
 make scroll-timing ARGS='--frames 60 --cells 8x16'   # the same with fewer frames and one cell size
 make scroll-timing DEVICE=/dev/dri/card1             # on that card, at its preferred mode
+make scroll-timing ARGS='--ways wire'                # the wire way alone, in tier 3's guest
+make scroll-timing DEVICE=memory ARGS='--ways wire --sizes 1920x1080,1366x768'  # the wire way here, in memory
 target/scroll-timing-tool/release/scroll-timing memory --sizes 1920x1080,1366x768
 ```
 
@@ -26,7 +30,7 @@ A card's path runs the tool on that card and writes `target/scroll-timing/cardN.
 | `--speeds 1,4,16` | The text rows the view scrolls back each frame: a slow, a medium and a fast scroll. `none` runs no speed in text rows. |
 | `--pixel-speeds 1,2,4,8` | The pixel lines the view scrolls back each frame, as a smooth scroll moves. `none` runs no speed in pixel lines. |
 | `--buffers 1,2,3` | The display buffers each way keeps, all three counts by default. |
-| `--ways redraw,copy,move,pan,pan-ahead` | The ways to time, all five by default. |
+| `--ways redraw,copy,move,pan,pan-ahead,wire` | The ways to time, the five ways to scroll by default. `wire` runs only when named. |
 | `--spare 0,screen` | The pan's spare rows beyond the grid's: none, and a screen of them, as ADR-1310 D6 proposes. |
 | `--look random` | What the rows show: `random` shapes, the default, or `text`, which a person can follow by eye. |
 | `--frames 120 --warmup 10` | The frames timed for each row, after frames drawn and not timed. |
@@ -48,6 +52,32 @@ The pan's buffer holds the ring and, below it, a second drawing of the ring's fi
 With one buffer, the display scans out the buffer the pan draws into, so a write inside the window on screen shows up as a flash. On padnoir, the pan with one buffer showed two dark bands near the bottom, which moved up and apart as the speed rose. The border's strip makes the bands. Each frame draws the strip at the bottom of the window it is about to show. In the window on screen, that place lies one scroll step above the bottom. The tool used to draw a frame before the previous flip had landed, so the screen could show either of two windows. The strip then showed one step and two steps above the bottom: two bands. With no spare rows, the incoming rows' second drawings landed in the same bottom rows. With one buffer the pan now draws a frame only once the flip before it has landed. With drawing ahead and spare rows, no row is drawn inside the window on screen. The strip still is, wherever the screen's height is not a whole number of rows, as at 1920×1080. Only a plane that stops at the grid's bottom, or a second plane for the strip, would keep the strip out of the buffer.
 
 The tool's rows stand in for text. Each character cell gets two colors and one of eight bitmap shapes, chosen from the row's id and the cell's column. A row then costs about what a row of text from a glyph store costs. The tool never runs the font helper, so the figures measure scrolling and not glyphs. The text look draws each row's number in digits, then the letters VTIUM repeated along the row. The run shifts by a cell from each row to the next, and the rows' backgrounds alternate. Its glyphs are bitmasks of the tool's own, drawn the same way as the random shapes, so the look changes what a row shows and not what drawing it costs.
+
+## The wire way
+
+The wire way times what the privilege split adds to a frame in which every row changed, as ADR-1400 D4 asks. It runs vtium's own code: vtium-term's terminal, the session process's encoder in `term::wire`, the compositor's mirror in `head::mirror`, and vtium's CPU renderer, which draws in the built-in unifont. So it runs only at the cells unifont draws, 8x16 and its whole multiples such as 16x32, and only at whole-row speeds.
+
+The terminal scrolls colored text at its bottom line, so every row changes at every frame. Each frame feeds the speed's rows of text, as a program's output, before the frame starts. Each measurement draws the same frames twice:
+
+- **In one process**, as vtium draws today: the head takes the terminal's snapshot, and the renderer draws it into the display's buffer.
+- **Across two processes**, as the split will draw. The session process is the tool's binary again, started with `wire-session`, with its end of a `SOCK_SEQPACKET` socket as its standard input. It passes its screen file with `Screen`. For each frame it feeds its terminal, writes the changed rows into the screen file, sends `Frame`, and waits for `Drawn`. The compositor reads `Frame`, copies the rows out of the screen file with `pread`, checks and decodes them into its mirror, takes the mirror's snapshot, draws it with the same renderer, and sends `Drawn`.
+
+A frame's time across two processes is the sum of both processes' parts for that frame, each on its own thread's CPU clock. On tier 3's guest the two processes share one CPU, so that sum is what the frame costs the machine. The tool prints the split's frame against the one-process frame after each measurement, and writes the same line into the results file's header as a `# wire ...` fact.
+
+On a KMS device the frames are drawn into drm2d's dumb buffers and shown, as the redraw is. `DEVICE=memory` draws them into buffers in system memory and shows them nowhere, with no wait for a flip between frames, so a machine whose display another program holds can still be measured. That device needs `--sizes` and runs only the wire way.
+
+The wire way's rows:
+
+| Row | What its `cpu_*` columns hold |
+|---|---|
+| `term-redraw` | The frame in one process: from the buffer's lend to the commit's return, with the snapshot and the draw. Its `draw_median_ms` is the renderer's draw alone. |
+| `term-snapshot` | The one-process snapshot alone. |
+| `wire` | The frame across two processes: the compositor's frame, from the read of `Frame` to the send of `Drawn`, plus the session process's encode, its send of `Frame` and its read of `Drawn`. Its `system_bytes` are the bytes of the rows a frame copies out of the screen file, and `rows_drawn` the rows a frame sends. Its `system_memory` is the screen file's rows. |
+| `wire-encode` | The encoder's write of the frame's rows into the screen file. |
+| `wire-socket` | Both ends of the socket: the send and the read of `Frame` and of `Drawn`. |
+| `wire-pread` | One `pread` of the frame's rows, timed apart from the frame, after it. |
+| `wire-decode` | The mirror's read, less that `pread`: the checks of each row and the lines vtium-term builds from them. |
+| `wire-snapshot` | The mirror's snapshot. |
 
 ## How it times a frame
 
@@ -79,7 +109,7 @@ Two rows a cell, `row-display` and `row-system`, give the cost of drawing one te
 
 `memory` gives the same column. Only the pan's memory differs between the units: at pixel steps each of its buffers is one text row taller.
 
-The dated files in `results/` hold the runs reported to the maintainer. `2026-11-24-padnoir-look.tsv` holds what the maintainer saw on padnoir's display in each of the 24 whole-row runs, one way, buffer count and cell size each, in the maintainer's own words. `2026-11-24-padnoir-look-pixels.tsv` holds the same for the 12 runs at 1, 2, 4 and 8 pixel lines a frame with the text look, which add `pan-ahead` and the pan's spare rows.
+The dated files in `results/` hold the runs reported to the maintainer. The files dated 2026-12-02 whose names end in `wire` hold the wire way's runs: one for each size in tier 3's guest, and one in memory on the machine the card was built on. `2026-11-24-padnoir-look.tsv` holds what the maintainer saw on padnoir's display in each of the 24 whole-row runs, one way, buffer count and cell size each, in the maintainer's own words. `2026-11-24-padnoir-look-pixels.tsv` holds the same for the 12 runs at 1, 2, 4 and 8 pixel lines a frame with the text look, which add `pan-ahead` and the pan's spare rows.
 
 ## What it leaves out
 
@@ -97,5 +127,7 @@ At pixel steps, the tests check that the redraw, the copy and the pan show what 
 For drawing ahead, the tests record every write a pan frame makes. Once each buffer has been drawn, no frame of pan-ahead writes a row inside the window its flip shows or the window the flip before showed. With 20 spare rows that holds at up to 2 rows or 7 pixel lines a frame, with one, two and three buffers. The test scrolls back, and forward too on a screen without a strip. A second test uses rings of 2 and 4 spare rows, where the rows ahead wrap round into the window the flip before showed. The limit lies at faster speeds with two and three buffers, where the ring has no room for the rows ahead. Pan-ahead then writes the rows it lacks inside the window it is about to show, as the pan does. That is harmless, because with two or three buffers the buffer being drawn is not on screen. The tests also pin the rows pan-ahead keeps ahead of the view: the speed times the buffer count, plus 4. Over a long scroll, pan-ahead draws no more rows than the pan, apart from the rows it holds ahead at the end. That holds while a buffer's view moves less than a screen between two of its frames. Every way also shows what a redraw shows with the text look.
 
 The pan's frame loop runs in the tests on a display that counts flips. Its timed frames span one refresh period each, with one, two and three buffers. With one and two buffers a frame is drawn only once the flip before it has landed, and with three while that flip is in flight. The refresh rate is checked against modes whose timings give 60, 59.94 and 60.055 Hz.
+
+For the wire way, the tests run the session process's side in a thread and the compositor's in the test. Every frame the compositor draws from the wire matches, pixel for pixel, the frame vtium draws from the terminal in one process, and both draw every cell. Every frame after the first sends every row, and the `pread` copies all of them. The session process reports one line for each frame the compositor drew. A test of the binary starts the session process as the tool starts it, with `wire-session`, and reads frames from it until the compositor closes the socket.
 
 The tool's measurements are not a gate, because their numbers belong to the machine that runs them. Its tests are: `make test-tools` runs them, and `make deny` checks the licenses and sources in its own `Cargo.lock`. The tool is a workspace of its own, so the main workspace does not build it.
