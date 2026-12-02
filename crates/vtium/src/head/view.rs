@@ -1168,6 +1168,20 @@ impl View {
         Some(format!("{start}{missed}"))
     }
 
+    /// Whether the display draws a chain of the head's spatial filters on
+    /// the GPU path: the head's vtlook gave it one, and its pipeline did
+    /// not drop it. The pointer then goes into the frame, so the chain
+    /// reaches it ([`Pointer::follow`]).
+    ///
+    /// References:
+    /// - ADR-1304 D7: a look holding any filter takes the arrow off the cursor plane, a spatial filter's look included.
+    fn draws_chain(&self) -> bool {
+        #[cfg(all(feature = "filters", feature = "gpu"))]
+        return !self.spatial_dropped && *self.spatial != vtium_render::gpu::Spatial::None;
+        #[cfg(not(all(feature = "filters", feature = "gpu")))]
+        false
+    }
+
     /// Whether the display draws a chain that holds a filter which reads
     /// the time or its previous frame: the head's vtlook gave it one on
     /// the GPU path, and its pipeline did not drop it.
@@ -1487,6 +1501,7 @@ impl View {
         let tip = state.pointer;
         #[cfg(feature = "filters")]
         self.hand_colors(video);
+        let chain = self.draws_chain();
         if let Some(drawing) = self.drawing.as_mut() {
             let shape = present.pointer();
             self.pointer.follow(
@@ -1494,6 +1509,7 @@ impl View {
                 &mut self.arrow,
                 shape,
                 &self.pointer_file,
+                chain,
             );
         }
         let state = DrawState {

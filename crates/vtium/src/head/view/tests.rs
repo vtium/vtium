@@ -1019,6 +1019,72 @@ fn a_cursor_plane_shows_the_pointer_and_nothing_is_drawn() {
     assert_eq!(video.swaps, [1, 0, 0]);
 }
 
+/// How a test gives a view's head a vtlook of spatial filters alone, or
+/// takes it away again.
+#[cfg(feature = "filters")]
+type SpatialLook = fn(&mut View, bool);
+
+/// The look `set` gives takes the pointer off the cursor plane, hides
+/// the plane and has the renderer draw the arrow into the frame, so the
+/// filters reach it; a move redraws the frame; the built-in vtlook puts
+/// the arrow back on the plane.
+#[cfg(feature = "filters")]
+fn takes_the_pointer_off_the_plane(set: SpatialLook) {
+    let (mut term, mut view) = view();
+    let mut video = Plane::new(true);
+    draw(&mut term, &mut view, &mut video, Some((5, 6)));
+    assert_eq!(video.sent, Some((7, 7)), "the plane shows it at first");
+    assert!(!lit(&video));
+    set(&mut view, true);
+    draw(&mut term, &mut view, &mut video, Some((5, 6)));
+    assert_eq!(video.sent, None, "the plane is hidden");
+    assert!(lit(&video), "the frame draws the arrow");
+    let swaps = video.swaps.len();
+    draw(&mut term, &mut view, &mut video, Some((9, 9)));
+    assert_eq!(video.sent, None);
+    assert!(
+        video.swaps.len() > swaps && video.swaps.last() != Some(&0),
+        "a move draws the frame again: {:?}",
+        video.swaps
+    );
+    set(&mut view, false);
+    draw(&mut term, &mut view, &mut video, Some((9, 9)));
+    assert_eq!(video.sent, Some((11, 10)), "back on the plane");
+}
+
+// A vtlook of scanlines alone, a spatial filter the CPU path draws, takes
+// the pointer off the cursor plane as a color filter does.
+#[cfg(feature = "filters")]
+#[test]
+fn a_look_of_cpu_spatial_filters_alone_takes_the_pointer_off_the_plane() {
+    takes_the_pointer_off_the_plane(|view, on| {
+        let scanlines = vtium_render::filter::CpuSpatial::Scanlines {
+            period: 3,
+            strength: 0.3,
+        };
+        view.set_spatial_cpu(if on { vec![scanlines] } else { Vec::new() });
+    });
+}
+
+// A vtlook whose only filter is a spatial one the GPU path draws, as
+// curvature is, takes the pointer off the cursor plane, so the filter
+// bends the arrow with the cell under it.
+#[cfg(all(feature = "filters", feature = "gpu"))]
+#[test]
+fn a_look_of_a_gpu_chain_alone_takes_the_pointer_off_the_plane() {
+    takes_the_pointer_off_the_plane(|view, on| {
+        use vtium_render::gpu::{Chain, Piece, Spatial};
+        let spatial = if on {
+            let code = "vec4 apply(vec2 at) { return SPATIAL_IN(at + vec2(1.0, 0.0)); }";
+            let piece = Piece::new("bend", Arc::from(code), 1, 1, Vec::new()).unwrap();
+            Spatial::Chain(Chain::new(vec![piece]).unwrap())
+        } else {
+            Spatial::None
+        };
+        view.set_spatial(spatial);
+    });
+}
+
 // A frame composed while the VT was ours that comes back after its
 // release is not shown: its token goes back to the display, which
 // drops it, nothing is swapped, and the display draws whole at the next
