@@ -38,6 +38,14 @@
 //! texture and program: the upright frame is made anew only where a quarter
 //! turn swaps its sides.
 //!
+//! In a build with `filters`, a chain whose shaders read the time or their
+//! previous frame draws on the frame clock while the head gives the
+//! pipeline a tick for each frame (`Pipeline::set_tick`). Every present
+//! under a tick draws the whole buffer, even on a frame that composed
+//! nothing, since each pixel may change with the time; the composition
+//! still draws only what changed. Without a tick, a shader that reads the
+//! time reads time 0 and frame 0, and damage works as for any chain.
+//!
 //! [`Pipeline::release`] gives back the glyph and picture textures and the
 //! upright frame, as a head does when its VT is released, keeping the
 //! programs and the context, and the next frame makes the frame again and
@@ -45,6 +53,7 @@
 //!
 //! References:
 //! - ADR-1304 D6: any error in a vtlook's filters puts the display on the built-in vtlook, and a refused compile compiles present again without the filters.
+//! - ADR-1305 D6: while a display draws on the clock every present is whole and queues a flip, and the composition still draws only what changed.
 
 use std::collections::VecDeque;
 
@@ -59,6 +68,8 @@ use super::passes::{Passes, SPATIAL_PRELUDE, SPATIAL_TILE, filter, tile_place};
 use super::region;
 #[cfg(feature = "filters")]
 use super::spatial::{Chain, Pass};
+#[cfg(feature = "filters")]
+use super::tick::Tick;
 use super::tile::{Tile, meet};
 use super::turn::{Turn, upright};
 #[cfg(feature = "filters")]
@@ -181,18 +192,23 @@ impl Spatial {
     }
 
     /// The values of its inputs for a draw from `tile` of an upright frame
-    /// of `size`.
+    /// of `size`, at `tick`.
     #[cfg_attr(
         not(feature = "filters"),
         expect(unused_variables, reason = "no spatial step")
     )]
-    fn values(&self, tile: &Tile, size: Size) -> Vec<(&str, Value<'static>)> {
+    fn values(
+        &self,
+        tile: &Tile,
+        size: Size,
+        #[cfg(feature = "filters")] tick: Tick,
+    ) -> Vec<(&str, Value<'static>)> {
         match self {
             Spatial::None => Vec::new(),
             #[cfg(feature = "filters")]
             Spatial::Chain(c) => [("spatial_tile", tile_place(tile, size))]
                 .into_iter()
-                .chain(c.last().into_iter().flat_map(Pass::values))
+                .chain(c.last().into_iter().flat_map(|p| p.values(tick)))
                 .collect(),
         }
     }
@@ -229,15 +245,27 @@ impl Spatial {
             && matches!(e.kind, ErrorKind::Compile | ErrorKind::Misuse)
     }
 
-    /// Whether every present draws the whole buffer: a step that reads other
-    /// pixels than the one it writes, or the time (ADR-1303 D5). A chain
-    /// whose filters all read only their own pixel leaves present drawing
-    /// only what changed.
+    /// Whether every present draws the whole buffer because the step reads
+    /// other pixels than the one it writes. A chain whose filters all read
+    /// only their own pixel leaves present drawing only what changed. A
+    /// step that reads the time makes every present whole only while the
+    /// pipeline draws on the clock, which [`Pipeline::presents_whole`]
+    /// adds.
     ///
     /// References:
     /// - ADR-1304 D3: a filter that reads only the pixel it writes keeps damage tracking, and one that reads any other makes every present whole.
     pub fn presents_whole(&self) -> bool {
         self.reach() > 0
+    }
+
+    /// Whether the step holds a filter that reads the time or its previous
+    /// frame, so that a display drawing it draws on the frame clock.
+    pub fn clocked(&self) -> bool {
+        match self {
+            Spatial::None => false,
+            #[cfg(feature = "filters")]
+            Spatial::Chain(c) => c.clocked(),
+        }
     }
 }
 
@@ -307,7 +335,10 @@ impl Present {
     /// union of the upright frame's rectangles composed over its age,
     /// `composed` the newest, or the whole buffer at age 0 or past the
     /// history; the whole buffer too when the spatial step presents whole
-    /// and it lacks anything, or when what it lacks includes the whole.
+    /// and it lacks anything, or when what it lacks includes the whole. A
+    /// clock frame, `clock`, draws the whole buffer even when it lacks
+    /// nothing, and counts for the ages that follow; its chain's pieces
+    /// that read the time read `tick`.
     /// Each tile of the upright frame draws the part it owns. Gives the
     /// rectangles of the buffer it drew, the frame's damage, which do not
     /// overlap, so the display reads back and commits each damaged pixel
@@ -320,7 +351,7 @@ impl Present {
     /// intermediate frame they drew in place of the upright frame.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the frame, the buffer and its age, what the frame composed, and the steps' inputs"
+        reason = "the frame, the buffer and its age, what the frame composed, the clock, and the steps' inputs"
     )]
     fn draw<G: Gl>(
         &mut self,
@@ -330,11 +361,13 @@ impl Present {
         target: &DrawTarget,
         age: u32,
         composed: Vec<Rect>,
+        clock: bool,
         spatial: &Spatial,
         #[cfg(feature = "filters")] passes: &Passes,
+        #[cfg(feature = "filters")] tick: Tick,
         table: Option<&Texture>,
     ) -> Result<Vec<Rect>, Error> {
-        let whole = spatial.presents_whole();
+        let whole = clock || spatial.presents_whole();
         self.history.push_front(composed);
         let age = usize::try_from(age).unwrap_or(usize::MAX);
         // The history holds every frame composed since the pipeline was
@@ -349,7 +382,7 @@ impl Present {
         } else {
             region::union(self.history.iter().take(age).flatten().copied())
         };
-        if !unknown && lacking.is_empty() {
+        if !unknown && lacking.is_empty() && !clock {
             self.history.pop_front();
             return Ok(lacking);
         }
@@ -379,7 +412,7 @@ impl Present {
             #[cfg(feature = "filters")]
             let frame = match spatial {
                 Spatial::Chain(c) => {
-                    passes.draw(gl, c, k, tile, frame, composition.size(), turn)?
+                    passes.draw(gl, c, k, tile, frame, composition.size(), turn, tick)?
                 }
                 Spatial::None => frame,
             };
@@ -392,7 +425,12 @@ impl Present {
             ]
             .into_iter()
             .chain(table.map(|t| ("color_table", Value::Volume(t, Filter::Linear))))
-            .chain(spatial.values(tile, composition.size()))
+            .chain(spatial.values(
+                tile,
+                composition.size(),
+                #[cfg(feature = "filters")]
+                tick,
+            ))
             .collect();
             gl.draw(&Draw {
                 target,
@@ -513,6 +551,10 @@ pub struct Pipeline {
     /// hands over, until the pipeline is set up again.
     #[cfg(feature = "filters")]
     dropped: bool,
+    /// The tick of the frame the pipeline draws next while its display
+    /// draws on the frame clock, and `None` while it does not.
+    #[cfg(feature = "filters")]
+    tick: Option<Tick>,
     present: Present,
     /// The pipeline's own notes for the log, beside the composition's.
     notes: Vec<String>,
@@ -560,7 +602,7 @@ impl Pipeline {
             #[cfg(feature = "filters")]
             Err(e) if spatial.refused(&e) => match Steps::new(gl, Color::None, &Spatial::None) {
                 Ok(p) => {
-                    let why = words::compiling_spatial(&one_line(&e.detail));
+                    let why = words::compiling_spatial(&places(&spatial), &one_line(&e.detail));
                     (p, Color::None, Spatial::None, vec![words::dropped(&why)])
                 }
                 Err(e) => {
@@ -604,6 +646,8 @@ impl Pipeline {
             passes,
             #[cfg(feature = "filters")]
             dropped,
+            #[cfg(feature = "filters")]
+            tick: None,
             present,
             notes,
         };
@@ -686,6 +730,7 @@ impl Pipeline {
         }
         // slots 3 and 4 run in present's pass, after a chain's passes
         // before it
+        let clock = self.on_clock();
         let damage = self.present.draw(
             gl,
             &self.composition,
@@ -693,9 +738,12 @@ impl Pipeline {
             target,
             age,
             composed,
+            clock,
             &self.spatial,
             #[cfg(feature = "filters")]
             &self.passes,
+            #[cfg(feature = "filters")]
+            self.tick.unwrap_or(Tick::STILL),
             self.table.as_ref().map(|(t, _)| t),
         )?;
         if damage.is_empty() {
@@ -886,6 +934,55 @@ impl Pipeline {
         &self.spatial
     }
 
+    /// Gives the pipeline the tick of the next frame while its display
+    /// draws on the frame clock, or `None` once it stops. While the
+    /// spatial slot holds a chain that reads the time or its previous
+    /// frame and a tick is given, every frame presents the whole buffer
+    /// and its shaders read the tick. Without a tick they read time 0 and
+    /// frame 0, and present draws only what changed, as for a chain that
+    /// reads neither. The frame after the clock stops presents whole once,
+    /// since every pixel's time went back to 0. A chain the pipeline
+    /// dropped for a refused compile reads no time, so a tick changes
+    /// nothing for it.
+    ///
+    /// Only tests call it until the binary's frame clock gives each clock
+    /// frame its tick, so it builds only for them.
+    ///
+    /// References:
+    /// - ADR-1305 D5: the tick is vtium-render's, and the head sets it on the pipeline for each frame its display draws on the clock.
+    /// - ADR-1305 D6: every present on the clock is whole, an idle screen's included, and composes only what changed.
+    /// - ADR-1305 D4: under `look-clock=off` a shader reads time 0 and frame 0, and damage works as for a look that reads neither.
+    #[cfg(feature = "filters")]
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn set_tick(&mut self, tick: Option<Tick>) {
+        if self.tick.is_some() && tick.is_none() && self.spatial.clocked() {
+            self.redraw_whole();
+        }
+        self.tick = tick;
+    }
+
+    /// Whether every present draws the whole buffer: the spatial step reads
+    /// other pixels than the one it writes, or it reads the time or its
+    /// previous frame and the pipeline has a tick, so the display draws
+    /// on the clock.
+    ///
+    /// References:
+    /// - ADR-1303 D5: a step that reads other pixels or the time makes every present whole.
+    /// - ADR-1305 D6: while the display draws on the clock every present is whole.
+    pub fn presents_whole(&self) -> bool {
+        self.on_clock() || self.spatial.presents_whole()
+    }
+
+    /// Whether the display draws on the frame clock: a tick is given and
+    /// the spatial slot holds a chain that reads the time or its previous
+    /// frame.
+    fn on_clock(&self) -> bool {
+        #[cfg(feature = "filters")]
+        return self.tick.is_some() && self.spatial.clocked();
+        #[cfg(not(feature = "filters"))]
+        false
+    }
+
     /// Puts `table`, a head's color table with the id its renderer gave
     /// it, in the color slot, or empties the slot with `None`. A table of
     /// the id the slot holds already changes nothing, so a renderer can
@@ -1004,6 +1101,21 @@ impl Pipeline {
         self.color = color;
         gl.free_program(old.program)
     }
+}
+
+/// The filters of `spatial`'s chain by their places, as the compiler's log
+/// numbers each filter's lines: `1 scanlines, 2 mask`.
+#[cfg(feature = "filters")]
+fn places(spatial: &Spatial) -> String {
+    let Spatial::Chain(c) = spatial else {
+        return String::new();
+    };
+    c.pieces()
+        .iter()
+        .enumerate()
+        .map(|(i, p)| format!("{} {}", i.saturating_add(1), p.name()))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// A driver's compile log on one line, for the log: each line break

@@ -92,15 +92,21 @@ pub struct StandIn {
 }
 
 /// What the stand-in saw of one draw past what [`Call::Draw`] records: the
-/// name of its target, the values of its `ivec4` inputs, and its textures
-/// with their filters.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// name of its target, the values of its `ivec4`, `uvec4` and `vec2`
+/// inputs, and its textures with their filters.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Seen {
     /// The name of the framebuffer the draw went to.
     pub target: u32,
     /// Each `ivec4` input the draw set, by its name in the shader, with
     /// its value.
     pub ivec4: Vec<(&'static str, [i32; 4])>,
+    /// Each `uvec4` input the draw set, by its name in the shader, with
+    /// its value.
+    pub uvec4: Vec<(&'static str, [u32; 4])>,
+    /// Each `vec2` input the draw set, by its name in the shader, with its
+    /// value.
+    pub vec2: Vec<(&'static str, [f32; 2])>,
     /// Each texture input the draw set, 3D textures included, by its name
     /// in the shader, with the texture's name.
     pub textures: Vec<(&'static str, u32)>,
@@ -172,7 +178,7 @@ impl StandIn {
     }
 
     /// What the stand-in saw of each [`Call::Draw`] in [`StandIn::calls`],
-    /// in the same order: its target, and its `ivec4` inputs' values.
+    /// in the same order: its target, its textures, and its vector inputs' values.
     pub fn seen(&self) -> &[Seen] {
         &self.seen
     }
@@ -514,6 +520,22 @@ impl Gl for StandIn {
                 .iter()
                 .filter_map(|(n, v)| match v {
                     Resolved::IVec4(v) => Some((interned(n), *v)),
+                    _ => None,
+                })
+                .collect(),
+            uvec4: checked
+                .inputs
+                .iter()
+                .filter_map(|(n, v)| match v {
+                    Resolved::UVec4(v) => Some((interned(n), *v)),
+                    _ => None,
+                })
+                .collect(),
+            vec2: checked
+                .inputs
+                .iter()
+                .filter_map(|(n, v)| match v {
+                    Resolved::Vec2(v) => Some((interned(n), *v)),
                     _ => None,
                 })
                 .collect(),
