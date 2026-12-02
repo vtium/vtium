@@ -126,6 +126,39 @@ impl SizedRun {
         }
     }
 
+    /// The share of a run that starts at column `col` and is `cols`
+    /// columns wide, for the run's row `row`, or `None` when OSC 66 never
+    /// writes such a share. Each key of `size` must lie in the range OSC 66
+    /// takes, with a numerator below a denominator that is not 0, and the
+    /// keys must size the text. The run must be as wide as its scale times
+    /// its text: the width key when the program set it, and otherwise one
+    /// or two cells, the width of one grapheme cluster. The row must lie
+    /// inside the scale, and the run inside a line of
+    /// [`COLUMNS_MAX`](crate::COLUMNS_MAX) columns. A holder of a line's
+    /// parts builds each share with this.
+    ///
+    /// References:
+    /// - ADR-1308 D2: the six keys and their ranges.
+    /// - ADR-1308 D3: how wide a run is.
+    pub fn from_parts(col: usize, cols: usize, row: usize, size: TextSize) -> Option<Self> {
+        let keys = (1..=7).contains(&size.scale)
+            && size.width <= 7
+            && size.numerator <= 15
+            && size.denominator <= 15
+            && (size.denominator == 0 || size.numerator < size.denominator)
+            && size.vertical <= 2
+            && size.horizontal <= 2
+            && !size.is_normal();
+        let scale = usize::from(size.scale);
+        let wide = if size.width_set() {
+            cols == scale.saturating_mul(usize::from(size.width))
+        } else {
+            cols == scale || cols == scale.saturating_mul(2)
+        };
+        let fits = col.saturating_add(cols) <= crate::COLUMNS_MAX;
+        (keys && wide && fits && row < scale).then(|| Self::new(col, cols, row, size))
+    }
+
     /// The packed fields' values, in the order [`SizedRun::FIELDS`] lists
     /// them.
     fn fields(self) -> [u8; 8] {

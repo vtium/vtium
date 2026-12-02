@@ -65,13 +65,53 @@ impl Width {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct StyleIndex(pub(crate) u16);
 
+impl StyleIndex {
+    /// The index `i`: 0 names the default style, and any other `i` names
+    /// entry `i - 1` of its line's style table.
+    pub const fn new(i: u16) -> Self {
+        Self(i)
+    }
+
+    pub const fn get(self) -> u16 {
+        self.0
+    }
+}
+
 /// The index of a hyperlink in a line's table; 0 is no link.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct LinkIndex(pub(crate) u16);
 
+impl LinkIndex {
+    /// The index `i`: 0 names no link, and any other `i` names entry
+    /// `i - 1` of its line's link table.
+    pub const fn new(i: u16) -> Self {
+        Self(i)
+    }
+
+    pub const fn get(self) -> u16 {
+        self.0
+    }
+}
+
 /// The byte offset of a cluster in its line's arena, below 2^21.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ClusterOffset(pub(crate) u32);
+
+impl ClusterOffset {
+    /// The offset `offset`, or `None` when it is 2^21 or more, past what a
+    /// cell can hold.
+    pub const fn new(offset: u32) -> Option<Self> {
+        if offset <= VALUE_MASK {
+            Some(Self(offset))
+        } else {
+            None
+        }
+    }
+
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
 
 /// What a cell shows, as the cell stores it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +156,21 @@ impl Cell {
             style,
             link,
         }
+    }
+
+    /// A cell that shows `content` at `width`, in the style and with the
+    /// link its line's tables hold at `style` and `link`, and marked as a
+    /// cell of a sized run when `in_run` is true. Nothing here checks the
+    /// indices against a line: [`Line::from_parts`](crate::Line::from_parts)
+    /// checks every cell of the line it builds.
+    pub fn from_parts(
+        content: Content,
+        width: Width,
+        style: StyleIndex,
+        link: LinkIndex,
+        in_run: bool,
+    ) -> Self {
+        Self::new(content, width, style, link).with_run(in_run)
     }
 
     pub fn content(self) -> Content {

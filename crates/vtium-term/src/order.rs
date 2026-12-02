@@ -40,8 +40,9 @@
 
 use core::ops::Range;
 
+use crate::bounds::COLUMNS_MAX;
 use crate::cell::Width;
-use crate::line::{Glyph, Line, LineFlags};
+use crate::line::{Glyph, Line, LineFlags, PartsError};
 use crate::unicode::bidi::{self, Class, Direction, levels};
 
 /// Which sides of a cell join its neighbours, in the order its script is
@@ -68,9 +69,75 @@ pub struct Order {
     rows: Vec<Option<RowOrder>>,
 }
 
+/// What one logical column of a row resolves to, as a row's order holds
+/// it for each column.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ColumnMarks {
+    /// The column resolves right to left.
+    pub rtl: bool,
+    /// The sides on which the column joins its neighbours.
+    pub joins: Joins,
+}
+
+/// One row's drawing order taken apart, as [`Order::to_parts`] gives it
+/// and [`Order::from_parts`] takes it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RowOrderParts {
+    /// The logical column drawn at each visual column, from the left: a
+    /// permutation of the row's columns.
+    pub visual: Vec<u16>,
+    /// What each logical column resolves to, one for each column of
+    /// `visual`.
+    pub marks: Vec<ColumnMarks>,
+    /// The paragraph runs right to left.
+    pub rtl: bool,
+    /// Mode 2500 is set on the paragraph.
+    pub box_mirror: bool,
+    /// The rows of the order that the row's paragraph spans, which change
+    /// together. It holds the row, or is empty for a row whose paragraph
+    /// the order does not place.
+    pub paragraph: Range<usize>,
+}
+
 impl Order {
     pub(crate) fn new(rows: Vec<Option<RowOrder>>) -> Self {
         Self { rows }
+    }
+
+    /// Each row's order taken apart, from the top: `None` for a row drawn
+    /// in logical order. [`from_parts`](Self::from_parts) builds the same
+    /// order from them.
+    pub fn to_parts(&self) -> Vec<Option<RowOrderParts>> {
+        self.rows
+            .iter()
+            .map(|row| row.as_ref().map(RowOrder::to_parts))
+            .collect()
+    }
+
+    /// The order whose rows from the top are `rows`, on a screen `cols`
+    /// columns wide, or why the rows are not an order's. Each row's
+    /// `visual` must be a permutation of its columns, no wider than the
+    /// screen and [`COLUMNS_MAX`](crate::COLUMNS_MAX), with a mark for each
+    /// column, and its paragraph must lie inside `rows` and hold the row,
+    /// or be empty. A process that receives each row's order checks it
+    /// here, so it draws right-to-left text without running the
+    /// bidirectional algorithm.
+    ///
+    /// References:
+    /// - ADR-1400 D4, the note of 2026-12-02 on what the protocol does
+    ///   not carry yet: each right-to-left row's order crosses, and the
+    ///   compositor checks that it is a permutation.
+    pub fn from_parts(rows: Vec<Option<RowOrderParts>>, cols: usize) -> Result<Self, PartsError> {
+        let count = rows.len();
+        let rows = rows
+            .into_iter()
+            .enumerate()
+            .map(|(y, row)| {
+                row.map(|r| RowOrder::from_parts(r, y, count, cols))
+                    .transpose()
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Self { rows })
     }
 
     /// The order of view row `row`, or `None` for a row drawn in logical
@@ -119,6 +186,82 @@ pub(crate) struct RowOrder {
 }
 
 impl RowOrder {
+    fn to_parts(&self) -> RowOrderParts {
+        RowOrderParts {
+            visual: self.visual.clone(),
+            marks: self
+                .marks
+                .iter()
+                .map(|&m| ColumnMarks {
+                    rtl: m & RTL != 0,
+                    joins: Joins {
+                        before: m & JOINS_BEFORE != 0,
+                        after: m & JOINS_AFTER != 0,
+                    },
+                })
+                .collect(),
+            rtl: self.rtl,
+            box_mirror: self.box_mirror,
+            paragraph: self.paragraph.clone(),
+        }
+    }
+
+    /// Row `y` of an order of `rows` rows on a screen `cols` wide, from
+    /// `parts`, once [`Order::from_parts`]'s checks pass.
+    fn from_parts(
+        parts: RowOrderParts,
+        y: usize,
+        rows: usize,
+        cols: usize,
+    ) -> Result<Self, PartsError> {
+        let RowOrderParts {
+            visual,
+            marks,
+            rtl,
+            box_mirror,
+            paragraph,
+        } = parts;
+        let n = visual.len();
+        if n > cols.min(COLUMNS_MAX) || marks.len() != n {
+            return Err(PartsError::OrderWidth);
+        }
+        let mut logical = vec![u16::MAX; n];
+        for (v, &l) in visual.iter().enumerate() {
+            let slot = logical
+                .get_mut(usize::from(l))
+                .filter(|slot| **slot == u16::MAX)
+                .ok_or(PartsError::Permutation)?;
+            *slot = u16::try_from(v).map_err(|_| PartsError::Permutation)?;
+        }
+        let placed = paragraph.start <= paragraph.end
+            && paragraph.end <= rows
+            && (paragraph.is_empty() || paragraph.contains(&y));
+        if !placed {
+            return Err(PartsError::Paragraph);
+        }
+        let marks = marks
+            .iter()
+            .map(|m| {
+                let mut bits = if m.rtl { RTL } else { 0 };
+                if m.joins.before {
+                    bits |= JOINS_BEFORE;
+                }
+                if m.joins.after {
+                    bits |= JOINS_AFTER;
+                }
+                bits
+            })
+            .collect();
+        Ok(Self {
+            visual,
+            logical,
+            marks,
+            rtl,
+            box_mirror,
+            paragraph,
+        })
+    }
+
     /// The logical column drawn at visual column `col`; a column past the
     /// row is its own.
     pub(crate) fn logical_at(&self, col: usize) -> usize {
