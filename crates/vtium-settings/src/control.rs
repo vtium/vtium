@@ -172,10 +172,10 @@ impl fmt::Display for Answer {
                 }
                 Ok(())
             }
-            Answer::NotApplied(reason) => write!(f, "error not-applied {}", reason.code()),
-            Answer::NotAllowed => f.write_str("error not-allowed"),
-            Answer::TrialRunning => f.write_str("error trial-running"),
-            Answer::UnknownRequest => f.write_str("error unknown-request"),
+            Answer::NotApplied(reason) => write!(f, "error not-applied {}", reason.code()), // not on screen: a reply of the control socket's protocol, which vtium reload reads
+            Answer::NotAllowed => f.write_str("error not-allowed"), // not on screen: a reply of the control socket's protocol, which vtium reload reads
+            Answer::TrialRunning => f.write_str("error trial-running"), // not on screen: a reply of the control socket's protocol, which vtium reload reads
+            Answer::UnknownRequest => f.write_str("error unknown-request"), // not on screen: a reply of the control socket's protocol, which vtium reload reads
             Answer::Other(line) => f.write_str(line),
         }
     }

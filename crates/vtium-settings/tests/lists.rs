@@ -294,7 +294,10 @@ fn any_entry_of_the_name_in_roots_folder_turns_the_package_list_off() {
             },
         ]
     );
-    assert_eq!(read.list_files[0].state.to_string(), "turned off");
+    assert_eq!(
+        read.list_files[0].state.to_string(),
+        vtium_settings::batch::words::TURNED_OFF
+    );
 
     // so does a folder of that name
     fs::remove_file(&link).expect("the link goes");

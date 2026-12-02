@@ -660,7 +660,8 @@ pub(super) fn font_needs(name: &str, file: &Path, settings: &Settings) -> Needs 
         // would not help; a font named by its path is the font file line's
         // to report, with the font set's file and line
         if kind == "missing"
-            && let Some((path, because)) = value.split_once(vtium_settings::batch::MISSING_BECAUSE)
+            && let Some((path, because)) =
+                value.split_once(vtium_settings::batch::words::MISSING_BECAUSE)
         {
             if named == vtium_settings::fonts_report::Named::ByName {
                 out.warnings.push(refused_font(name, font, path, because));
@@ -713,7 +714,7 @@ pub(super) fn font_needs(name: &str, file: &Path, settings: &Settings) -> Needs 
 /// References:
 /// - ADR-1205 D4: a font draws only while the batch lists it and it passes the trust rule.
 pub(super) fn refused_font(set: &str, font: &str, path: &str, because: &str) -> String {
-    if because == vtium_settings::batch::NOT_ACTIVE {
+    if because == vtium_settings::batch::words::NOT_ACTIVE {
         words::needed_font_inactive(set, font, path, vtium_settings::batch::BATCH_FILE)
     } else {
         words::needed_font_refused(set, font, path, because)

@@ -38,6 +38,7 @@ use vtium_render::filter::{self, Declaration, Fixed, Given, Kind, Layer};
 use super::report::{Failure, Part, Report, Stage, keep_first, quoted};
 use super::requires::{Requires, list};
 use super::shader::{Found, Shader, Shaders, find_shader};
+use super::words;
 use super::{DEFAULT, LOOKS, SUFFIX, named};
 use crate::bounds::{ERRORS_MAX, VTLOOK_FILE_MAX, VTLOOK_SECTIONS_MAX};
 use crate::conf::comment;
@@ -129,48 +130,25 @@ fn read_in(
         }))
     };
     if name == DEFAULT {
-        return fail(
-            &file,
-            format!(
-                "vtium never reads a file named {DEFAULT}{SUFFIX}, because {DEFAULT} is the name of the built-in vtlook. Give the file another name."
-            ),
-        );
+        return fail(&file, words::default_name_taken(DEFAULT, SUFFIX));
     }
     if !named(name) {
         // the name is no file's, so the report names the folder
-        return fail(
-            dir,
-            format!(
-                "The name \"{}\" is not a vtlook's name. A vtlook's name is 1 to {} of the characters A-Z a-z 0-9 . _ + -, with no path.",
-                quoted(name),
-                crate::NAME_MAX
-            ),
-        );
+        return fail(dir, words::bad_vtlook_name(quoted(name), crate::NAME_MAX));
     }
     match read_limited(&file, trust, VTLOOK_FILE_MAX) {
         Ok(Some(bytes)) => read_bytes(name, &file, &bytes, filter::COLOR, shaders),
-        Ok(None) if dangling(&file) => fail(
-            &file,
-            format!(
-                "{name}{SUFFIX} in {} is a symbolic link to a file that does not exist.",
-                dir.display()
-            ),
-        ),
-        Ok(None) => fail(
-            &file,
-            format!("There is no file {name}{SUFFIX} in {}.", dir.display()),
-        ),
+        Ok(None) if dangling(&file) => {
+            fail(&file, words::dangling_link(name, SUFFIX, dir.display()))
+        }
+        Ok(None) => fail(&file, words::no_vtlook_file(name, SUFFIX, dir.display())),
         Err(rejected) => {
             let message = match rejected.errors.first().map(|e| &e.problem) {
-                Some(Problem::Untrusted(why)) => {
-                    format!("vtium does not read the file, because {}", why.reason())
-                }
-                Some(Problem::TooLarge) => format!(
-                    "The file is larger than {VTLOOK_FILE_MAX} bytes, the most a vtlook may hold."
-                ),
-                Some(Problem::NotAFile) => "The vtlook is not a regular file.".to_owned(),
-                Some(Problem::Unreadable(kind)) => format!("vtium cannot read the file: {kind}."),
-                _ => "vtium cannot read the file.".to_owned(),
+                Some(Problem::Untrusted(why)) => words::not_read_because(why.reason()),
+                Some(Problem::TooLarge) => words::vtlook_too_large(VTLOOK_FILE_MAX),
+                Some(Problem::NotAFile) => words::VTLOOK_NOT_A_FILE.to_owned(),
+                Some(Problem::Unreadable(kind)) => words::vtlook_unreadable(kind),
+                _ => words::VTLOOK_UNREADABLE.to_owned(),
             };
             fail(&file, message)
         }
@@ -239,10 +217,9 @@ fn find_in(
         ) {
             (Err(mut failure), Some(preset)) if dangling(&dir.join(&file)) => {
                 if let Some(report) = failure.reports.first_mut() {
-                    report.message.push_str(&format!(
-                        " While the link is there, vtium does not read the preset {file} in {}. Fix the link, or remove it to use the preset.",
-                        preset.display()
-                    ));
+                    report
+                        .message
+                        .push_str(&words::link_hides_preset(file, preset.display()));
                 }
                 Err(failure)
             }
@@ -252,7 +229,7 @@ fn find_in(
     let names: Vec<String> = folders.iter().map(|d| d.display().to_string()).collect();
     let within = match names.split_last() {
         Some((last, [])) => last.clone(),
-        Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+        Some((last, rest)) => words::or_list(rest.join(", "), last),
         None => first.display().to_string(),
     };
     Err(Failure::one(Report {
@@ -261,7 +238,7 @@ fn find_in(
         line: None,
         part: None,
         stage: Stage::Reading,
-        message: format!("There is no file {file} in {within}."),
+        message: words::no_file_in(file, within),
     }))
 }
 
@@ -443,7 +420,7 @@ fn lines(r: &mut Reader, bytes: &[u8]) -> Vec<Section> {
                 Some(n),
                 None,
                 Stage::Reading,
-                "This line holds bytes that are not UTF-8 text.".to_owned(),
+                words::LINE_BYTES_NOT_UTF8.to_owned(),
             );
             continue;
         };
@@ -452,7 +429,7 @@ fn lines(r: &mut Reader, bytes: &[u8]) -> Vec<Section> {
                 Some(n),
                 None,
                 Stage::Reading,
-                "This line holds a control character, and a vtlook allows none but tab.".to_owned(),
+                words::LINE_CONTROL_IN_VTLOOK.to_owned(),
             );
             continue;
         }
@@ -466,10 +443,7 @@ fn lines(r: &mut Reader, bytes: &[u8]) -> Vec<Section> {
                     Some(n),
                     None,
                     Stage::Reading,
-                    format!(
-                        "found {} before version = 1, needs version = 1 first",
-                        quoted(line)
-                    ),
+                    words::before_version(quoted(line)),
                 );
                 version = true;
             }
@@ -479,7 +453,7 @@ fn lines(r: &mut Reader, bytes: &[u8]) -> Vec<Section> {
                         Some(n),
                         None,
                         Stage::Reading,
-                        format!("The file has more than {VTLOOK_SECTIONS_MAX} sections, the most a vtlook may have."),
+                        words::too_many_sections(VTLOOK_SECTIONS_MAX),
                     );
                     too_many = true;
                 }
@@ -498,10 +472,7 @@ fn lines(r: &mut Reader, bytes: &[u8]) -> Vec<Section> {
                 Some(n),
                 None,
                 Stage::Reading,
-                format!(
-                    "found {}, needs a section heading or key = value",
-                    quoted(line)
-                ),
+                words::not_a_line(quoted(line)),
             );
             continue;
         };
@@ -515,12 +486,7 @@ fn lines(r: &mut Reader, bytes: &[u8]) -> Vec<Section> {
         match sections.last_mut() {
             Some(section) => section.lines.push((n, key.to_owned(), value.to_owned())),
             None if key == "version" => match version_line {
-                Some(first) => r.error(
-                    Some(n),
-                    None,
-                    Stage::Reading,
-                    format!("version is set twice, needs it once; the first is on line {first}"),
-                ),
+                Some(first) => r.error(Some(n), None, Stage::Reading, words::version_again(first)),
                 None => {
                     version = true;
                     version_line = Some(n);
@@ -529,7 +495,7 @@ fn lines(r: &mut Reader, bytes: &[u8]) -> Vec<Section> {
                             Some(n),
                             None,
                             Stage::Reading,
-                            format!("version = {}, needs version = 1", quoted(value)),
+                            words::bad_version(quoted(value)),
                         );
                     }
                 }
@@ -538,21 +504,12 @@ fn lines(r: &mut Reader, bytes: &[u8]) -> Vec<Section> {
                 Some(n),
                 None,
                 Stage::Reading,
-                format!(
-                    "found {} before the first section, needs version = 1 alone there",
-                    quoted(key)
-                ),
+                words::key_before_section(quoted(key)),
             ),
         }
     }
     if !version {
-        r.error(
-            None,
-            None,
-            Stage::Reading,
-            "The file has no version = 1 line, which a vtlook needs before its first section."
-                .to_owned(),
-        );
+        r.error(None, None, Stage::Reading, words::NO_VERSION.to_owned());
     }
     sections
 }
@@ -575,10 +532,7 @@ fn heading(r: &mut Reader, n: usize, line: &str) -> Heading {
                 Some(n),
                 None,
                 Stage::Checking,
-                format!(
-                    "found {}, needs [requires], [color FILTER] or [spatial FILTER]",
-                    quoted(line)
-                ),
+                words::bad_heading(quoted(line)),
             );
             Heading::Unknown
         }
@@ -596,9 +550,7 @@ fn check(r: &mut Reader, sections: &[Section], color: &[&'static Declaration], l
                     Some(s.line),
                     Some(Part::Requires),
                     Stage::Checking,
-                    format!(
-                        "found a second [requires], needs one at most; the first is on line {first}"
-                    ),
+                    words::requires_again(first),
                 ),
                 None => {
                     requires_line = Some(s.line);
@@ -631,7 +583,7 @@ fn check(r: &mut Reader, sections: &[Section], color: &[&'static Declaration], l
                         Some(s.line),
                         Some(part),
                         Stage::Checking,
-                        format!("found {} a second time, needs each filter once; the first is on line {first}", quoted(name)),
+                        words::filter_again(quoted(name), first),
                     );
                     continue;
                 }
@@ -683,7 +635,7 @@ fn one_feedback(r: &mut Reader, sections: &[Section], look: &Vtlook) {
                 places: [place(first.line), place(other.line)],
             }),
             Stage::Checking,
-            "found two shaders that read their previous frame, needs at most one".to_owned(),
+            words::TWO_FRAME_READERS.to_owned(),
         );
     }
 }
@@ -695,8 +647,7 @@ fn requires(r: &mut Reader, s: &Section) -> Requires {
     let mut written: Vec<(&str, &str, usize)> = Vec::new();
     for (n, key, value) in &s.lines {
         if let Some((_, _, first)) = written.iter().find(|(k, _, _)| k == key) {
-            let message =
-                format!("{key} is set twice, needs it once; the first is on line {first}");
+            let message = words::key_again(key, first);
             r.error(Some(*n), Some(Part::Requires), Stage::Checking, message);
             continue;
         }
@@ -778,13 +729,9 @@ fn filter_section(
     let Some(declaration) = declaration else {
         let names: Vec<&str> = known.iter().map(|d| d.name).collect();
         let message = if names.is_empty() {
-            format!(
-                "found {}, but this build of vtium has no {} filters",
-                quoted(name),
-                layer.word()
-            )
+            words::filter_not_built(quoted(name), layer.word())
         } else {
-            format!("found {}, needs {}", quoted(name), list(&names))
+            words::unknown_filter(quoted(name), list(&names))
         };
         r.error(Some(s.line), Some(part), Stage::Checking, message);
         return None;
@@ -795,23 +742,20 @@ fn filter_section(
         let Some(param) = declaration.param(key) else {
             let names: Vec<&str> = declaration.params.iter().map(|p| p.name).collect();
             let needs = if names.is_empty() {
-                format!("no parameter, since {name} has none")
+                words::no_parameter(name)
             } else {
-                format!("one of {}", list(&names))
+                words::one_of(list(&names))
             };
             r.error(
                 Some(*n),
                 Some(part.clone()),
                 Stage::Checking,
-                format!("found {}, needs {needs}", quoted(key)),
+                words::unknown_parameter(quoted(key), needs),
             );
             continue;
         };
         if let Some((_, _, first)) = set.iter().find(|(k, _, _)| *k == param.name) {
-            let message = format!(
-                "{} is set twice, needs it once; the first is on line {first}",
-                quoted(key)
-            );
+            let message = words::parameter_again(quoted(key), first);
             r.error(Some(*n), Some(part.clone()), Stage::Checking, message);
             continue;
         }
@@ -821,12 +765,7 @@ fn filter_section(
                 Some(*n),
                 Some(part.clone()),
                 Stage::Checking,
-                format!(
-                    "{} = {}, needs {}",
-                    quoted(key),
-                    quoted(value),
-                    needs(param.kind)
-                ),
+                words::bad_parameter(quoted(key), quoted(value), needs(param.kind)),
             ),
         }
     }
@@ -843,11 +782,7 @@ fn filter_section(
                 Some(s.line),
                 Some(part.clone()),
                 Stage::Checking,
-                format!(
-                    "{} is unset, needs {}, since it has no default",
-                    p.name,
-                    needs(p.kind)
-                ),
+                words::parameter_unset(p.name, needs(p.kind)),
             ),
         }
     }
@@ -873,15 +808,12 @@ fn given(g: Given) -> Value {
 /// What a parameter of kind `kind` takes, as an error says it.
 pub(super) fn needs(kind: Kind) -> String {
     match kind {
-        Kind::Number { min, max } => format!("a number from {min} to {max}"),
-        Kind::Integer { min, max } => format!("an integer from {min} to {max}"),
-        Kind::Color => "a color r,g,b, each 0 to 255".to_owned(),
-        Kind::Choice(words) => format!("one of {}", list(words)),
-        Kind::Switch => "yes or no".to_owned(),
-        Kind::File(suffixes) => format!(
-            "the name of a {} file in {LOOKS}, with no path",
-            list(suffixes)
-        ),
+        Kind::Number { min, max } => words::number_from(min, max),
+        Kind::Integer { min, max } => words::integer_from(min, max),
+        Kind::Color => words::A_COLOR.to_owned(),
+        Kind::Choice(words) => words::one_of(list(words)),
+        Kind::Switch => words::YES_OR_NO.to_owned(),
+        Kind::File(suffixes) => words::file_parameter(list(suffixes), LOOKS),
     }
 }
 

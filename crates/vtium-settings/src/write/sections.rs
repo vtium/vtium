@@ -389,8 +389,8 @@ fn give_flow(lines: &mut Lines, text: &str) {
 /// flow gains `version = 1` too.
 pub fn add_section(text: &str, of: Of<'_>) -> Result<String, SectionEdit> {
     let (name, heading_text) = match of {
-        Of::Head(name) => (name, format!("[head {name}]")),
-        Of::Look(name) => (name, format!("[look {name}]")),
+        Of::Head(name) => (name, format!("[head {name}]")), // not on screen: a section heading of vtium.conf
+        Of::Look(name) => (name, format!("[look {name}]")), // not on screen: a section heading of vtium.conf
     };
     if !named_well(of, name) {
         return Err(SectionEdit::BadName(name.to_owned()));

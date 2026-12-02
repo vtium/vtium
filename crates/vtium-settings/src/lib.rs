@@ -83,7 +83,7 @@ pub mod grant;
 mod identity;
 pub mod keys;
 mod matching;
-mod messages;
+pub mod messages;
 pub mod mounts;
 mod near;
 mod outcome;
@@ -96,6 +96,7 @@ mod scratch;
 mod split;
 pub mod translation;
 pub mod vtlook;
+pub mod words;
 mod write;
 
 pub use bounds::{

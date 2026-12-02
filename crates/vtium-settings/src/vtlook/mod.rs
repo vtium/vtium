@@ -80,10 +80,6 @@ pub use template::{TEMPLATE, template};
 /// The name of the built-in vtlook.
 pub const DEFAULT: &str = "default";
 
-/// How vtium-config's listing names the built-in vtlook. vtium's log and
-/// `vtium check-config` call it the built-in vtlook.
-pub const BUILT_IN: &str = "default (built in)";
-
 /// The administrator's vtlooks folder, which vtium looks in first: set at
 /// build time with `VTIUM_LOOKS`, as the font sets' folder is set with
 /// `VTIUM_FONT_FRITS`.
@@ -146,9 +142,7 @@ pub fn named(name: &str) -> bool {
 /// head with the built-in vtlook by design, so this is a note and not an
 /// error of the vtlook.
 pub fn no_filters(head: &str, vtlook: &str) -> String {
-    format!(
-        "This build of vtium has no frame filters, so head {head} draws the built-in vtlook instead of vtlook {vtlook}."
-    )
+    crate::words::no_filters_build(head, vtlook)
 }
 
 #[cfg(test)]

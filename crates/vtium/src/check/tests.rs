@@ -1401,12 +1401,11 @@ fn verdict<'a>(out: &'a HeadCheck, f: &str) -> Vec<&'a str> {
 const OPEN: &str = "The policy is open: an input device no rule places roams, a head is isolated only where it says `isolated = yes`, and the keyboard safeguards (anti-lockout and the rescue key) are on.";
 const UNSET: &str = "The file sets no `policy`, so its policy is open: an input device no rule places roams, a head is isolated only where it says `isolated = yes`, and the keyboard safeguards (anti-lockout and the rescue key) are on.";
 const CLOSED: &str = "The policy is closed: an input device no rule places is ignored, a head without an `isolated` line is isolated, and the keyboard safeguards (anti-lockout and the rescue key) are off.";
-const AS_WRITTEN: &str = "vtium starts with this file as written and shows no notice.";
+const AS_WRITTEN: &str = vtium_settings::messages::words::AT_START_AS_WRITTEN;
 /// What a check with no devices says of how it judged the route
 /// (ADR-1403 D3).
-const RULES_ALONE: &str =
-    "vtium checked the routes by the rules alone, without the connected devices.";
-const NO_DISPLAY: &str = "No display is connected, so vtium checked the routes by the rules alone.";
+const RULES_ALONE: &str = vtium_settings::messages::words::JUDGED_RULES_ALONE;
+const NO_DISPLAY: &str = vtium_settings::messages::words::JUDGED_NO_DISPLAY;
 const PARTLY_OPEN: &str = "vtium starts with the heads and rules that have no errors, then the built-in rules. Every head acts as not isolated, whatever its `isolated` says. It shows `vtium.conf has errors: running the parts without errors.`.";
 const PARTLY_UNSET_POLICY: &str = "The file sets no `policy`, so its policy is open. Because parts of the file have errors, every head acts as not isolated, whatever its `isolated` says; an input device that no working rule places goes on to the built-in rules; and the keyboard safeguards (anti-lockout and the rescue key) are on.";
 const PARTLY_OPEN_POLICY: &str = "The policy is open. Because parts of the file have errors, every head acts as not isolated, whatever its `isolated` says; an input device that no working rule places goes on to the built-in rules; and the keyboard safeguards (anti-lockout and the rescue key) are on.";
@@ -1441,31 +1440,22 @@ fn each_error_names_its_line_and_what_it_drops() {
                 3,
                 "This section has no key named \"frob\". Check the spelling, or remove the line."
             ),
-            at(3, "Because of this error, vtium ignores this line."),
+            at(3, vtium_settings::messages::words::DROPS_LINE),
             at(
                 4,
                 "`isolated` cannot be \"maybe\". Change it to one of `yes`, `no`."
             ),
-            at(
-                4,
-                "Because of this error, vtium ignores this head and every rule that names it."
-            ),
+            at(4, vtium_settings::messages::words::DROPS_HEAD),
             at(
                 6,
                 "The file already has a head named \"kiosk\". Rename one of the two."
             ),
-            at(
-                6,
-                "Because of this error, vtium ignores this whole section."
-            ),
+            at(6, vtium_settings::messages::words::DROPS_SECTION),
             at(
                 10,
                 "This rule sends devices to head \"desc\", but the file has no head of that name. Correct the name, or add a `[head NAME]` section for it."
             ),
-            at(
-                10,
-                "Because of this error, vtium ignores this rule, and each device goes on to the next rule."
-            ),
+            at(10, vtium_settings::messages::words::DROPS_RULE),
             // the survivors' own warning: line 12 went with head desk
             at(
                 13,
@@ -1485,23 +1475,23 @@ fn the_outcome_and_the_policy_close_the_report() {
     let rows = [
         (
             format!("version = 1\npolicy = open\n{head}"),
-            "vtium starts with this file as written and shows no notice.",
+            vtium_settings::messages::words::AT_START_AS_WRITTEN,
             OPEN,
         ),
         (
             format!("policy = closed\nversion = 1\n{head}"),
-            "vtium starts with this file as written and shows no notice.",
+            vtium_settings::messages::words::AT_START_AS_WRITTEN,
             CLOSED,
         ),
         ("version = 1\n".to_owned(), words::NO_FLOW, UNSET),
         (
             "version = 1\n[rules]\ninput * -> roaming\n".to_owned(),
-            "This file has rules but no head, so vtium starts with its rules. Each display that no rule turns off shows a notice that it is not configured for any terminal.",
+            vtium_settings::messages::words::AT_START_RULES_NO_HEAD_OPEN,
             UNSET,
         ),
         (
             "version = 1\npolicy = closed\n".to_owned(),
-            "This file has no head and its policy is closed, so vtium starts with every display off, takes no input and shows nothing.",
+            vtium_settings::messages::words::AT_START_NO_HEAD_CLOSED,
             CLOSED,
         ),
         (
@@ -1587,7 +1577,7 @@ fn a_policy_typo_asks_for_the_word_and_still_closes_the_file() {
 // file: one with looks says that no head uses them
 #[test]
 fn a_file_with_no_head_or_rule_says_what_vtium_starts_and_what_goes_unused() {
-    const BUILT_IN: &str = "This file has no head or rule, so vtium uses its settings with the built-in looks, heads and rules, and shows no notice.";
+    const BUILT_IN: &str = vtium_settings::messages::words::AT_START_NOTHING_TO_RUN;
     let rows: [(&str, &[&str]); 4] = [
         ("version = 1\n[rules]\n", &[BUILT_IN]),
         (
@@ -2392,7 +2382,7 @@ fn no_head_that_can_be_active_is_noted() {
         notes,
         [
             "head a has only one keyboard, \"Keyboard A\"",
-            "No head that can be active has a connected display, so a roaming keyboard reaches no head until one turns on. Connect a display for a head that is not isolated.",
+            vtium_settings::messages::words::REMARK_NO_ACTIVE_HEAD,
             "No rule matches display \"DP-1\", so it stays off. Add a `display` rule for it if a head should use it.",
         ]
     );
@@ -2482,7 +2472,7 @@ fn the_first_head_no_rule_names_is_lit_by_the_display_guard_only_for_a_file_with
     assert_eq!(
         notes,
         [
-            "No head that can be active has a connected display, so a roaming keyboard reaches no head until one turns on. Connect a display for a head that is not isolated.".to_owned(),
+            vtium_settings::messages::words::REMARK_NO_ACTIVE_HEAD.to_owned(),
             "No rule matches display \"DP-1\", so it stays off. Add a `display` rule for it if a head should use it.".to_owned(),
             format!("2: {unused}"),
         ]
@@ -2524,7 +2514,7 @@ fn an_input_that_roams_with_no_active_head_is_noted_as_reaching_none() {
     assert_eq!(
         notes,
         [
-            "No head that can be active has a connected display, so a roaming keyboard reaches no head until one turns on. Connect a display for a head that is not isolated.",
+            vtium_settings::messages::words::REMARK_NO_ACTIVE_HEAD,
             "Input device \"Keyboard A\" reaches no head: no rule matches it, so with the open policy it roams, but no head that can be active has a connected display. Add an `input` rule that sends it to a head.",
             "4: Head \"b\" is not used: no rule sends a display or input device to it. Add a rule that sends a display to it, or remove the head.",
         ]

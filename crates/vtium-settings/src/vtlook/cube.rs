@@ -34,6 +34,7 @@ use std::path::Path;
 use vtium_render::filter::{Cube, SIDES_3D, SIZES_1D, Shape};
 
 use super::report::quoted;
+use super::words;
 use crate::bounds::{CUBE_FILE_MAX, ERRORS_MAX};
 use crate::cullet::Gate;
 use crate::split::BOM;
@@ -102,13 +103,7 @@ impl Reader {
     /// text is `line`.
     fn keyword(&mut self, n: usize, word: &str, line: &str) {
         let Some(k) = KEYWORDS.iter().position(|k| *k == word) else {
-            self.fault(
-                Some(n),
-                format!(
-                    "found {}, needs TITLE, LUT_3D_SIZE, LUT_1D_SIZE, DOMAIN_MIN or DOMAIN_MAX",
-                    quoted(word)
-                ),
-            );
+            self.fault(Some(n), words::cube_unknown_keyword(quoted(word)));
             return;
         };
         let Some(&keyword) = KEYWORDS.get(k) else {
@@ -118,19 +113,11 @@ impl Reader {
             self.sized = true;
         }
         if self.data {
-            self.fault(
-                Some(n),
-                format!("found {keyword} after the first data line, needs every keyword line before the data"),
-            );
+            self.fault(Some(n), words::cube_keyword_after_data(keyword));
             return;
         }
         if let Some(first) = self.seen.get(k).copied().flatten() {
-            self.fault(
-                Some(n),
-                format!(
-                    "found {keyword} again, needs each keyword once; the first is on line {first}"
-                ),
-            );
+            self.fault(Some(n), words::cube_keyword_again(keyword, first));
             return;
         }
         if let Some(slot) = self.seen.get_mut(k) {
@@ -144,24 +131,14 @@ impl Reader {
             "TITLE" => {
                 let quoted_title = rest.len() >= 2 && rest.starts_with('"') && rest.ends_with('"');
                 if !quoted_title {
-                    self.fault(
-                        Some(n),
-                        format!("found {}, needs TITLE \"text\"", quoted(line)),
-                    );
+                    self.fault(Some(n), words::cube_bad_title(quoted(line)));
                 }
             }
             "LUT_3D_SIZE" | "LUT_1D_SIZE" => self.size_line(n, keyword, rest, line),
             _ => {
                 let want = if keyword == "DOMAIN_MIN" { 0.0 } else { 1.0 };
                 if three(rest) != Some([want; 3]) {
-                    self.fault(
-                        Some(n),
-                        format!(
-                            "found {}, needs {keyword} {w} {w} {w}",
-                            quoted(line),
-                            w = want
-                        ),
-                    );
+                    self.fault(Some(n), words::cube_bad_domain(quoted(line), keyword, want));
                 }
             }
         }
@@ -181,10 +158,7 @@ impl Reader {
             .position(|k| *k == other)
             .and_then(|i| self.seen.get(i).copied().flatten());
         if seen_other.is_some() {
-            self.fault(
-                Some(n),
-                format!("found {keyword} after {other}, needs one of the two"),
-            );
+            self.fault(Some(n), words::cube_both_sizes(keyword, other));
             return;
         }
         let (range, shape): (_, fn(usize) -> Shape) = if keyword == "LUT_3D_SIZE" {
@@ -201,12 +175,7 @@ impl Reader {
         let Some(size) = size else {
             self.fault(
                 Some(n),
-                format!(
-                    "found {}, needs {} to {}",
-                    quoted(line),
-                    range.start(),
-                    range.end()
-                ),
+                words::cube_size_out_of_range(quoted(line), range.start(), range.end()),
             );
             return;
         };
@@ -216,13 +185,7 @@ impl Reader {
             Shape::One(s) => s,
         };
         if self.entries.try_reserve_exact(count).is_err() {
-            self.fault(
-                Some(n),
-                format!(
-                    "found {}, and vtium has no memory for a table of that size",
-                    quoted(line)
-                ),
-            );
+            self.fault(Some(n), words::cube_too_big(quoted(line)));
             return;
         }
         self.size = Some((shape, keyword, n));
@@ -234,13 +197,7 @@ impl Reader {
         self.data = true;
         self.count = self.count.saturating_add(1);
         let Some([r, g, b]) = three(line) else {
-            self.fault(
-                Some(n),
-                format!(
-                    "found \"{}\", needs three numbers separated by blanks",
-                    quoted(line)
-                ),
-            );
+            self.fault(Some(n), words::cube_bad_data(quoted(line)));
             return;
         };
         if self.entries.len() < self.want {
@@ -339,17 +296,11 @@ pub fn read_cube(bytes: &[u8]) -> Result<Cube, Faults> {
         let n = last;
         let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
         let Ok(text) = std::str::from_utf8(raw) else {
-            r.fault(
-                Some(n),
-                "found bytes that are not UTF-8 text, needs a line of text".to_owned(),
-            );
+            r.fault(Some(n), words::LINE_NOT_UTF8.to_owned());
             continue;
         };
         if text.chars().any(|c| c.is_control() && c != '\t') {
-            r.fault(
-                Some(n),
-                "found a control character, needs a line with none but tab".to_owned(),
-            );
+            r.fault(Some(n), words::LINE_CONTROL.to_owned());
             continue;
         }
         let line = text.trim_matches([' ', '\t']);
@@ -375,8 +326,7 @@ pub fn read_cube(bytes: &[u8]) -> Result<Cube, Faults> {
             0,
             Fault {
                 line: None,
-                message: "found no LUT_3D_SIZE or LUT_1D_SIZE line, needs one of the two"
-                    .to_owned(),
+                message: words::CUBE_NO_SIZE.to_owned(),
             },
         );
         if r.faults.len() > ERRORS_MAX {
@@ -391,16 +341,13 @@ pub fn read_cube(bytes: &[u8]) -> Result<Cube, Faults> {
     let (want, of) = match shape {
         Shape::Three(s) => (
             s.saturating_mul(s).saturating_mul(s),
-            format!("{keyword} {s} cubed"),
+            words::cube_size_of(keyword, s),
         ),
         Shape::One(s) => (s, format!("{keyword} {s}")),
     };
     if r.count != want {
         let found = r.count;
-        r.fault(
-            Some(last),
-            format!("found {found} data lines, needs {want}, {of}"),
-        );
+        r.fault(Some(last), words::cube_data_lines(found, want, &of));
     }
     if !r.faults.is_empty() {
         return Err(Faults {
@@ -411,7 +358,7 @@ pub fn read_cube(bytes: &[u8]) -> Result<Cube, Faults> {
     Cube::new(shape, r.entries).ok_or_else(|| Faults {
         faults: vec![Fault {
             line: None,
-            message: format!("found a table vtium cannot hold, needs {of}"),
+            message: words::cube_unholdable(of),
         }],
         more: 0,
     })
@@ -442,20 +389,15 @@ pub(super) enum Unread {
 /// Reads the `.cube` file `file` through `gate`: the batch must hold it
 /// and it must pass the trust rule, or it counts as missing.
 pub(super) fn load(file: &Path, gate: &Gate) -> Result<Cube, Unread> {
-    let missing = |why: String| {
-        Err(Unread::Missing(format!(
-            "vtium treats the file as missing, because {why}"
-        )))
-    };
+    let missing = |why: String| Err(Unread::Missing(words::missing_because(why)));
     let opened = match gate.open(file) {
         Ok(opened) => opened,
         Err(refused) => return missing(refused.check.to_string()),
     };
     let too_large = || {
-        missing(format!(
-            "it is larger than {} MiB ({} bytes), the most a .cube file may hold.",
+        missing(words::cube_too_large(
             CUBE_FILE_MAX >> 20,
-            grouped(CUBE_FILE_MAX)
+            grouped(CUBE_FILE_MAX),
         ))
     };
     if opened.meta.len() > u64::try_from(CUBE_FILE_MAX).unwrap_or(u64::MAX) {
@@ -466,7 +408,7 @@ pub(super) fn load(file: &Path, gate: &Gate) -> Result<Cube, Unread> {
         .unwrap_or(u64::MAX)
         .saturating_add(1);
     if let Err(e) = opened.file.take(bound).read_to_end(&mut bytes) {
-        return missing(format!("vtium cannot read it: {}.", e.kind()));
+        return missing(words::cannot_read_it(e.kind()));
     }
     if bytes.len() > CUBE_FILE_MAX {
         // the file grew after vtium looked at its size
@@ -602,7 +544,7 @@ mod tests {
         assert_eq!(
             faults("lut_1d_size 2\n"),
             [
-                "found no LUT_3D_SIZE or LUT_1D_SIZE line, needs one of the two",
+                crate::vtlook::words::CUBE_NO_SIZE,
                 "1: found lut_1d_size, needs TITLE, LUT_3D_SIZE, LUT_1D_SIZE, DOMAIN_MIN or DOMAIN_MAX",
             ]
         );
@@ -686,10 +628,7 @@ mod tests {
                 "2: found 0 data lines, needs 2, LUT_1D_SIZE 2"
             ]
         );
-        assert_eq!(
-            faults(""),
-            ["found no LUT_3D_SIZE or LUT_1D_SIZE line, needs one of the two"]
-        );
+        assert_eq!(faults(""), [crate::vtlook::words::CUBE_NO_SIZE]);
     }
 
     // A number is a decimal with an optional sign and exponent, and
