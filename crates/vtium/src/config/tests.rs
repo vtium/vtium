@@ -1708,19 +1708,20 @@ fn display_buffers_takes_one_two_or_three() {
     assert_eq!(l.reports.len(), 1);
 }
 
-/// `font-ligatures` is off unless a source sets it `on`, and a look's
+/// `font-ligatures` is on unless a source sets it `off`, and a look's
 /// value wins over the top level's in the configuration of a head that
 /// uses the look.
 ///
 /// References:
-/// - ADR-1308 D8: the programming ligatures and their setting.
+/// - ADR-1308 D8: the programming ligatures and their setting, on by
+///   default since 2026-12-02.
 #[test]
 #[expect(clippy::expect_used, reason = "a test's set-up fails loudly")]
-fn font_ligatures_is_off_unless_set_on_and_a_look_wins() {
-    assert!(!Config::default().font_ligatures());
+fn font_ligatures_is_on_unless_set_off_and_a_look_wins() {
+    assert!(Config::default().font_ligatures());
     assert!(main_file("font-ligatures=on\n").config.font_ligatures());
     assert!(!main_file("font-ligatures=off\n").config.font_ligatures());
-    let text = "version = 1\nfont-ligatures=on\n[look plain]\nfont-ligatures = off\n\
+    let text = "version = 1\nfont-ligatures=off\n[look plain]\nfont-ligatures = on\n\
                 [head a]\nlook = plain\n[head b]\n";
     let rules = vtium_settings::sections(text.as_bytes())
         .expect("a flow")
@@ -1738,8 +1739,8 @@ fn font_ligatures_is_off_unless_set_on_and_a_look_wins() {
         assert_eq!(reports, []);
         config
     };
-    assert!(!own("a").font_ligatures(), "the look's off");
-    assert!(own("b").font_ligatures(), "the top level's on");
+    assert!(own("a").font_ligatures(), "the look's on");
+    assert!(!own("b").font_ligatures(), "the top level's off");
 }
 
 /// `font-hinting` takes `light` or `full` as written, any other value

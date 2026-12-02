@@ -298,9 +298,10 @@ fn smooth_scroll_from_the_head_its_look_or_the_top_level_places_the_grid() {
 }
 
 // ADR-1308 D8: `font-ligatures` in vtium.conf reaches the console. With
-// it on, the head's renderer draws ligatures and the glyphs the head
-// asks the helper for hold both pieces of `->`. Off, by default or
-// under a look that turns it off, the head asks for no piece
+// it on, by default or as vtium.conf sets it, the head's renderer draws
+// ligatures and the glyphs the head asks the helper for hold both pieces
+// of `->`. Off, under a look that turns it off, the head asks for no
+// piece
 // covers: text.ligatures
 #[test]
 #[cfg(feature = "bidi")]
@@ -342,7 +343,7 @@ fn font_ligatures_reaches_the_renderer_and_the_glyphs_asked_for() {
     for (config, on, what) in [
         (under("b"), true, "on in vtium.conf"),
         (under("a"), false, "off in the head's look"),
-        (none, false, "unset"),
+        (none, true, "unset, on by default"),
     ] {
         let clock: Clock = std::rc::Rc::new(Instant::now);
         let mut head = Head::new(

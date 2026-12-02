@@ -51,13 +51,14 @@
 ## the build supports, in the order listed.
 #
 ## font-ligatures: Draw a programming font's ligatures, such as `->` and `!=`,
-## across the character cells of their characters.
+## across the character cells of their characters. `off` draws each character
+## on its own.
 
 #font-name=
 #font-frits=/etc/vtium/fonts
 #font-paths=
 #font-engine=
-#font-ligatures=off
+#font-ligatures=on
 
 # -- Font size and spacing (at once) -----------------------------------------
 
