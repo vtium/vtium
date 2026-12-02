@@ -36,6 +36,8 @@ mod present;
 pub mod requests;
 mod settings;
 mod snapshot;
+#[cfg(feature = "session-processes")]
+pub mod wire;
 
 pub use input::{Answer, Copy, Hints, Input, Report, Select};
 pub use local::Local;
@@ -45,6 +47,8 @@ pub use present::{Phases, Present, Tick};
 pub use snapshot::Snapshot;
 
 pub(crate) use settings::{Recolor, Scrollback, Settings};
+#[cfg(all(feature = "session-processes", feature = "scroll-pan"))]
+pub(crate) use snapshot::Above;
 
 /// The clock the terminal reads while it parses: the loop's, or a test's.
 pub type Clock = Rc<dyn Fn() -> Instant>;

@@ -2,8 +2,8 @@
 //! images.
 //!
 //! ```text
-//! tier2 run [--out DIR]
-//! tier2 render [--out DIR]
+//! tier2 run [--out DIR] [--wire]
+//! tier2 render [--out DIR] [--wire]
 //! tier2 compare GOLDEN ACTUAL [--tol FILE] [--diff OUT.ppm]
 //! tier2 fetch-fonts
 //! ```
@@ -17,6 +17,12 @@
 //! `render` draws every screen on the CPU path, and in a build with the
 //! `gpu` feature each screen only the GPU path draws on Mesa's llvmpipe,
 //! judging nothing.
+//!
+//! With `--wire`, or `T2_WIRE=1` in the environment, as `T2_WIRE=1 make
+//! tier2` runs it, each frame of each screen crosses the screen's codec
+//! before it draws: the session process's encoder writes it into a screen
+//! file, and the compositor's mirror reads it back (`wire`). The screens
+//! are judged against the same goldens.
 //!
 //! `run` exits 0 when every case passes, 1 when one does not and 2 when it
 //! refuses to run; `compare` exits 0 on pass or near, 1 on fail and 2 on
@@ -39,7 +45,7 @@ const HERE: &str = env!("CARGO_MANIFEST_DIR");
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: tier2 run [--out DIR]\n       tier2 render [--out DIR]\n       \
+        "usage: tier2 run [--out DIR] [--wire]\n       tier2 render [--out DIR] [--wire]\n       \
          tier2 compare GOLDEN ACTUAL [--tol FILE] [--diff OUT.ppm]\n       \
          tier2 fetch-fonts"
     );
@@ -349,6 +355,20 @@ fn main() -> ExitCode {
     let Some((cmd, rest)) = args.split_first() else {
         return usage();
     };
+    // the wire option, for run and render alone
+    let draws = matches!(cmd.as_str(), "run" | "render");
+    let flagged = rest.iter().any(|a| a == "--wire");
+    if flagged && !draws {
+        return usage();
+    }
+    let rest: Vec<String> = rest.iter().filter(|a| *a != "--wire").cloned().collect();
+    let wire = flagged || (draws && std::env::var("T2_WIRE").is_ok_and(|v| v == "1"));
+    if let Err(e) = draw::set_wire(wire) {
+        return refuse(e);
+    }
+    if wire {
+        println!("wire option: each frame crosses the screen's codec before it draws");
+    }
     let flags: &[&str] = match cmd.as_str() {
         "run" => &["--out"],
         "render" => &["--out"],
@@ -356,7 +376,7 @@ fn main() -> ExitCode {
         "fetch-fonts" => &[],
         _ => return usage(),
     };
-    let Some((opts, files)) = split(rest, flags) else {
+    let Some((opts, files)) = split(&rest, flags) else {
         return usage();
     };
     match cmd.as_str() {

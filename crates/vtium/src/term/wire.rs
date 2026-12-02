@@ -1,0 +1,531 @@
+//! The session side of the screen's codec: what a session process writes
+//! into its screen file for each frame, and the frame message that names
+//! it.
+//!
+//! An [`Encoder`] holds one screen file, laid out for the terminal's grid.
+//! At each frame it writes the rows of the screen that changed since its
+//! last frame, each taken apart into vtium-term's line parts, with its
+//! order and its selected columns. It writes the palette when the palette
+//! changed, and every frame's placements, the rows of history above the
+//! screen that the compositor asked for and the labels of link hints. It
+//! gives back the [`Frame`] that names what it wrote, for the session
+//! process to send. The compositor's mirror, `head::mirror`, reads the
+//! same parts back.
+//!
+//! The encoder counts the terminal's changes from its own checkpoint of
+//! the screen's damage, as each display counts its own, so a frame names
+//! exactly the rows that changed since the frame before. A new encoder
+//! names every row.
+//!
+//! References:
+//! - ADR-1400 D4, "The third slice's design": the screen's memory file, written with the changed rows, and one fixed-size message for each frame.
+//! - ADR-1400 D4, the note of 2026-12-02 on a row, the palette and the placements: each row keeps vtium-term's layout of a line, and the code on each side converts between the two.
+
+use std::io;
+use std::os::fd::{AsFd, BorrowedFd};
+
+use vtium_session_protocol as protocol;
+use vtium_term::{
+    Age, Attrs, Color, Content, LineParts, LineSize, Script, Style, Terminal, UnderlineStyle, Width,
+};
+
+pub use protocol::{Frame, Layout};
+
+/// vtium-term's ten attribute flags, in the order of the bits of a
+/// style's `attrs` that the screen file holds them in.
+pub(crate) const FLAGS: [Attrs; 10] = [
+    Attrs::BOLD,
+    Attrs::DIM,
+    Attrs::ITALIC,
+    Attrs::BLINK,
+    Attrs::RAPID_BLINK,
+    Attrs::INVERSE,
+    Attrs::CONCEAL,
+    Attrs::STRIKE,
+    Attrs::OVERLINE,
+    Attrs::PROTECTED,
+];
+
+/// The underline styles, by the number bits 10 to 12 of a style's
+/// `attrs` hold.
+pub(crate) const UNDERLINES: [UnderlineStyle; 6] = [
+    UnderlineStyle::None,
+    UnderlineStyle::Single,
+    UnderlineStyle::Double,
+    UnderlineStyle::Curly,
+    UnderlineStyle::Dotted,
+    UnderlineStyle::Dashed,
+];
+
+/// The scripts, by the number bits 13 and 14 of a style's `attrs` hold.
+pub(crate) const SCRIPTS: [Script; 3] = [Script::Baseline, Script::Super, Script::Sub];
+
+/// The bit of a style's `attrs` that the underline style starts at.
+pub(crate) const UNDERLINE_SHIFT: u16 = 10;
+
+/// The bit of a style's `attrs` that the script starts at.
+pub(crate) const SCRIPT_SHIFT: u16 = 13;
+
+/// One session's screen file and what its frames have written into it.
+pub struct Encoder {
+    writer: protocol::ScreenWriter,
+    /// The screen's damage at the last frame: the rows marked after it
+    /// changed since.
+    since: Age,
+    /// The palette the file holds, once a frame wrote it.
+    palette: Option<protocol::Palette>,
+    /// The rows of history above the screen that the compositor asks each
+    /// frame to hold.
+    #[cfg(feature = "scroll-pan")]
+    above: usize,
+}
+
+/// Why a frame does not fit the screen file: the protocol's bound that
+/// the terminal's frame passes, which a terminal within vtium-term's own
+/// bounds never does.
+fn unfit(what: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("the frame's {what} does not fit the screen file"),
+    )
+}
+
+fn n16(n: usize, what: &str) -> io::Result<u16> {
+    u16::try_from(n).map_err(|_| unfit(what))
+}
+
+impl Encoder {
+    /// A new screen file for `layout`, and an encoder whose first frame
+    /// names every row.
+    pub fn new(layout: Layout) -> io::Result<Encoder> {
+        Ok(Encoder {
+            writer: protocol::ScreenWriter::new(layout)?,
+            since: Age::NEVER,
+            palette: None,
+            #[cfg(feature = "scroll-pan")]
+            above: 0,
+        })
+    }
+
+    /// The grid the screen file is laid out for.
+    pub fn layout(&self) -> Layout {
+        self.writer.layout()
+    }
+
+    /// The rows of history above the screen that each frame holds from
+    /// now on, where they exist, as the compositor's `Reach` asks.
+    #[cfg(feature = "scroll-pan")]
+    pub fn reach(&mut self, above: usize) {
+        self.above = above;
+    }
+
+    /// Writes `terminal`'s frame into the screen file: the rows that
+    /// changed since the last frame, the palette when it changed, the
+    /// placements, the rows above the screen and the labels of link
+    /// hints. Gives the frame message that names them, whose `answered`
+    /// the session sets. `picture` names the id of the picture each
+    /// placement shows, as the session's table of pictures holds it.
+    ///
+    /// Refuses a terminal whose grid is not the file's, and writes nothing
+    /// then: the session makes a new screen file for each grid.
+    pub fn write(
+        &mut self,
+        terminal: &mut Terminal,
+        #[cfg(feature = "images")] picture: &mut dyn FnMut(&vtium_image::FramePlacement) -> u32,
+    ) -> io::Result<Frame> {
+        let layout = self.writer.layout();
+        let (cols, rows) = {
+            let s = terminal.screen();
+            (s.cols(), s.rows())
+        };
+        if (cols, rows) != (usize::from(layout.cols), usize::from(layout.rows)) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the terminal's grid is not the screen file's",
+            ));
+        }
+        #[cfg(feature = "scroll-pan")]
+        let reach = vtium_term::Reach {
+            above: self.above,
+            ..vtium_term::Reach::default()
+        };
+        #[cfg(feature = "scroll-pan")]
+        terminal.screen_mut().set_reach(reach);
+        let pointer = pointer_to(terminal.pointer_shape());
+        let tracking = tracking_to(terminal.mouse_tracking());
+        let captures_shift = terminal.mouse_captures_shift();
+        let palette = terminal.palette().clone();
+        let screen = terminal.screen();
+        let alternate = screen.alternate();
+        #[cfg(not(feature = "scroll-pan"))]
+        let frame = screen.frame(&palette, self.since);
+        #[cfg(feature = "scroll-pan")]
+        let frame = match self.above {
+            0 => screen.frame(&palette, self.since),
+            _ => screen.frame_reaching(&palette, self.since, reach),
+        };
+        // the rows that changed, as one span: every row at the first frame
+        let changed = |r: usize| self.since == Age::NEVER || frame.row_changed(r);
+        let first = (0..rows).find(|&r| changed(r)).unwrap_or(rows);
+        let end = (first..rows)
+            .rfind(|&r| changed(r))
+            .map_or(first, |r| r.saturating_add(1));
+        #[cfg(feature = "bidi")]
+        let orders = frame.order().to_parts();
+        for r in first..end {
+            let line = frame.line(r).ok_or_else(|| unfit("row"))?;
+            #[cfg(feature = "bidi")]
+            let order = orders.get(r).and_then(Option::as_ref).map(order_to);
+            #[cfg(not(feature = "bidi"))]
+            let order: Option<io::Result<protocol::RowOrder>> = None;
+            let order = order.transpose()?;
+            let selection = frame.selection().get(r).cloned().unwrap_or(0..0);
+            let row = row_to(&line.to_parts(), order, selection)?;
+            self.writer.write_row(n16(r, "row")?, &row)?;
+        }
+        // the rows above the screen, all of them, since vtium-term keeps
+        // no change ages for them
+        #[cfg(feature = "scroll-pan")]
+        let above = {
+            let lines = frame.lines_above();
+            let selection = frame.selection_beyond().0;
+            #[cfg(feature = "bidi")]
+            let orders = frame.order_beyond().0.to_parts();
+            for (i, line) in lines.iter().enumerate() {
+                #[cfg(feature = "bidi")]
+                let order = orders.get(i).and_then(Option::as_ref).map(order_to);
+                #[cfg(not(feature = "bidi"))]
+                let order: Option<io::Result<protocol::RowOrder>> = None;
+                let order = order.transpose()?;
+                let selected = selection.get(i).cloned().unwrap_or(0..0);
+                let row = row_to(&line.to_parts(), order, selected)?;
+                self.writer.write_row_above(n16(i, "rows above")?, &row)?;
+            }
+            n16(lines.len(), "rows above")?
+        };
+        #[cfg(not(feature = "scroll-pan"))]
+        let above = 0;
+        #[cfg(feature = "images")]
+        let (placements, above_placements) = {
+            let on_screen: Vec<_> = frame
+                .placements()
+                .iter()
+                .map(|p| placement_to(p, picture(p)))
+                .collect::<io::Result<_>>()?;
+            let placements = self.writer.write_placements(&on_screen)?;
+            #[cfg(feature = "scroll-pan")]
+            let above_placements = {
+                let beyond: Vec<_> = frame
+                    .placements_beyond()
+                    .iter()
+                    .map(|p| placement_to(p, picture(p)))
+                    .collect::<io::Result<_>>()?;
+                self.writer.write_placements_above(&beyond)?
+            };
+            #[cfg(not(feature = "scroll-pan"))]
+            let above_placements = 0;
+            (placements, above_placements)
+        };
+        #[cfg(not(feature = "images"))]
+        let (placements, above_placements) = (0, 0);
+        let hints: Vec<protocol::Hint> = frame
+            .link_hints()
+            .iter()
+            .map(hint_to)
+            .collect::<io::Result<_>>()?;
+        let hints = self.writer.write_hints(&hints)?;
+        let wire_palette = palette_to(&palette);
+        let palette_changed = self.palette != Some(wire_palette);
+        if palette_changed {
+            self.writer.write_palette(&wire_palette)?;
+        }
+        let message = Frame {
+            first: n16(first, "row")?,
+            end: n16(end, "row")?,
+            cursor: cursor_to(frame.cursor(), rows)?,
+            reverse: frame.reverse(),
+            palette: palette_changed,
+            placements,
+            hovered: frame
+                .hovered()
+                .map(|l| {
+                    n16(
+                        usize::try_from(l.get()).unwrap_or(usize::MAX),
+                        "hovered link",
+                    )
+                })
+                .transpose()?,
+            pointer,
+            tracking,
+            captures_shift,
+            alternate,
+            answered: 0,
+            above,
+            above_first: 0,
+            above_end: above,
+            above_placements,
+            hints,
+        };
+        drop(frame);
+        self.palette = Some(wire_palette);
+        self.since = terminal.screen_mut().checkpoint();
+        Ok(message)
+    }
+}
+
+impl AsFd for Encoder {
+    /// The screen file, to send with `FromSession::Screen`.
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.writer.as_fd()
+    }
+}
+
+fn rgb_to(c: vtium_term::Rgb) -> protocol::Rgb {
+    protocol::Rgb {
+        r: c.r,
+        g: c.g,
+        b: c.b,
+    }
+}
+
+fn color_to(c: Color) -> protocol::Color {
+    match c {
+        Color::Default => protocol::Color::Default,
+        Color::Indexed(i) => protocol::Color::Indexed(i),
+        Color::Rgb(c) => protocol::Color::Rgb(rgb_to(c)),
+    }
+}
+
+/// The number of `item` in `table`, which holds every value of its type.
+fn position<T: PartialEq>(table: &[T], item: &T) -> u16 {
+    let at = table.iter().position(|t| t == item).unwrap_or(0);
+    u16::try_from(at).unwrap_or(0)
+}
+
+fn style_to(s: &Style) -> protocol::Style {
+    let flags = FLAGS
+        .iter()
+        .zip(0u16..)
+        .filter(|(f, _)| s.attrs.contains(**f))
+        .fold(0u16, |bits, (_, i)| bits | 1 << i);
+    let underline = position(&UNDERLINES, &s.attrs.underline());
+    let script = position(&SCRIPTS, &s.attrs.script());
+    protocol::Style {
+        fg: color_to(s.fg),
+        bg: color_to(s.bg),
+        underline: color_to(s.underline_color),
+        attrs: flags | underline << UNDERLINE_SHIFT | script << SCRIPT_SHIFT,
+    }
+}
+
+fn cell_to(c: vtium_term::Cell) -> protocol::Cell {
+    protocol::Cell {
+        content: match c.content() {
+            Content::Empty => protocol::Content::Empty,
+            Content::Char(ch) => protocol::Content::Char(ch),
+            Content::Cluster(o) => protocol::Content::Cluster(o.get()),
+        },
+        width: match c.width() {
+            Width::Narrow => protocol::Width::Narrow,
+            Width::Wide => protocol::Width::Wide,
+            Width::WideTail => protocol::Width::WideTail,
+            Width::Pad => protocol::Width::Pad,
+        },
+        style: c.style().get(),
+        link: c.link().get(),
+        run: c.in_run(),
+    }
+}
+
+fn run_to(r: vtium_term::SizedRun) -> io::Result<protocol::SizedRun> {
+    let s = r.size();
+    let n8 = |n: usize| u8::try_from(n).map_err(|_| unfit("sized run"));
+    Ok(protocol::SizedRun {
+        col: n16(r.col(), "sized run")?,
+        cols: n8(r.cols())?,
+        row: n8(r.row())?,
+        scale: s.scale,
+        width: s.width,
+        numerator: s.numerator,
+        denominator: s.denominator,
+        vertical: s.vertical,
+        horizontal: s.horizontal,
+    })
+}
+
+#[cfg(feature = "bidi")]
+fn order_to(o: &vtium_term::RowOrderParts) -> io::Result<protocol::RowOrder> {
+    let marks = o
+        .marks
+        .iter()
+        .map(|m| {
+            let mut bits = 0;
+            if m.rtl {
+                bits |= protocol::RowOrder::RTL;
+            }
+            if m.joins.before {
+                bits |= protocol::RowOrder::JOINS_BEFORE;
+            }
+            if m.joins.after {
+                bits |= protocol::RowOrder::JOINS_AFTER;
+            }
+            bits
+        })
+        .collect();
+    Ok(protocol::RowOrder {
+        visual: o.visual.clone(),
+        marks,
+        rtl: o.rtl,
+        box_mirror: o.box_mirror,
+        paragraph: n16(o.paragraph.start, "order")?..n16(o.paragraph.end, "order")?,
+    })
+}
+
+/// The row the screen file carries for a line of `parts`, drawn in
+/// `order` when it is not drawn in logical order, with the columns of
+/// `selection` selected.
+fn row_to(
+    parts: &LineParts,
+    order: Option<protocol::RowOrder>,
+    selection: std::ops::Range<usize>,
+) -> io::Result<protocol::Row> {
+    Ok(protocol::Row {
+        cells: parts.cells.iter().copied().map(cell_to).collect(),
+        styles: parts.styles.iter().map(style_to).collect(),
+        links: parts.links.clone(),
+        runs: parts
+            .runs
+            .iter()
+            .copied()
+            .map(run_to)
+            .collect::<io::Result<_>>()?,
+        order,
+        arena: parts.arena.clone(),
+        fill: parts.fill.get(),
+        size: match parts.size {
+            LineSize::Single => protocol::LineSize::Single,
+            LineSize::DoubleWidth => protocol::LineSize::DoubleWidth,
+            LineSize::DoubleHeightTop => protocol::LineSize::DoubleTop,
+            LineSize::DoubleHeightBottom => protocol::LineSize::DoubleBottom,
+        },
+        wrapped: parts.wrapped,
+        selection: n16(selection.start, "selection")?..n16(selection.end, "selection")?,
+    })
+}
+
+/// The cursor as the frame message carries it, on a screen of `rows`
+/// rows. While the view is scrolled back, the cursor's row may lie below
+/// the view, where it is hidden, and a frame's cursor lies inside the
+/// grid: such a cursor crosses on the view's last row, still hidden. A
+/// display draws no hidden cursor, wherever it lies.
+fn cursor_to(c: vtium_term::Cursor, rows: usize) -> io::Result<protocol::Cursor> {
+    let row = match c.visible {
+        true => c.row,
+        false => c.row.min(rows.saturating_sub(1)),
+    };
+    Ok(protocol::Cursor {
+        row: n16(row, "cursor")?,
+        col: n16(c.col, "cursor")?,
+        visible: c.visible,
+        shape: match c.shape {
+            vtium_term::CursorShape::Block => protocol::CursorShape::Block,
+            vtium_term::CursorShape::Underline => protocol::CursorShape::Underline,
+            vtium_term::CursorShape::Bar => protocol::CursorShape::Bar,
+        },
+        blink: c.blink,
+        color: c.color.map(rgb_to),
+        #[cfg(feature = "bidi")]
+        rtl: c.rtl,
+        #[cfg(not(feature = "bidi"))]
+        rtl: false,
+    })
+}
+
+fn palette_to(p: &vtium_term::Palette) -> protocol::Palette {
+    let mut wire = protocol::Palette {
+        fg: rgb_to(p.fg()),
+        bg: rgb_to(p.bg()),
+        ..protocol::Palette::default()
+    };
+    for (i, c) in (0..=u8::MAX).zip(wire.colors.iter_mut()) {
+        *c = rgb_to(p.color(i));
+    }
+    for (which, c) in vtium_term::Special::ALL.iter().zip(wire.special.iter_mut()) {
+        *c = p.special(*which).map(rgb_to);
+    }
+    wire
+}
+
+fn hint_to(h: &vtium_term::LinkHint) -> io::Result<protocol::Hint> {
+    Ok(protocol::Hint {
+        link: n16(
+            usize::try_from(h.link.get()).unwrap_or(usize::MAX),
+            "hint's link",
+        )?,
+        label: h.label.clone(),
+        shown: h.shown,
+        col: n16(h.at.0, "hint")?,
+        row: n16(h.at.1, "hint")?,
+    })
+}
+
+fn pointer_to(s: vtium_term::PointerShape) -> protocol::PointerShape {
+    use protocol::PointerShape as P;
+    use vtium_term::PointerShape as T;
+    match s {
+        T::Default => P::Default,
+        T::Text => P::Text,
+        T::Pointer => P::Pointer,
+        T::Crosshair => P::Crosshair,
+        T::Wait => P::Wait,
+        T::Progress => P::Progress,
+        T::NotAllowed => P::NotAllowed,
+        T::Move => P::Move,
+        T::EwResize => P::EwResize,
+        T::NsResize => P::NsResize,
+    }
+}
+
+fn tracking_to(t: vtium_term::MouseTracking) -> protocol::MouseTracking {
+    use protocol::MouseTracking as P;
+    use vtium_term::MouseTracking as T;
+    match t {
+        T::Off => P::Off,
+        T::X10 => P::X10,
+        T::Normal => P::Normal,
+        T::Button => P::Button,
+        T::Any => P::Any,
+    }
+}
+
+/// The screen file's record of placement `p`, of the picture numbered
+/// `picture`.
+#[cfg(feature = "images")]
+fn placement_to(p: &vtium_image::FramePlacement, picture: u32) -> io::Result<protocol::Placement> {
+    use vtium_image::Layer;
+    let n32 = |n: u64| u32::try_from(n).map_err(|_| unfit("placement"));
+    let i32_ = |n: i64| i32::try_from(n).map_err(|_| unfit("placement"));
+    let u16_ = |n: u32| u16::try_from(n).map_err(|_| unfit("placement"));
+    Ok(protocol::Placement {
+        picture,
+        row: i32_(p.row)?,
+        col: u16_(p.col)?,
+        cols: u16_(p.cols)?,
+        rows: u16_(p.rows)?,
+        layer: match p.layer {
+            Layer::BelowBackground => protocol::PlacementLayer::BelowBackground,
+            Layer::BelowText => protocol::PlacementLayer::BelowText,
+            Layer::AboveText => protocol::PlacementLayer::AboveText,
+        },
+        visible: [p.x, p.y, p.width, p.height],
+        source: [p.src_x, p.src_y, p.src_width, p.src_height],
+        crop: [p.crop_x, p.crop_y, p.crop_width, p.crop_height],
+        offset_x: i32_(p.offset_x)?,
+        offset_y: i32_(p.offset_y)?,
+        drawn_width: n32(p.drawn_width)?,
+        drawn_height: n32(p.drawn_height)?,
+        cell_width: p.cell_width,
+        cell_height: p.cell_height,
+        z: p.z,
+    })
+}
