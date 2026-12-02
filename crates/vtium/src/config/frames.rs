@@ -5,15 +5,14 @@
 //! word, and a head's section sets its own over the top level's, so a
 //! head reads them from the configuration [`Config::for_head`] gives it.
 //!
-//! Nothing outside tests reads them yet, so the module builds only for
-//! tests, as `make unused` asks. The frame clock will read
-//! [`Config::look_clock`] from each head's configuration, the one
-//! `App::head_config` gives, when it decides whether and when a display
-//! draws its next clock frame. The measured run of 8 frames will read
-//! [`Config::look_min_fps`] there when it judges a display's floor,
-//! beside the floor that the vtlook's own `min-fps` raises. The first of
-//! them to read one drops the `#[cfg(test)]` on `mod frames` in
-//! `config/mod.rs`.
+//! The frame clock reads [`Config::look_clock`] from each head's
+//! configuration, the one `App::head_config` gives, when it decides
+//! whether and when a display draws its next clock frame. Nothing outside
+//! tests reads `look-min-fps` yet, so [`MinFps`] and
+//! [`Config::look_min_fps`] build only for tests, as `make unused` asks.
+//! The measured run of 8 frames will read [`Config::look_min_fps`] there
+//! when it judges a display's floor, beside the floor that the vtlook's own
+//! `min-fps` raises, and then drops their `#[cfg(test)]`.
 //!
 //! References:
 //! - ADR-1305 D4: `look-clock`'s values, and that a head sets its own.
@@ -43,6 +42,7 @@ pub enum LookClock {
 
 /// The lowest frame rate a display must reach to keep its head's vtlook,
 /// as `look-min-fps` sets it.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MinFps {
     /// No floor of the administrator's: only a vtlook's own `min-fps`
@@ -80,6 +80,7 @@ impl Config {
     /// its head's vtlook. In a head's configuration, the one
     /// [`Config::for_head`] gives, the head's value wins over the top
     /// level's. [`MinFps::Refresh`] when no source sets it.
+    #[cfg(test)]
     pub fn look_min_fps(&self) -> MinFps {
         if let Some(n) = self.number(&keys::LOOK_MIN_FPS).and_then(rate) {
             return MinFps::PerSecond(n);

@@ -242,6 +242,10 @@ impl App {
                         if let Some(t) = v.timer.as_mut() {
                             t.flip();
                         }
+                        // the display's clock frame reached the screen, so
+                        // under `refresh` it asks for the next
+                        #[cfg(all(feature = "gpu", feature = "filters"))]
+                        head.frame_clock.flipped(key.clone());
                     }
                 }
             }

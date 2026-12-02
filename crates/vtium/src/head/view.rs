@@ -114,9 +114,23 @@ pub struct Job {
     echo: Option<Instant>,
     /// How the frame draws a scroll.
     scroll: ScrollDraw,
+    /// The tick the frame's shaders read while the display draws on the
+    /// frame clock, `None` while it does not.
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    tick: Option<vtium_render::gpu::Tick>,
 }
 
 impl Job {
+    /// Gives the frame `tick`, the tick the head's frame clock gave it,
+    /// for its shaders to read: the display draws on the clock.
+    ///
+    /// References:
+    /// - ADR-1305 D5: the loop puts the tick in the job beside the screen's snapshot.
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    pub fn set_tick(&mut self, tick: vtium_render::gpu::Tick) {
+        self.tick = Some(tick);
+    }
+
     /// Composes the frame straight into the token's buffer, writing only:
     /// the renderer draws the cells the buffer lacks at its age, the whole
     /// picture at age 0, and the overlay goes over them. With `gpu`, the
@@ -130,6 +144,12 @@ impl Job {
     pub fn compose(self, gpu: OnGpu<'_>) -> Composed {
         #[cfg(not(feature = "gpu"))]
         let _ = gpu;
+        #[cfg(all(feature = "gpu", feature = "filters"))]
+        let mut gpu = gpu;
+        #[cfg(all(feature = "gpu", feature = "filters"))]
+        if let Some(g) = gpu.as_deref_mut() {
+            g.give_tick(self.tick);
+        }
         if let Some(hook) = &self.hook {
             hook();
         }
@@ -353,6 +373,8 @@ impl Job {
             #[cfg(feature = "gpu")]
             dropped: false,
             echo: self.echo,
+            #[cfg(all(feature = "gpu", feature = "filters"))]
+            chain_dropped: false,
         }
     }
 
@@ -436,6 +458,8 @@ impl Job {
             straight: None,
             dropped: true,
             echo,
+            #[cfg(feature = "filters")]
+            chain_dropped: false,
         };
         match on_gpu {
             Some(OnGpuFrame::Drawn(damage, stats)) => {
@@ -554,6 +578,11 @@ pub struct Composed {
     tip: Option<(u32, u32)>,
     /// When the oldest key whose echo this frame carries was sent.
     echo: Option<Instant>,
+    /// The display's pipeline dropped the chain of spatial filters it was
+    /// given, as when the driver refused to compile them, and draws the
+    /// built-in vtlook's.
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    pub chain_dropped: bool,
 }
 
 impl Composed {
@@ -766,6 +795,11 @@ pub struct View {
     /// display does not meet, `None` while it meets them all.
     #[cfg(feature = "filters")]
     unmet: Option<String>,
+    /// The display's pipeline dropped `spatial`, as when the driver
+    /// refused to compile it, and draws the built-in vtlook until the head
+    /// gives the display another chain.
+    #[cfg(all(feature = "filters", feature = "gpu"))]
+    spatial_dropped: bool,
 }
 
 impl View {
@@ -842,6 +876,8 @@ impl View {
             spatial: Arc::default(),
             #[cfg(feature = "filters")]
             unmet: None,
+            #[cfg(all(feature = "filters", feature = "gpu"))]
+            spatial_dropped: false,
         };
         view.install(renderer);
         view
@@ -1039,7 +1075,34 @@ impl View {
         if *self.spatial != spatial {
             self.spatial = Arc::new(spatial);
             self.colors_held = false;
+            self.spatial_dropped = false;
         }
+    }
+
+    /// The display's pipeline dropped the chain the view gave it, as when
+    /// the driver refused to compile the chain, and draws the built-in
+    /// vtlook's frame until the head gives the display another chain.
+    #[cfg(all(feature = "filters", feature = "gpu"))]
+    pub fn spatial_dropped(&mut self) {
+        self.spatial_dropped = true;
+    }
+
+    /// Whether the display draws a chain that holds a filter which reads
+    /// the time or its previous frame: the head's vtlook gave it one on
+    /// the GPU path, and its pipeline did not drop it.
+    ///
+    /// References:
+    /// - ADR-1305 D3: a display draws on the clock only while the look in force on it holds such a filter.
+    #[cfg(all(feature = "filters", feature = "gpu"))]
+    pub fn draws_clocked(&self) -> bool {
+        !self.spatial_dropped && self.spatial.clocked()
+    }
+
+    /// Whether the display keeps a frame from a busy swap, which it sends
+    /// once its flip ends.
+    #[cfg(all(feature = "filters", feature = "gpu"))]
+    pub fn keeps_frame(&self) -> bool {
+        self.kept.is_some()
     }
 
     /// Draws on the CPU path with `filters`, the head's spatial filters
@@ -1216,17 +1279,18 @@ impl View {
     }
 
     /// Whether the loop's pass at `now` draws this view of `term` on
-    /// `video`. `now_all`: vtium asks every display of the head to draw at
-    /// once for something other than the program's output, such as a key,
-    /// the pointer, a paste, a blink timer, glyphs that arrived for a font,
-    /// an animated picture's next frame, a notice or the on-screen display;
-    /// `frame_end`: a synchronized update ended, or its timeout ended the
+    /// `video`. `asked`: vtium asks this display to draw at once for
+    /// something other than the program's output: every display of the
+    /// head, for a key, the pointer, a paste, a blink timer, glyphs that
+    /// arrived for a font, an animated picture's next frame, a notice or
+    /// the on-screen display, or this display alone, for the head's frame
+    /// clock; `frame_end`: a synchronized update ended, or its timeout ended the
     /// hold; `holding`: a hold keeps the last frame.
     ///
     /// vtium draws output that no key caused at most once a refresh, and
     /// anything a key caused as soon as it can (ADR-1401 D2). A draw that
     /// cannot wait goes ahead at once: the display lost its picture,
-    /// `now_all` asked, the output came inside a key's window, or the
+    /// vtium asked, the output came inside a key's window, or the
     /// display takes a frame that such a draw waited for. With three
     /// buffers it composes into the third while a flip is in flight. A key
     /// opens a window on each display, which closes at the first flip of
@@ -1251,7 +1315,7 @@ impl View {
         &mut self,
         term: &Term,
         video: &dyn Video,
-        now_all: bool,
+        asked: bool,
         frame_end: bool,
         holding: bool,
         now: Instant,
@@ -1270,7 +1334,7 @@ impl View {
         // A hold's draw is owed and decided at the hold's end, so a draw
         // asked inside the hold leaves a waiting draw paced.
         let held = holding && !self.lost;
-        if now_all || self.lost || (ended && after_key) || (taken && !self.wait.paced()) {
+        if asked || self.lost || (ended && after_key) || (taken && !self.wait.paced()) {
             if !held {
                 self.wait.ask(false);
             }
@@ -1454,6 +1518,8 @@ impl View {
             whole,
             echo,
             scroll: self.scroll,
+            #[cfg(all(feature = "gpu", feature = "filters"))]
+            tick: None,
         }))
     }
 
