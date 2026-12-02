@@ -27,10 +27,14 @@
 //! into the file and sends one `FromSession::Frame` that names them.
 //! The compositor copies the named rows out of the file before it checks
 //! them, because the session process can still write the file while the
-//! compositor reads it. Pictures, the text of a copy and the text a
-//! program puts in the clipboard cross as memory files sealed against any
-//! change. The reader of every memory file checks its seals before it
-//! trusts the file's size.
+//! compositor reads it. The file also carries what a frame holds beside
+//! the screen's rows: the rows of history above the screen, their
+//! placements, and the labels of link hints. Each row carries its sized
+//! runs and, when it is drawn in another order than it was written, that
+//! order. Pictures, the text of a copy and the text a program puts in the
+//! clipboard cross as memory files sealed against any change. The reader
+//! of every memory file checks its seals before it trusts the file's
+//! size.
 //!
 //! The crate depends on std and rustix only, so the compositor and the
 //! session process can both depend on it.
@@ -80,8 +84,10 @@ pub use fields::{
 };
 pub use link::{Got, Link, Refused};
 pub use messages::{Frame, FromSession, ToSession};
-pub use row::{Cell, Content, LineSize, Row, Width};
-pub use screen::{Layout, Palette, Placement, PlacementLayer, ScreenFile, ScreenWriter};
+pub use row::{Cell, Content, LineSize, Row, RowOrder, SizedRun, Width};
+pub use screen::{
+    Extras, Hint, Layout, Palette, Placement, PlacementLayer, ScreenFile, ScreenWriter,
+};
 pub use sealed::{read_sealed, write_sealed};
 
 /// The size of every message, in bytes.
@@ -106,8 +112,22 @@ pub const CLUSTER_MAX: usize = 32;
 /// keeps 6 bytes a cell on average for every other cluster.
 pub const ARENA_BYTES_PER_CELL: usize = 17;
 
-/// The most pictures one frame places, as vtium-image's
-/// `PLACEMENTS_PER_BUFFER` bounds the placements one screen buffer holds.
+/// The most rows of history above the screen that one frame holds:
+/// vtium-term's capture asks for at most [`ROWS_MAX`] rows on a side, and
+/// holds one more for the ink those rows take from their neighbour.
+pub const ABOVE_MAX: u16 = ROWS_MAX + 1;
+
+/// The most labels of link hints that one frame holds, one for each link
+/// in the view: vtium-term's link store holds at most 4096 links.
+pub const HINTS_MAX: u16 = 4096;
+
+/// The most letters in one label of link hints. The labels of 4096 links
+/// take 3 of the 26 lowercase letters each.
+pub const LABEL_BYTES_MAX: usize = 8;
+
+/// The most pictures one frame places on the screen, and the most it
+/// places on the rows above it, as vtium-image's `PLACEMENTS_PER_BUFFER`
+/// bounds the placements one screen buffer holds.
 pub const PLACEMENTS_MAX: u16 = 4096;
 
 /// The widest or tallest picture, in pixels, as vtium-image bounds an
