@@ -46,8 +46,13 @@ POINTERS = "usr/share/vtium/pointers.svg"
 BATCH_RS = os.path.join(ROOT, "crates", "vtium-settings", "src", "batch.rs")
 # The frits and layers vtium ships, which a configuration names by name.
 SHIPPED_FRITS = os.path.join(ROOT, "crates", "vtium-config", "frits")
-# The set vtium draws when the configuration names no font.
-DEFAULT_SET = "terminus"
+# The sets vtium tries in turn when the configuration names no font: in a
+# console built with any feature, cullet-mono and then terminus where it
+# cannot use cullet-mono, and in the minspec console terminus alone
+# (ADR-1204 D2, DEFAULT_SETS in crates/vtium/src/font.rs). A tree built with
+# DEFAULT_FONT exported takes another default, which tier 3 does not judge.
+DEFAULT_SETS = ["cullet-mono", "terminus"]
+MINSPEC_DEFAULT_SETS = ["terminus"]
 # The font files of each family that a shipped layer names with `font:`, as
 # the guest image holds them: noto-fonts-emoji installs Noto Color Emoji.
 # The guest image holds no Symbols Nerd Font Mono, so the nerd-symbols layer
@@ -165,10 +170,22 @@ def named_fonts(name, engine, seen):
     return file_fonts(frit_file(name), seen)
 
 
-def variant_fonts(variant, conf_text):
+def default_sets(variant, tree_features=()):
+    """The sets `variant`'s console tries when no font is named: its own
+    console's features ("features") decide, else those of the tree's,
+    `tree_features`. A set the variant removes from the guest
+    ("removed_frits") is left out, since vtium moves past it."""
+    features = (variant["features"].replace(",", " ").split() if "features" in variant
+                else list(tree_features))
+    sets = DEFAULT_SETS if features else MINSPEC_DEFAULT_SETS
+    return [name for name in sets if name not in variant.get("removed_frits", ())]
+
+
+def variant_fonts(variant, conf_text, tree_features=()):
     """The font files `variant` can draw: those its configuration
     `conf_text` names, with the frits of its looks, and those of each frit
-    its disc carries."""
+    its disc carries. With no font named, those of its default sets, on a
+    tree whose console has `tree_features` (default_sets)."""
     names = []
     engine = None
     for line in conf_text.splitlines():
@@ -183,19 +200,20 @@ def variant_fonts(variant, conf_text):
             engine = value
     seen = set()
     out = []
-    for name in names or [DEFAULT_SET]:
+    for name in names or default_sets(variant, tree_features):
         out += named_fonts(name, engine, seen)
     for frit in variant.get("frits", []) + variant.get("deferred_frits", []):
         out += file_fonts(frit_file(frit[:-len(".vtfrit")]), seen)
     return list(dict.fromkeys(out))
 
 
-def batch(variant, conf_text, tar_path):
+def batch(variant, conf_text, tar_path, tree_features=()):
     """The batch file `variant` installs: None when the list of a fresh
     install holds every font it draws, else that list, read from the
-    install tree at `tar_path`, followed by the fonts it draws beyond it."""
+    install tree at `tar_path`, followed by the fonts it draws beyond it.
+    The tree's console is built with `tree_features`."""
     fresh = fresh_list(tar_path)
-    extra = [f for f in variant_fonts(variant, conf_text) if f not in fresh]
+    extra = [f for f in variant_fonts(variant, conf_text, tree_features) if f not in fresh]
     if not extra:
         return None
     lines = ["# Written by tier 3 (tools/tier3/t3_batch.py): the list of a fresh install,",
