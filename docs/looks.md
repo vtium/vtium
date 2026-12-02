@@ -137,13 +137,13 @@ period = 3
 color = 255,176,0
 ```
 
-vtium also declares a filter named `crt`, with the parameters `pitch-x` and `pitch-y`, each 1 to 8, for a port of a CRT shader that may come later. vtium ships no shader file for it. The `crt` preset is a different thing: a vtlook that joins `scanlines`, `curvature`, `glow` and `mask`. A vtlook can still name the `crt` filter. vtium then reads the section, checks its values, and draws the rest of the vtlook without it. The same happens to any filter vtium declares while no active shader file holds it. vtium logs one line for the head, and `vtium check-config` prints a note for each such filter:
+vtium also declares a filter named `crt`, with the parameters `pitch-x` and `pitch-y`, each 1 to 8, for a port of a CRT shader that may come later. vtium ships no shader file for it. The `crt` preset is a different thing: a vtlook that joins `scanlines`, `curvature`, `glow` and `mask`. A vtlook can still name the `crt` filter. vtium then reads the section, checks its values, and draws the rest of the vtlook without it. The same happens to any filter vtium declares while no folder holds a shader file of its name. vtium logs one line for the head, and `vtium check-config` prints a note for each such filter:
 
 ```text
 vtlook old-crt (/etc/vtium/looks/old-crt.vtlook): the planned filter crt does nothing yet, so head console draws the vtlook without it
 ```
 
-A section that names neither a filter vtium declares nor an active shader file is an error of the vtlook. vtium-config's Effects tab lists every filter in its Filters group, marked with the paths that draw it, and marks a declared filter with no shader file `no file`.
+A section that names neither a filter vtium declares nor an active shader file is an error of the vtlook. So is a section whose shader file is installed but not active: the error names the file and the command that activates it, `vtium-config activate FILE --install`. vtium-config's Effects tab lists every filter in its Filters group, marked with the paths that draw it, and marks a declared filter with no shader file `no file`.
 
 ## Color tables from .cube files
 

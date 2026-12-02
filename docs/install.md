@@ -367,6 +367,8 @@ An upgrade restarts no running vtium. Each VT runs the new build from vtium's ne
 # systemctl restart vtium@tty3.service
 ```
 
+When `/etc/vtium/batch.conf` exists, the upgrade also activates the resources the new version ships, such as a new shader, and keeps the earlier file as `batch.conf.bak`. A resource you deactivated stays inactive. See [After an upgrade](concepts/resources.md#after-an-upgrade) for details.
+
 When you remove the package, its removal script first runs `vtium console disable --all`. That gives every VT back what it had. The script stops nothing, and [the note above](#giving-vtium-a-vt) says why. So stop vtium yourself on each VT where it runs. Do this from another VT or over ssh, before or after the removal:
 
 ```
