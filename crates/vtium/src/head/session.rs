@@ -36,7 +36,7 @@ use crate::head::Head;
 use crate::head::chord::HeadChord;
 use crate::head::console::{self, Console};
 use crate::respawn::{Next, QUICK, QUICK_RESTARTS, Respawn};
-use crate::term::{Clock, Term};
+use crate::term::{Clock, Recolor, Term};
 
 /// The console caps (ADR-1401 D10): `head-consoles-max` and
 /// `consoles-max`.
@@ -168,7 +168,8 @@ fn made(
                 log::warn!("head {}: {r}; the top level's value stands", h.name);
             }
             let term = crate::head::terminal(config, lines, bytes, Rc::clone(clock));
-            let mut head = Head::new(&h.name, &own, settings, term);
+            let scrollback = crate::head::scrollback(config, lines, bytes);
+            let mut head = Head::with_scrollback(&h.name, &own, settings, term, scrollback);
             if vtlooks {
                 head.vtlook = crate::head::look::choose(&h.name, &own);
             }
@@ -631,22 +632,21 @@ impl Head {
 
     /// Takes the keys of `config`, the head's configuration, that a reload
     /// applies at once and that the head reads once: the notices' words
-    /// and colors, the look's cell, the ligatures, and each console's
-    /// terminal permissions. The image keys reach every console: the
-    /// budget and the switches at the head's next image turn, and the
-    /// largest picture and the color registers here, where they changed.
-    /// `changed` names the keys the reload changed: a
-    /// console takes the blink phases or the hold of mode 2026 again only
-    /// where its keys changed, so a reload that leaves them restarts no
-    /// blink and ends no hold. Every display draws again with the
+    /// and colors, the look's cell and the ligatures. The settings record
+    /// the head gives its consoles is read again, with the scrollback and
+    /// the palette it held, which a reload changes apart from this, and
+    /// each console takes it. A console takes the terminal permissions and the
+    /// largest picture and the color registers at once. It takes the blink
+    /// phases or the hold of mode 2026 again only where their keys
+    /// changed, so a reload that leaves them restarts no blink and ends no
+    /// hold. The image budget and switches reach every console at the
+    /// head's next image turn. Every display draws again with the
     /// decoration colors, the glyph sources and the rest that the head's
     /// renderer reads.
     ///
     /// References:
     /// - ADR-1406 D3: these keys apply at once, on every console.
-    pub(crate) fn take_live(&mut self, config: &Config, changed: &[&str]) {
-        use crate::config::keys;
-        let changed = |k: &keys::Key| changed.contains(&k.name);
+    pub(crate) fn take_live(&mut self, config: &Config) {
         let bindings = crate::grab::Bindings::of(config);
         self.ended_notice = crate::notice::session_ended(&bindings);
         self.ended_notice_console = crate::notice::session_ended_console(&bindings);
@@ -655,33 +655,13 @@ impl Head {
         self.look_cell = crate::head::look_cell(config);
         self.ligatures = config.font_ligatures();
         #[cfg(feature = "images")]
-        let limits = {
+        {
             self.image_settings = crate::head::images::Settings::read(config);
-            crate::head::images::limits(&self.image_settings)
-        };
-        let blink = changed(&keys::BLINK) || changed(&keys::BLINK_TEXT);
-        let sync = changed(&keys::SYNC_TIMEOUT);
-        let timeout = Duration::from_millis(config.number(&keys::SYNC_TIMEOUT).unwrap_or(200));
-        for console in self.consoles_mut() {
-            let term = console.session.term_mut();
-            term.terminal
-                .set_font_ops(config.switch(&keys::ALLOW_FONT_OPS));
-            term.terminal
-                .set_window_ops(config.switch(&keys::ALLOW_WINDOW_OPS));
-            term.terminal
-                .set_display_ops(config.switch(&keys::ALLOW_DISPLAY_OPS));
-            if blink {
-                term.blink = crate::blink::Blink::configured(config);
-            }
-            if sync && term.sync.deadline().is_none() {
-                term.terminal.set_sync_enabled(!timeout.is_zero());
-                term.sync = crate::sync::Sync::new(timeout, term.terminal.sync_frames());
-            }
-            // vtium-term keeps a program's color registers and modes
-            // where the limits stay as they were
-            #[cfg(feature = "images")]
-            term.terminal.set_image_limits(limits);
         }
+        let own = &self.term_settings;
+        self.term_settings =
+            crate::head::terminal_settings(config, own.scrollback, own.palette.clone());
+        self.resettle(Recolor::Now);
         self.refont = true;
     }
 

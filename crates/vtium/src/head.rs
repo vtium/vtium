@@ -44,8 +44,7 @@ use crate::font::{self, Chosen, DisplayFace};
 use crate::head::console::{Console, Fit};
 use crate::layout::Zoom;
 use crate::painter::{Figures, Painter};
-use crate::sync::Sync;
-use crate::term::{Clock, Term};
+use crate::term::{Clock, Recolor, Scrollback, Settings as TermSettings, Term};
 
 use pointer::Pointer;
 pub(crate) use start::{Frit, place_display};
@@ -218,14 +217,16 @@ pub struct Head {
     /// end. A head behind the console's count resolves its font and
     /// chooses its vtlook again at its next session end.
     pub(crate) batch: u64,
-    /// The head's configured palette: the one its look's `palette` names,
-    /// else the top level's. Each console of the head starts with it, and
-    /// the color resets return its colors to it: OSC 104, OSC 110 to 114,
-    /// 117 and 119, OSC 21's resets, DECSTR and RIS.
+    /// The settings record the head gives each console it opens, which
+    /// vtium.conf gives a console's terminal. Its palette is the head's
+    /// configured palette: the one its look's `palette` names, else the
+    /// top level's. Each console of the head starts with it, and the color
+    /// resets return its colors to it: OSC 104, OSC 110 to 114, 117 and
+    /// 119, OSC 21's resets, DECSTR and RIS.
     ///
     /// References:
     /// - ADR-1205 D10: the look's palette is the head's configured palette.
-    palette: vtium_term::Palette,
+    pub(crate) term_settings: TermSettings,
     /// The base font's height; each display may draw larger
     /// ([`crate::layout::layout`]).
     pub(crate) font_size: u32,
@@ -365,65 +366,78 @@ pub struct Head {
     pub(crate) login_image: images::Login,
 }
 
-/// A console's terminal for `config`, on [`GRID`] with the scrollback cap
-/// and length `scrollback`. `bytes` is the console's scrollback memory
-/// when the configuration sets `sb-memory`; left to its default, the
-/// budget follows the console's grid, as vtium-term works it out at each
-/// resize, and `bytes` is the most it may be.
-pub(crate) fn terminal(
-    config: &Config,
-    scrollback: (usize, usize),
-    bytes: usize,
-    clock: Clock,
-) -> Term {
-    let (cap, lines) = scrollback;
-    let mut terminal = Terminal::new(GRID.0, GRID.1, cap);
-    terminal.screen_mut().set_scrollback_max(lines);
-    if crate::config::budget::sb_memory_set(config) {
-        terminal.screen_mut().set_scrollback_memory(bytes);
-    } else {
-        terminal.screen_mut().set_scrollback_memory_from_grid(bytes);
+/// A console's terminal for `config`, on [`GRID`], made from the settings
+/// record [`terminal_settings`] reads, with the top level's palette and
+/// the scrollback bounds [`scrollback`] gives for `lines` and `bytes`. A
+/// build with images gives the terminal its picture handlers.
+pub(crate) fn terminal(config: &Config, lines: (usize, usize), bytes: usize, clock: Clock) -> Term {
+    let settings = terminal_settings(config, scrollback(config, lines, bytes), config.palette());
+    #[cfg_attr(not(feature = "images"), expect(unused_mut, reason = "no handlers"))]
+    let mut term = settings.terminal(GRID, clock);
+    #[cfg(feature = "images")]
+    images::install(&mut term.terminal, &images::Settings::read(config));
+    term
+}
+
+/// A console's scrollback bounds under `config`: the cap and the length
+/// `lines` gives, and `bytes`, the scrollback memory when the
+/// configuration sets `sb-memory`. Left to its default, the budget follows
+/// the console's grid, as vtium-term works it out at each resize, and
+/// `bytes` is the most it may be.
+pub(crate) fn scrollback(config: &Config, lines: (usize, usize), bytes: usize) -> Scrollback {
+    Scrollback {
+        cap: lines.0,
+        lines: lines.1,
+        bytes,
+        memory_set: crate::config::budget::sb_memory_set(config),
     }
-    terminal.set_backspace_sends_delete(config.switch(&keys::BACKSPACE_DELETE));
-    // `blink` sets the cursor a session starts with: a block that blinks or
-    // stays steady. A style a program chooses later blinks as it says.
-    terminal.set_cursor_blink(config.switch(&keys::BLINK));
-    terminal.set_palette(config.palette());
-    terminal.set_font_ops(config.switch(&keys::ALLOW_FONT_OPS));
-    terminal.set_window_ops(config.switch(&keys::ALLOW_WINDOW_OPS));
-    terminal.set_display_ops(config.switch(&keys::ALLOW_DISPLAY_OPS));
-    // Every build reads `text-direction`; a build without the bidi
-    // feature does nothing with it (ADR-1004 D13).
+}
+
+/// The settings record a console's terminal takes from `config`, with the
+/// scrollback bounds `scrollback` and the palette `palette`. Every build
+/// reads `text-direction` and the image keys. A build without right-to-left
+/// text does nothing with the direction, and a build without images does
+/// nothing with the image keys.
+///
+/// References:
+/// - ADR-1004 D13: `text-direction`, and the build without bidi.
+/// - ADR-1006 D8: `cluster-width`, what a syllable with a spacing vowel sign or a virama conjunct takes.
+pub(crate) fn terminal_settings(
+    config: &Config,
+    scrollback: Scrollback,
+    palette: vtium_term::Palette,
+) -> TermSettings {
     let direction = config.text(&keys::TEXT_DIRECTION);
-    #[cfg(feature = "bidi")]
-    terminal.set_text_direction(match direction {
-        Some("rtl") => vtium_term::TextDirection::Rtl,
-        Some("auto") => vtium_term::TextDirection::Auto,
-        _ => vtium_term::TextDirection::Ltr,
-    });
     #[cfg(not(feature = "bidi"))]
     let _ = direction;
-    // `cluster-width`: what a syllable with a spacing vowel sign or a
-    // virama conjunct takes (ADR-1006 D8)
-    terminal.set_cluster_width(match config.text(&keys::CLUSTER_WIDTH) {
-        Some("single") => vtium_term::ClusterWidth::Single,
-        _ => vtium_term::ClusterWidth::Double,
-    });
-    if let Some(Ok(table)) = crate::termcap::for_term(config.text(&keys::TERM).unwrap_or_default())
-    {
-        terminal.set_termcap(table);
-    }
-    let timeout = Duration::from_millis(config.number(&keys::SYNC_TIMEOUT).unwrap_or(200));
-    terminal.set_sync_enabled(!timeout.is_zero());
-    let sync = Sync::new(timeout, terminal.sync_frames());
-    // Every build reads the image keys; a build with images gives the
-    // terminal its handlers and their limits.
     let pictures = images::Settings::read(config);
-    #[cfg(feature = "images")]
-    images::install(&mut terminal, &pictures);
     #[cfg(not(feature = "images"))]
     let _ = pictures;
-    Term::new(terminal, sync, Blink::configured(config), clock)
+    TermSettings {
+        scrollback,
+        backspace_delete: config.switch(&keys::BACKSPACE_DELETE),
+        cursor_blink: config.switch(&keys::BLINK),
+        blink: Blink::configured(config),
+        blink_full: crate::blink::text_blink(config).style == vtium_render::BlinkStyle::Full,
+        palette,
+        font_ops: config.switch(&keys::ALLOW_FONT_OPS),
+        window_ops: config.switch(&keys::ALLOW_WINDOW_OPS),
+        display_ops: config.switch(&keys::ALLOW_DISPLAY_OPS),
+        #[cfg(feature = "bidi")]
+        text_direction: match direction {
+            Some("rtl") => vtium_term::TextDirection::Rtl,
+            Some("auto") => vtium_term::TextDirection::Auto,
+            _ => vtium_term::TextDirection::Ltr,
+        },
+        cluster_width: match config.text(&keys::CLUSTER_WIDTH) {
+            Some("single") => vtium_term::ClusterWidth::Single,
+            _ => vtium_term::ClusterWidth::Double,
+        },
+        term: config.text(&keys::TERM).unwrap_or_default().to_owned(),
+        sync_timeout: Duration::from_millis(config.number(&keys::SYNC_TIMEOUT).unwrap_or(200)),
+        #[cfg(feature = "images")]
+        image_limits: images::limits(&pictures),
+    }
 }
 
 /// Gives `terminal` the font `name` that its OSC 50 query reports, or no
@@ -558,12 +572,28 @@ impl Head {
     /// [`Config::for_head`] gives for the keys `settings` its sections set,
     /// its one console's terminal `term`: it draws at `config`'s
     /// `font-size`, its look's where its look sets one (ADR-1401 D3,
-    /// ADR-1403 D5), and its session starts at its first display.
+    /// ADR-1403 D5), and its session starts at its first display. The
+    /// settings record the head gives its consoles names no scrollback,
+    /// as for a terminal made with none, which a notice screen and the
+    /// tests make; [`Head::with_scrollback`] names it.
     pub(crate) fn new(
         name: &str,
         config: &Config,
         settings: Vec<vtium_settings::Setting>,
+        term: Term,
+    ) -> Head {
+        Head::with_scrollback(name, config, settings, term, Scrollback::default())
+    }
+
+    /// [`Head::new`], whose consoles' terminals are made with the
+    /// scrollback bounds `scrollback`, which the settings record the head
+    /// gives its consoles carries.
+    pub(crate) fn with_scrollback(
+        name: &str,
+        config: &Config,
+        settings: Vec<vtium_settings::Setting>,
         mut term: Term,
+        scrollback: Scrollback,
     ) -> Head {
         let own = |key: &keys::Key| {
             settings
@@ -585,9 +615,14 @@ impl Head {
             asked: None,
         };
         let palette = look::palette(config, &mut term);
+        let term_settings = terminal_settings(config, scrollback, palette);
+        let mut console = Console::new(1, term, fit);
+        console
+            .session
+            .take_settings(term_settings.clone(), Recolor::Now);
         Head {
             name: name.to_owned(),
-            console: Console::new(1, term, fit),
+            console,
             hidden: Vec::new(),
             at: 0,
             next_id: 2,
@@ -628,7 +663,7 @@ impl Head {
             font_name,
             vtlook: look::Chosen::default(),
             batch: 0,
-            palette,
+            term_settings,
             settings,
             font_size: 0,
             points,
@@ -823,23 +858,37 @@ impl Head {
     }
 
     /// A new console `id` of the head, on the terminal `term`, at a
-    /// [`Head::fresh_fit`]. Its terminal takes the head's palette as the
-    /// one it is configured with. Once the head has laid out its font, the
-    /// terminal also takes the name of the font on screen and the cell and
-    /// display size of the fit it starts in. A console that the head opens
-    /// hidden then answers OSC 50's query and the size reports in pixels
-    /// before it is first shown, and the name and the cell describe the
-    /// same font.
-    pub(crate) fn fresh_console(&self, id: u64, mut term: Term) -> Console {
-        term.terminal.set_palette(self.palette.clone());
+    /// [`Head::fresh_fit`]. Its session takes the head's settings record,
+    /// with the head's palette as the one it is configured with. Once the
+    /// head has laid out its font, the terminal also takes the name of the
+    /// font on screen and the cell and display size of the fit it starts
+    /// in. A console that the head opens hidden then answers OSC 50's query
+    /// and the size reports in pixels before it is first shown, and the
+    /// name and the cell describe the same font.
+    pub(crate) fn fresh_console(&self, id: u64, term: Term) -> Console {
         let fit = self.fresh_fit();
+        let mut console = Console::new(id, term, fit);
+        console
+            .session
+            .take_settings(self.term_settings.clone(), Recolor::Now);
         if let Some(name) = &self.named {
-            name_terminal(&mut term.terminal, name);
             let (w, h) = self.pixels(fit.grid);
-            term.terminal.set_cell_size(fit.cell.0, fit.cell.1);
-            term.terminal.set_display_size(w, h);
+            let terminal = &mut console.session.term_mut().terminal;
+            name_terminal(terminal, name);
+            terminal.set_cell_size(fit.cell.0, fit.cell.1);
+            terminal.set_display_size(w, h);
         }
-        Console::new(id, term, fit)
+        console
+    }
+
+    /// Gives each console of the head the head's settings record again,
+    /// after the record changed. A palette that changed reaches the colors
+    /// a running program draws in as `recolor` says.
+    pub(crate) fn resettle(&mut self, recolor: Recolor) {
+        let settings = self.term_settings.clone();
+        for console in self.consoles_mut() {
+            console.session.take_settings(settings.clone(), recolor);
+        }
     }
 
     /// Names the font `name` that the head draws on the shown console and
@@ -1235,3 +1284,234 @@ impl Head {
 
 #[cfg(test)]
 mod tests;
+
+/// The settings record a console's terminal takes. Each test sets one key
+/// away from its default and checks that the key reaches two terminals
+/// alike: the one [`terminal`] makes from the record, and the one a
+/// session holds that started on the defaults' terminal and then took the
+/// record as its first. The value read must differ from the defaults'
+/// terminal's, so a key the record or the session drops fails its test.
+#[cfg(test)]
+mod settings_tests {
+    use std::fmt::Debug;
+
+    use vtium_term::{ClusterWidth, Key, Mods};
+
+    use super::*;
+    use crate::blink::Timer;
+    use crate::term::Local;
+
+    const LINES: (usize, usize) = (4000, 300);
+    const BYTES: usize = 1 << 20;
+
+    fn config(args: &[&str]) -> Config {
+        let args: Vec<std::ffi::OsString> = args.iter().map(Into::into).collect();
+        crate::config::load(&args, &mut |_: &std::path::Path| Ok(None)).config
+    }
+
+    #[expect(clippy::disallowed_methods, reason = "a test's clock is the host's")]
+    fn clock() -> Clock {
+        std::rc::Rc::new(Instant::now)
+    }
+
+    /// The record `config` gives a console, with the top level's palette.
+    fn record(config: &Config) -> TermSettings {
+        terminal_settings(config, scrollback(config, LINES, BYTES), config.palette())
+    }
+
+    /// A session on the defaults' terminal that took `config`'s record
+    /// first.
+    fn session(config: &Config) -> Local {
+        let mut session = Local::new(terminal(&self::config(&[]), LINES, BYTES, clock()));
+        session.take_settings(record(config), Recolor::Now);
+        session
+    }
+
+    /// Checks that `args` reach both terminals as `read` reads them, and
+    /// that they change what it reads from the defaults' terminal.
+    fn reaches<T: PartialEq + Debug>(args: &[&str], read: impl Fn(&mut Term) -> T) {
+        let config = config(args);
+        let want = read(&mut terminal(&config, LINES, BYTES, clock()));
+        let plain = read(&mut terminal(&self::config(&[]), LINES, BYTES, clock()));
+        assert_ne!(want, plain, "{args:?} changes the terminal");
+        let mut session = session(&config);
+        assert_eq!(read(session.term_mut()), want, "{args:?} reach the session");
+    }
+
+    /// The replies the terminal makes to `bytes`.
+    fn replies(term: &mut Term, bytes: &[u8]) -> Vec<u8> {
+        term.terminal.take_replies();
+        let _ = term.terminal.input(bytes);
+        term.terminal.take_replies()
+    }
+
+    #[test]
+    fn backspace_delete_reaches_the_terminal() {
+        reaches(&["--no-backspace-delete"], |t| {
+            t.terminal.take_replies();
+            t.terminal.key(&Key::press(0xff08, 0, Mods::empty(), None));
+            t.terminal.take_replies()
+        });
+    }
+
+    #[test]
+    fn blink_reaches_the_cursor_and_the_phases() {
+        reaches(&["--no-blink"], |t| t.terminal.cursor_blinks());
+        reaches(&["--no-blink"], |t| t.blink);
+    }
+
+    #[test]
+    fn blink_text_reaches_the_phases() {
+        reaches(&["--blink-text=off"], |t| t.blink);
+    }
+
+    #[test]
+    fn the_palette_reaches_the_terminal() {
+        reaches(&["--palette=nord"], |t| t.terminal.palette().clone());
+    }
+
+    #[test]
+    fn allow_font_ops_reaches_the_terminal() {
+        reaches(&["--no-allow-font-ops"], |t| {
+            let _ = t.terminal.input(b"\x1b]50;Terminus\x07");
+            t.terminal.take_font_request()
+        });
+    }
+
+    #[test]
+    fn allow_window_ops_reaches_the_terminal() {
+        reaches(&["--allow-window-ops"], |t| {
+            let _ = t.terminal.input(b"\x1b[8;10;20t");
+            t.terminal.take_grid_request()
+        });
+    }
+
+    #[test]
+    fn allow_display_ops_reaches_the_terminal() {
+        reaches(&["--no-allow-display-ops"], |t| {
+            let _ = t.terminal.input(b"\x1b]setBackground\x07");
+            t.terminal.take_display_request()
+        });
+    }
+
+    #[cfg(feature = "bidi")]
+    #[test]
+    fn text_direction_reaches_the_terminal() {
+        reaches(&["--text-direction=rtl"], |t| {
+            t.terminal.screen().paragraph()
+        });
+    }
+
+    #[test]
+    fn cluster_width_reaches_the_terminal() {
+        reaches(&["--cluster-width=single"], |t| {
+            t.terminal.screen().cluster_width()
+        });
+    }
+
+    // XTGETTCAP for TN, the terminal's name, answers from the table TERM
+    // names.
+    #[test]
+    fn term_reaches_the_terminal() {
+        reaches(&["--term=kmscon"], |t| replies(t, b"\x1bP+q544e\x1b\\"));
+    }
+
+    // DECRQM for mode 2026 answers 0 while `sync-timeout` is 0, which
+    // offers no synchronized output.
+    #[test]
+    fn sync_timeout_reaches_the_terminal() {
+        reaches(&["--sync-timeout=0"], |t| replies(t, b"\x1b[?2026$p"));
+        reaches(&["--sync-timeout=500"], |t| t.sync);
+    }
+
+    #[cfg(feature = "images")]
+    #[test]
+    fn the_image_limits_reach_the_terminal() {
+        reaches(
+            &[
+                "--max-graphic-size=640x480",
+                "--num-color-registers=16",
+                "--no-private-color-registers",
+            ],
+            |t| t.terminal.image_limits(),
+        );
+    }
+
+    // The scrollback's bounds are the record's, which the terminal takes
+    // when it is made: the most lines, and the most bytes where the
+    // configuration sets `sb-memory`.
+    #[test]
+    fn the_scrollback_bounds_reach_the_terminal() {
+        let bytes = 64 << 20;
+        let set = config(&["--sb-memory=67108864"]);
+        let term = terminal(&set, LINES, bytes, clock());
+        assert_eq!(term.terminal.screen().scrollback_max(), LINES.1);
+        assert_eq!(term.terminal.screen().scrollback_memory(), bytes);
+        // left to its default, the budget follows the grid, below the most
+        let follows = terminal(&config(&[]), LINES, bytes, clock());
+        assert!(follows.terminal.screen().scrollback_memory() < bytes);
+    }
+
+    // A later record changes what a reload changes at once: the switches,
+    // the hold of mode 2026, and the blink phases, which start again when
+    // `blink-text` changes. The keys that wait for the next session, such
+    // as `backspace-delete`, `cluster-width` and the cursor's blink, stay
+    // as the terminal started.
+    #[test]
+    fn a_later_record_changes_what_a_reload_changes_at_once() {
+        let mut session = session(&config(&["--blink-text=partial"]));
+        session.term_mut().blink.fired(Timer::Cursor, true);
+        assert!(!session.term().blink.cursor_shown());
+        let later = config(&[
+            "--no-allow-font-ops",
+            "--allow-window-ops",
+            "--no-allow-display-ops",
+            "--sync-timeout=0",
+            "--blink-text=full",
+            "--no-backspace-delete",
+            "--cluster-width=single",
+            "--term=kmscon",
+        ]);
+        session.take_settings(record(&later), Recolor::Now);
+        let t = session.term_mut();
+        let _ = t.terminal.input(b"\x1b]50;Terminus\x07\x1b[8;10;20t");
+        assert_eq!(t.terminal.take_font_request(), None);
+        assert!(t.terminal.take_grid_request().is_some());
+        assert!(!t.sync.enabled());
+        assert!(t.blink.cursor_shown(), "the phases start again");
+        assert_eq!(t.terminal.screen().cluster_width(), ClusterWidth::Double);
+        let plain = replies(
+            &mut terminal(&config(&[]), LINES, BYTES, clock()),
+            b"\x1bP+q544e\x1b\\",
+        );
+        assert_eq!(replies(t, b"\x1bP+q544e\x1b\\"), plain);
+        t.terminal.take_replies();
+        t.terminal.key(&Key::press(0xff08, 0, Mods::empty(), None));
+        assert_eq!(t.terminal.take_replies(), [0x7f]);
+    }
+
+    // A later record raises the scrollback's bounds, and a record that
+    // keeps them or lowers them leaves the scrollback as it is.
+    #[test]
+    fn a_later_record_raises_the_scrollback() {
+        let mut session = session(&config(&[]));
+        let mut raised = record(&config(&[]));
+        raised.scrollback.lines = 900;
+        session.take_settings(raised.clone(), Recolor::Now);
+        assert_eq!(session.term().terminal.screen().scrollback_max(), 900);
+        session
+            .term_mut()
+            .terminal
+            .screen_mut()
+            .set_scrollback_max(50);
+        session.take_settings(raised.clone(), Recolor::Now);
+        assert_eq!(session.term().terminal.screen().scrollback_max(), 50);
+        raised.scrollback.lines = 600;
+        session.take_settings(raised, Recolor::Now);
+        assert_eq!(
+            session.term().terminal.screen().scrollback_max(),
+            50,
+            "a lowered bound waits"
+        );
+    }
+}

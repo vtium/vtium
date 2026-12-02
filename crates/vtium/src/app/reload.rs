@@ -55,6 +55,7 @@ use super::{App, physical_memory, to_usize, words};
 use crate::config::{Config, File, Problem, keys};
 use crate::control::{Listener, Who};
 use crate::survive::notify::Notifier;
+use crate::term::Recolor;
 
 /// Why a reload changed nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -425,8 +426,9 @@ impl App {
     /// the keyboard's layout and repeat, the pointer's hide time,
     /// `soft-cursor` on every display, and the scrollback a console opened
     /// from now on gets. A raised scrollback cap reaches every console at
-    /// once, and a lowered one waits for each console's next session.
-    /// `changed` names the keys the reload changed.
+    /// once, in the settings record each takes, and a lowered one waits
+    /// for each console's next session. `changed` names the keys the
+    /// reload changed.
     fn take_live(&mut self, changed: &[&'static str], now: Instant) {
         let config = &self.config;
         self.oneshot = config.switch(&keys::ONESHOT);
@@ -460,7 +462,6 @@ impl App {
         );
         let cap = vtium_term::sb_size_cap(physical_memory(), cap);
         let bytes = crate::head::session::scrollback_bytes(config, self.caps, self.heads().len());
-        let raised = (lines > self.scrollback.1, bytes > self.scrollback_bytes);
         self.scrollback = (cap, lines);
         self.scrollback_bytes = bytes;
         let timing = [
@@ -479,16 +480,10 @@ impl App {
         for view in self.heads.iter_mut().flat_map(|h| h.views.values_mut()) {
             view.pointer.set_soft(soft);
         }
+        let scrollback = crate::head::scrollback(&self.config, self.scrollback, bytes);
         for head in &mut self.heads {
-            for console in head.consoles_mut() {
-                let screen = console.session.term_mut().terminal.screen_mut();
-                if raised.0 {
-                    screen.set_scrollback_max(lines);
-                }
-                if raised.1 && crate::config::budget::sb_memory_set(&self.config) {
-                    screen.set_scrollback_memory(bytes);
-                }
-            }
+            head.term_settings.scrollback = scrollback;
+            head.resettle(Recolor::Now);
         }
     }
 
@@ -519,7 +514,13 @@ impl App {
     /// sections' keys with the reloaded looks, its live keys, its palette
     /// at once, its vtlook, and its font and size, where no program
     /// switched its font. A screen that shows vtium's own notice alone is
-    /// left as it is. `changed` names the keys the reload changed.
+    /// left as it is. `changed` names the keys the reload changed, which
+    /// only a build that draws vtlooks on the GPU reads, for a new
+    /// frame-rate floor.
+    #[cfg_attr(
+        not(all(feature = "filters", feature = "gpu")),
+        expect(unused_variables, reason = "only the frame-rate floor reads the keys")
+    )]
     pub(super) fn reload_head(&mut self, h: usize, changed: &[&'static str]) {
         // a screen that shows vtium's own notice alone keeps what it draws,
         // and a head kept for its sessions keeps the configuration it ran
@@ -549,7 +550,7 @@ impl App {
         let Some(head) = self.heads.get_mut(h) else {
             return;
         };
-        head.take_live(&config, changed);
+        head.take_live(&config);
         head.repalette(&config, top, true);
         // the frame clock takes the new rate at the turn's end
         #[cfg(all(feature = "gpu", feature = "filters"))]
@@ -590,5 +591,36 @@ impl App {
             head.batch = self.batch_changes;
             head.draw_now = true;
         }
+    }
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+mod tests {
+    use std::ffi::OsString;
+    use std::path::Path;
+    use std::time::Instant;
+
+    use super::super::tests::{no_fonts, seat_with, shown};
+
+    // A raised `sb-size` reaches each running console at once, through the
+    // settings record it takes, and a lowered one leaves the console's
+    // scrollback as it is until its next session.
+    #[test]
+    #[expect(clippy::disallowed_methods, reason = "a test's clock is the host's")]
+    fn a_raised_scrollback_reaches_each_console_at_once() {
+        let (_lp, mut app) = seat_with(&["--font-size=16", "--sb-size=500"], None, no_fonts());
+        shown(&mut app);
+        let lines = |app: &super::App| app.term().unwrap().terminal.screen().scrollback_max();
+        assert_eq!(lines(&app), 500);
+        let reload = |app: &mut super::App, size: &str| {
+            let args = [OsString::from(format!("--sb-size={size}"))];
+            app.config = crate::config::load(&args, &mut |_: &Path| Ok(None)).config;
+            app.take_live(&["sb-size"], Instant::now());
+        };
+        reload(&mut app, "900");
+        assert_eq!(lines(&app), 900, "raised at once");
+        reload(&mut app, "300");
+        assert_eq!(lines(&app), 900, "a lowered size waits");
     }
 }
