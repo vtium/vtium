@@ -237,6 +237,9 @@ considered:
     said: "A picture's bytes are capped at 512 MiB, which covers the default max-graphic-size of 10000 by 10000 with room; copied and pasted text at 16 MiB; each refusal shows a notice, and max-graphic-size's documentation names the picture cap."
     via: the maintainer's answers of 2026-12-02 to the questions of the notes on the session protocol, relayed by the steering session; the wording is the steering session's
     paraphrase: true
+  - operator: aaronsb
+    said: "land it [the ADR-1400 note: the arena holds 129 bytes a cell]"
+    via: the maintainer's answer to decision list item in conversation, 2026-12-02 morning
 observable:
   - "The login child's `/proc/<pid>/fd` holds 0, 1 and 2 only, after exec"
   - "The helper's `/proc/<pid>/status` shows the session's uid and `NoNewPrivs: 1`, and at a root login prompt with no logind no helper runs as root"
