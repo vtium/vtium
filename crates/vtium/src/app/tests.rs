@@ -91,6 +91,9 @@ pub(super) struct Still {
     /// Each mode policy the owner gave it, as the mode each of its
     /// displays is asked for, by its name, and `use-original-mode`.
     pub(super) policies: Vec<Policy>,
+    /// The refresh rate of each of its displays' modes, in millihertz,
+    /// as it reports it; `None` for a display that reports none.
+    pub(super) refresh_mhz: Option<u32>,
 }
 
 /// A mode policy as [`Still`] keeps it: the mode each display is asked
@@ -129,6 +132,7 @@ impl Still {
             bits: Some(32),
             dpi: (72.0, 72.0),
             policies: Vec::new(),
+            refresh_mhz: None,
         }
     }
 
@@ -168,7 +172,7 @@ impl Video for Still {
         Some(self.size)
     }
     fn refresh_mhz(&self, _: DisplayId) -> Option<u32> {
-        None
+        self.refresh_mhz
     }
     fn dpi(&self, _: DisplayId) -> Option<(f64, f64)> {
         Some(self.dpi)

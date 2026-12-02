@@ -3865,6 +3865,12 @@ fn every_key_a_file_sets_is_read_or_listed_as_not_built() {
         .map(|k| k.name)
         .filter(|name| !read.contains(name))
         .filter(|name| !keys::NOT_BUILT.iter().any(|k| k.name == *name))
+        // the frame clock's keys are read only in a build with the GPU
+        // path and frame filters
+        .filter(|name| {
+            cfg!(all(feature = "gpu", feature = "filters"))
+                || ![keys::LOOK_CLOCK.name, keys::LOOK_MIN_FPS.name].contains(name)
+        })
         // a key vtium-config reads, such as allow-macro-live, vtium ignores
         .filter(|name| {
             !vtium_settings::keys::notes::NOTES

@@ -1,7 +1,9 @@
 //! `vtium check-config`: the configuration read as vtium would read it at
-//! start, with every warning, and nothing applied. It opens nothing
-//! under `/dev` and writes nothing, so it runs unprivileged: the devices
-//! present it reads from sysfs and udev's database (ADR-1401 D7).
+//! start, with every warning, and nothing applied. It writes nothing, and
+//! the only device it opens is a GPU's render node, which any user may
+//! open, to measure each vtlook's frame rate, so it runs unprivileged:
+//! the devices present it reads from sysfs and udev's database (ADR-1401
+//! D7).
 //!
 //! It checks one vtium.conf, the installed one or a candidate given as
 //! FILE, both its parts in one run with one exit status (ADR-1403 D3).
@@ -33,6 +35,8 @@ use crate::notice::check_config;
 mod conf;
 #[cfg(feature = "split")]
 mod drawer;
+#[cfg(all(feature = "gpu", feature = "filters"))]
+mod floors;
 mod frits;
 mod notes;
 mod palettes;
@@ -126,6 +130,10 @@ pub struct Host {
     /// in the configuration directory that `--configdir` names where it is
     /// not `/etc/vtium`, or a scratch file in a test.
     pub batch: PathBuf,
+    /// check-config may open the machine's GPU to measure each vtlook's
+    /// frame rate: the machine's own, and not a test's, whose checks read
+    /// no wall clock.
+    pub gpu: bool,
 }
 
 impl Host {
@@ -144,6 +152,7 @@ impl Host {
                 || PathBuf::from(vtium_settings::batch::BATCH_FILE),
                 |dir| dir.join("batch.conf"),
             ),
+            gpu: true,
         }
     }
 }
@@ -369,6 +378,20 @@ fn outcome_with(
         .zip(loaded.config.origin(&keys::VTLOOK))
         .filter(|(_, origin)| !(heads.refused && matches!(origin, Origin::File { .. })))
         .map(|(name, origin)| (name, origin.to_string()));
+    // the machine's GPU, where it reaches one, measures each vtlook
+    // against the frame-rate floor of a display at 60 Hz
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    let gpu = RefCell::new(floors::Gpu::first_render_node());
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    let machine = loaded.config.look_min_fps();
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    let floor_note = |look: &vtium_settings::vtlook::Vtlook| {
+        gpu.borrow_mut().note(
+            look,
+            machine,
+            &mut vtium_render::gpu::measure::Monotonic::new(),
+        )
+    };
     // a head on the CPU path skips the spatial filters it cannot draw
     #[cfg(feature = "filters")]
     let (vtlooks, vtlook_notes) = vtlook_findings(
@@ -379,6 +402,9 @@ fn outcome_with(
         &Shading {
             folders: &crate::head::look::shader_folders(),
             gpu: cfg!(feature = "gpu") && loaded.config.switch(&keys::HWACCEL),
+            #[cfg(feature = "gpu")]
+            floors: (host.gpu && !loaded.no_devices && loaded.config.switch(&keys::HWACCEL))
+                .then_some(&floor_note),
         },
         &settings.trust,
         &gate,

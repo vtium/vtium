@@ -1079,7 +1079,6 @@ impl Pipeline {
     /// References:
     /// - ADR-1305 D4: the run starts a feedback look's history empty and draws its frames in sequence.
     #[cfg(feature = "filters")]
-    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn start_run<G: Gl>(&mut self, gl: &mut G) -> Result<Option<Tick>, Error> {
         let tick = self.tick;
         self.free_history(gl).map(|()| tick)
@@ -1094,7 +1093,6 @@ impl Pipeline {
     /// first frame at a tick, and each frame after reads what the frame
     /// before wrote.
     #[cfg(feature = "filters")]
-    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn run_frame<G: Gl>(
         &mut self,
         gl: &mut G,
@@ -1116,7 +1114,6 @@ impl Pipeline {
     /// References:
     /// - ADR-1305 D4: the run frees the history it made if the display misses its floor.
     #[cfg(feature = "filters")]
-    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn end_run<G: Gl>(
         &mut self,
         gl: &mut G,

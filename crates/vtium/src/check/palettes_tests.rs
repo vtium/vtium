@@ -137,6 +137,7 @@ fn a_look_naming_a_scheme_the_draft_adds_passes_with_the_option() {
         systemd_root: dir.join("root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
     };
     let scheme_lines = |out: &Outcome| -> Vec<String> {
         out.stderr
@@ -249,6 +250,7 @@ fn under_a_configdir_the_color_schemes_are_the_configuration_directory_s() {
         systemd_root: dir.join("root"),
         console_fonts: Vec::new(),
         batch,
+        gpu: false,
     };
     let scheme_lines = |out: &Outcome| -> Vec<String> {
         out.stderr

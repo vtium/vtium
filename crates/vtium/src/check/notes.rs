@@ -68,6 +68,14 @@ pub(super) fn semantics_under(
             out.push(check_config::not_built(key.name));
         }
     }
+    // The frame clock and the frame-rate floor are built only with the
+    // GPU path and frame filters.
+    #[cfg(not(all(feature = "gpu", feature = "filters")))]
+    for key in [&keys::LOOK_CLOCK, &keys::LOOK_MIN_FPS] {
+        if config.origin(key).is_some_and(|o| *o != Origin::Default) {
+            out.push(super::words::needs_gpu_filters(key.name));
+        }
+    }
     if config.switch(&keys::USE_ORIGINAL_MODE) && !config.modes(&keys::MODE).is_empty() {
         out.push(check_config::MODE_OVER_ORIGINAL.to_owned());
     }
