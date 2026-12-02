@@ -667,6 +667,21 @@ The maintainer decided the three parts of the third slice below on 2026-11-30 (`
 >
 > The split exceeds the budget at 8×16 cells, the built-in font's own cell, at both sizes. At 16×32 cells it lies at the budget or just over it. The wire's cost grows with the number of cells and the redraw's with the number of pixels, so smaller cells cost more. At 1920×1080 with 8×16 cells, a frame copies 2.6 MB of row slots. The 0.52 ms it adds is the decode and its checks (0.25 ms), the encode (0.17 ms), the `pread` (0.09 ms) and the socket (0.04 ms). A vCPU that the host preempts counts as CPU time, which widens the ranges at 1366×768. On the machine the measurement was built on, in memory, the split adds 20% to 21% at 8×16 cells and 4% to 6% at 16×32. The maintainer decides what follows from this before the switch to session processes.
 
+> Note 2026-12-02, later, on the slimmer codec: the maintainer chose to slim the codec before the switch to session processes, and the `wire` way measures it again as the note on the budget did. A row's slot keeps room for the largest row, but a frame now carries only the bytes its rows use. The session process writes the records of a frame's rows one after another from the slot of the first, and the `Frame` names how many bytes they take, for the screen's rows and for the rows above it. The compositor copies exactly those bytes with one `pread`. It refuses a frame whose bytes pass the slots of its rows before it copies anything, and rows whose records take fewer or more bytes than the frame names. Each record still passes every check it passed before. A full frame of plain text at 1920×1080 with 8×16 cells copies about 149 KB, where it copied 2.6 MB.
+>
+> A line that only moved since the last frame, as a scroll moves every line, crosses as the record kept for it on both sides. The session process keeps the record it wrote for each row and moves the records by the moves of rows that vtium-term records. It writes a kept record again when vtium-term says the row did not change once the lines moved, with one vectored write. The compositor keeps the record each line was built from. A record that a frame sends again byte for byte is the same checked line, so it takes that line again. It compares each record with at most four of those it holds, so records that start alike cost it at most four comparisons each. In tier 3's guest with one CPU, each size and cell ran at three speeds and with one, two and three buffers:
+>
+> | Size | Cells | One process | Two processes | Over, median of nine (range) | The added parts, summed |
+> |---|---|---|---|---|---|
+> | 1920×1080 | 8×16 | 2.04 ms | 2.21 ms | 6.6% (4.0% to 15.8%) | 8.3% |
+> | 1920×1080 | 16×32 | 2.48 ms | 2.59 ms | 4.7% (−2.6% to 9.1%) | 4.2% |
+> | 1366×768 | 8×16 | 1.08 ms | 1.19 ms | 10.1% (6.6% to 24.0%) | 11.3% |
+> | 1366×768 | 16×32 | 1.34 ms | 1.43 ms | 6.7% (−1.1% to 21.3%) | 6.1% |
+>
+> The split stays inside the budget at 1920×1080 and at 16×32 cells. At 1366×768 with 8×16 cells it lies at the budget: 10.1% by the frames, 11.3% by the parts. There the parts add 0.12 ms to the redraw's 1.08 ms: the encode (0.039 ms), the decode and its checks (0.045 ms), the socket's four messages (0.027 ms) and the `pread` (0.008 ms). The mirror's snapshot costs 0.003 ms less than the one-process snapshot. Most of what remains is the copy of each row into the screen file and out of it, the compositor's comparison of each record with the one it holds, and the messages, which one CPU pays for both processes.
+>
+> A frame in which every row is new, a screenful scrolled at every frame, converts and checks every row as before. It adds 14.7% at 1920×1080 and 13.0% at 1366×768 with 8×16 cells, by the frames, where it added about 23% to 25%. The encode and the decode there are about 0.11 and 0.16 ms at 1920×1080. Timers on the machine the measurement was built on put about a third of them in vtium-term's own taking apart and building of each line. On the machine the measurement was built on, in memory, the split adds 2.4% to 3.0% at 8×16 cells and 1.4% to 1.5% at 16×32.
+
 #### What the drawer can no longer do
 
 - open or read a file as root;

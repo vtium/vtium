@@ -491,18 +491,18 @@ impl Compositor {
     }
 
     /// The `pread` alone of the last frame's rows: one call that copies the
-    /// same bytes as the mirror's read copies, timed apart from the frame,
-    /// so the read's decode is the rest. Returns the time and the bytes.
+    /// same bytes as the mirror's read copies, the records of the frame's
+    /// rows from the slot of its first row, timed apart from the frame, so
+    /// the read's decode is the rest. Returns the time and the bytes.
     pub fn pread(&self) -> io::Result<(f64, u64)> {
         let (Some(raw), Some(frame)) = (self.raw.as_ref(), self.frame.as_ref()) else {
             return Ok((0.0, 0));
         };
         let slot = protocol::Row::slot_bytes(self.layout.cols) as u64;
-        let rows = u64::from(frame.end.saturating_sub(frame.first));
         // The screen's rows end the file, one slot each.
         let at =
             self.layout.bytes() - (u64::from(self.layout.rows) - u64::from(frame.first)) * slot;
-        let mut bytes = vec![0u8; (rows * slot) as usize];
+        let mut bytes = vec![0u8; frame.bytes as usize];
         let t0 = cpu_ms();
         let mut done = 0;
         while done < bytes.len() {
@@ -518,6 +518,12 @@ impl Compositor {
     /// The bytes of one row's slot in the screen file.
     pub fn slot_bytes(&self) -> u64 {
         protocol::Row::slot_bytes(self.layout.cols) as u64
+    }
+
+    /// The bytes the last frame's rows take in the screen file, as the
+    /// frame names them.
+    pub fn frame_bytes(&self) -> u64 {
+        self.frame.as_ref().map_or(0, |f| u64::from(f.bytes))
     }
 }
 
@@ -621,8 +627,13 @@ mod tests {
             for frame in 0..6 {
                 let (_, _, p) = c.take().unwrap();
                 assert_eq!(u32::from(p.rows), G.rows(), "speed {speed}, frame {frame}");
+                // the copy takes the bytes the frame names: each row's
+                // header and cells at least, and far less than its slot
                 let (_, bytes) = c.pread().unwrap();
-                assert_eq!(bytes, u64::from(G.rows()) * c.slot_bytes());
+                assert_eq!(bytes, c.frame_bytes());
+                let rows = u64::from(G.rows());
+                assert!(bytes >= rows * (28 + 8 * u64::from(G.cols())), "{bytes}");
+                assert!(bytes * 4 < rows * c.slot_bytes(), "{bytes}");
                 c.drawn().unwrap();
             }
             drop(c);

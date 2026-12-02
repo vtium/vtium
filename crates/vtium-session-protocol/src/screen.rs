@@ -18,6 +18,16 @@
 //!   [`Row::slot_bytes`];
 //! - one slot for each row of the screen, of [`Row::slot_bytes`].
 //!
+//! A frame's rows take only the bytes they use. The session process
+//! writes the records of the rows a frame names one after another, from
+//! the slot of the first, and the frame names how many bytes they take.
+//! The compositor copies exactly those bytes with one read, and refuses
+//! the rows unless their records take exactly those bytes. A slot holds
+//! the largest record a row of the screen's width can have, so the rows
+//! of a span always fit the span's slots, however long each row's record
+//! is. The file keeps room for the largest rows, and a frame of short
+//! rows copies and checks only what they hold.
+//!
 //! The rows above take the same area whatever a frame holds, so a change
 //! in how many rows above the compositor asks for needs no new file. Most
 //! of the area stays unwritten, and a memory file takes memory only for
@@ -30,15 +40,14 @@
 //! References:
 //! - ADR-1400 D4, "The third slice's design": the memory file made once for each console's screen, the changed rows written into it, and the copy before the check.
 //! - ADR-1400 D4, the note of 2026-12-02 on what the protocol does not carry yet: the rows of history above the screen and the labels of the link hints cross too.
+//! - ADR-1400 D4, the later note of 2026-12-02 on the budget: a frame of plain text copies and checks only the bytes its rows use.
 //! - ADR-1310 D2: the rows above the screen that a frame holds.
 //! - ADR-1002, section 7: the labels of link hints, each placed where its link first appears in the view.
 
-use std::io;
+use std::io::{self, IoSlice};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
 use rustix::fs::{MemfdFlags, SealFlags};
-
-use std::ops::Range;
 
 use crate::sealed::{held, read_at};
 use crate::wire::{In, Out};
@@ -72,6 +81,12 @@ impl Layout {
 
     fn slot(&self) -> u64 {
         u64::try_from(Row::slot_bytes(self.cols)).unwrap_or(u64::MAX)
+    }
+
+    /// The bytes the slots of `rows` rows take: the most that the records
+    /// of a span of so many rows take.
+    pub(crate) fn span_bytes(&self, rows: u16) -> u64 {
+        u64::from(rows).saturating_mul(self.slot())
     }
 
     /// Where the slot of row `row` above the screen starts, counted from
@@ -428,44 +443,95 @@ impl ScreenFile {
     }
 
     /// The rows that `frame` names, copied out of the file and then
-    /// checked. The frame must fit the file's layout.
+    /// checked. The frame must fit the file's layout, its rows' bytes
+    /// within the slots of its span.
     pub fn rows(&self, frame: &Frame) -> Result<Vec<Row>, Refusal> {
-        if !frame.fits(&self.layout) {
-            return Err(Refusal::Field("frame"));
-        }
-        self.rows_at(self.layout.row_at(frame.first), frame.first..frame.end)
+        let mut copy = Vec::new();
+        self.copy_rows(frame, &mut copy)?;
+        let rows = frame.end.saturating_sub(frame.first);
+        self.read_rows(&copy, rows, "row bytes")
     }
 
     /// The rows above the screen that changed, as `frame` names them,
-    /// copied out of the file and then checked.
+    /// copied out of the file and then checked. Their bytes lie within
+    /// the slots of their span.
     pub fn rows_above(&self, frame: &Frame) -> Result<Vec<Row>, Refusal> {
+        let mut copy = Vec::new();
+        self.copy_rows_above(frame, &mut copy)?;
+        let rows = frame.above_end.saturating_sub(frame.above_first);
+        self.read_rows(&copy, rows, "rows above's bytes")
+    }
+
+    /// Copies the records of the rows that `frame` names out of the file
+    /// into `into`, which then holds exactly them, with one read: the
+    /// frame's `bytes` from the slot of its first row. The frame must fit
+    /// the file's layout, its rows' bytes within the slots of its span.
+    /// `into` keeps its room from frame to frame. Nothing in the records
+    /// is checked yet: [`ScreenFile::read_row`] checks each, and the
+    /// records must take every byte copied.
+    pub fn copy_rows(&self, frame: &Frame, into: &mut Vec<u8>) -> Result<(), Refusal> {
+        if !frame.fits(&self.layout) {
+            return Err(Refusal::Field("frame"));
+        }
+        self.copy(self.layout.row_at(frame.first), frame.bytes, into)
+    }
+
+    /// Copies the records of the rows above the screen that changed, as
+    /// `frame` names them, out of the file into `into` with one read, and
+    /// checks them no further, as [`ScreenFile::copy_rows`] says. Their
+    /// bytes lie within the slots of their span.
+    fn copy_rows_above(&self, frame: &Frame, into: &mut Vec<u8>) -> Result<(), Refusal> {
         let (first, end) = (frame.above_first, frame.above_end);
         if first > end || end > frame.above || frame.above > ABOVE_MAX {
             return Err(Refusal::Field("rows above changed"));
         }
-        self.rows_at(self.layout.above_at(first), first..end)
+        let slots = self.layout.span_bytes(end.saturating_sub(first));
+        if u64::from(frame.above_bytes) > slots {
+            return Err(Refusal::Field("rows above changed"));
+        }
+        self.copy(self.layout.above_at(first), frame.above_bytes, into)
     }
 
-    /// The rows `rows` of the area that starts at `at`, copied out of the
-    /// file with one read and then checked, each against the layout.
-    fn rows_at(&self, at: u64, rows: Range<u16>) -> Result<Vec<Row>, Refusal> {
-        let slot = Row::slot_bytes(self.layout.cols);
-        let count = usize::from(rows.end.saturating_sub(rows.start));
-        let mut bytes = vec![0u8; slot.saturating_mul(count)];
-        read_at(&self.file, &mut bytes, at)?;
-        bytes
-            .chunks(slot.max(1))
-            .map(|record| {
-                let row = Row::decode(record, self.layout.cols)?;
-                // an order's paragraph lies among the screen's rows
-                match &row.order {
-                    Some(o) if o.paragraph.end > self.layout.rows => {
-                        Err(Refusal::Field("order's paragraph"))
-                    }
-                    _ => Ok(row),
-                }
-            })
-            .collect()
+    /// Copies the `bytes` bytes at `at` out of the file into `into` with
+    /// one read. Only room `into` did not hold yet is zeroed first.
+    fn copy(&self, at: u64, bytes: u32, into: &mut Vec<u8>) -> Result<(), Refusal> {
+        let len = usize::try_from(bytes).map_err(|_| Refusal::FileSize(u64::from(bytes)))?;
+        into.resize(len, 0);
+        read_at(&self.file, into, at)
+    }
+
+    /// The row whose record starts `bytes`, a copy of the file's bytes,
+    /// once it is checked as [`Row::decode`] checks it, against the
+    /// file's layout, and the bytes its record takes. An order's paragraph
+    /// lies among the screen's rows.
+    pub fn read_row(&self, bytes: &[u8]) -> Result<(Row, usize), Refusal> {
+        let mut r = In::plain(bytes);
+        let row = Row::read(&mut r, self.layout.cols)?;
+        if row
+            .order
+            .as_ref()
+            .is_some_and(|o| o.paragraph.end > self.layout.rows)
+        {
+            return Err(Refusal::Field("order's paragraph"));
+        }
+        Ok((row, r.taken()))
+    }
+
+    /// The `rows` rows whose records lie one after another in `copy`,
+    /// each checked. The records must take exactly those bytes, or the
+    /// rows are refused as `field`.
+    fn read_rows(&self, copy: &[u8], rows: u16, field: &'static str) -> Result<Vec<Row>, Refusal> {
+        let mut read = Vec::with_capacity(usize::from(rows));
+        let mut at = 0usize;
+        for _ in 0..rows {
+            let (row, len) = self.read_row(copy.get(at..).unwrap_or_default())?;
+            at = at.saturating_add(len);
+            read.push(row);
+        }
+        match at == copy.len() {
+            true => Ok(read),
+            false => Err(Refusal::Field(field)),
+        }
     }
 
     /// The palette, copied out of the file and then checked.
@@ -541,6 +607,60 @@ impl ScreenFile {
 pub struct ScreenWriter {
     file: OwnedFd,
     layout: Layout,
+    /// The records of the span being written, kept from frame to frame
+    /// for its room.
+    span: Vec<u8>,
+}
+
+/// The rows of one span being written: each row pushed is the next row of
+/// the span, its record after the record before it. [`Span::finish`]
+/// writes them into the file with one write and gives the bytes that the
+/// frame names.
+#[derive(Debug)]
+pub struct Span<'a> {
+    writer: &'a mut ScreenWriter,
+    /// Where the span's first record goes.
+    at: u64,
+    /// The rows pushed so far, and the most the area takes from the
+    /// span's first row.
+    rows: u16,
+    room: u16,
+}
+
+/// The most buffers one vectored write takes, as Linux bounds it.
+const IOV_MAX: usize = 1024;
+
+fn unfit() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "the row does not fit the screen file",
+    )
+}
+
+impl Span<'_> {
+    /// Adds `row` as the span's next row. A row past the area's rows, or
+    /// one with more cells or order entries than the layout's columns, is
+    /// not added, and the span is as it was.
+    pub fn push(&mut self, row: &Row) -> io::Result<()> {
+        let cols = usize::from(self.writer.layout.cols);
+        let entries = row.order.as_ref().map_or(0, |o| o.visual.len());
+        let fits = self.rows < self.room && row.cells.len() <= cols && entries <= cols;
+        if !fits || !row.encode_into(&mut self.writer.span) {
+            return Err(unfit());
+        }
+        self.rows = self.rows.saturating_add(1);
+        Ok(())
+    }
+
+    /// Writes the span's records into the file, and gives the bytes they
+    /// take. Each record fits a slot, so the records fit the slots of the
+    /// span's rows.
+    pub fn finish(self) -> io::Result<u32> {
+        let bytes = u32::try_from(self.writer.span.len())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "the span is too long"))?;
+        self.writer.write_at(&self.writer.span, self.at)?;
+        Ok(bytes)
+    }
 }
 
 impl ScreenWriter {
@@ -553,42 +673,82 @@ impl ScreenWriter {
         )?;
         rustix::fs::ftruncate(&file, layout.bytes())?;
         rustix::fs::fcntl_add_seals(&file, SealFlags::SHRINK | SealFlags::GROW | SealFlags::SEAL)?;
-        Ok(ScreenWriter { file, layout })
+        Ok(ScreenWriter {
+            file,
+            layout,
+            span: Vec::new(),
+        })
     }
 
     pub fn layout(&self) -> Layout {
         self.layout
     }
 
-    /// Writes `row` into the slot of row `index`. A row past the layout's
-    /// rows, or one with more cells or order entries than the layout's
-    /// columns, is not written.
-    pub fn write_row(&self, index: u16, row: &Row) -> io::Result<()> {
-        self.write_slot(index < self.layout.rows, row, self.layout.row_at(index))
+    /// The span of the screen's rows from row `first`, for a frame whose
+    /// `first` is `first`: the rows pushed into it are the frame's rows
+    /// in order.
+    pub fn span(&mut self, first: u16) -> Span<'_> {
+        let at = self.layout.row_at(first);
+        let room = self.layout.rows.saturating_sub(first);
+        self.span.clear();
+        Span {
+            writer: self,
+            at,
+            rows: 0,
+            room,
+        }
     }
 
-    /// Writes `row` into the slot of row `index` above the screen, counted
-    /// from the top of the rows the frame holds above it. A row past
-    /// [`ABOVE_MAX`], or one with more cells or order entries than the
-    /// layout's columns, is not written.
-    pub fn write_row_above(&self, index: u16, row: &Row) -> io::Result<()> {
-        self.write_slot(index < ABOVE_MAX, row, self.layout.above_at(index))
+    /// The span of the rows above the screen from row `first`, counted
+    /// from the top of the rows the frame holds above it, for a frame
+    /// whose `above_first` is `first`.
+    pub fn span_above(&mut self, first: u16) -> Span<'_> {
+        let at = self.layout.above_at(first);
+        let room = ABOVE_MAX.saturating_sub(first);
+        self.span.clear();
+        Span {
+            writer: self,
+            at,
+            rows: 0,
+            room,
+        }
     }
 
-    /// Writes `row`'s record at `at` when its slot is in the file (`in_file`)
-    /// and its cells and order fit the layout's columns, so the record fits
-    /// its slot.
-    fn write_slot(&self, in_file: bool, row: &Row, at: u64) -> io::Result<()> {
-        let cols = usize::from(self.layout.cols);
-        let entries = row.order.as_ref().map_or(0, |o| o.visual.len());
-        let fits = in_file && row.cells.len() <= cols && entries <= cols;
-        let record = row.encode().filter(|_| fits).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "the row does not fit the screen file",
-            )
-        })?;
-        self.write_at(&record, at)
+    /// Writes `records`, each the record [`Row::encode_into`] gave for a
+    /// row of the layout's width, as the span of the screen's rows from
+    /// row `first`, one after another with one vectored write, and gives
+    /// the bytes they take, which the frame names. A session process that
+    /// keeps each row's record writes them again so, with no second
+    /// encoding and no copy. Records past the screen's rows, or one longer
+    /// than a slot, are not written. The compositor checks each record as
+    /// it checks every other.
+    pub fn write_records(&self, first: u16, records: &[&[u8]]) -> io::Result<u32> {
+        let slot = Row::slot_bytes(self.layout.cols);
+        let room = usize::from(self.layout.rows.saturating_sub(first));
+        if records.len() > room || records.iter().any(|r| r.len() > slot) {
+            return Err(unfit());
+        }
+        let mut at = self.layout.row_at(first);
+        for batch in records.chunks(IOV_MAX) {
+            let slices: Vec<IoSlice<'_>> = batch.iter().map(|r| IoSlice::new(r)).collect();
+            let total = batch
+                .iter()
+                .map(|r| r.len())
+                .fold(0usize, usize::saturating_add);
+            let wrote = rustix::io::pwritev(&self.file, &slices, at)?;
+            // a write cut short goes on from where it stopped
+            let mut skip = wrote;
+            let mut rest_at = at.saturating_add(u64::try_from(wrote).unwrap_or(u64::MAX));
+            for record in batch {
+                let rest = record.get(skip..).unwrap_or_default();
+                skip = skip.saturating_sub(record.len());
+                self.write_at(rest, rest_at)?;
+                rest_at = rest_at.saturating_add(u64::try_from(rest.len()).unwrap_or(u64::MAX));
+            }
+            at = at.saturating_add(u64::try_from(total).unwrap_or(u64::MAX));
+        }
+        let bytes = self.layout.row_at(first).abs_diff(at);
+        u32::try_from(bytes).map_err(|_| unfit())
     }
 
     /// Writes the palette.
