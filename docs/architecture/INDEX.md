@@ -71,6 +71,7 @@ _Cells and images to pixels - the renderer and its display interface_
 | [ADR-1308](./render/ADR-1308-a-run-of-cells-that-draws-one-scaled-glyph-is-one-unit-for-every-edit-and-a-ligature-is-drawn-across-its-cells-under-an-option-that-is-off-by-default.md) | A run of cells that draws one scaled glyph is one unit for every edit, and a ligature is drawn across its cells under an option that is off by default | accepted |
 | [ADR-1309](./render/ADR-1309-an-svg-file-or-a-cursor-theme-can-replace-vtium-s-pointer-pictures-and-the-font-helper-draws-them.md) | An SVG file or a cursor theme can replace vtium's pointer pictures, and the font helper draws them | accepted |
 | [ADR-1310](./render/ADR-1310-smooth-scrolling-slides-the-text-by-pixels-through-a-character-and-row-slot-under-the-screen-slot.md) | Smooth scrolling slides the text by pixels through a character and row slot under the screen slot | accepted |
+| [ADR-1311](./render/ADR-1311-a-proportional-text-font-draws-in-a-cell-as-wide-as-its-zero-and-a-wider-glyph-reaches-into-its-neighbours.md) | A proportional text font draws in a cell as wide as its zero, and a wider glyph reaches into its neighbours | accepted |
 
 ## Platform
 _The Linux VT - DRM/KMS, input, ptys, seats and the unsafe boundary_
@@ -106,3 +107,4 @@ _Process, harness and contributions - how vtium is built, tested and judged_
 | [ADR-1513](./project/ADR-1513-vtium-s-large-source-files-split-into-modules-with-no-change-in-behaviour-and-a-new-crate-comes-only-at-a-clean-seam.md) | vtium's large source files split into modules with no change in behaviour, and a new crate comes only at a clean seam | accepted |
 | [ADR-1514](./project/ADR-1514-every-string-of-more-than-one-word-that-vtium-shows-a-person-lives-in-a-words-rs-beside-the-code-that-shows-it.md) | Every string of more than one word that vtium shows a person lives in a words.rs beside the code that shows it | accepted |
 | [ADR-1515](./project/ADR-1515-vtium-fails-on-a-public-item-that-no-code-outside-tests-uses-and-on-each-opt-out-of-rustc-s-dead-code-lint.md) | vtium fails on a public item that no code outside tests uses, and on each opt-out of rustc's dead-code lint | accepted |
+| [ADR-1516](./project/ADR-1516-vtium-config-s-use-cases-play-as-live-macros-in-tier-3-s-vm-and-the-runner-checks-the-real-console-its-log-and-the-files-after-each-step.md) | vtium-config's use cases play as live macros in tier 3's VM, and the runner checks the real console, its log and the files after each step | accepted |
