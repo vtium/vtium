@@ -16,6 +16,8 @@ use crate::scratch::Scratch;
 const NO_SHADERS: Shading<'static> = Shading {
     folders: &[],
     gpu: true,
+    #[cfg(feature = "gpu")]
+    floors: None,
 };
 
 /// What [`notes`] says for `args`, less the notes that begin with
@@ -172,6 +174,7 @@ fn check_config_says_what_it_finds_of_the_batch_file() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: batch.clone(),
+        gpu: false,
     };
     let f = file.display().to_string();
     let b = batch.display().to_string();
@@ -743,13 +746,18 @@ fn a_key_not_built_yet_warns() {
             1
         )
     );
-    // the frame clock's two keys are read and not yet used
+    // the frame clock's two keys are built with the GPU path and frame
+    // filters, and say nothing there
+    let frames = run_with(&[], "look-clock=off\nlook-min-fps=any\n");
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    assert_eq!(frames, (Vec::new(), 0));
+    #[cfg(not(all(feature = "gpu", feature = "filters")))]
     assert_eq!(
-        run_with(&[], "look-clock=off\nlook-min-fps=any\n"),
+        frames,
         (
             vec![
-                "look-clock has no effect yet, so vtium ignores it".to_owned(),
-                "look-min-fps has no effect yet, so vtium ignores it".to_owned()
+                super::words::needs_gpu_filters("look-clock"),
+                super::words::needs_gpu_filters("look-min-fps")
             ],
             1
         )
@@ -3018,6 +3026,7 @@ fn check_config_reads_the_systemd_links_of_its_host() {
         systemd_root: root.clone(),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
     };
     let off = "Head terminal-1 runs only on VT 12, and vtium is not enabled on VT 12";
     let out = outcome_on(&[f.as_str()], &host);
@@ -3073,6 +3082,7 @@ fn the_drafts_font_sets_count_in_place_of_the_installed_ones() {
         systemd_root: dir.join("root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
     };
     let missing = |name: &str, line: usize| {
         format!(
@@ -3202,6 +3212,7 @@ fn an_old_key_binding_name_is_a_note_and_the_check_passes() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
     };
     let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", f.as_str()]
         .iter()
@@ -3240,6 +3251,7 @@ fn the_installed_head_file_and_the_udev_socket_are_the_hosts() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
     };
     let out = outcome_on(&[], &host);
     assert_eq!(out.status, 1);
@@ -3318,6 +3330,7 @@ fn the_installed_file_named_as_the_candidate_is_checked_as_installed() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
     };
     for named in [&file, &link] {
         let out = outcome_on(&[named.to_str().unwrap()], &host);
@@ -3354,6 +3367,7 @@ fn each_font_set_is_asked_each_question_once() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
     };
     let (covered, lacked) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
     let cover = |_: &helper::FritText, _: &[u32]| {
@@ -3408,6 +3422,7 @@ fn a_font_file_line_is_said_once_for_a_set_the_top_level_and_looks_share() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
     };
     let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", file.to_str().unwrap()]
         .iter()
@@ -3459,6 +3474,7 @@ fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
     };
     let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", file.to_str().unwrap()]
         .iter()
@@ -3572,6 +3588,7 @@ fn only_missing_fonts_exit_with_their_own_status() {
             systemd_root: PathBuf::from("/nonexistent/vtium/root"),
             console_fonts: Vec::new(),
             batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+            gpu: false,
         };
         let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", file.to_str().unwrap()]
             .iter()
@@ -3639,6 +3656,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
             systemd_root: PathBuf::from("/nonexistent/vtium/root"),
             console_fonts: vec![kbd.clone(), dir.join("gone")],
             batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+            gpu: false,
         };
         let all: Vec<OsString> = [SUBCOMMAND, "--no-devices"]
             .iter()
@@ -3748,6 +3766,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
     };
     let out = outcome_with(
         &config::load(&args, &mut config::read_bytes),
@@ -3831,6 +3850,7 @@ fn each_documented_head_file_checks_with_exit_0() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
     };
     let mut files: Vec<PathBuf> = std::fs::read_dir(docs)
         .unwrap()
@@ -4036,6 +4056,7 @@ fn the_devices_present_give_hardware_findings_outside_the_status() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
     };
     let out = outcome_on(&[file.to_str().unwrap()], &host);
     assert_eq!((out.status, out.stderr), (0, Vec::new()));
@@ -4134,6 +4155,7 @@ fn check_config_reports_a_look_s_pointer_theme_on_the_look_s_line() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: dir.join("batch.conf"),
+        gpu: false,
     };
     let f = file.display().to_string();
     let out = outcome_on(&["--no-devices", f.as_str()], &host);
@@ -4341,6 +4363,8 @@ fn check_config_reads_shader_files_and_notes_the_filters_the_cpu_path_skips() {
     let cpu = Shading {
         folders: &[&dir],
         gpu: false,
+        #[cfg(feature = "gpu")]
+        floors: None,
     };
     let (counted, notes) = vtlook_findings(
         None,
@@ -4378,6 +4402,8 @@ fn check_config_reads_shader_files_and_notes_the_filters_the_cpu_path_skips() {
     let gpu = Shading {
         folders: &[&dir],
         gpu: true,
+        #[cfg(feature = "gpu")]
+        floors: None,
     };
     let (_, notes) = vtlook_findings(
         None,
@@ -4602,6 +4628,7 @@ fn check_config_reports_the_vtlooks_vtium_conf_names() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
     };
     let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", f.as_str()]
         .iter()
@@ -4700,6 +4727,7 @@ fn a_top_level_vtlook_that_is_no_name_is_reported_once_where_it_is_given() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
     };
     let check = |args: &[&str]| {
         let args: Vec<OsString> = [SUBCOMMAND, "--no-devices"]
@@ -4761,6 +4789,7 @@ fn a_vtium_conf_the_drawing_process_cannot_read_is_warned_of() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
     };
     let vtium = Reader {
         name: "vtium".to_owned(),
@@ -4853,6 +4882,7 @@ fn a_candidate_notes_each_changed_key_with_when_a_reload_applies_it() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
     };
     let f = file.display().to_string();
     let changed: Vec<String> = outcome_on(&["--no-devices", f.as_str()], &host)
@@ -4965,6 +4995,7 @@ fn a_connector_rule_names_a_card_without_a_udev_daemon() {
         systemd_root: PathBuf::from("/nonexistent/vtium/root"),
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
     };
     let out = outcome_on(&[file.to_str().unwrap()], &host);
     let rules: Vec<&String> = out

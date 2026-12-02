@@ -175,7 +175,9 @@ fn syscall(line: &str) -> Option<(&str, &str)> {
 /// VT, DRM node, input device or tty) and writes nothing: no open for
 /// writing or creating, and no rename, unlink or other change to a file
 /// (ADR-1401 D7, which lets it read sysfs and udev's database, governing
-/// over vtium/vtium#21's "reads only the configuration files"). Under
+/// over vtium/vtium#21's "reads only the configuration files"). The file
+/// names no vtlook, which check-config would measure on a GPU's render
+/// node. Under
 /// qemu-user (tools/arm), strace traces qemu, whose opens of the target's
 /// files carry the QEMU_LD_PREFIX it translates them to: such a trace says
 /// so and is skipped.
