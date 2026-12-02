@@ -206,7 +206,6 @@ impl Encoder {
         // each kept record goes with its line to the row the line moved to
         follow(&mut self.held, frame.moves());
         let row = &mut self.row;
-        let mut span = self.writer.span(n16(first, "row")?);
         for (r, held) in self.held.iter_mut().enumerate().take(end).skip(first) {
             let line = frame.line(r).ok_or_else(|| unfit("row"))?;
             #[cfg(feature = "bidi")]
@@ -236,9 +235,15 @@ impl Encoder {
                     return Err(unfit("row"));
                 }
             }
-            span.push_record(&held.record)?;
         }
-        let bytes = span.finish()?;
+        let records: Vec<&[u8]> = self
+            .held
+            .get(first..end)
+            .unwrap_or_default()
+            .iter()
+            .map(|h| h.record.as_slice())
+            .collect();
+        let bytes = self.writer.write_records(n16(first, "row")?, &records)?;
         // the rows above the screen, all of them, since vtium-term keeps
         // no change ages for them
         #[cfg(feature = "scroll-pan")]

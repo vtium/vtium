@@ -2509,20 +2509,13 @@ fn a_kept_record_is_written_again_as_it_is() {
         cols: COLS,
         rows: 5,
     };
-    let mut writer = ScreenWriter::new(layout).unwrap();
+    let writer = ScreenWriter::new(layout).unwrap();
     let file = ScreenFile::open(rustix::io::dup(&writer).unwrap(), layout).unwrap();
     let mut kept = Vec::new();
     assert!(row().encode_into(&mut kept));
     assert_eq!(kept, row_bytes());
-    let mut span = writer.span(3);
-    span.push_record(&kept).unwrap();
-    span.push(&row()).unwrap();
-    let refused = |r: std::io::Result<()>| r.unwrap_err().kind();
-    assert_eq!(
-        refused(span.push_record(&kept)),
-        std::io::ErrorKind::InvalidInput
-    );
-    let bytes = span.finish().unwrap();
+    let bytes = writer.write_records(3, &[&kept, &kept]).unwrap();
+    assert_eq!(usize::try_from(bytes).unwrap(), 2 * kept.len());
     let f = Frame {
         first: 3,
         end: 5,
@@ -2530,21 +2523,56 @@ fn a_kept_record_is_written_again_as_it_is() {
         ..Frame::default()
     };
     assert_eq!(file.rows(&f).unwrap(), vec![row(), row()]);
+    let refused = |r: std::io::Result<u32>| r.unwrap_err().kind();
+    assert_eq!(
+        refused(writer.write_records(3, &[&kept, &kept, &kept])),
+        std::io::ErrorKind::InvalidInput
+    );
+    assert_eq!(
+        refused(writer.write_records(5, &[&kept])),
+        std::io::ErrorKind::InvalidInput
+    );
     // the largest record fits its slot, and one byte more does not
     let mut largest = Vec::new();
     assert!(largest_row(COLS).encode_into(&mut largest));
-    assert!(writer.span(0).push_record(&largest).is_ok());
+    let bytes = writer.write_records(0, &[&largest]).unwrap();
+    let f = Frame {
+        first: 0,
+        end: 1,
+        bytes,
+        ..Frame::default()
+    };
+    assert_eq!(file.rows(&f).unwrap(), vec![largest_row(COLS)]);
     largest.push(0);
     assert_eq!(
-        refused(writer.span(0).push_record(&largest)),
+        refused(writer.write_records(0, &[&largest])),
         std::io::ErrorKind::InvalidInput
     );
-    let mut span = writer.span_above(ABOVE_MAX - 1);
-    span.push_record(&kept).unwrap();
-    assert_eq!(
-        refused(span.push_record(&kept)),
-        std::io::ErrorKind::InvalidInput
-    );
+    // more records than one vectored write takes are all written
+    let tall = Layout {
+        cols: 1,
+        rows: 1500,
+    };
+    let tall_writer = ScreenWriter::new(tall).unwrap();
+    let tall_file = ScreenFile::open(rustix::io::dup(&tall_writer).unwrap(), tall).unwrap();
+    let rows: Vec<Row> = (0..1500u32)
+        .map(|i| Row {
+            cells: vec![Cell {
+                content: Content::Char(char::from_u32(0x41 + i % 26).unwrap()),
+                ..Cell::default()
+            }],
+            ..Row::default()
+        })
+        .collect();
+    let records: Vec<Vec<u8>> = rows.iter().map(|r| r.encode().unwrap()).collect();
+    let refs: Vec<&[u8]> = records.iter().map(Vec::as_slice).collect();
+    let f = Frame {
+        first: 0,
+        end: 1500,
+        bytes: tall_writer.write_records(0, &refs).unwrap(),
+        ..Frame::default()
+    };
+    assert_eq!(tall_file.rows(&f).unwrap(), rows);
     // a row that does not fit is not encoded
     let wider = Row {
         cells: vec![Cell::default(); usize::from(COLUMNS_MAX) + 1],

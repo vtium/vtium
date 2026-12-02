@@ -123,6 +123,8 @@ pub struct Mirror {
     /// The record each row's line was built from, or none for a row no
     /// frame sent yet.
     records: Vec<Vec<u8>>,
+    /// The copy of the newest frame's records, kept for its room.
+    copy: Vec<u8>,
     palette: Palette,
     cursor: Cursor,
     reverse: bool,
@@ -160,6 +162,7 @@ impl Mirror {
             order: vtium_term::Order::default(),
             damage: Damage::new(cols, rows),
             records: vec![Vec::new(); rows],
+            copy: Vec::new(),
             palette: Palette::default(),
             cursor: Cursor::default(),
             reverse: false,
@@ -243,50 +246,16 @@ impl Mirror {
         // the rows the frame sent, each a checked line: one built from a
         // record the mirror already holds is that record's line again, and
         // any other is built from its record once the record is checked
-        let copy = file.copy_rows(frame)?;
-        let span = usize::from(frame.first)..usize::from(frame.end);
-        let mut lines = Vec::with_capacity(span.len());
-        let mut records = Vec::with_capacity(span.len());
-        #[cfg(feature = "bidi")]
-        let mut orders = self.orders.clone();
-        let mut selection = self.selection.clone();
-        let mut held = Held::default();
-        let mut at = 0usize;
-        for r in span {
-            let rest = copy.get(at..).unwrap_or_default();
-            let len = match held.find(&self.records, rest, r) {
-                Some(k) => {
-                    #[cfg(feature = "bidi")]
-                    if let (Some(slot), Some(order)) = (orders.get_mut(r), self.orders.get(k)) {
-                        slot.clone_from(order);
-                    }
-                    if let (Some(slot), Some(s)) = (selection.get_mut(r), self.selection.get(k)) {
-                        slot.clone_from(s);
-                    }
-                    let line = self.lines.get(k).ok_or(Refused::Field("rows"))?;
-                    lines.push(line.clone());
-                    self.records.get(k).map_or(0, Vec::len)
-                }
-                None => {
-                    let (row, len) = file.read_row(rest)?;
-                    #[cfg(feature = "bidi")]
-                    if let Some(slot) = orders.get_mut(r) {
-                        *slot = row.order.as_ref().map(order_from);
-                    }
-                    if let Some(slot) = selection.get_mut(r) {
-                        *slot = range(&row.selection);
-                    }
-                    lines.push(self.line(row)?);
-                    len
-                }
-            };
-            records.push(at..at.saturating_add(len));
-            at = at.saturating_add(len);
-        }
-        // the records take exactly the bytes the frame names
-        if at != copy.len() {
-            return Err(Refused::Protocol(protocol::Refusal::Field("row bytes")));
-        }
+        let mut copy = std::mem::take(&mut self.copy);
+        let read = self.read_rows(file, frame, &mut copy);
+        self.copy = copy;
+        let Read {
+            sources,
+            records,
+            selection,
+            #[cfg(feature = "bidi")]
+            orders,
+        } = read?;
         #[cfg(feature = "bidi")]
         let order = vtium_term::Order::from_parts(orders.clone(), usize::from(layout.cols))?;
         let palette = match frame.palette {
@@ -327,13 +296,11 @@ impl Mirror {
         let cursor = cursor_from(&frame.cursor);
         // every part passed: the frame is taken whole
         let first = usize::from(frame.first);
-        for ((line, bytes), r) in lines.into_iter().zip(records).zip(first..) {
-            if let Some(slot) = self.lines.get_mut(r) {
-                *slot = line;
-            }
+        self.take_lines(sources, first);
+        for (bytes, r) in records.into_iter().zip(first..) {
             if let Some(slot) = self.records.get_mut(r) {
                 slot.clear();
-                slot.extend_from_slice(copy.get(bytes).unwrap_or_default());
+                slot.extend_from_slice(self.copy.get(bytes).unwrap_or_default());
             }
         }
         self.damage.mark_rows(first..usize::from(frame.end));
@@ -367,6 +334,108 @@ impl Mirror {
         self.link_hints = link_hints;
         self.labelled = labelled;
         Ok(())
+    }
+
+    /// The rows `frame` sends, copied out of `file` into `copy` and each
+    /// checked: a record the mirror holds already is the line it built
+    /// from it, and any other record is read and built into a line. The
+    /// records must take exactly the bytes the frame names. Nothing of the
+    /// mirror changes but the ids its lines take.
+    fn read_rows(
+        &mut self,
+        file: &ScreenFile,
+        frame: &Frame,
+        copy: &mut Vec<u8>,
+    ) -> Result<Read, Refused> {
+        file.copy_rows(frame, copy)?;
+        let span = usize::from(frame.first)..usize::from(frame.end);
+        let mut read = Read {
+            sources: Vec::with_capacity(span.len()),
+            records: Vec::with_capacity(span.len()),
+            selection: self.selection.clone(),
+            #[cfg(feature = "bidi")]
+            orders: self.orders.clone(),
+        };
+        let mut held = Held::default();
+        let mut at = 0usize;
+        for r in span {
+            let rest = copy.get(at..).unwrap_or_default();
+            let len = match held.find(&self.records, rest, r) {
+                Some(k) => {
+                    #[cfg(feature = "bidi")]
+                    if let (Some(slot), Some(order)) = (read.orders.get_mut(r), self.orders.get(k))
+                    {
+                        slot.clone_from(order);
+                    }
+                    if let (Some(slot), Some(s)) =
+                        (read.selection.get_mut(r), self.selection.get(k))
+                    {
+                        slot.clone_from(s);
+                    }
+                    read.sources.push(Source::Held(k));
+                    self.records.get(k).map_or(0, Vec::len)
+                }
+                None => {
+                    let (row, len) = file.read_row(rest)?;
+                    #[cfg(feature = "bidi")]
+                    if let Some(slot) = read.orders.get_mut(r) {
+                        *slot = row.order.as_ref().map(order_from);
+                    }
+                    if let Some(slot) = read.selection.get_mut(r) {
+                        *slot = range(&row.selection);
+                    }
+                    read.sources.push(Source::Built(self.line(row)?));
+                    len
+                }
+            };
+            read.records.push(at..at.saturating_add(len));
+            at = at.saturating_add(len);
+        }
+        // the records take exactly the bytes the frame names
+        if at != copy.len() {
+            return Err(Refused::Protocol(protocol::Refusal::Field("row bytes")));
+        }
+        Ok(read)
+    }
+
+    /// Takes the lines of `sources` as the rows from `first` on. A held
+    /// line that only one row takes, from a row the frame sent again,
+    /// moves to that row; any other held line is copied.
+    fn take_lines(&mut self, sources: Vec<Source>, first: usize) {
+        let span = first..first.saturating_add(sources.len());
+        let mut uses = vec![0u16; self.lines.len()];
+        for s in &sources {
+            if let Source::Held(k) = s
+                && let Some(n) = uses.get_mut(*k)
+            {
+                *n = n.saturating_add(1);
+            }
+        }
+        let mut old: Vec<Option<Line>> = std::mem::take(&mut self.lines)
+            .into_iter()
+            .map(Some)
+            .collect();
+        let mut taken: Vec<Option<Line>> = sources
+            .into_iter()
+            .map(|s| match s {
+                Source::Built(line) => Some(line),
+                Source::Held(k) if span.contains(&k) && uses.get(k) == Some(&1) => {
+                    old.get_mut(k).and_then(Option::take)
+                }
+                Source::Held(k) => old.get(k).cloned().flatten(),
+            })
+            .collect();
+        self.lines = old
+            .into_iter()
+            .enumerate()
+            .map(|(r, line)| {
+                let new = r
+                    .checked_sub(first)
+                    .and_then(|i| taken.get_mut(i))
+                    .and_then(Option::take);
+                new.or(line).unwrap_or_else(|| Line::new(LineId::new(0), 0))
+            })
+            .collect();
     }
 
     /// The rows above the screen once `frame`'s changed span of them is
@@ -484,6 +553,26 @@ impl Mirror {
             order: above.order.clone(),
         }
     }
+}
+
+/// Where the line of one row a frame sends comes from.
+enum Source {
+    /// The line the mirror built for this row of its own, from the same
+    /// record.
+    Held(usize),
+    /// A line built from the row's record now.
+    Built(Line),
+}
+
+/// The rows a frame sends, read and checked, before the mirror takes them.
+struct Read {
+    sources: Vec<Source>,
+    /// Where each row's record lies in the copy of the frame's records.
+    records: Vec<Range<usize>>,
+    /// The screen's selection and orders with the rows taken.
+    selection: Vec<Range<usize>>,
+    #[cfg(feature = "bidi")]
+    orders: Vec<Option<vtium_term::RowOrderParts>>,
 }
 
 /// How the mirror finds, for each record a frame sends, a row whose line
