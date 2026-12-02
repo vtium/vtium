@@ -165,6 +165,8 @@ What makes a cluster one of these is a Unicode property of its characters, never
 
 vtium reads the key when it starts, so a change takes effect when vtium restarts, as with `text-direction`. A reload of vtium.conf, once reload is built, leaves the running value as it is. Changing the value while vtium runs would change the width of text that is already on the screen, and the cursor positions of programs that are already running.
 
+> Note 2026-12-02: the maintainer decided that a reload gives a changed `cluster-width` and `text-direction` to each console's next session (ADR-1406 D3). vtium applies them at the reset that starts that session. A running session keeps its value, so text already on screen keeps its width. Until the older sessions end, two consoles can measure text differently.
+
 The key belongs in the key table's section "Fonts and text", in a group of its own beside "Right-to-left text". vtium-term reads it. It is set only at the top level, as `text-direction` is, so that every console measures text the same way. Its description in the key table says what each value does, with கொ as the example, and that a change takes effect when vtium restarts.
 
 The setting applies with mode 2027 set. With mode 2027 reset, each codepoint takes its own width under both values, as D4 states. DECRQM of mode 2027 answers set or reset, as D4 states, under both values. No standard query tells a program which width rule a terminal uses, and vtium adds none. A program that needs to know prints a cluster such as கொ and asks for the cursor's position with DSR 6, as the ucs-detect suite does. Under `double`, the cursor is two cells on, and under `single`, one.

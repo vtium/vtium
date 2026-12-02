@@ -237,6 +237,9 @@ considered:
     said: "A picture's bytes are capped at 512 MiB, which covers the default max-graphic-size of 10000 by 10000 with room; copied and pasted text at 16 MiB; each refusal shows a notice, and max-graphic-size's documentation names the picture cap."
     via: the maintainer's answers of 2026-12-02 to the questions of the notes on the session protocol, relayed by the steering session; the wording is the steering session's
     paraphrase: true
+  - operator: aaronsb
+    said: "agree [the compositor sends a session process its terminal settings as a Settings record at start and after each reload, look or trial, and settings join the list of what crosses]"
+    via: the maintainer's answers to the overnight list, in conversation, 2026-12-02
 observable:
   - "The login child's `/proc/<pid>/fd` holds 0, 1 and 2 only, after exec"
   - "The helper's `/proc/<pid>/status` shows the session's uid and `NoNewPrivs: 1`, and at a root login prompt with no logind no helper runs as root"
@@ -598,7 +601,9 @@ What crosses from a session process to the compositor:
 - the requests that the head or vtium answers: the bell, an OSC 52 selection, an OSC 50 font, an XTWINOPS 8 grid and the blank sequences;
 - a link's address or the selected text, when the compositor asks to copy it.
 
-What crosses from the compositor to a session process: each key after the keymap, with its text, its modifiers and whether it is pressed, repeated or released; pointer events, in cells and in pixels; pasted text; focus; whether the console is shown; the console's grid and cell size; scrolling of the view; and a request to copy.
+What crosses from the compositor to a session process: each key after the keymap, with its text, its modifiers and whether it is pressed, repeated or released; pointer events, in cells and in pixels; pasted text; focus; whether the console is shown; the console's grid and cell size; scrolling of the view; a request to copy; and the terminal's settings, as one `Settings` record, at the session's start and after each reload, look or trial.
+
+> Edited 2026-12-02: the maintainer decided that the terminal's settings cross from the compositor, as the card that planned the session processes leaned (`considered`, 2026-12-02). The settings are the palette, the three switches of font, window and display operations, `backspace-delete`, `blink`, `text-direction`, `cluster-width`, `TERM`, `sync-timeout`, the scrollback's bounds and the image limits. A session process opens no file, so another process must send them. The compositor already resolves each head's sections, looks and trials and applies a reload (ADR-1406), and the broker knows no look or trial. A compositor that a session took over already sees every key and every screen, so setting a session's switches gives it nothing more. The broker stays small, as D4 asks of it: it does only the jobs that need root. A vtium that runs as one process hands the session side the same record by a method call. The list ended at "scrolling of the view; and a request to copy."
 
 The compositor checks each message from a session process the way the main process checks a helper's glyphs and pictures today (D2, ADR-1200 D15). Each line fits the grid the compositor set, each cluster and each address stays within its bound, each picture's size and seals are checked before it is mapped, and each id is one the compositor knows. The code that reads these messages runs under fuzzing, as the output parser does. The screen messages are much narrower than the byte stream a program prints, so a defect that a session can reach in the compositor is less likely than one in the parser.
 
