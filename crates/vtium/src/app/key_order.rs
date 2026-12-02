@@ -119,7 +119,12 @@ impl App {
         // A press of Ctrl shows the hovered link's URI, and a key pressed
         // without Ctrl hides it; letting go of Ctrl sends no key.
         head.hover(key.mods.contains(InputMods::CTRL));
-        head.console.term.terminal.screen_mut().clear_selection();
+        head.console
+            .session
+            .term_mut()
+            .terminal
+            .screen_mut()
+            .clear_selection();
         if action == Some(grab::Action::Paste) {
             // One paste a press, however long the key repeats.
             if !key.repeat {
@@ -132,13 +137,13 @@ impl App {
         // The scroll keys and the prompt jumps are the main screen's: on
         // the alternate screen they reach the program (ADR-1005 D7,
         // ADR-1002, "What the marks are for").
-        let alternate = head.console.term.terminal.screen().alternate();
+        let alternate = head.console.session.term().terminal.screen().alternate();
         let grab = match action {
             Some(grab::Action::Grab(g)) if !(g.main_screen_only() && alternate) => Some(g),
             _ => None,
         };
         if let Some(g) = grab {
-            let screen = head.console.term.terminal.screen_mut();
+            let screen = head.console.session.term_mut().terminal.screen_mut();
             let page = head.grid.1.saturating_sub(1).max(1);
             head.draw_now = true;
             match g {
@@ -177,7 +182,7 @@ impl App {
         // it never delivered, or a key with no keysym.
         'send: {
             if key.repeat
-                && (!head.console.term.terminal.auto_repeat()
+                && (!head.console.session.term().terminal.auto_repeat()
                     || !self.held.delivered(node, key.keycode))
             {
                 break 'send;
@@ -197,23 +202,28 @@ impl App {
                 };
                 self.held.pressed(node, key.keycode, to, pressed);
             }
-            if head.console.term.terminal.key(&pressed) {
+            if head.console.session.term_mut().terminal.key(&pressed) {
                 // The key opens a window on each display: the program's
                 // output draws at once until the display's next flip
                 // completes.
                 //
                 // References:
                 // - ADR-1401 D2: the key's window and when it closes.
-                head.console.term.key_sent();
+                head.console.session.term_mut().key_sent();
                 head.send_user_bytes();
-                head.console.term.terminal.screen_mut().reset_view();
+                head.console
+                    .session
+                    .term_mut()
+                    .terminal
+                    .screen_mut()
+                    .reset_view();
                 if self.hide_while_typing {
                     head.hide_pointer();
                 }
             }
-            let rate = crate::blink::cursor_period(&head.console.term.terminal);
-            let blinks = head.console.term.terminal.cursor_blinks();
-            if let Some(arm) = head.console.term.blink.key(rate, blinks) {
+            let rate = crate::blink::cursor_period(&head.console.session.term().terminal);
+            let blinks = head.console.session.term().terminal.cursor_blinks();
+            if let Some(arm) = head.console.session.term_mut().blink.key(rate, blinks) {
                 head.cursor_due = Some((after(now, arm.first), arm.every));
             }
         }
@@ -332,16 +342,16 @@ struct KeyShown {
 impl KeyShown {
     fn now(head: &mut Head) -> KeyShown {
         KeyShown {
-            screen: crate::term::Shown::now(&mut head.console.term.terminal),
+            screen: crate::term::Shown::now(&mut head.console.session.term_mut().terminal),
             pointer: head.pointer.visible,
-            cursor: head.console.term.blink.cursor_shown(),
+            cursor: head.console.session.term().blink.cursor_shown(),
         }
     }
 
     /// Whether the key changed what `head`'s displays show.
     fn changed(&self, head: &Head) -> bool {
-        self.screen.changed(&head.console.term.terminal)
+        self.screen.changed(&head.console.session.term().terminal)
             || self.pointer != head.pointer.visible
-            || self.cursor != head.console.term.blink.cursor_shown()
+            || self.cursor != head.console.session.term().blink.cursor_shown()
     }
 }

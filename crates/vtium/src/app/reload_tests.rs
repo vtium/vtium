@@ -110,7 +110,10 @@ fn seat_on(dir: &Path, text: &str, ids: &[(u32, &'static str)]) -> (Loop<App>, A
     for head in app.heads.iter_mut().filter(|h| h.pty().is_some()) {
         let name = head.name().to_owned();
         let lines: String = (0..40).map(|n| format!("{name} {n}\r\n")).collect();
-        head.console.term.parse(lines.as_bytes(), &mut |_| {});
+        head.console
+            .session
+            .term_mut()
+            .parse(lines.as_bytes(), &mut |_| {});
     }
     app.turn(Instant::now());
     (lp, app)
@@ -140,9 +143,14 @@ type Kept = (Option<u32>, Vec<String>);
 fn kept_of(app: &mut App, h: usize) -> Kept {
     use vtium_term::Content;
     let head = app.heads.get_mut(h).unwrap();
-    head.console.term.terminal.screen_mut().rewrap_scrollback();
+    head.console
+        .session
+        .term_mut()
+        .terminal
+        .screen_mut()
+        .rewrap_scrollback();
     let pid = head.pty().and_then(|p| p.child_id());
-    let screen = head.console.term.terminal.screen();
+    let screen = head.console.session.term().terminal.screen();
     let text = screen
         .scrollback()
         .chain(screen.lines().iter())

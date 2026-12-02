@@ -213,7 +213,11 @@ impl App {
         }
         if let Some(head) = self.heads.get_mut(h) {
             let drawn = if head.auto_size { Some(0) } else { head.points };
-            head.console.term.terminal.set_font_trial(name, drawn);
+            head.console
+                .session
+                .term_mut()
+                .terminal
+                .set_font_trial(name, drawn);
         }
     }
 
@@ -228,7 +232,7 @@ impl App {
         // the console shown may have changed since the trial began, so
         // every console of the head says no trial runs
         for console in head.consoles_mut() {
-            console.term.terminal.clear_font_trial();
+            console.session.term_mut().terminal.clear_font_trial();
         }
         let Some(grant) = trial.grant.clone() else {
             return Some(trial);

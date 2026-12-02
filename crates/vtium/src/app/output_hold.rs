@@ -25,7 +25,7 @@ impl App {
         let Some(head) = self.heads.get(h) else {
             return false;
         };
-        let term = &head.console.term;
+        let term = head.console.session.term();
         term.sizing.is_some() || (term.terminal.replies_held() && self.waits_for_cell(h))
     }
 

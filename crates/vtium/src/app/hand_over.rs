@@ -137,7 +137,13 @@ impl App {
         };
         let requests: Vec<(u64, DisplayRequest)> = head
             .consoles_mut()
-            .filter_map(|c| c.term.terminal.take_display_request().map(|r| (c.id, r)))
+            .filter_map(|c| {
+                c.session
+                    .term_mut()
+                    .terminal
+                    .take_display_request()
+                    .map(|r| (c.id, r))
+            })
             .collect();
         for (id, request) in requests {
             match request {

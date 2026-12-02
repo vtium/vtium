@@ -305,7 +305,7 @@ impl App {
             && self.waits_for_cell(h)
             && let Some(head) = self.heads.get_mut(h)
         {
-            head.console.term.terminal.hold_replies();
+            head.console.session.term_mut().terminal.hold_replies();
         }
         let App {
             heads,

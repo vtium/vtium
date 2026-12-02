@@ -309,7 +309,7 @@ impl App {
         let Some(size) = head.console_pty_size(id) else {
             return;
         };
-        if let Some(pty) = head.console_mut(id).and_then(|c| c.pty.as_mut())
+        if let Some(pty) = head.console_mut(id).and_then(|c| c.session.pty_mut())
             && let Err(e) = pty.redraw(size)
         {
             log::warn!(
@@ -368,7 +368,7 @@ impl App {
         let Some(console) = self.heads.get_mut(h).and_then(|head| head.console_mut(id)) else {
             return Taken::None;
         };
-        console.pty = Some(pty);
+        console.session.set_pty(Some(pty));
         console.pty_id = Some(pty_id);
         console.respawn = Some(Respawn::recovered(since));
         log::info!(
@@ -391,7 +391,7 @@ impl App {
             .filter(|head| !head.notice_only)
             .flat_map(|head| {
                 head.consoles().filter_map(|c| {
-                    let pty = c.pty.as_ref()?;
+                    let pty = c.session.pty()?;
                     Some((
                         Name::new(head.name(), c.id).encode(),
                         c.pty_id?,
@@ -433,13 +433,13 @@ impl App {
         for head in heads.iter_mut() {
             let name = head.name().to_owned();
             for console in head.consoles_mut() {
-                let elsewhere = split && console.pty.as_ref().is_some_and(Pty::started_elsewhere);
+                let elsewhere = split && console.session.pty().is_some_and(Pty::started_elsewhere);
                 let held = keeps
                     && survival
                         .ledger
                         .holds(&Name::new(&name, console.id).encode());
                 if (elsewhere || held)
-                    && let Some(pty) = console.pty.take()
+                    && let Some(pty) = console.session.take_pty()
                 {
                     pty.release();
                 }
@@ -604,7 +604,11 @@ mod tests {
             (size.cols, size.rows),
             "the kept pty has the console's size"
         );
-        if let Some(pty) = app.heads.get_mut(0).and_then(|h| h.console.pty.as_mut()) {
+        if let Some(pty) = app
+            .heads
+            .get_mut(0)
+            .and_then(|h| h.console.session.pty_mut())
+        {
             pty.write(b"on\r");
         }
         assert!(until(&mut lp, &mut app, |a| shows(a, "got:on")));
@@ -809,7 +813,7 @@ while True:
             let pty = head
                 .consoles()
                 .find(|c| c.id == *id)
-                .and_then(|c| c.pty.as_ref());
+                .and_then(|c| c.session.pty());
             assert_eq!(pty.and_then(Pty::child_id), Some(*leader), "console {id}");
             assert!(runs(*leader), "console {id}'s session runs");
         }

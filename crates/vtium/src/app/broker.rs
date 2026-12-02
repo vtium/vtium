@@ -793,11 +793,8 @@ impl App {
         else {
             return;
         };
-        if let Some(crate::head::console::Console {
-            pty: Some(pty),
-            term,
-            ..
-        }) = head.console_mut(console.console)
+        if let Some(console) = head.console_mut(console.console)
+            && let (term, Some(pty)) = console.session.parts_mut()
         {
             pty.ended(exit_status(status), term);
         }
@@ -1144,7 +1141,7 @@ mod tests {
         app.start();
         shown(&mut app);
         let id = app.heads.first().unwrap().console.id;
-        let pty = app.heads.first().unwrap().console.pty.as_ref().unwrap();
+        let pty = app.heads.first().unwrap().console.session.pty().unwrap();
         assert!(
             pty.started_elsewhere(),
             "the session is not the root process's"
@@ -1230,7 +1227,7 @@ mod tests {
         assert_eq!(ids, [2, 5], "the kept consoles the caps leave room for");
         for c in head.consoles() {
             assert!(
-                c.pty.as_ref().is_some_and(Pty::started_elsewhere),
+                c.session.pty().is_some_and(Pty::started_elsewhere),
                 "console {} has no session from the root process",
                 c.id
             );
@@ -1300,7 +1297,7 @@ mod tests {
         shown(&mut app);
         let held = |app: &App| {
             let c = app.heads.first().unwrap().consoles().next().unwrap();
-            let held = rustix::termios::tcgetwinsize(c.pty.as_ref().unwrap().master()).unwrap();
+            let held = rustix::termios::tcgetwinsize(c.session.pty().unwrap().master()).unwrap();
             (held.ws_col, held.ws_row)
         };
         let size = app.heads[0].console_pty_size(2).unwrap();
@@ -1325,7 +1322,7 @@ mod tests {
         let now = (app.clock)();
         assert!(app.open_console(0, now));
         let fresh = app.heads[0].consoles().last().unwrap();
-        let fresh = rustix::termios::tcgetwinsize(fresh.pty.as_ref().unwrap().master()).unwrap();
+        let fresh = rustix::termios::tcgetwinsize(fresh.session.pty().unwrap().master()).unwrap();
         assert_eq!((fresh.ws_col, fresh.ws_row), (size.cols, size.rows));
         app.release_sessions();
         drop((app, lp));
@@ -1353,10 +1350,10 @@ mod tests {
         );
         app.start();
         shown(&mut app);
-        assert!(app.heads.first().unwrap().console.pty.is_some());
+        assert!(app.heads.first().unwrap().console.session.pty().is_some());
         app.release_sessions();
         assert!(
-            app.heads.first().unwrap().console.pty.is_none(),
+            app.heads.first().unwrap().console.session.pty().is_none(),
             "the drawer still holds the session at its exit"
         );
         drop((app, lp));
@@ -1387,7 +1384,7 @@ mod tests {
         );
         app.start();
         shown(&mut app);
-        assert!(app.heads.first().unwrap().console.pty.is_some());
+        assert!(app.heads.first().unwrap().console.session.pty().is_some());
         // The session's program still runs in the stand-in, so only the
         // root process's report can end the console's session.
         let mut ended = Vec::new();

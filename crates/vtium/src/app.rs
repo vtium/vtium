@@ -1165,7 +1165,9 @@ impl App {
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn term_mut(&mut self) -> Option<&mut Term> {
         let h = self.focus.unwrap_or(0);
-        self.heads.get_mut(h).map(|head| &mut head.console.term)
+        self.heads
+            .get_mut(h)
+            .map(|head| head.console.session.term_mut())
     }
 
     /// The shown head's pty, while its command runs.

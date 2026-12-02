@@ -196,7 +196,11 @@ fn a_row_of_arabic_asks_for_its_joined_forms() {
         Vec::new(),
         terminal(&config, (0, 0), 0, clock),
     );
-    head.console.term.terminal.input("بلا".as_bytes());
+    head.console
+        .session
+        .term_mut()
+        .terminal
+        .input("بلا".as_bytes());
     let shown = head.visible();
     let Some(regular) = shown.first() else {
         panic!("no style shown");
@@ -347,7 +351,7 @@ fn font_ligatures_reaches_the_renderer_and_the_glyphs_asked_for() {
             Vec::new(),
             terminal(&config, (0, 0), 0, clock),
         );
-        head.console.term.terminal.input(b"a -> b");
+        head.console.session.term_mut().terminal.input(b"a -> b");
         assert_eq!(head.render_config(&config).ligatures, on, "{what}");
         let shown = head.visible();
         let asked = shown
@@ -381,7 +385,11 @@ fn what_a_head_shows_carries_its_cluster_width() {
             Vec::new(),
             terminal(&config, (0, 0), 0, clock),
         );
-        head.console.term.terminal.input("\x1b[1mक्ष".as_bytes());
+        head.console
+            .session
+            .term_mut()
+            .terminal
+            .input("\x1b[1mक्ष".as_bytes());
         let shown = head.visible();
         assert!(shown.len() >= 2, "{shown:?}");
         assert!(shown.iter().all(|s| s.cluster_width == want), "{text:?}");
@@ -543,14 +551,14 @@ fn the_console_the_close_chord_closes_is_told_nothing() {
     head.hidden.push(Console::new(2, term(), head.fresh_fit()));
     head.focused = true;
     for console in head.consoles_mut() {
-        console.term.terminal.input(b"\x1b[?1004h");
+        console.session.term_mut().terminal.input(b"\x1b[?1004h");
     }
     // a status report the closing console owes its program
-    head.console.term.terminal.input(b"\x1b[5n");
+    head.console.session.term_mut().terminal.input(b"\x1b[5n");
     let mut closed = head.close_shown(false).unwrap();
     assert_eq!(closed.id, 1);
     assert_eq!(
-        closed.term.terminal.take_replies(),
+        closed.session.term_mut().terminal.take_replies(),
         b"\x1b[0n",
         "no focus-out joined, and nothing owed was sent"
     );
@@ -936,7 +944,8 @@ fn a_wheel_event_moves_the_view_three_whole_lines_whatever_its_notches() {
     );
     for n in 0..100 {
         head.console
-            .term
+            .session
+            .term_mut()
             .terminal
             .input(format!("\r\nline {n}").as_bytes());
     }
@@ -944,7 +953,14 @@ fn a_wheel_event_moves_the_view_three_whole_lines_whatever_its_notches() {
     for steps in [1, 120, 1, 1, 1, -1, -7, -1, -1, -1, -1] {
         let zoom = head.pointer_event(PointerEvent::Wheel(steps), Mods::empty(), false, &mut None);
         assert_eq!(zoom, None);
-        back.push(head.console.term.terminal.screen().scrolled_back());
+        back.push(
+            head.console
+                .session
+                .term()
+                .terminal
+                .screen()
+                .scrolled_back(),
+        );
     }
     assert_eq!(back, [3, 6, 9, 12, 15, 12, 9, 6, 3, 0, 0]);
 }
@@ -961,9 +977,18 @@ fn a_steady_cursor_is_drawn_in_the_blink_timers_off_phase() {
     let clock: Clock = std::rc::Rc::new(Instant::now);
     let term = terminal(&config, (0, 0), 0, std::rc::Rc::clone(&clock));
     let mut head = Head::new("h", &config, Vec::new(), term);
-    head.console.term.blink = Blink::new(true);
-    assert!(head.console.term.blink.fired(Timer::Cursor, true));
-    assert!(!head.console.term.blink.cursor_shown(), "the off phase");
+    head.console.session.term_mut().blink = Blink::new(true);
+    assert!(
+        head.console
+            .session
+            .term_mut()
+            .blink
+            .fired(Timer::Cursor, true)
+    );
+    assert!(
+        !head.console.session.term().blink.cursor_shown(),
+        "the off phase"
+    );
     let cases: [(&[u8], bool); 11] = [
         (b"\x1b[0 q", false),
         (b"\x1b[1 q", false),
@@ -978,7 +1003,7 @@ fn a_steady_cursor_is_drawn_in_the_blink_timers_off_phase() {
         (b"\x1b[0 q\x1b[?12l", true),
     ];
     for (bytes, on) in cases {
-        head.console.term.terminal.input(bytes);
+        head.console.session.term_mut().terminal.input(bytes);
         assert_eq!(
             head.draw_state().cursor_on,
             on,
@@ -987,8 +1012,14 @@ fn a_steady_cursor_is_drawn_in_the_blink_timers_off_phase() {
         );
     }
     // the on phase draws every style
-    assert!(head.console.term.blink.fired(Timer::Cursor, true));
-    head.console.term.terminal.input(b"\x1b[1 q");
+    assert!(
+        head.console
+            .session
+            .term_mut()
+            .blink
+            .fired(Timer::Cursor, true)
+    );
+    head.console.session.term_mut().terminal.input(b"\x1b[1 q");
     assert!(head.draw_state().cursor_on);
 }
 
@@ -1044,13 +1075,17 @@ fn linked_head() -> Head {
         link("x:b", "two"),
         link("x:a", "one again")
     );
-    head.console.term.terminal.input(bytes.as_bytes());
+    head.console
+        .session
+        .term_mut()
+        .terminal
+        .input(bytes.as_bytes());
     head
 }
 
 /// The letters and shown flags of the shown console's labels.
 fn labels(head: &Head) -> Vec<(String, bool)> {
-    let screen = head.console.term.terminal.screen();
+    let screen = head.console.session.term().terminal.screen();
     let hints = screen.link_hints();
     hints.iter().map(|h| (h.label.clone(), h.shown)).collect()
 }
@@ -1067,7 +1102,12 @@ fn sym(c: char) -> Vec<u32> {
 fn typing_a_label_copies_its_links_address() {
     let mut head = linked_head();
     let mut selection = Some(b"old".to_vec());
-    head.console.term.terminal.screen_mut().select_word(0, 0);
+    head.console
+        .session
+        .term_mut()
+        .terminal
+        .screen_mut()
+        .select_word(0, 0);
     head.link_hints_key();
     assert!(head.hints.is_some());
     assert_eq!(labels(&head), [("a".into(), true), ("s".into(), true)]);
@@ -1085,7 +1125,7 @@ fn typing_a_label_copies_its_links_address() {
     assert!(head.hints.is_none());
     assert!(labels(&head).is_empty());
     assert_eq!(head.link_overlay().as_deref(), Some("Copied: x:b"));
-    let screen = head.console.term.terminal.screen();
+    let screen = head.console.session.term().terminal.screen();
     assert_eq!(screen.selection_text(), None, "the selection is cleared");
     assert!(
         !head.hint_key(&sym('a'), false, &mut selection),
@@ -1100,7 +1140,7 @@ fn typing_a_label_copies_its_links_address() {
 #[test]
 fn a_screen_with_no_links_starts_no_hints() {
     let mut head = linked_head();
-    head.console.term.terminal.input(b"\x1b[2J");
+    head.console.session.term_mut().terminal.input(b"\x1b[2J");
     head.link_hints_key();
     assert!(head.hints.is_none());
     assert_eq!(
@@ -1164,7 +1204,10 @@ fn a_console_switch_ends_hints() {
     head.link_hints_key();
     head.show(1, true);
     assert!(head.hints.is_none());
-    let left = head.hidden.first().map(|c| c.term.terminal.screen());
+    let left = head
+        .hidden
+        .first()
+        .map(|c| c.session.term().terminal.screen());
     assert!(left.is_some_and(|s| s.link_hints().is_empty()));
     assert!(left.is_some_and(|s| {
         s.frame(&vtium_term::Palette::default(), vtium_term::Age::NEVER)
@@ -1193,8 +1236,12 @@ fn letters_narrow_the_labels_and_backspace_takes_one_back() {
     for i in 0..30 {
         bytes.extend(format!("\x1b]8;;x:{i}\x1b\\{i}\x1b]8;;\x1b\\ ").bytes());
     }
-    head.console.term.terminal.input(b"\x1b[2J\x1b[H");
-    head.console.term.terminal.input(&bytes);
+    head.console
+        .session
+        .term_mut()
+        .terminal
+        .input(b"\x1b[2J\x1b[H");
+    head.console.session.term_mut().terminal.input(&bytes);
     head.link_hints_key();
     let mut selection = None;
     head.hint_key(&sym('s'), false, &mut selection);

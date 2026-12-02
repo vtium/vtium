@@ -185,7 +185,7 @@ impl App {
     /// its program's output, until [`App::resume_climbs`] ends the search.
     fn climb_waits(&mut self, h: usize, request: GridRequest) {
         if let Some(head) = self.heads.get_mut(h) {
-            head.console.term.sizing = Some(request);
+            head.console.session.term_mut().sizing = Some(request);
         }
     }
 
@@ -197,7 +197,7 @@ impl App {
     pub(super) fn drop_climb(&mut self, h: usize) {
         if let Some(head) = self.heads.get_mut(h) {
             head.zoom_waits = None;
-            head.console.term.sizing = None;
+            head.console.session.term_mut().sizing = None;
         }
     }
 
@@ -222,7 +222,7 @@ impl App {
             let Some(head) = self.heads.get(h) else {
                 continue;
             };
-            if let Some(request) = head.console.term.sizing {
+            if let Some(request) = head.console.session.term().sizing {
                 self.request_grid(h, request);
             } else if let Some(dir) = head.zoom_waits {
                 self.zoom(h, dir);

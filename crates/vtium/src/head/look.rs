@@ -140,7 +140,7 @@ impl super::Head {
         let palette = self.palette.clone();
         for console in self.consoles_mut() {
             let running = console.running();
-            let terminal = &mut console.term.terminal;
+            let terminal = &mut console.session.term_mut().terminal;
             if !running {
                 terminal.set_palette(palette.clone());
             } else if now {
@@ -862,7 +862,7 @@ mod tests {
         let named = |n: &str| Palette::named(n).unwrap_or_default();
         let drawn: Vec<Palette> = heads
             .iter()
-            .map(|h| h.console.term.terminal.palette().clone())
+            .map(|h| h.console.session.term().terminal.palette().clone())
             .collect();
         assert_eq!(drawn, [named("nord"), named("solarized")]);
         let configured: Vec<&Palette> = heads.iter().map(|h| &h.palette).collect();
@@ -872,7 +872,7 @@ mod tests {
         let later = crate::head::terminal(&top, (0, 0), 0, std::rc::Rc::clone(&clock));
         let opened = heads.first().map(|h| h.fresh_console(9, later));
         assert_eq!(
-            opened.map(|c| c.term.terminal.palette().clone()),
+            opened.map(|c| c.session.term().terminal.palette().clone()),
             Some(named("nord"))
         );
     }
@@ -900,10 +900,14 @@ mod tests {
         assert_eq!(heads.len(), 1);
         let Some(head) = heads.first() else { return };
         assert_eq!(head.palette, solarized);
-        assert_eq!(head.console.term.terminal.palette(), &solarized);
+        assert_eq!(head.console.session.term().terminal.palette(), &solarized);
         let later = crate::head::terminal(&top, (0, 0), 0, std::rc::Rc::clone(&clock));
         assert_eq!(
-            head.fresh_console(9, later).term.terminal.palette(),
+            head.fresh_console(9, later)
+                .session
+                .term()
+                .terminal
+                .palette(),
             &solarized
         );
     }

@@ -1,0 +1,93 @@
+//! A console's session side as one value: its terminal and the pty its
+//! program runs on. The head keeps one for each console and reaches the
+//! terminal and the pty only through its accessors, so the two sides of
+//! the seam meet in one place.
+//!
+//! In a vtium that runs as one process, the console holds this value
+//! itself. Once each session runs in a process of its own, the session
+//! process holds it, and the compositor keeps only what crosses the
+//! seam.
+//!
+//! References:
+//! - ADR-1400 D4, "One process for each session": the two sides, and the one seam between them.
+
+use vtium_platform::pty::Pty;
+
+use super::Term;
+
+/// A console's session: its terminal and, while its program runs, the
+/// pty that joins the terminal to the program.
+pub struct Local {
+    term: Term,
+    pty: Option<Pty>,
+}
+
+impl Local {
+    /// A session with `term` and no program yet.
+    pub(crate) fn new(term: Term) -> Local {
+        Local { term, pty: None }
+    }
+
+    /// The session's terminal.
+    pub fn term(&self) -> &Term {
+        &self.term
+    }
+
+    /// The session's terminal, to change.
+    pub fn term_mut(&mut self) -> &mut Term {
+        &mut self.term
+    }
+
+    /// The pty its program runs on, while the program runs.
+    pub fn pty(&self) -> Option<&Pty> {
+        self.pty.as_ref()
+    }
+
+    /// The pty its program runs on, to write to or resize.
+    pub fn pty_mut(&mut self) -> Option<&mut Pty> {
+        self.pty.as_mut()
+    }
+
+    /// The terminal and the pty at once, for work that feeds one from the
+    /// other.
+    pub(crate) fn parts_mut(&mut self) -> (&mut Term, Option<&mut Pty>) {
+        (&mut self.term, self.pty.as_mut())
+    }
+
+    /// Gives the session the pty its program runs on, or with `None`
+    /// closes the pty it had.
+    pub(crate) fn set_pty(&mut self, pty: Option<Pty>) {
+        self.pty = pty;
+    }
+
+    /// Takes the pty out of the session, which then runs no program.
+    pub(crate) fn take_pty(&mut self) -> Option<Pty> {
+        self.pty.take()
+    }
+
+    /// Sends the terminal's replies to the program.
+    pub(crate) fn send_replies(&mut self) {
+        let bytes = self.term.terminal.take_replies();
+        if let Some(pty) = &mut self.pty
+            && !bytes.is_empty()
+        {
+            pty.write(&bytes);
+        }
+    }
+
+    /// Ends the terminal's hold of the replies and sends them to the
+    /// program as replies, which count against the pty's bound on replies.
+    /// Without a pty they wait in the terminal.
+    pub(crate) fn send_held_replies(&mut self) {
+        if !self.term.terminal.replies_held() {
+            return;
+        }
+        self.term.terminal.release_replies();
+        if let Some(pty) = &mut self.pty {
+            let bytes = self.term.terminal.take_replies();
+            if !bytes.is_empty() {
+                pty.reply(&bytes);
+            }
+        }
+    }
+}

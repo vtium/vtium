@@ -201,7 +201,7 @@ impl App {
         self.heads
             .iter()
             .flat_map(|h| h.consoles())
-            .filter_map(|c| c.pty.as_ref())
+            .filter_map(|c| c.session.pty())
             .filter_map(|p| crate::control::pts_number(p.master()))
             .collect()
     }
@@ -481,7 +481,7 @@ impl App {
         }
         for head in &mut self.heads {
             for console in head.consoles_mut() {
-                let screen = console.term.terminal.screen_mut();
+                let screen = console.session.term_mut().terminal.screen_mut();
                 if raised.0 {
                     screen.set_scrollback_max(lines);
                 }

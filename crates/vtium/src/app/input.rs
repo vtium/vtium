@@ -45,7 +45,7 @@ impl App {
                     .keyboard_reaches(&self.vt_heads, h, self.focus, open);
             if focused != head.focused {
                 head.focused = focused;
-                if head.console.term.terminal.focus(focused) {
+                if head.console.session.term_mut().terminal.focus(focused) {
                     head.send_user_bytes();
                 }
             }
@@ -301,9 +301,9 @@ impl App {
             .get_mut(to.head)
             .and_then(|head| head.console_mut(to.id));
         if let Some(console) = console
-            && console.term.terminal.key(release)
+            && console.session.term_mut().terminal.key(release)
         {
-            console.send_replies();
+            console.session.send_replies();
         }
     }
 

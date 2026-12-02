@@ -504,7 +504,7 @@ impl Head {
         let mut closed = self.swap_shown(next, visible, true);
         self.at = to;
         log::info!("head {}: console {} closes", self.name(), closed.id);
-        closed.pty = None;
+        closed.session.set_pty(None);
         self.compose_notices();
         Some(closed)
     }
@@ -531,9 +531,9 @@ impl Head {
             let Some(console) = self.console_mut(id) else {
                 continue;
             };
-            console.pty = None;
+            console.session.set_pty(None);
             // An exit read before the hang-up is the hung-up session's.
-            console.term.exited = None;
+            console.session.term_mut().exited = None;
             let next = console
                 .respawn
                 .as_mut()
@@ -663,7 +663,7 @@ impl Head {
         let sync = changed(&keys::SYNC_TIMEOUT);
         let timeout = Duration::from_millis(config.number(&keys::SYNC_TIMEOUT).unwrap_or(200));
         for console in self.consoles_mut() {
-            let term = &mut console.term;
+            let term = console.session.term_mut();
             term.terminal
                 .set_font_ops(config.switch(&keys::ALLOW_FONT_OPS));
             term.terminal
@@ -709,7 +709,7 @@ impl Head {
     pub(crate) fn exited(&mut self, id: u64, since: Duration, oneshot: bool) -> Option<AfterExit> {
         let console = self.console_mut(id)?;
         // The pty closes with what is queued for the child.
-        console.pty = None;
+        console.session.set_pty(None);
         let next = console
             .respawn
             .as_mut()
@@ -729,7 +729,7 @@ impl Head {
         oneshot: bool,
     ) -> Option<AfterExit> {
         let console = self.console_mut(id)?;
-        console.pty = None;
+        console.session.set_pty(None);
         let next = console
             .respawn
             .as_mut()
@@ -758,21 +758,21 @@ impl Head {
         // A text area request whose search waits for the font helper goes
         // with the session that asked for it, so the next session's output
         // is not held and the request is never carried out for it.
-        console.term.sizing = None;
+        console.session.term_mut().sizing = None;
         // The session's request to the image helper goes with it, so the
         // reset below finds the terminal taking input.
         #[cfg(feature = "images")]
-        console.pictures.end_session(&mut console.term);
+        console.pictures.end_session(console.session.term_mut());
         // So do an OSC 50 request and an XTWINOPS 8 request a hidden
         // console still holds: each would change the font or the grid for
         // the next session once it is shown, and hold that session's output
         // meanwhile (ADR-1201 D11).
-        console.term.terminal.take_font_request();
-        console.term.terminal.take_grid_request();
+        console.session.term_mut().terminal.take_font_request();
+        console.session.term_mut().terminal.take_grid_request();
         if after == AfterExit::Restart {
             // A new session starts from a hard reset (RIS), with nothing of
             // the last session's output left.
-            let term = &mut console.term;
+            let term = console.session.term_mut();
             term.terminal.input(b"\x1bc");
             term.terminal.take_replies();
             term.unparsed = false;
@@ -861,7 +861,7 @@ mod tests {
             cell_height: 16,
         };
         let pty = Pty::spawn(sh, size, Erase::Delete).unwrap();
-        head.console_mut(id).unwrap().pty = Some(pty);
+        head.console_mut(id).unwrap().session.set_pty(Some(pty));
         head.told_truecolor(id, truecolor);
     }
 
@@ -939,7 +939,7 @@ mod tests {
         let mut head = self::head();
         set_up(&mut head, 1, Depth::Color);
         start(&mut head, 1, true);
-        head.console_mut(1).unwrap().pty = None;
+        head.console_mut(1).unwrap().session.set_pty(None);
         set_up(&mut head, 2, Depth::One);
         assert!(!head.black_and_white_joins(&key(2), "DP-2"), "ended");
     }

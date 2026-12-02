@@ -1520,7 +1520,7 @@ fn two_heads_ringing_in_one_turn_ring_the_vt_once() {
     assert_eq!(app.heads.len(), 2);
     let rang = |app: &mut App| app.vt.get::<Bells>().map(|v| v.rang);
     for head in &mut app.heads {
-        head.console.term.terminal.input(b"\x07");
+        head.console.session.term_mut().terminal.input(b"\x07");
     }
     app.turn(Instant::now());
     assert_eq!(rang(&mut app), Some(1));
@@ -1559,7 +1559,7 @@ fn a_hidden_consoles_bel_rings_the_vt() {
     assert_eq!(head.console_count(), 2);
     let shown = head.console.id;
     let hidden = head.consoles_mut().find(|c| c.id != shown).unwrap();
-    hidden.term.terminal.input(b"\x07");
+    hidden.session.term_mut().terminal.input(b"\x07");
     let rang = |app: &mut App| app.vt.get::<Bells>().map(|v| v.rang);
     app.turn(Instant::now());
     assert_eq!(rang(&mut app), Some(1));
@@ -1796,7 +1796,15 @@ fn a_hidden_consoles_clock_arms_no_timer() {
     assert_eq!(head.console_count(), 2);
     head.show(1, true);
     let hidden = |app: &App| {
-        let term = &app.heads.first().unwrap().hidden.first().unwrap().term;
+        let term = app
+            .heads
+            .first()
+            .unwrap()
+            .hidden
+            .first()
+            .unwrap()
+            .session
+            .term();
         let store = term.terminal.screen().images();
         let key = term.terminal.screen().placements().first().unwrap().image;
         (term.animation.due(store), term.animation.frame(key))
@@ -1930,7 +1938,9 @@ fn a_key_sent_to_the_program_opens_a_window_its_next_flip_closes() {
     let open = |app: &App| {
         let head = app.heads.first().unwrap();
         assert!(!head.views.is_empty(), "the head has a display");
-        head.views.values().all(|v| v.after_key(&head.console.term))
+        head.views
+            .values()
+            .all(|v| v.after_key(head.console.session.term()))
     };
     let (_lp, mut app) = seat(None, no_fonts());
     app.add_video(
@@ -2237,13 +2247,19 @@ fn a_text_area_request_ends_once_the_font_helper_is_given_up() {
     let (size, grid) = (head.font_size, head.grid);
     app.request_grid(0, ONE_CELL);
     let head = app.heads.first().unwrap();
-    assert!(!head.console.term.takes_input(), "the console waits");
+    assert!(
+        !head.console.session.term().takes_input(),
+        "the console waits"
+    );
     assert_eq!((head.font_size, head.grid), (size, grid), "no resize yet");
     let frit = app.frits.get_mut("t").unwrap();
     frit.helper.as_mut().unwrap().give_up("the helper failed");
     app.helper_turn((app.clock)());
     let head = app.heads.first().unwrap();
-    assert!(head.console.term.takes_input(), "the console takes output");
+    assert!(
+        head.console.session.term().takes_input(),
+        "the console takes output"
+    );
     assert_eq!((head.font_size, head.grid), (size, (1, 1)), "the request");
 }
 
@@ -2271,12 +2287,18 @@ fn a_text_area_request_from_a_console_hidden_while_it_waits_is_carried_out_once_
     let head = app.heads.first().unwrap();
     assert_eq!(head.grid, grid, "the second console keeps the grid");
     let hidden = head.hidden.iter().find(|c| c.id == first).unwrap();
-    assert!(!hidden.term.takes_input(), "the hidden console waits");
+    assert!(
+        !hidden.session.term().takes_input(),
+        "the hidden console waits"
+    );
     app.chord(Some(0), HeadChord::NextConsole, false, Instant::now());
     app.turn(Instant::now());
     let head = app.heads.first().unwrap();
     assert_eq!(head.console.id, first, "console 1 is shown again");
-    assert!(head.console.term.takes_input(), "the console takes output");
+    assert!(
+        head.console.session.term().takes_input(),
+        "the console takes output"
+    );
     assert_eq!((head.font_size, head.grid), (size, (1, 1)), "the request");
 }
 
@@ -2586,16 +2608,26 @@ fn a_console_hidden_during_the_wait_answers_once_shown_in_the_new_cell() {
     assert_eq!(head.cell, (10, 8), "the shown console takes the new cell");
     let hidden = head.hidden.iter_mut().find(|c| c.id == first).unwrap();
     assert_eq!(hidden.fit.cell, (8, 8), "the hidden console keeps its fit");
-    assert!(hidden.term.terminal.replies_held(), "and its hold");
-    assert_eq!(hidden.term.terminal.take_replies(), b"", "nothing went out");
+    assert!(
+        hidden.session.term().terminal.replies_held(),
+        "and its hold"
+    );
+    assert_eq!(
+        hidden.session.term_mut().terminal.take_replies(),
+        b"",
+        "nothing went out"
+    );
     app.chord(Some(0), HeadChord::NextConsole, false, Instant::now());
     app.turn(Instant::now());
     let head = app.heads.first_mut().unwrap();
     assert_eq!(head.console.id, first, "console 1 is shown again");
     assert_eq!(head.cell, (10, 8), "in the new cell");
-    assert!(!head.console.term.terminal.replies_held(), "the hold ended");
+    assert!(
+        !head.console.session.term().terminal.replies_held(),
+        "the hold ended"
+    );
     assert_eq!(
-        String::from_utf8(head.console.term.terminal.take_replies()).unwrap(),
+        String::from_utf8(head.console.session.term_mut().terminal.take_replies()).unwrap(),
         "\x1b]50;t\x07\x1b[6;8;10t"
     );
 }
@@ -2710,9 +2742,12 @@ fn name_and_cell(app: &mut App, id: u64) -> String {
     let head = app.heads.first_mut().unwrap();
     let console = head.consoles_mut().find(|c| c.id == id).unwrap();
     let mut replies = Vec::new();
-    console.term.parse(b"\x1b]50;?\x07\x1b[16t", &mut |r| {
-        replies.extend_from_slice(r)
-    });
+    console
+        .session
+        .term_mut()
+        .parse(b"\x1b]50;?\x07\x1b[16t", &mut |r| {
+            replies.extend_from_slice(r)
+        });
     String::from_utf8(replies).unwrap()
 }
 
@@ -2995,7 +3030,8 @@ fn a_hidden_console_takes_the_late_cell_and_its_name_together_once_shown() {
             .first()
             .unwrap()
             .console
-            .term
+            .session
+            .term()
             .terminal
             .replies_held(),
         "console 1 waits for t's cell"
@@ -3020,7 +3056,7 @@ fn a_hidden_console_takes_the_late_cell_and_its_name_together_once_shown() {
     let head = app.heads.first_mut().unwrap();
     assert_eq!(head.cell, (12, 24), "the late cell");
     assert_eq!(
-        String::from_utf8(head.console.term.terminal.take_replies()).unwrap(),
+        String::from_utf8(head.console.session.term_mut().terminal.take_replies()).unwrap(),
         "",
         "console 1 asked nothing"
     );
@@ -3097,16 +3133,23 @@ fn a_console_shown_during_the_wait_holds_its_replies_until_the_new_cell() {
     assert_eq!(head.cell, (12, 24), "the late cell");
     let hidden = head.hidden.iter_mut().find(|c| c.id == second).unwrap();
     assert!(
-        hidden.term.terminal.replies_held(),
+        hidden.session.term().terminal.replies_held(),
         "hidden console 2 keeps its hold"
     );
-    assert_eq!(hidden.term.terminal.take_replies(), b"", "nothing went out");
+    assert_eq!(
+        hidden.session.term_mut().terminal.take_replies(),
+        b"",
+        "nothing went out"
+    );
     app.chord(Some(0), HeadChord::NextConsole, false, Instant::now());
     app.turn(Instant::now());
     let head = app.heads.first_mut().unwrap();
     assert_eq!(head.console.id, second, "console 2 is shown again");
     assert_eq!(head.cell, (12, 24), "in t's cell");
-    assert!(!head.console.term.terminal.replies_held(), "the hold ended");
+    assert!(
+        !head.console.session.term().terminal.replies_held(),
+        "the hold ended"
+    );
     assert_eq!(
         name_and_cell(&mut app, second),
         "\x1b]50;t\x07\x1b[6;24;12t"
@@ -3616,7 +3659,9 @@ fn press(keysym: u32) -> InputEvent {
 /// program.
 fn key_sent(app: &App) -> bool {
     let head = app.heads.first().unwrap();
-    head.views.values().all(|v| v.after_key(&head.console.term))
+    head.views
+        .values()
+        .all(|v| v.after_key(head.console.session.term()))
 }
 
 // ADR-1401 D15: vtium shows a kernel warning over the console of the
@@ -3818,7 +3863,8 @@ fn link_hints_take_the_keys_and_a_label_copies_its_link() {
     app.focus = Some(0);
     let head = app.heads.first_mut().unwrap();
     head.console
-        .term
+        .session
+        .term_mut()
         .terminal
         .input(b"\x1b]8;;x:there\x1b\\link\x1b]8;;\x1b\\");
     let mut chord = press(u32::from('O'));
@@ -4244,7 +4290,11 @@ fn a_row_of_history_no_screen_row_showed_is_asked_for_before_it_is_drawn() {
     for _ in 0..head.grid.1 {
         output.push_str("\r\nx");
     }
-    head.console.term.terminal.input(output.as_bytes());
+    head.console
+        .session
+        .term_mut()
+        .terminal
+        .input(output.as_bytes());
     assert!(
         !head.screen_text().iter().any(|l| l.contains('\u{644}')),
         "salam lies above the screen"
@@ -4946,7 +4996,9 @@ fn a_key_draws_a_frame_only_when_it_changes_what_shows() {
         );
         let head = app.heads.first().unwrap();
         assert!(
-            head.views.values().all(|v| v.after_key(&head.console.term)),
+            head.views
+                .values()
+                .all(|v| v.after_key(head.console.session.term())),
             "{c} went to the program"
         );
         head.draw_now
@@ -5040,11 +5092,20 @@ fn a_key_vtium_drops_draws_the_selection_it_cleared() {
         app.input_event(InputEvent::Key(key), Instant::now());
         let head = app.heads.first().unwrap();
         assert!(
-            !head.views.values().any(|v| v.after_key(&head.console.term)),
+            !head
+                .views
+                .values()
+                .any(|v| v.after_key(head.console.session.term())),
             "{what} does not reach the program"
         );
         assert!(
-            !head.console.term.terminal.screen().has_selection(),
+            !head
+                .console
+                .session
+                .term()
+                .terminal
+                .screen()
+                .has_selection(),
             "{what} clears the selection"
         );
         assert!(head.draw_now, "{what} draws the cleared selection");
@@ -5070,7 +5131,8 @@ fn a_ctrl_key_over_a_link_draws_the_uri_it_shows() {
     app.turn(Instant::now());
     let head = app.heads.first_mut().unwrap();
     head.console
-        .term
+        .session
+        .term_mut()
         .terminal
         .input(b"\x1b]8;;x:there\x1b\\link\x1b]8;;\x1b\\");
     head.pointer.visible = true;
@@ -5096,7 +5158,9 @@ fn a_ctrl_key_over_a_link_draws_the_uri_it_shows() {
     );
     let head = app.heads.first().unwrap();
     assert!(
-        head.views.values().all(|v| v.after_key(&head.console.term)),
+        head.views
+            .values()
+            .all(|v| v.after_key(head.console.session.term())),
         "Ctrl+e went to the program"
     );
     assert_eq!(head.link_overlay().as_deref(), Some("x:there"));
@@ -5142,14 +5206,14 @@ fn a_console_no_display_draws_takes_output_after_an_update_ends() {
         let shown = head.console.id;
         head.consoles_mut()
             .find(|c| c.id != shown)
-            .map(|c| c.term.takes_input())
+            .map(|c| c.session.term().takes_input())
             .unwrap()
     };
     {
         let head = app.heads.first_mut().unwrap();
         let shown = head.console.id;
         let console = head.consoles_mut().find(|c| c.id != shown).unwrap();
-        ended(&mut console.term);
+        ended(console.session.term_mut());
     }
     app.turn(Instant::now());
     assert!(hidden(&mut app), "a hidden console");
