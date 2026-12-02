@@ -93,9 +93,11 @@ pub use bounds::{
 pub use cell::{Cell, ClusterOffset, Content, LinkIndex, StyleIndex, Width};
 pub use damage::{Age, Damage, Move, Moves};
 pub use frame::{Cursor, CursorExtent, CursorShape, Frame, FrameCell, LinkHint, Overlay, dim};
-pub use line::{Glyph, Line, LineFlags, LineId, LineSize, LinkId, SizedRun, TextSize};
+pub use line::{
+    Glyph, Line, LineFlags, LineId, LineParts, LineSize, LinkId, PartsError, SizedRun, TextSize,
+};
 #[cfg(feature = "bidi")]
-pub use order::{Joins, Order};
+pub use order::{ColumnMarks, Joins, Order, RowOrderParts};
 pub use palette::{PALETTE_NAMES, Palette, Special};
 #[cfg(feature = "rows-beyond")]
 pub use screen::Reach;
