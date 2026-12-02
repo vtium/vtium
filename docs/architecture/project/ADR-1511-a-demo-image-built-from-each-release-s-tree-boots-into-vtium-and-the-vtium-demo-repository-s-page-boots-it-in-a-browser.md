@@ -112,6 +112,10 @@ considered:
   - operator: aaronsb
     said: "we could probably build a virtual machine image the user could just download, using an x86-64 kernel? Then we can say something in the demo page like if the virtual machine in the browser runs too slow, download and run this vmdk/qcow2 virtual machine (we can provide the image and the vm definition file in a compressed file?)"
     via: the maintainer on 2026-12-02, asking for a download for visitors whose browser runs the demo too slowly, as the project's decision notes of that day record it
+  - operator: aaronsb
+    said: "1. both 2. github releases - when we post a main release (alpha 14, for example) is when we build new images 3. bios for now - it's simpler and works for most people. 4. let's build it for cpu and gpu, because someone might alter the vm after they've downloaded it to work with their setup. also, we should at least offer advice to enable virgl to try out the gpu path. This is trust that vtium will properly use a cpu path if it's been built for gpu support (fallback) 5. every release"
+    via: the maintainer's answers in conversation, 2026-12-02
+    covers: [download formats, download host, download firmware, download GPU flavour, download cadence]
 status: accepted
 date: 2026-11-22
 deciders:
@@ -222,6 +226,7 @@ Five words recur below. The **demo image** is the system that the builder makes.
 - **The emulator boots the image that D1 builds,** or the same tree built in the form the emulator needs, such as another architecture.
 - **A download comes later.** A download of the image with a QEMU command, and a GPU flavour for QEMU, follow the launch page.
   > Note 2026-12-02: the maintainer asked for this download for visitors whose browser runs the demo too slowly (`considered`, 2026-12-02). The download is a virtual machine in one compressed file, with a disk image and a VM definition, and the launch page links it. Its disk holds an x86-64 build of D7's Debian root, with Debian 13's generic amd64 kernel and a boot loader of its own. The root is a writable ext4 file system there, so apt and the visitor's changes need no overlay and no data disk. Debian's generic kernel has VTs, the display drivers of QEMU, VirtualBox and VMware, seccomp filters and landlock (`basis`). So vtium starts on two VTs, as D1 says, and its helpers run fully sandboxed. apt in the virtual machine reaches Debian itself, at the root's pinned snapshot, and needs no copy of Debian. That is this note's agent's call. vtium-demo builds the download beside the browser roots, and a QEMU boot to the welcome checks it. Five probes in the Summary ask what stays open: the formats, the host, the firmware, a GPU flavour, and when it is built.
+  > Note 2026-12-02, later: the maintainer answered the five probes (`considered`, 2026-12-02). The download comes in both forms, an OVA and a zip with a qcow2 disk and a QEMU script. It is a release file, built when a main release is posted and at every release after. Its disk boots with BIOS only for now. Its vtium is built with the GPU path and carries Mesa, in place of a CPU-only first download. vtium then draws with its CPU path in a VM with no GPU, and with its GPU path where the person gives the VM one. The download's notes advise turning on virgl to try the GPU path.
 
 ### D6: the page runs the demo on unkernel
 
