@@ -7,9 +7,10 @@
 //! and give back plain values: whether a display still owes the finished
 //! frame of a synchronized update ([`Term::drawn`]), how many rows of
 //! history above the screen their frames hold, and when a frame that
-//! carries a key's echo was presented. The module names nothing of the
-//! drawing side, so that the session can later run in a process of its
-//! own.
+//! carries a key's echo was presented. A console holds its session as
+//! one [`Local`], the terminal with the pty its program runs on. The
+//! module names nothing of the drawing side, so that the session can
+//! later run in a process of its own.
 //!
 //! References:
 //! - ADR-1400 D4, "One process for each session": what crosses between a session and the compositor.
@@ -25,8 +26,15 @@ use vtium_term::{Age, CursorStyle, GridRequest, Terminal};
 use crate::blink::Blink;
 use crate::sync::{Action, Coalesce, Sync};
 
+mod input;
+mod local;
+mod pictures;
+mod pointer;
+mod requests;
+mod settings;
 mod snapshot;
 
+pub use local::Local;
 pub use snapshot::Snapshot;
 
 /// The clock the terminal reads while it parses: the loop's, or a test's.

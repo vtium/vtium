@@ -195,7 +195,7 @@ impl App {
             if self
                 .heads
                 .get(h)
-                .is_some_and(|head| head.console.term.changed)
+                .is_some_and(|head| head.console.session.term().changed)
             {
                 self.ask_visible(h, now);
             }
@@ -371,12 +371,12 @@ impl App {
             let held = self
                 .heads
                 .get(h)
-                .is_some_and(|head| head.console.term.terminal.replies_held());
+                .is_some_and(|head| head.console.session.term().terminal.replies_held());
             if !held || self.waits_for_cell(h) {
                 continue;
             }
             if let Some(head) = self.heads.get_mut(h) {
-                head.console.send_held_replies();
+                head.console.session.send_held_replies();
             }
         }
     }

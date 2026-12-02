@@ -27,7 +27,7 @@ impl Head {
     pub(crate) fn notice_screen(config: &Config, term: Term) -> Head {
         let mut head = Head::new("", config, Vec::new(), term);
         head.notice_only = true;
-        head.console.term.terminal.input(b"\x1b[?25l");
+        head.console.session.term_mut().terminal.input(b"\x1b[?25l");
         head
     }
 

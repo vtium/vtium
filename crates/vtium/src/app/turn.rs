@@ -150,8 +150,8 @@ impl App {
         self.let_go_of_gone_cards();
         self.report(now);
         for console in self.heads.iter_mut().flat_map(Head::consoles_mut) {
-            console.term.coalesce.turn_end();
-            console.term.changed = false;
+            console.session.term_mut().coalesce.turn_end();
+            console.session.term_mut().changed = false;
         }
         // A synchronized update's end stops the terminal only until the
         // displays take the finished frame. No display draws a hidden
@@ -159,10 +159,10 @@ impl App {
         // displays are blanked, so those take output again at once.
         for head in &mut self.heads {
             if !self.awake {
-                head.console.term.unshown = false;
+                head.console.session.term_mut().unshown = false;
             }
             for console in &mut head.hidden {
-                console.term.unshown = false;
+                console.session.term_mut().unshown = false;
             }
         }
         let flipping = self.heads.iter().any(|head| {
@@ -198,7 +198,12 @@ impl App {
             }
             head.brief_turn(now);
             if let Some(due) = head.text_due.filter(|&d| d <= now) {
-                head.draw_now |= head.console.term.blink.fired(Timer::Text, awake);
+                head.draw_now |= head
+                    .console
+                    .session
+                    .term_mut()
+                    .blink
+                    .fired(Timer::Text, awake);
                 head.text_due = Some(after(due, crate::blink::TEXT_PERIOD));
             }
             // The cursor's interval can differ from the one its timer was
@@ -209,13 +214,17 @@ impl App {
             // stretches that phase. A shorter interval ends the phase
             // within the new interval. Each later phase lasts the new
             // interval.
-            let every = crate::blink::cursor_period(&head.console.term.terminal);
+            let every = crate::blink::cursor_period(&head.console.session.term().terminal);
             // A program changes the cursor's style at any moment: a style
             // that blinks starts the timer from now, and a steady one
             // stops it with the cursor shown.
-            let blinks = head.console.term.terminal.cursor_blinks();
+            let blinks = head.console.session.term().terminal.cursor_blinks();
             match (
-                head.console.term.blink.cursor_runs(blinks, awake),
+                head.console
+                    .session
+                    .term_mut()
+                    .blink
+                    .cursor_runs(blinks, awake),
                 head.cursor_due,
             ) {
                 (true, None) => head.cursor_due = Some((after(now, every), every)),
@@ -229,11 +238,16 @@ impl App {
                 if armed != every && due > now {
                     head.cursor_due = Some((due.min(after(now, every)), every));
                 } else if due <= now {
-                    head.draw_now |= head.console.term.blink.fired(Timer::Cursor, awake);
+                    head.draw_now |= head
+                        .console
+                        .session
+                        .term_mut()
+                        .blink
+                        .fired(Timer::Cursor, awake);
                     head.cursor_due = Some((after(due, every), every));
                 }
             }
-            let term = &mut head.console.term;
+            let term = head.console.session.term_mut();
             // SGR 6's timer runs while a shown cell carries it
             if term.changed || head.draw_now {
                 term.blink
@@ -328,11 +342,11 @@ impl App {
         let lit = self.awake && !self.blank.blanked();
         for head in &mut self.heads {
             let shown = lit && !head.views.is_empty();
-            let term = &mut head.console.term;
+            let term = head.console.session.term_mut();
             let frames = term.terminal.screen().images();
             head.draw_now |= term.animation.turn(frames, now, shown);
             for console in &mut head.hidden {
-                let term = &mut console.term;
+                let term = console.session.term_mut();
                 term.animation
                     .turn(term.terminal.screen().images(), now, false);
             }
@@ -389,7 +403,7 @@ impl App {
                 // (ADR-1401 D13); every other session is hung up.
                 self.release_sessions();
                 for console in self.heads.iter_mut().flat_map(Head::consoles_mut) {
-                    console.pty = None;
+                    console.session.set_pty(None);
                 }
                 self.leaving = Some(match self.vt.leave() {
                     Ok(Switch::Pending) => Leaving::Until(after(now, LEAVE_WAIT)),
@@ -425,8 +439,8 @@ impl App {
         for head in &self.heads {
             due.extend(head.text_due);
             due.extend(head.cursor_due.map(|(d, _)| d));
-            due.extend(head.console.term.blink.rapid_due());
-            due.extend(head.console.term.sync.deadline());
+            due.extend(head.console.session.term().blink.rapid_due());
+            due.extend(head.console.session.term().sync.deadline());
             due.extend(head.views.values().filter_map(|v| v.wait.due()));
             due.extend(head.figures.due);
             due.extend(head.hangup_due);
@@ -445,7 +459,7 @@ impl App {
             due.extend(head.image_due());
             #[cfg(feature = "images")]
             {
-                let term = &head.console.term;
+                let term = head.console.session.term();
                 due.extend(term.animation.due(term.terminal.screen().images()));
             }
         }
@@ -481,11 +495,10 @@ impl App {
         // References:
         // - ADR-1401 D2, the note of 2026-11-17: the loop wakes at once for
         //   the rest of the read.
-        let owed = self
-            .heads
-            .iter()
-            .flat_map(Head::consoles)
-            .any(|c| c.term.takes_input() && c.pty.as_ref().is_some_and(Pty::feed_owed));
+        let owed =
+            self.heads.iter().flat_map(Head::consoles).any(|c| {
+                c.session.term().takes_input() && c.session.pty().is_some_and(Pty::feed_owed)
+            });
         if owed {
             return Some(Duration::ZERO);
         }
