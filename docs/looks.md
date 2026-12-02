@@ -248,6 +248,10 @@ vtium comes with twelve vtlooks in `/usr/share/vtium/looks`. You can name one in
 | `dim` | Darkens the screen with `levels` and a white of 160,160,160, then lifts the middle tones with a gamma of 1.2 so dark text stays readable. |
 | `sharpen` | Sharpens edges by 0.5. It requires the GPU path, so a head on the CPU path draws the built-in vtlook instead. |
 
+![btop on a 1920×1080 console under the crt-afterglow preset: the picture bows like a CRT's glass, scanlines cross the text, bright text glows, and changing numbers leave a faint afterglow](figures/looks-crt-afterglow-btop.png)
+
+The picture shows btop on a laptop's 1920×1080 console under `crt-afterglow`, on the GPU path. The edges bow like a CRT's glass, scanlines cross the text, and bright text glows. Numbers that change leave a faint copy for a few frames. On this laptop's Intel GPU the preset draws at 98 frames a second.
+
 Each phosphor preset leaves its `floor` at 0. To change a preset, copy it to `/etc/vtium/looks` under the same name and edit the copy. vtium then reads your copy instead of the preset. If your copy has an error, vtium reports it and the head draws the built-in vtlook, not the preset. Remove the copy and vtium reads the preset again.
 
 ## Animated vtlooks
