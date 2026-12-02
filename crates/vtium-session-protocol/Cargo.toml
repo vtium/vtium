@@ -17,3 +17,12 @@ workspace = true
 # reads that copy them out. vtium-platform and vtium-broker-protocol
 # already build the same version.
 rustix = { version = "=1.1.6", default-features = false, features = ["std", "event", "fs", "net"] }
+
+[dev-dependencies]
+# The lines that cross: tests/lines.rs takes every line vtium-term holds
+# through the screen file and back, so the protocol's bounds cannot drift
+# from vtium-term's. Only the tests link it; the crate itself depends on
+# std and rustix alone. `rows-beyond` gives the rows above the screen,
+# `bidi` each row's order, and `images` the placeholder clusters that
+# vtium-term keeps beside its cluster budget.
+vtium-term = { workspace = true, features = ["rows-beyond", "bidi", "images"] }

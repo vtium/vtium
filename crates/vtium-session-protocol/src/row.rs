@@ -1,25 +1,33 @@
 //! One row of a console's screen as it crosses in the screen file: its
-//! cells, the styles and links its cells name, its sized runs, the order
-//! it is drawn in, and the arena of its grapheme clusters, with the checks
-//! the compositor makes before it draws the row.
+//! cells, the styles and links its cells name, its fill, its sized runs,
+//! the order it is drawn in, and the arena of its grapheme clusters, with
+//! the checks the compositor makes before it draws the row.
 //!
-//! A row's record starts with 26 bytes: the cells (a `u16`), the styles
+//! A row holds the cells of its line, at most as many as the screen's
+//! columns. A line of the scrollback, above the screen or on it while the
+//! view is scrolled back, is trimmed of its empty end and may hold fewer.
+//! The row draws its fill past its cells.
+//!
+//! A row's record starts with 28 bytes: the cells (a `u16`), the styles
 //! (a `u16`), the links (a `u16`), the line's size (a `u8`: 0 single,
 //! 1 double width, 2 the top half of double height, 3 its bottom half),
 //! whether the row wraps into the next (a `u8`), the arena's bytes (a
 //! `u32`), the selected columns as a start and an end (two `u16`s), the
 //! sized runs (a `u16`), the order's entries (a `u16`), the order's flags
-//! (a `u8`) and a zero byte, and the order's paragraph as a first and an
-//! end row (two `u16`s). Then come the cells, 8 bytes each: the content
-//! word, the style's number and the link's number. Then the styles, 16
-//! bytes each, the links' numbers, 2 bytes each, the sized runs, 6 bytes
-//! each, the order's entries, 2 bytes each, and the arena.
+//! (a `u8`) and a zero byte, the order's paragraph as a first and an end
+//! row (two `u16`s), and the fill's style (a `u16`). Then come the cells,
+//! 8 bytes each: the content word, the style's number and the link's
+//! number. Then the styles, 16 bytes each, the links' numbers, 2 bytes
+//! each, the sized runs, 6 bytes each, the order's entries, 2 bytes each,
+//! and the arena.
 //!
 //! The content word keeps vtium-term's layout: bits 0 to 20 hold a
 //! codepoint, or a cluster's offset in the arena when bit 21 is set, bits
-//! 22 and 23 hold the width, and bit 24 marks a cell of a sized run. Bits
-//! 25 to 31 are zero. In the arena, each cluster is a length byte and its
-//! codepoints in UTF-8.
+//! 22 and 23 hold the width, and bit 24 marks a cell of a sized run, set
+//! exactly on the cells the row's runs cover. Bits 25 to 31 are zero. In
+//! the arena, each cluster is a length byte and 1 to [`CLUSTER_MAX`]
+//! codepoints in UTF-8. The first cell of a sized run holds the run's
+//! text, whole grapheme clusters within the same bound.
 //!
 //! A sized run's entry keeps vtium-term's layout of its run table: the
 //! run's first column (a `u16`), then 27 bits of a `u32`. They hold the
@@ -38,6 +46,8 @@
 //!
 //! References:
 //! - ADR-1400 D4, "One process for each session": each line fits the grid the compositor set, and each cluster stays within its bound.
+//! - ADR-1400 D4, the note of 2026-12-02 on the protocol's bounds, and its later note: a row's arena holds at most 129 bytes for each of its cells.
+//! - ADR-1308 D3, "The text's bound": a run's text keeps whole grapheme clusters, at most 32 codepoints, in the first cell of each row of the run.
 //! - ADR-1400 D4, the note of 2026-12-02 on what the protocol does not carry yet: each right-to-left row's order crosses with the row, and the compositor checks that it is a permutation of the row's cells.
 //! - ADR-1308 D2 and D3: OSC 66's keys and their ranges, and a line's run table.
 //! - ADR-1004 D8: the order each row is drawn in, built with the frame.
@@ -86,7 +96,7 @@ pub struct Cell {
     /// less.
     pub link: u16,
     /// The cell is one of the cells of a sized run, as vtium-term marks
-    /// it. The row's runs say which run.
+    /// it. A run of the row covers exactly the cells marked.
     pub run: bool,
 }
 
@@ -260,12 +270,13 @@ impl RowOrder {
     const MARKS_SHIFT: u16 = 13;
 }
 
-/// One row of the screen, as the screen file carries it.
+/// One row of the screen, or of the scrollback above it, as the screen
+/// file carries it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Row {
-    /// Exactly as many as the screen's columns.
+    /// At most as many as the screen's columns.
     pub cells: Vec<Cell>,
-    /// At most as many as the cells.
+    /// At most one more than the cells, for the fill.
     pub styles: Vec<Style>,
     /// Each link's number in the session's link store, at most as many as
     /// the cells.
@@ -277,14 +288,17 @@ pub struct Row {
     pub order: Option<RowOrder>,
     /// The clusters, at most [`ARENA_BYTES_PER_CELL`] bytes for each cell.
     pub arena: Vec<u8>,
+    /// The style of the columns past the cells: 0 for the default style,
+    /// or 1 to the row's styles, naming the style at one less.
+    pub fill: u16,
     pub size: LineSize,
     /// The row wraps into the next.
     pub wrapped: bool,
-    /// The selected columns, within the cells.
+    /// The selected columns, within the screen's columns.
     pub selection: Range<u16>,
 }
 
-const HEADER: usize = 26;
+const HEADER: usize = 28;
 const CELL: usize = 8;
 const LINK: usize = 2;
 const ORDER: usize = 2;
@@ -299,10 +313,11 @@ const ORDER_BOX_MIRROR: u8 = 1 << 1;
 
 impl Row {
     /// The bytes a row's slot in the screen file takes for a screen of
-    /// `cols` columns: room for the record of the largest row.
+    /// `cols` columns: room for the record of the largest row, whose
+    /// style table holds one style for each cell and one for the fill.
     pub fn slot_bytes(cols: u16) -> usize {
         let per_cell = CELL + Style::BYTES + LINK + SizedRun::BYTES + ORDER + ARENA_BYTES_PER_CELL;
-        HEADER.saturating_add(usize::from(cols).saturating_mul(per_cell))
+        (HEADER + Style::BYTES).saturating_add(usize::from(cols).saturating_mul(per_cell))
     }
 
     /// The cluster at `offset` in the arena, once [`Row::decode`] has
@@ -312,23 +327,25 @@ impl Row {
     }
 
     /// The row's record, or `None` when its tables are larger than its
-    /// cells allow, or it has more cells than a screen, so the record
-    /// would not fit its slot.
+    /// cells allow, or it has more cells or order entries than a screen
+    /// has columns, so the record would not fit the slot of the widest
+    /// screen. A writer checks the row's cells and entries against its
+    /// own screen's columns.
     pub fn encode(&self) -> Option<Vec<u8>> {
         let cells = self.cells.len();
         let order = self.order.as_ref();
         let entries = order.map_or(0, |o| o.visual.len());
         let fits = cells <= usize::from(COLUMNS_MAX)
-            && self.styles.len() <= cells
+            && self.styles.len() <= cells.saturating_add(1)
             && self.links.len() <= cells
             && self.runs.len() <= cells
-            && entries <= cells
+            && entries <= usize::from(COLUMNS_MAX)
             && self.arena.len() <= cells.saturating_mul(ARENA_BYTES_PER_CELL);
         if !fits {
             return None;
         }
         let count = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
-        let mut o = Out::plain(Row::slot_bytes(count(cells)));
+        let mut o = Out::plain(Row::slot_bytes(count(cells.max(entries))));
         o.u16(count(cells));
         o.u16(count(self.styles.len()));
         o.u16(count(self.links.len()));
@@ -352,6 +369,7 @@ impl Row {
         let paragraph = order.map_or(0..0, |o| o.paragraph.clone());
         o.u16(paragraph.start);
         o.u16(paragraph.end);
+        o.u16(self.fill);
         for cell in &self.cells {
             let width = match cell.width {
                 Width::Narrow => 0,
@@ -390,21 +408,19 @@ impl Row {
     }
 
     /// The row whose record starts `bytes`, for a screen of `cols`
-    /// columns, once every field is checked: the row has exactly `cols`
-    /// cells, each cell's style and link are in its row's tables, each
-    /// cluster lies inside the arena and holds 1 to [`CLUSTER_MAX`]
-    /// codepoints of UTF-8, each wide cell has its tail beside it, and the
-    /// selection lies inside the row. Each sized run lies inside the row,
-    /// after the run before it, with its keys in their ranges. An order
-    /// has one entry for each column the row shows, and its entries are a
-    /// permutation of those columns. Bytes past the record are not read.
+    /// columns, once every field is checked: the row has at most `cols`
+    /// cells, each cell's style and link and the fill's style are in its
+    /// row's tables, each cluster lies inside the arena and holds 1 to
+    /// [`CLUSTER_MAX`] codepoints of UTF-8, each wide cell has its tail
+    /// beside it, and the selection lies inside the screen's columns. Each sized run lies inside the row, after the run
+    /// before it, with its keys in their ranges, and covers exactly the
+    /// cells marked as a run's. An order has one entry for each column the
+    /// row shows on the screen, and its entries are a permutation of those
+    /// columns. Bytes past the record are not read.
     pub fn decode(bytes: &[u8], cols: u16) -> Result<Row, Refusal> {
         let mut r = In::plain(bytes);
-        let cells = r.u16("row's cells")?;
-        if cells != cols {
-            return Err(Refusal::Field("row's cells"));
-        }
-        let styles = r.u16_in(0, cells, "row's styles")?;
+        let cells = r.u16_in(0, cols, "row's cells")?;
+        let styles = r.u16_in(0, cells.saturating_add(1), "row's styles")?;
         let links = r.u16_in(0, cells, "row's links")?;
         let size = match r.u8("line size")? {
             0 => LineSize::Single,
@@ -417,12 +433,12 @@ impl Row {
         let per_cell = u32::try_from(ARENA_BYTES_PER_CELL).unwrap_or(u32::MAX);
         let arena_max = u32::from(cells).saturating_mul(per_cell);
         let arena = r.u32_in(0, arena_max, "row's arena")?;
-        let start = r.u16_in(0, cells, "selection start")?;
-        let end = r.u16_in(start, cells, "selection end")?;
+        let start = r.u16_in(0, cols, "selection start")?;
+        let end = r.u16_in(start, cols, "selection end")?;
         let runs = r.u16_in(0, cells, "row's runs")?;
         let entries = r.u16("row's order")?;
-        // a row of no cells shows none, whatever its size
-        if entries != 0 && entries != size.shown(cells).min(cells) {
+        // a screen of no columns shows none, whatever the row's size
+        if entries != 0 && entries != size.shown(cols).min(cols) {
             return Err(Refusal::Field("row's order"));
         }
         let flags = r.u8("order's flags")?;
@@ -437,6 +453,7 @@ impl Row {
         if entries == 0 && (first, last) != (0, 0) {
             return Err(Refusal::Field("order's paragraph"));
         }
+        let fill = r.u16_in(0, styles, "row's fill")?;
 
         let mut words = Vec::with_capacity(usize::from(cells));
         for _ in 0..cells {
@@ -471,9 +488,18 @@ impl Row {
         let row_arena = r.take(arena_bytes, "row's arena")?.to_vec();
 
         let mut row_cells = Vec::with_capacity(words.len());
-        for &(word, style, link) in &words {
+        let mut covering = row_runs.iter().peekable();
+        for (col, &(word, style, link)) in words.iter().enumerate() {
             if word >> 25 != 0 {
                 return Err(Refusal::Field("cell"));
+            }
+            // the runs lie apart in order, so the one that covers this
+            // column, if any, is the first that does not end before it
+            let col = u32::try_from(col).unwrap_or(u32::MAX);
+            while covering.next_if(|r| r.span().end <= col).is_some() {}
+            let run = covering.peek().is_some_and(|r| r.span().contains(&col));
+            if (word & RUN != 0) != run {
+                return Err(Refusal::Field("cell's run mark"));
             }
             let value = word & VALUE;
             let content = match (word & CLUSTER != 0, value) {
@@ -501,7 +527,7 @@ impl Row {
                 width,
                 style,
                 link,
-                run: word & RUN != 0,
+                run,
             });
         }
         let widths = row_cells.iter().map(|c| c.width);
@@ -529,6 +555,7 @@ impl Row {
             runs: row_runs,
             order,
             arena: row_arena,
+            fill,
             size,
             wrapped,
             selection: start..end,
