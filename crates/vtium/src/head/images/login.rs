@@ -22,8 +22,9 @@
 //! size.
 //!
 //! Placing the picture is a host event before the session's program
-//! starts: an ordinary kitty placement with no image id at the lowest z,
-//! in the console's store. From then on it scrolls with its lines, a
+//! starts. The head gives the made picture to the console's session as a
+//! `PictureInput`, and the session places it in its store as an ordinary
+//! kitty placement with no image id at the lowest z. From then on it scrolls with its lines, a
 //! screen clear or a kitty delete removes it, and no program can name it
 //! to read it back. For a banner at the top, vtium moves the cursor to the
 //! row below it, and for a banner at the bottom, to the first row, so the
@@ -57,7 +58,7 @@ use vtium_platform::image_helper::Session;
 use super::{Helper, Make, REPLY_TIMEOUT, Watch};
 use crate::app::App;
 use crate::config::{Config, keys};
-use crate::term::Term;
+use crate::term::PictureInput;
 
 /// The most bytes of a login picture's file the console reads: 64 MiB.
 pub const LOGIN_IMAGE_FILE_MAX: u64 = 64 << 20;
@@ -402,36 +403,25 @@ impl Login {
         ));
     }
 
-    /// Places the picture in `term`, whose console is about to start its
-    /// session's program. For a banner it moves the cursor to the first
-    /// column of the row where the login prompt starts: the row below a
-    /// banner at the top, or the first row above a banner at the bottom. A
-    /// console whose store takes no pictures, with a budget of 0 or on a
-    /// display that draws none, gets none.
-    pub(crate) fn place(&mut self, term: &mut Term, stores: bool) {
-        let Some(made) = self.made().cloned() else {
+    /// Gives the picture to a console whose session's program is about to
+    /// start, through `place`, which hands the console's session the
+    /// picture as a value and says whether its store took it. A console
+    /// whose store takes no pictures, with a budget of 0 or on a display
+    /// that draws none, is given none, as `stores` says. A store that
+    /// cannot hold the picture is logged once.
+    pub(crate) fn place(&mut self, stores: bool, place: impl FnOnce(PictureInput<'_>) -> bool) {
+        let Some(made) = self.made() else {
             return;
         };
-        if !stores {
+        if !stores || place(PictureInput::LoginPicture(made)) {
             return;
         }
-        let screen = term.terminal.screen_mut();
-        let placed = screen
-            .add_shared_image(made.image(), made.pixels.clone())
-            .and_then(|key| screen.place_image(key, made.place));
-        if placed.is_err() {
-            if !self.no_room_logged {
-                self.no_room_logged = true;
-                say(&format!(
-                    "Cannot show the login picture {}: the console's image memory cannot hold it. vtium starts the login prompt without it.",
-                    self.path.as_deref().unwrap_or(Path::new("")).display()
-                ));
-            }
-            return;
-        }
-        if let Some(row) = made.prompt_row {
-            let row = row.saturating_add(1);
-            term.terminal.input(format!("\x1b[{row};1H").as_bytes());
+        if !self.no_room_logged {
+            self.no_room_logged = true;
+            say(&format!(
+                "Cannot show the login picture {}: the console's image memory cannot hold it. vtium starts the login prompt without it.",
+                self.path.as_deref().unwrap_or(Path::new("")).display()
+            ));
         }
     }
 }
@@ -542,6 +532,7 @@ mod tests {
     use vtium_term::Terminal;
 
     use super::*;
+    use crate::term::{Local, Pictures, Term};
 
     const SCREEN: Geometry = Geometry {
         display: (80, 48),
@@ -755,9 +746,10 @@ mod tests {
         Instant::now()
     }
 
-    /// A console's terminal of 10×3 cells of 8×16, which stores pictures.
+    /// A console's session on a terminal of 10×3 cells of 8×16, which
+    /// stores pictures.
     #[expect(clippy::disallowed_methods, reason = "a test's clock is the host's")]
-    fn console(limit: u64) -> Term {
+    fn console(limit: u64) -> Local {
         let clock: crate::term::Clock = Rc::new(Instant::now);
         let mut terminal = Terminal::new(10, 3, 100);
         super::super::install(
@@ -778,16 +770,24 @@ mod tests {
             kitty: true,
             iterm2: false,
         });
-        Term::new(
+        Local::new(Term::new(
             terminal,
             crate::sync::Sync::new(Duration::ZERO, 0),
             crate::blink::Blink::new(false),
             clock,
-        )
+        ))
     }
 
-    fn placements(term: &Term) -> usize {
-        term.terminal.screen().images().placement_count()
+    fn placements(term: &Local) -> usize {
+        term.term().terminal.screen().images().placement_count()
+    }
+
+    /// Gives the login picture to the console whose session is `term`, as
+    /// the head does: through the session's pictures, as the value that
+    /// crosses the seam.
+    fn place(login: &mut Login, term: &mut Local, stores: bool) {
+        let mut pictures = Pictures::<()>::default();
+        login.place(stores, |picture| pictures.input(term, picture));
     }
 
     // A file vtium cannot use starts the login prompt without the
@@ -829,7 +829,7 @@ mod tests {
                 )
             );
             let mut term = console(1 << 20);
-            login.place(&mut term, true);
+            place(&mut login, &mut term, true);
             assert_eq!(placements(&term), 0);
         }
     }
@@ -901,9 +901,9 @@ mod tests {
         login.step(Some(SCREEN), now(), Some(&*make));
         assert!(login.made().is_some());
         let mut term = console(1 << 20);
-        login.place(&mut term, true);
+        place(&mut login, &mut term, true);
         assert_eq!(placements(&term), 1);
-        let shown = term.terminal.screen().placements();
+        let shown = term.term().terminal.screen().placements();
         assert_eq!(
             (shown[0].cols, shown[0].rows, shown[0].col, shown[0].row),
             (10, 3, 0, 0)
@@ -917,21 +917,25 @@ mod tests {
             "\x1b_Ga=d,d=n,I=1\x1b\\",
             "\x1b_Ga=d,d=I,i=1\x1b\\",
         ] {
-            term.terminal.input(command.as_bytes());
+            term.term_mut().terminal.input(command.as_bytes());
             assert_eq!(placements(&term), 1, "{command:?}");
         }
-        let replies = String::from_utf8(term.terminal.take_replies()).expect("text");
+        let replies = String::from_utf8(term.term_mut().terminal.take_replies()).expect("text");
         assert!(!replies.contains("OK"), "{replies:?}");
         // ED 0, ED 1 and EL leave it
-        term.terminal.input(b"\x1b[J\x1b[1J\x1b[K\x1b[2K");
+        term.term_mut()
+            .terminal
+            .input(b"\x1b[J\x1b[1J\x1b[K\x1b[2K");
         assert_eq!(placements(&term), 1);
         // ED 2 removes it
-        term.terminal.input(b"\x1b[2J");
+        term.term_mut().terminal.input(b"\x1b[2J");
         assert_eq!(placements(&term), 0);
         // so does a delete by its z, at the next login prompt's placement
-        login.place(&mut term, true);
+        place(&mut login, &mut term, true);
         assert_eq!(placements(&term), 1);
-        term.terminal.input(b"\x1b_Ga=d,d=z,z=-2147483648\x1b\\");
+        term.term_mut()
+            .terminal
+            .input(b"\x1b_Ga=d,d=z,z=-2147483648\x1b\\");
         assert_eq!(placements(&term), 0);
     }
 
@@ -942,10 +946,13 @@ mod tests {
         let mut login = login(path, Fit::Cover);
         login.step(Some(SCREEN), now(), Some(&*make));
         let mut term = console(1 << 20);
-        login.place(&mut term, true);
-        term.terminal.reset();
-        term.terminal.screen_mut().set_image_limit(1 << 20);
-        login.place(&mut term, true);
+        place(&mut login, &mut term, true);
+        term.term_mut().terminal.reset();
+        term.term_mut()
+            .terminal
+            .screen_mut()
+            .set_image_limit(1 << 20);
+        place(&mut login, &mut term, true);
         assert_eq!(placements(&term), 1);
         // the decoded picture is reused while the display keeps its size
         login.step(Some(SCREEN), now(), Some(&*make));
@@ -967,22 +974,30 @@ mod tests {
         let mut login = login(path, Fit::Banner);
         login.step(Some(SCREEN), now(), Some(&*make));
         let mut term = console(1 << 20);
-        login.place(&mut term, true);
+        place(&mut login, &mut term, true);
         // on 3 rows the banner may take 1, so it is scaled down to 16×16
         assert_eq!(placements(&term), 1);
-        assert_eq!(term.terminal.screen().cursor(), (0, 1), "column 0, row 1");
+        assert_eq!(
+            term.term().terminal.screen().cursor(),
+            (0, 1),
+            "column 0, row 1"
+        );
         let tall = Geometry {
             grid: (10, 5),
             ..SCREEN
         };
         login.step(Some(tall), now(), Some(&*make));
         let mut term = console(1 << 20);
-        term.terminal.resize(10, 5);
-        login.place(&mut term, true);
+        term.term_mut().terminal.resize(10, 5);
+        place(&mut login, &mut term, true);
         assert_eq!(placements(&term), 1);
         // 20 pixels of 16-pixel rows take 2 rows: the prompt starts on the
         // third
-        assert_eq!(term.terminal.screen().cursor(), (0, 2), "column 0, row 2");
+        assert_eq!(
+            term.term().terminal.screen().cursor(),
+            (0, 2),
+            "column 0, row 2"
+        );
     }
 
     // A banner at the bottom takes the grid's last rows, the login prompt
@@ -1007,32 +1022,40 @@ mod tests {
         };
         login.step(Some(tall), now(), Some(&*make));
         let mut term = console(1 << 20);
-        term.terminal.resize(10, 5);
+        term.term_mut().terminal.resize(10, 5);
         // the session's program would start with the cursor anywhere
-        term.terminal.input(b"\x1b[4;5H");
-        login.place(&mut term, true);
-        let shown = term.terminal.screen().placements();
+        term.term_mut().terminal.input(b"\x1b[4;5H");
+        place(&mut login, &mut term, true);
+        let shown = term.term().terminal.screen().placements();
         assert_eq!(shown.len(), 1);
         // 20 pixels take 3 columns of 8, against the right margin
         assert_eq!((shown[0].col, shown[0].row), (7, 2), "the last 3 rows");
-        assert_eq!(term.terminal.screen().cursor(), (0, 0), "column 0, row 0");
-        // no scroll margins: the region is the whole screen
-        term.terminal.input(b"login: pi\r\npassword\r\nwelcome\r\n");
         assert_eq!(
-            term.terminal.screen().placements()[0].row,
+            term.term().terminal.screen().cursor(),
+            (0, 0),
+            "column 0, row 0"
+        );
+        // no scroll margins: the region is the whole screen
+        term.term_mut()
+            .terminal
+            .input(b"login: pi\r\npassword\r\nwelcome\r\n");
+        assert_eq!(
+            term.term().terminal.screen().placements()[0].row,
             2,
             "text prints over it"
         );
         // the cursor is on row 3: the second line feed scrolls the screen
-        term.terminal.input(b"one\r\ntwo\r\n");
+        term.term_mut().terminal.input(b"one\r\ntwo\r\n");
         assert_eq!(
-            term.terminal.screen().placements()[0].row,
+            term.term().terminal.screen().placements()[0].row,
             1,
             "scrolled up 1"
         );
         // four more scroll its three rows off the top
-        term.terminal.input(b"three\r\nfour\r\nfive\r\nsix\r\n");
-        let shown = term.terminal.screen().placements();
+        term.term_mut()
+            .terminal
+            .input(b"three\r\nfour\r\nfive\r\nsix\r\n");
+        let shown = term.term().terminal.screen().placements();
         assert!(
             shown.iter().all(|p| p.row + 3 <= 0),
             "scrolled away: {:?}",
@@ -1060,12 +1083,12 @@ mod tests {
         let mut login = login(path, Fit::Cover);
         login.step(Some(SCREEN), now(), Some(&*make));
         let mut term = console(1 << 20);
-        login.place(&mut term, true);
-        let images = |term: &Term| term.terminal.screen().images().image_count();
+        place(&mut login, &mut term, true);
+        let images = |term: &Local| term.term().terminal.screen().images().image_count();
         assert_eq!((placements(&term), images(&term)), (1, 1));
-        term.terminal.input(CLEAR_LINE);
+        term.term_mut().terminal.input(CLEAR_LINE);
         assert_eq!((placements(&term), images(&term)), (0, 0));
-        assert!(term.terminal.take_replies().is_empty());
+        assert!(term.term_mut().terminal.take_replies().is_empty());
     }
 
     /// The code blocks of the section of `docs/configure.md` that gives the
@@ -1163,12 +1186,12 @@ mod tests {
         let mut login = login(path, Fit::Cover);
         login.step(Some(SCREEN), now(), Some(&*make));
         let mut term = console(1 << 20);
-        login.place(&mut term, false);
+        place(&mut login, &mut term, false);
         assert_eq!(placements(&term), 0);
         said();
         let mut small = console(4096);
-        login.place(&mut small, true);
-        login.place(&mut small, true);
+        place(&mut login, &mut small, true);
+        place(&mut login, &mut small, true);
         assert_eq!(placements(&small), 0);
         let lines = said();
         assert_eq!(lines.len(), 1);
@@ -1199,10 +1222,10 @@ mod tests {
         assert_eq!(made.pixels.as_slice().len() * 4, 8_232_960);
         let mut consoles = [console(64 << 20), console(64 << 20)];
         for term in &mut consoles {
-            term.terminal.resize(240, 67);
-            login.place(term, true);
-            let images = term.terminal.screen().images();
-            let shown = term.terminal.screen().placements();
+            term.term_mut().terminal.resize(240, 67);
+            place(&mut login, term, true);
+            let images = term.term().terminal.screen().images();
+            let shown = term.term().terminal.screen().placements();
             let pixels = images
                 .frame_pixels(shown[0].image, 1)
                 .expect("pixels")

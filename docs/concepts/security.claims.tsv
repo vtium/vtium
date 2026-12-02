@@ -36,7 +36,7 @@ a root helper has every capability removed	crates/vtium-platform/src/image_helpe
 the image helper's seccomp allow-list	crates/vtium-image-helper/src/sandbox.rs	filter
 the worker's landlock domain	crates/vtium-image-helper/src/sandbox.rs	lock_in
 the image helper decodes PNG, JPEG and GIF	crates/vtium-image-helper/src/decode.rs	any
-a decode that takes 2 seconds fails	crates/vtium/src/head/images.rs	REPLY_TIMEOUT
+a decode that takes 2 seconds fails	crates/vtium/src/term/pictures.rs	REPLY_TIMEOUT
 3 crashes a session, then no more image helpers	crates/vtium-platform/src/bounds.rs	IMAGE_CRASHES
 the file rules: no /proc, /sys or /dev but /dev/shm	crates/vtium-image-helper/src/files.rs	location_ok
 the file rules: regular files only	crates/vtium-image-helper/src/files.rs	open_regular
