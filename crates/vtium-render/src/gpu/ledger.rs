@@ -608,6 +608,43 @@ impl Ledger {
         })
     }
 
+    /// Checks a copy of `src` of the upright frame `from` into the upright
+    /// frame `to` at `at`: both live, this context's and made by
+    /// [`Ledger::create_frame`], two frames and not one, and the rectangle
+    /// wholly inside each. On success it gives the target `from` and the
+    /// name of its texture, and the target `to`.
+    pub fn copy_rect(
+        &self,
+        from: &DrawTarget,
+        src: Rect,
+        to: &DrawTarget,
+        (x, y): (u32, u32),
+    ) -> Result<(TargetInfo, u32, TargetInfo), Error> {
+        let source = self.target(from)?;
+        let dest = self.target(to)?;
+        let texture = match (&from.texture, dest.texture) {
+            (Some(t), Some(_)) => self.texture_info(t)?.name,
+            _ => return Err(misuse("a copy goes from one upright frame to another")),
+        };
+        if from.handle.serial == to.handle.serial {
+            return Err(misuse(
+                "a copy reads the frame it draws into; it goes through a second frame",
+            ));
+        }
+        let put = Rect {
+            x,
+            y,
+            width: src.width,
+            height: src.height,
+        };
+        if src.area() == 0 || !source.size.holds(src) || !dest.size.holds(put) {
+            return Err(misuse(format!(
+                "a copy of {src:?} to {put:?} passes one of its frames"
+            )));
+        }
+        Ok((source, texture, dest))
+    }
+
     /// Checks a read of `rect` of `target` into `len` bytes of RGBA8.
     pub fn read(&self, target: &DrawTarget, rect: Rect, len: usize) -> Result<TargetInfo, Error> {
         let info = self.target(target)?;

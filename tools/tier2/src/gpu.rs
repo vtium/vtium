@@ -653,6 +653,16 @@ impl<G: Gl> Gl for Limited<'_, G> {
         self.gl.draw(draw)
     }
 
+    fn copy_rect(
+        &mut self,
+        from: &DrawTarget,
+        src: Rect,
+        to: &DrawTarget,
+        at: (u32, u32),
+    ) -> Result<(), Error> {
+        self.gl.copy_rect(from, src, to, at)
+    }
+
     fn submit(&mut self, target: &DrawTarget) -> Result<Fence, Error> {
         self.gl.submit(target)
     }

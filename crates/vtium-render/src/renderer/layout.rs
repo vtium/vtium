@@ -208,7 +208,7 @@ impl Layout {
     /// The display area of the grid's rows from `r0` up to `r1`, across
     /// the grid's columns, cut to the display; `None` where it holds no
     /// pixel of the display.
-    #[cfg(feature = "scroll-pan")]
+    #[cfg(any(feature = "scroll-pan", feature = "gpu"))]
     pub(super) fn rows_rect(&self, g: &Grid, (r0, r1): (usize, usize)) -> Option<Rect> {
         let a = self.area(
             g,
@@ -222,7 +222,7 @@ impl Layout {
 
     /// The part of the display area `a` that lies on the display, as a
     /// rectangle; `None` when no part does.
-    #[cfg(feature = "scroll-pan")]
+    #[cfg(any(feature = "scroll-pan", feature = "gpu"))]
     pub(super) fn on_display(&self, a: Area) -> Option<Rect> {
         let (w, h) = (int(self.width), int(self.height));
         let (x0, y0) = (a.x.clamp(0, w), a.y.clamp(0, h));
