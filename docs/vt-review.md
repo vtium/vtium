@@ -30,6 +30,8 @@ make vt-check GUIDE=start               # the guide tools/vt/checks/start.guide
 make vt-check GUIDE=start GUIDE_STEPS=2 # only that step
 make vt-accept                          # the acceptance pass on the CPU path, built with images, bidi, filters, scroll-pan, split, and smooth-scroll: every page answered, the pass recorded
 make vt-accept RENDER_PATH=gpu          # the same on the GPU path, built with gpu too
+make vt-accept RENDER_PATH=gpu LOOK=crt # the same with the vtlook crt, which the record names
+make vt-accept RENDER_PATH=gpu LOOK=crt PAGES=vtlook   # only the page that judges the look
 make vt-accept FEATURES=                # the same with the minspec build; the picture and bidi pages record skip
 make vt-accept PAGES='51 56 69'         # only those pages, in file name order; the record says it is not a full pass
 make vt-accept VT=4 DEMO_ARGS='--font-size=30 --mode=1366x768'
@@ -410,6 +412,28 @@ The copy runs as root, and everyone may read it. So `run-vt.sh` refuses a frit t
 The pass record names each font file with its SHA-256 and the package that owns it. pacman names the package, or `dpkg-query` on Debian, where pacman is absent. accept.sh finds a `kbd:` font in the console font folders that vtium's font helper searches, Debian's `/usr/share/consolefonts` among them. The comparison lists the font files that differ between two passes. The superscript page, `33-script`, is walked in a third font set, `script-terminus`, whose smaller Terminus draws its superscripts and subscripts. The reflow page, `79-reflow`, switches the console itself to `acceptance-large`, which is Terminus at 16×32, after it writes its lines. So the grid loses half its columns while the page shows. accept.sh switches the console back before the next page.
 
 The acceptance pass judges a font page only with its fonts active, so `make vt-accept` checks them before it starts vtium. `vt.sh` asks `vtium check-config`, with the binary the run starts, about each font set that the chosen pages use. While any of their font files is not active, `vt.sh` refuses to start the pass. The refusal names each font file and its font set, and gives the `vtium config activate` command that activates them. A pass of only some pages checks only those pages' font sets, so a page with no font set needs no active font. A font file that does not exist is left to the pass, which shows its page as one it cannot show.
+
+### A pass with a vtlook
+
+A vtlook is a file of frame filters, such as scanlines or a color tint, that vtium applies to everything it draws (ADR-1304). `make vt-accept LOOK=NAME` runs the pass with the vtlook NAME, so the maintainer judges the look by eye on a real display. `run-vt.sh` writes the line `vtlook = NAME` into its copy of the review's vtium.conf, above the file's own lines, and every head draws that look. The review's own file names no vtlook. Without `LOOK`, the pass reads that file as it is and draws vtium's built-in vtlook, which changes no pixel. `LOOK` is read from make's command line only, as `RENDER_PATH` is, and `make vt-accept` refuses it when `FEATURES` is named without `filters`.
+
+The page `63-vtlook` is the look's card. Its top lines name the vtlook and the render path, and one line says what the look does to the card. Below them, a frame holds text in four styles, the 16 colors, a gray ramp, a white bar on black, thin and double lines, and box drawing. Its right panel is a picture at the panel's own pixels: a grid of lines one pixel wide, a white disc, and a gray ramp. A build without images draws the panel in cells instead. Last, a block moves along its track, so an animated look shows its motion there. An animated look, such as `crt-afterglow`, shows its motion only on the console, so this page is where it is judged. r on the page draws the card and moves the block again. The card is answered as every other page is. The other pages are judged with the look on too.
+
+On the GPU path, vtium draws every filter of the look. On the CPU path, it draws the look's color filters, and it draws scanlines and mask when their shader files are the package's, in `/usr/share/vtium/shaders`. It skips the other spatial filters: curvature, glow, sharpen, and an afterglow. Under `crt` on the CPU path, the card therefore shows scanlines and the mask's stripes, with a straight frame and no glow. The page's line says so. The `sharpen` preset requires the GPU path, so on the CPU path vtium draws the built-in vtlook in its place.
+
+vtium draws a vtlook only when it can read the file and every shader the file names. It reads vtlooks from `/etc/vtium/looks` and then `/usr/share/vtium/looks`, and shaders from `/etc/vtium/shaders` and then `/usr/share/vtium/shaders`. A shader draws only while the batch file, `/etc/vtium/batch.conf`, lists its path. When any of these is missing, every head draws the built-in vtlook, and the pass would judge no look. So before sudo, `vt.sh` asks `vtium check-config`, with the binary the run starts and on the pass's render path, about a vtium.conf that names the vtlook. When the check reports an error in the vtlook, or a build without frame filters, `vt.sh` refuses to start the pass and prints what the check says of the vtlook. It prints the check's notes too, such as each filter that the CPU path skips, and then starts the pass.
+
+The development build looks in the same folders as the installed package. A machine whose package predates a preset lacks that preset and its shaders, and a batch file written before them does not list the shaders. The steering session puts them in place from the checkout before a pass on the GPU path. For `crt`, these commands copy the vtlook and its four shaders into `/etc/vtium`, then list the shaders in the batch file:
+
+```sh
+sudo install -Dm644 -t /etc/vtium/looks crates/vtium/install/looks/crt.vtlook
+sudo install -Dm644 -t /etc/vtium/shaders crates/vtium/install/shaders/{scanlines,curvature,glow,mask}.vtshader
+printf '%s\n' /etc/vtium/shaders/{scanlines,curvature,glow,mask}.vtshader | sudo tee -a /etc/vtium/batch.conf
+```
+
+The copies serve the GPU path. The CPU path draws scanlines and mask only from the package's shader files. So a pass of `crt` on the CPU path needs an installed package that ships them, and a batch file that lists them. With the copies alone, the check before the pass names scanlines and mask among the filters that the CPU path skips. A file in `/etc/vtium` takes the place of the package's file of the same name. So once a package that ships the preset is installed, the copies in `/etc/vtium/looks` and `/etc/vtium/shaders` are removed, with their lines in the batch file. Otherwise the console goes on drawing the copies.
+
+The record of a pass with a vtlook has a `vtlook:` line, and its title page names the look. A pass resumes only a pass of the same vtlook, and a pass with no vtlook only one with none. `feedback.sh --compare` names a vtlook that differs between two passes. `feedback.sh --save` adds the vtlook to the file name after the render path, as in `<YYYY-MM-DD>-<git describe>-gpu-crt.md`, so the pass never takes the plain pass's name.
 
 A page is one file, `tools/vt/sections/NN-name.sh`. Its output is deterministic. It is at most 17 rows of 80 columns, so that it fits 80×25 with its header and footer. Both guidance fields are written in terms that a person can check by eye. ADR-1501 lists the pages and what each shows. A change that adds something visible adds its page.
 
