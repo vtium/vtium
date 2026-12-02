@@ -991,6 +991,14 @@ mod tests {
                 );
                 match link.next_request().unwrap() {
                     Got::Message(Ok(request)) => {
+                        // The stand-in starts no session process.
+                        if let Request::StartSessionProcess { console } = &request {
+                            let order = Order::SessionProcess {
+                                console: console.clone(),
+                                started: Err(Errno(38)),
+                            };
+                            link.order(&order, None).unwrap();
+                        }
                         if let Request::OpenSession { console, grid, .. } = &request {
                             let cell = 1..=CELL_MAX;
                             let allowed = grid.cols >= 1
@@ -1151,6 +1159,19 @@ mod tests {
         drop((app, lp));
         let seen = seen.join().unwrap();
         let console = console_ref("console", id).unwrap();
+        // With session processes, the drawing process asks for the
+        // console's session process once the console's session is open.
+        #[cfg(feature = "session-processes")]
+        let seen = {
+            let mut seen = seen;
+            assert_eq!(
+                seen.remove(1),
+                Request::StartSessionProcess {
+                    console: console.clone()
+                }
+            );
+            seen
+        };
         assert_eq!(seen.len(), 3, "{seen:?}");
         // The stand-in display is not a DRM device, so the session is told
         // fbdev.

@@ -890,6 +890,7 @@ mod tests {
             ("libseat", cfg!(feature = "libseat")),
             ("logind", cfg!(feature = "logind")),
             ("scroll-pan", cfg!(feature = "scroll-pan")),
+            ("session-processes", cfg!(feature = "session-processes")),
             ("smooth-scroll", cfg!(feature = "smooth-scroll")),
             ("split", cfg!(feature = "split")),
         ]
