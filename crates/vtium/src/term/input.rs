@@ -249,6 +249,16 @@ impl Local {
         shown.changed(&self.term().terminal)
     }
 
+    /// Takes `input` as [`Local::input`] does, and gives too whether it
+    /// changed what a frame shows, so a session process sends a frame for
+    /// it.
+    #[cfg(feature = "session-processes")]
+    pub fn input_changed(&mut self, input: Input<'_>) -> (Answer, bool) {
+        let before = self.shown();
+        let answer = self.input(input);
+        (answer, self.changed_since(&before))
+    }
+
     /// Whether the cursor is in the shown phase of its blink.
     pub fn cursor_shown(&self) -> bool {
         self.term().blink.cursor_shown()
@@ -262,6 +272,362 @@ fn scroll(screen: &mut vtium_term::Screen, up: bool, lines: usize) {
         screen.scroll_view_up(lines);
     } else {
         screen.scroll_view_down(lines);
+    }
+}
+
+/// How the inputs fold onto the compositor's messages to a session
+/// process, one for one, and back. Each input has one message, apart
+/// from the console's size: [`Input::Size`] and [`Input::Resize`]
+/// together make the message `Size`, which carries the grid and the
+/// cell, and `DisplaySize`, which carries the size in pixels and comes
+/// first.
+///
+/// References:
+/// - ADR-1400 D4, the later note of 2026-12-02 on the input: the message each input crosses in.
+#[cfg(feature = "session-processes")]
+mod fold {
+    use vtium_session_protocol as protocol;
+    use vtium_term::{Key, KeyEvent, Mods, MouseButton, MouseEvent};
+
+    use super::{Hints, Input, Report, Select};
+
+    /// The eight modifier flags, in the order of the bits a key's `mods`
+    /// carries them in.
+    const MODS: [Mods; 8] = [
+        Mods::SHIFT,
+        Mods::LOCK,
+        Mods::CTRL,
+        Mods::ALT,
+        Mods::LOGO,
+        Mods::NUM,
+        Mods::HYPER,
+        Mods::META,
+    ];
+
+    fn mods_to(mods: Mods) -> u8 {
+        MODS.iter()
+            .zip(0u8..)
+            .filter(|(m, _)| mods.contains(**m))
+            .fold(0, |bits, (_, i)| bits | 1 << i)
+    }
+
+    /// A key in the message's form.
+    pub(super) fn key_to(key: &Key) -> protocol::Key {
+        protocol::Key {
+            event: match key.event {
+                KeyEvent::Press => protocol::KeyEvent::Press,
+                KeyEvent::Repeat => protocol::KeyEvent::Repeat,
+                KeyEvent::Release => protocol::KeyEvent::Release,
+            },
+            keysym: key.keysym,
+            unshifted: key.unshifted,
+            shifted: key.shifted,
+            base: key.base,
+            ascii: key.ascii,
+            text: key.text,
+            mods: mods_to(key.mods),
+        }
+    }
+
+    /// The key a message carries.
+    pub(super) fn key_from(key: &protocol::Key) -> Key {
+        Key {
+            event: match key.event {
+                protocol::KeyEvent::Press => KeyEvent::Press,
+                protocol::KeyEvent::Repeat => KeyEvent::Repeat,
+                protocol::KeyEvent::Release => KeyEvent::Release,
+            },
+            keysym: key.keysym,
+            unshifted: key.unshifted,
+            shifted: key.shifted,
+            base: key.base,
+            ascii: key.ascii,
+            text: key.text,
+            mods: Mods::from_bits(key.mods),
+        }
+    }
+
+    fn n16(n: usize) -> Option<u16> {
+        u16::try_from(n).ok()
+    }
+
+    fn cell_to((col, row): (usize, usize)) -> Option<(u16, u16)> {
+        Some((n16(col)?, n16(row)?))
+    }
+
+    fn cell_from((col, row): (u16, u16)) -> (usize, usize) {
+        (usize::from(col), usize::from(row))
+    }
+
+    fn report_to(r: &Report) -> Option<protocol::Pointer> {
+        let (col, row) = cell_to(r.cell)?;
+        Some(protocol::Pointer {
+            action: match r.event {
+                MouseEvent::Press => protocol::PointerAction::Press,
+                MouseEvent::Release => protocol::PointerAction::Release,
+                MouseEvent::Move => protocol::PointerAction::Motion,
+            },
+            button: match r.button {
+                MouseButton::None => protocol::PointerButton::None,
+                MouseButton::Left => protocol::PointerButton::Left,
+                MouseButton::Middle => protocol::PointerButton::Middle,
+                MouseButton::Right => protocol::PointerButton::Right,
+                MouseButton::WheelUp => protocol::PointerButton::WheelUp,
+                MouseButton::WheelDown => protocol::PointerButton::WheelDown,
+            },
+            col,
+            row,
+            x: r.pixel.0,
+            y: r.pixel.1,
+            mods: mods_to(r.mods),
+        })
+    }
+
+    fn report_from(p: &protocol::Pointer) -> Report {
+        Report {
+            cell: cell_from((p.col, p.row)),
+            pixel: (p.x, p.y),
+            button: match p.button {
+                protocol::PointerButton::None => MouseButton::None,
+                protocol::PointerButton::Left => MouseButton::Left,
+                protocol::PointerButton::Middle => MouseButton::Middle,
+                protocol::PointerButton::Right => MouseButton::Right,
+                protocol::PointerButton::WheelUp => MouseButton::WheelUp,
+                protocol::PointerButton::WheelDown => MouseButton::WheelDown,
+            },
+            event: match p.action {
+                protocol::PointerAction::Press => MouseEvent::Press,
+                protocol::PointerAction::Release => MouseEvent::Release,
+                protocol::PointerAction::Motion => MouseEvent::Move,
+            },
+            mods: Mods::from_bits(p.mods),
+        }
+    }
+
+    fn select_to(s: Select) -> Option<protocol::Select> {
+        let at = |c, r| cell_to((c, r));
+        Some(match s {
+            Select::Start(c, r) => at(c, r).map(|(c, r)| protocol::Select::Start(c, r))?,
+            Select::To(c, r) => at(c, r).map(|(c, r)| protocol::Select::To(c, r))?,
+            Select::Word(c, r) => at(c, r).map(|(c, r)| protocol::Select::Word(c, r))?,
+            Select::Line(c, r) => at(c, r).map(|(c, r)| protocol::Select::Line(c, r))?,
+            Select::Output(c, r) => at(c, r).map(|(c, r)| protocol::Select::Output(c, r))?,
+            Select::Clear => protocol::Select::Clear,
+        })
+    }
+
+    fn select_from(s: protocol::Select) -> Select {
+        let n = usize::from;
+        match s {
+            protocol::Select::Start(c, r) => Select::Start(n(c), n(r)),
+            protocol::Select::To(c, r) => Select::To(n(c), n(r)),
+            protocol::Select::Word(c, r) => Select::Word(n(c), n(r)),
+            protocol::Select::Line(c, r) => Select::Line(n(c), n(r)),
+            protocol::Select::Output(c, r) => Select::Output(n(c), n(r)),
+            protocol::Select::Clear => Select::Clear,
+        }
+    }
+
+    /// A signed count of lines, up when negative, as `ScrollView` and
+    /// `Wheel` carry it.
+    fn lines_to(up: bool, lines: usize) -> Option<i32> {
+        let n = i32::try_from(lines).ok()?;
+        let max = i32::try_from(protocol::VIEW_SCROLL_MAX).ok()?;
+        (n <= max).then_some(if up { n.saturating_neg() } else { n })
+    }
+
+    fn lines_from(lines: i32) -> (bool, usize) {
+        (
+            lines < 0,
+            usize::try_from(lines.unsigned_abs()).unwrap_or(usize::MAX),
+        )
+    }
+
+    /// The message that carries an input whose value fits it, and the
+    /// bytes of the sealed memory file that goes with it.
+    pub(super) type Message = (protocol::ToSession, Option<Vec<u8>>);
+
+    impl super::Copy {
+        /// What the message `Copy` names for this copy. `None` for
+        /// [`super::Copy::LinkAt`], which no message carries: a Ctrl+click
+        /// copies the link the newest frame names as hovered, by its
+        /// number. `None` too for a link number past the row's tables.
+        pub fn what(&self) -> Option<protocol::CopyWhat> {
+            match self {
+                super::Copy::Selection => Some(protocol::CopyWhat::Selection),
+                super::Copy::Link(link) => {
+                    u16::try_from(link.get()).ok().map(protocol::CopyWhat::Link)
+                }
+                super::Copy::LinkAt(..) => None,
+            }
+        }
+
+        /// The copy that the message `Copy` names.
+        pub fn from_what(what: protocol::CopyWhat) -> super::Copy {
+            match what {
+                protocol::CopyWhat::Selection => super::Copy::Selection,
+                protocol::CopyWhat::Link(n) => {
+                    super::Copy::Link(vtium_term::LinkId::new(u32::from(n)))
+                }
+            }
+        }
+    }
+
+    impl Input<'_> {
+        /// The compositor's message that carries this input to a session
+        /// process, with the text of the sealed memory file that goes with
+        /// it. `None` for a value past the protocol's bounds, which no
+        /// console reaches, and for [`Input::Resize`], whose grid crosses
+        /// with the cell in the message `Size` ([`Input::size_messages`]).
+        /// [`Input::Size`] gives `DisplaySize`, the size in pixels, which
+        /// the compositor sends before that `Size`.
+        pub fn message(&self) -> Option<Message> {
+            use protocol::ToSession as M;
+            let plain = |m: M| Some((m, None));
+            match self {
+                Input::Key(key) => plain(M::Key(key_to(key))),
+                Input::Paste(text) => {
+                    let bytes = u32::try_from(text.len()).ok()?;
+                    Some((M::Paste { bytes }, (bytes != 0).then(|| text.to_vec())))
+                }
+                Input::Focus(focused) => plain(M::Focus(*focused)),
+                Input::Shown(shown) => plain(M::Shown(*shown)),
+                Input::Size { display, .. } => plain(M::DisplaySize {
+                    width: display.0,
+                    height: display.1,
+                }),
+                Input::Resize { .. } => None,
+                Input::Reset => plain(M::Reset),
+                Input::Report(report) => plain(M::Pointer(report_to(report)?)),
+                Input::Hover { at, ctrl } => plain(M::Hover(protocol::Hover {
+                    at: match at {
+                        Some(at) => Some(cell_to(*at)?),
+                        None => None,
+                    },
+                    ctrl: *ctrl,
+                })),
+                Input::Select(select) => plain(M::Select(select_to(*select)?)),
+                Input::Wheel { up, lines } => plain(M::Wheel {
+                    lines: lines_to(*up, *lines)?,
+                }),
+                Input::Scroll { up, lines } => plain(M::ScrollView {
+                    lines: lines_to(*up, *lines)?,
+                }),
+                Input::Prompt { up } => plain(M::Prompt { up: *up }),
+                Input::Hints(step) => plain(M::Hints(match step {
+                    Hints::Start => protocol::HintStep::Start,
+                    Hints::Show(typed) => protocol::HintStep::Show(protocol::Letters::new(typed)?),
+                    Hints::End => protocol::HintStep::End,
+                })),
+                Input::Note(note) => {
+                    let text = note.as_deref().unwrap_or_default().as_bytes();
+                    let bytes = u32::try_from(text.len()).ok()?;
+                    Some((M::Note { bytes }, (bytes != 0).then(|| text.to_vec())))
+                }
+            }
+        }
+
+        /// The messages that carry a console's size to its session
+        /// process, in the order the compositor sends them: the size in
+        /// pixels of the display the grid fills, then the grid and the
+        /// character cell. `None` for a value past the protocol's bounds.
+        pub fn size_messages(
+            grid: (usize, usize),
+            cell: (u32, u32),
+            display: (u32, u32),
+        ) -> Option<[protocol::ToSession; 2]> {
+            Some([
+                protocol::ToSession::DisplaySize {
+                    width: display.0,
+                    height: display.1,
+                },
+                protocol::ToSession::Size(protocol::Grid {
+                    cols: n16(grid.0)?,
+                    rows: n16(grid.1)?,
+                    cell_width: cell.0,
+                    cell_height: cell.1,
+                }),
+            ])
+        }
+
+        /// Folds `message`, a message from the compositor, onto the inputs
+        /// it carries, and passes each to `take`. `text` holds the sealed
+        /// memory file's bytes that came with it, and `display` the size
+        /// in pixels the last `DisplaySize` gave, which the next `Size`
+        /// carries to the terminal. Gives whether `message` carries an
+        /// input, or why the session refuses it: a note that is not
+        /// UTF-8.
+        ///
+        /// The message `Size` gives two inputs: [`Input::Size`] with the
+        /// cell and the size in pixels, and [`Input::Resize`] with the
+        /// grid. Before any `DisplaySize`, the size in pixels is the grid
+        /// at the cell. `DisplaySize` gives none itself.
+        pub fn fold(
+            message: &protocol::ToSession,
+            text: &[u8],
+            display: &mut Option<(u32, u32)>,
+            take: &mut dyn FnMut(Input<'_>),
+        ) -> Result<bool, &'static str> {
+            use protocol::ToSession as M;
+            match *message {
+                M::Key(ref key) => take(Input::Key(&key_from(key))),
+                M::Paste { .. } => take(Input::Paste(text)),
+                M::Focus(focused) => take(Input::Focus(focused)),
+                M::Shown(shown) => take(Input::Shown(shown)),
+                M::DisplaySize { width, height } => *display = Some((width, height)),
+                M::Size(grid) => {
+                    let cell = (grid.cell_width, grid.cell_height);
+                    let pixels = display.unwrap_or((
+                        u32::from(grid.cols).saturating_mul(cell.0),
+                        u32::from(grid.rows).saturating_mul(cell.1),
+                    ));
+                    take(Input::Size {
+                        cell,
+                        display: pixels,
+                    });
+                    take(Input::Resize {
+                        cols: usize::from(grid.cols),
+                        rows: usize::from(grid.rows),
+                    });
+                }
+                M::Reset => take(Input::Reset),
+                M::Pointer(ref pointer) => take(Input::Report(report_from(pointer))),
+                M::Hover(hover) => take(Input::Hover {
+                    at: hover.at.map(cell_from),
+                    ctrl: hover.ctrl,
+                }),
+                M::Select(select) => take(Input::Select(select_from(select))),
+                M::Wheel { lines } => {
+                    let (up, lines) = lines_from(lines);
+                    take(Input::Wheel { up, lines });
+                }
+                M::ScrollView { lines } => {
+                    let (up, lines) = lines_from(lines);
+                    take(Input::Scroll { up, lines });
+                }
+                M::Prompt { up } => take(Input::Prompt { up }),
+                M::Hints(step) => match step {
+                    protocol::HintStep::Start => take(Input::Hints(Hints::Start)),
+                    protocol::HintStep::Show(letters) => {
+                        take(Input::Hints(Hints::Show(letters.as_str())));
+                    }
+                    protocol::HintStep::End => take(Input::Hints(Hints::End)),
+                },
+                M::Note { bytes } => {
+                    let note = match bytes {
+                        0 => None,
+                        _ => Some(
+                            std::str::from_utf8(text)
+                                .map_err(|_| "a note that is not UTF-8")?
+                                .to_owned(),
+                        ),
+                    };
+                    take(Input::Note(note));
+                }
+                _ => return Ok(false),
+            }
+            Ok(true)
+        }
     }
 }
 
@@ -375,6 +741,108 @@ mod tests {
         let output = session.input(Input::Select(Select::Output(1, 0)));
         assert!(!output.took, "no command's output");
         assert_eq!(session.copy(Copy::Selection), None, "the selection cleared");
+    }
+
+    // Each input folds onto one message of the compositor's and back to
+    // the same input, and the console's size onto `DisplaySize` and
+    // `Size`, which give the size and the grid again.
+    //
+    // References:
+    // - ADR-1400 D4, the later note of 2026-12-02 on the input: the message each input crosses in.
+    #[cfg(feature = "session-processes")]
+    #[test]
+    #[expect(
+        clippy::unwrap_used,
+        clippy::panic,
+        reason = "a test fails by panicking"
+    )]
+    fn each_input_crosses_in_its_message_and_back() {
+        use vtium_term::{MouseButton, MouseEvent};
+
+        use super::Report;
+        let key = Key {
+            event: KeyEvent::Repeat,
+            unshifted: 0x61,
+            shifted: 0x41,
+            base: Some('a'),
+            ..Key::press(0x41, 0x61, Mods::SHIFT.union(Mods::NUM), Some('A'))
+        };
+        let inputs = [
+            Input::Key(&key),
+            Input::Paste(b"pasted"),
+            Input::Paste(b""),
+            Input::Focus(true),
+            Input::Shown(false),
+            Input::Reset,
+            Input::Report(Report {
+                cell: (3, 1),
+                pixel: (30, 20),
+                button: MouseButton::WheelDown,
+                event: MouseEvent::Move,
+                mods: Mods::CTRL,
+            }),
+            Input::Hover {
+                at: Some((4, 2)),
+                ctrl: true,
+            },
+            Input::Hover {
+                at: None,
+                ctrl: false,
+            },
+            Input::Select(Select::Start(1, 2)),
+            Input::Select(Select::To(3, 4)),
+            Input::Select(Select::Word(5, 6)),
+            Input::Select(Select::Line(7, 8)),
+            Input::Select(Select::Output(9, 0)),
+            Input::Select(Select::Clear),
+            Input::Wheel { up: true, lines: 3 },
+            Input::Scroll {
+                up: false,
+                lines: 40,
+            },
+            Input::Prompt { up: true },
+            Input::Hints(Hints::Start),
+            Input::Hints(Hints::Show("ab")),
+            Input::Hints(Hints::End),
+            Input::Note(Some("Copied: x:a".to_owned())),
+            Input::Note(None),
+        ];
+        for input in &inputs {
+            let Some((message, text)) = input.message() else {
+                panic!("{input:?} has no message");
+            };
+            let mut got = Vec::new();
+            let text = text.unwrap_or_default();
+            let folded = Input::fold(&message, &text, &mut None, &mut |i| {
+                got.push(format!("{i:?}"));
+            });
+            assert_eq!(folded, Ok(true), "{input:?}");
+            assert_eq!(got, [format!("{input:?}")], "{message:?}");
+        }
+        let [display, size] = Input::size_messages((80, 24), (8, 16), (700, 400)).unwrap();
+        let mut sizes = None;
+        let mut got = Vec::new();
+        for message in [display, size] {
+            Input::fold(&message, &[], &mut sizes, &mut |i| {
+                got.push(format!("{i:?}"))
+            })
+            .unwrap();
+        }
+        let want = [
+            Input::Size {
+                cell: (8, 16),
+                display: (700, 400),
+            },
+            Input::Resize { cols: 80, rows: 24 },
+        ]
+        .map(|i| format!("{i:?}"));
+        assert_eq!(got, want);
+        // a copy names the selection or a link's number, and a link by
+        // its cell crosses in no message
+        for copy in [Copy::Selection, Copy::Link(vtium_term::LinkId::new(9))] {
+            assert_eq!(Copy::from_what(copy.what().unwrap()), copy);
+        }
+        assert_eq!(Copy::LinkAt(1, 1).what(), None);
     }
 
     /// The files of the compositor whose reach into a console's terminal

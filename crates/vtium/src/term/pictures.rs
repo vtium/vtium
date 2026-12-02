@@ -205,14 +205,14 @@ impl<W> Default for Pictures<W> {
 
 impl<W> Pictures<W> {
     /// What the session asks for: its image helper, while it has none.
-    pub(crate) fn request(&self) -> Option<PictureRequest> {
+    pub fn request(&self) -> Option<PictureRequest> {
         self.host.is_none().then_some(PictureRequest::ImageHelper)
     }
 
     /// Takes `input` from the compositor into `session`. Returns whether
     /// it took effect: an image helper is taken only while the session
     /// has none, and the login picture only while the store can hold it.
-    pub(crate) fn input(&mut self, session: &mut Local, input: PictureInput<'_>) -> bool {
+    pub fn input(&mut self, session: &mut Local, input: PictureInput<'_>) -> bool {
         match input {
             PictureInput::Offer(offer) => {
                 let helper = self.host.as_ref().is_some_and(|h| h.available());
@@ -243,7 +243,7 @@ impl<W> Pictures<W> {
     /// goes out and the host is not done at once, `watch` turns the
     /// host's socket into the guard the session keeps until the request
     /// ends. Returns whether a reply was handed back.
-    pub(crate) fn turn(
+    pub fn turn(
         &mut self,
         session: &mut Local,
         now: Instant,
@@ -255,7 +255,7 @@ impl<W> Pictures<W> {
 
     /// Gives `session`'s terminal the cell `cell` for its pictures at
     /// once, as a resize gives the cell size, before the next image turn.
-    pub(crate) fn give_cell(&mut self, session: &mut Local, cell: (u32, u32)) {
+    pub fn give_cell(&mut self, session: &mut Local, cell: (u32, u32)) {
         if let Some(given) = self.given {
             self.give(session.term_mut(), Given { cell, ..given });
         }
@@ -391,7 +391,7 @@ impl<W> Pictures<W> {
     }
 
     /// When the request out fails unanswered.
-    pub(crate) fn due(&self) -> Option<Instant> {
+    pub fn due(&self) -> Option<Instant> {
         self.out.as_ref().map(|(_, due)| *due)
     }
 }
@@ -456,6 +456,138 @@ fn say(level: log::Level, line: std::fmt::Arguments<'_>) {
     log::log!(target: "image", level, "{line}");
     #[cfg(test)]
     SAID.with(|s| s.borrow_mut().push((level, line.to_string())));
+}
+
+/// How the pictures' inputs and request fold onto the messages between a
+/// session process and the compositor, one for one, and back.
+///
+/// References:
+/// - ADR-1400 D4, the later note of 2026-12-02 on the compositor's messages: `Offer`, `ImageHelper` and `LoginPicture`.
+#[cfg(feature = "session-processes")]
+mod fold {
+    use vtium_image::login::Made;
+    use vtium_image::{Pixels, Place, Switches};
+    use vtium_session_protocol as protocol;
+
+    use super::{Helper, Offer, PictureInput, PictureRequest};
+
+    impl Offer {
+        /// The compositor's message that carries this offer. The session
+        /// turns iTerm2's pictures on itself, so the message carries sixel
+        /// and kitty alone.
+        pub fn message(&self) -> protocol::ToSession {
+            protocol::ToSession::Offer(protocol::Offer {
+                limit: self.limit,
+                sixel: self.switches.sixel,
+                kitty: self.switches.kitty,
+                cell_width: self.cell.0,
+                cell_height: self.cell.1,
+            })
+        }
+    }
+
+    /// The login picture a message carries, with `bytes`, its pixels'
+    /// bytes. The session places it as vtium-image's login code places
+    /// it: at its cell, in its box, at the lowest depth.
+    fn login_from(picture: &protocol::LoginPicture, bytes: &[u8]) -> Made {
+        let pixels = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| u32::from_le_bytes(*p))
+            .collect();
+        Made {
+            width: picture.width,
+            height: picture.height,
+            pixels: Pixels::new(pixels),
+            opaque: picture.opaque,
+            place: Place {
+                col: u32::from(picture.col),
+                row: u32::from(picture.row),
+                cols: u32::from(picture.cols),
+                rows: u32::from(picture.rows),
+                z: vtium_image::login::Z,
+                ..Place::default()
+            },
+            prompt_row: picture.prompt_row.map(u32::from),
+        }
+    }
+
+    impl PictureRequest {
+        /// The session process's message that carries this request.
+        pub fn message(&self) -> protocol::FromSession {
+            match self {
+                PictureRequest::ImageHelper => protocol::FromSession::ImageHelper,
+            }
+        }
+    }
+
+    impl PictureInput<'_> {
+        /// The login picture's message, and its pixels' bytes for the sealed
+        /// memory file that goes with it: each premultiplied ARGB pixel as
+        /// four bytes, little-endian. `None` for a picture past the
+        /// protocol's bounds, whose place no screen holds.
+        pub fn login_message(made: &Made) -> Option<(protocol::ToSession, Vec<u8>)> {
+            let n16 = |n: u32| u16::try_from(n).ok();
+            let picture = protocol::LoginPicture {
+                width: made.width,
+                height: made.height,
+                opaque: made.opaque,
+                col: n16(made.place.col)?,
+                row: n16(made.place.row)?,
+                cols: n16(made.place.cols)?,
+                rows: n16(made.place.rows)?,
+                prompt_row: match made.prompt_row {
+                    Some(row) => Some(n16(row)?),
+                    None => None,
+                },
+            };
+            let bytes = made
+                .pixels
+                .as_slice()
+                .iter()
+                .flat_map(|p| p.to_le_bytes())
+                .collect();
+            Some((protocol::ToSession::LoginPicture(picture), bytes))
+        }
+
+        /// Folds `message`, from the compositor, onto the picture input it
+        /// carries, and passes it to `take`. `bytes` holds the sealed
+        /// memory file's bytes that came with it, and `helper` makes the
+        /// image helper's host from the socket that came with
+        /// `ImageHelper`, or from none when the broker started no helper.
+        /// Gives whether `message` carries a picture input.
+        pub fn fold(
+            message: &protocol::ToSession,
+            bytes: &[u8],
+            helper: &mut dyn FnMut(Option<std::os::fd::OwnedFd>) -> Box<dyn Helper>,
+            socket: Option<std::os::fd::OwnedFd>,
+            take: &mut dyn FnMut(PictureInput<'_>),
+        ) -> bool {
+            use protocol::ToSession as M;
+            match *message {
+                M::Offer(offer) => take(PictureInput::Offer(Offer {
+                    limit: offer.limit,
+                    switches: Switches {
+                        sixel: offer.sixel,
+                        kitty: offer.kitty,
+                        iterm2: false,
+                    },
+                    cell: (offer.cell_width, offer.cell_height),
+                })),
+                M::ImageHelper { started } => {
+                    take(PictureInput::ImageHelper(helper(
+                        socket.filter(|_| started),
+                    )));
+                }
+                M::LoginPicture(ref picture) => {
+                    take(PictureInput::LoginPicture(&login_from(picture, bytes)));
+                }
+                _ => return false,
+            }
+            true
+        }
+    }
 }
 
 #[cfg(test)]
