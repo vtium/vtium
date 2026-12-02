@@ -765,6 +765,12 @@ fn a_reload_applies_the_frame_clock_keys_at_once_for_each_head() {
             (LookClock::Off, MinFps::PerSecond(rate(50)))
         ]
     );
+    // each head's frame clock takes its new rate at the next turn
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    assert_eq!(
+        ["a", "b"].map(|name| app.heads[at(&app, name)].look_clock),
+        [LookClock::PerSecond(rate(120)), LookClock::Off]
+    );
     assert_eq!(
         both(&mut app),
         before,

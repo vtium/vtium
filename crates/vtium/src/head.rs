@@ -324,6 +324,22 @@ pub struct Head {
     pub(crate) painter: Option<Painter>,
     pub(crate) painter_refused: bool,
     pub(crate) figures: Figures,
+    /// The head's frame clock, which says which of its displays ask for a
+    /// clock frame and the tick each takes, under the `look-clock` the
+    /// head's configuration gave it.
+    ///
+    /// References:
+    /// - ADR-1305 D1: one clock for each head.
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    pub(crate) frame_clock: crate::frame_clock::FrameClock<(PathBuf, DisplayId)>,
+    /// `look-clock` from the head's configuration, which the loop gives
+    /// the frame clock at each turn.
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    pub(crate) look_clock: crate::config::LookClock,
+    /// The head's vtlook changed since the loop last told the frame clock,
+    /// which then starts every animation again from time 0.
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    pub(crate) look_changed: bool,
     /// The screen the display guard lights for a notice alone under the
     /// closed policy ([`Head::notice_screen`]).
     pub(crate) notice_only: bool,
@@ -645,6 +661,12 @@ impl Head {
             painter: None,
             painter_refused: false,
             figures: Figures::default(),
+            #[cfg(all(feature = "gpu", feature = "filters"))]
+            frame_clock: crate::frame_clock::FrameClock::new(config.look_clock()),
+            #[cfg(all(feature = "gpu", feature = "filters"))]
+            look_clock: config.look_clock(),
+            #[cfg(all(feature = "gpu", feature = "filters"))]
+            look_changed: false,
             notice_only: false,
             report: None,
             #[cfg(feature = "images")]

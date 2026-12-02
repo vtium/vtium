@@ -221,6 +221,10 @@ pub struct HeadGpu {
     /// The pipelines' notes for the log, which the loop has not taken,
     /// each with the display it is about.
     notes: Vec<Note>,
+    /// The tick of the frame [`HeadGpu::draw`] draws next, which the
+    /// frame's job gave, `None` for a frame off the frame clock.
+    #[cfg(feature = "filters")]
+    tick: Option<vtium_render::gpu::Tick>,
     /// The test watching the GPU path, which queues its faults and reads
     /// how many displays it keeps. Only tests set it, so the shipped build
     /// leaves it and each read of it out.
@@ -277,6 +281,8 @@ impl HeadGpu {
             trips: TripsBack::default(),
             lost: None,
             notes: Vec::new(),
+            #[cfg(feature = "filters")]
+            tick: None,
             #[cfg(any(test, feature = "test-hooks"))]
             test,
         })
@@ -332,6 +338,39 @@ impl HeadGpu {
         self.read = Vec::new();
         self.pixels = Vec::new();
         self.take_pipeline_notes();
+    }
+
+    /// Gives the next frame [`HeadGpu::draw`] draws the tick `tick`, its
+    /// job's: `Some` while its display draws on the frame clock, and
+    /// `None` for a frame off the clock.
+    #[cfg(feature = "filters")]
+    pub fn give_tick(&mut self, tick: Option<vtium_render::gpu::Tick>) {
+        self.tick = tick;
+    }
+
+    /// The display `key` stopped drawing on the frame clock: its pipeline
+    /// frees its history at once, and the frame after draws whole at time
+    /// 0. An error freeing the history is the driver's to report at the
+    /// next check, as any free's.
+    ///
+    /// References:
+    /// - ADR-1305 D3: a display that stops drawing on the clock frees its history, and starts again with an empty one.
+    #[cfg(feature = "filters")]
+    pub fn stop_clock(&mut self, key: &(PathBuf, DisplayId)) {
+        if let Some(display) = self.displays.get_mut(key) {
+            let _ = display.pipeline.set_tick(&mut self.gl, None);
+        }
+        self.count();
+    }
+
+    /// Whether the pipeline of the display `key` dropped the chain of
+    /// spatial filters it was set up with, as when the driver refused to
+    /// compile it, so that the display draws the built-in vtlook's frame.
+    #[cfg(feature = "filters")]
+    pub fn dropped_chain(&self, key: &(PathBuf, DisplayId)) -> bool {
+        self.displays
+            .get(key)
+            .is_some_and(|d| *d.spatial != Spatial::None && *d.pipeline.spatial() == Spatial::None)
     }
 
     /// The notes for the log since the last call: the pipelines' notes,
@@ -416,6 +455,8 @@ impl HeadGpu {
         state: &DrawState,
     ) -> Option<OnGpuFrame> {
         let size = Size::new(size.0, size.1);
+        #[cfg(feature = "filters")]
+        let tick = self.tick.take();
         if renderer.depth() == Depth::One || self.lost.is_some() {
             return None;
         }
@@ -444,6 +485,16 @@ impl HeadGpu {
             };
             self.count();
             return said;
+        }
+        // The tick before the frame: a clock frame draws whole at its
+        // time, and one off the clock frees the history and reads time 0.
+        #[cfg(feature = "filters")]
+        if let Some(display) = self.displays.get_mut(key)
+            && let Err(e) = display.pipeline.set_tick(&mut self.gl, tick)
+        {
+            let said = self.failed(key, &e);
+            self.count();
+            return Some(said);
         }
         #[cfg(any(test, feature = "test-hooks"))]
         let lose_at_read = self.raise_a_queued_fault(key);

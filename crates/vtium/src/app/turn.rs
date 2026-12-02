@@ -134,6 +134,10 @@ impl App {
         // of a kept head's last session.
         self.reheads_turn();
         self.timers(now);
+        // after the timers, whose blank stops the clock, and before the
+        // draw, which takes the frames the clock asks for
+        #[cfg(all(feature = "gpu", feature = "filters"))]
+        self.clock_turn(now);
         self.helper_turn(now);
         self.pointer_turn(now);
         if self.awake {
@@ -257,6 +261,64 @@ impl App {
         self.animate(now);
     }
 
+    /// Each head's frame clock at this turn: it learns whether vtium's VT
+    /// is shown with its terminals awake, whether the displays are
+    /// blanked, the head's `look-clock`, and, for each display, whether it
+    /// draws on the GPU path a chain that reads the time or its previous
+    /// frame, and its refresh interval. A change of the head's vtlook
+    /// starts every animation again from time 0. Each display that stops
+    /// drawing on the clock, or starts again under a new vtlook, has its
+    /// pipeline free its history, so the next run starts with an empty
+    /// one. The displays the clock asks draw at the turn's end.
+    ///
+    /// References:
+    /// - ADR-1305 D1: a change of look restarts the head's clock at 0.
+    /// - ADR-1305 D3: the five conditions under which a display draws on the clock, and that a display that stops frees its history.
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    fn clock_turn(&mut self, now: Instant) {
+        let shown = self.awake;
+        let blanked = self.blank.blanked();
+        for head in &mut self.heads {
+            let gpu = head
+                .painter
+                .as_ref()
+                .is_some_and(|p| p.known() && p.path() == crate::painter::Path::Gpu);
+            let clock = &mut head.frame_clock;
+            let ran: Vec<_> = head
+                .views
+                .keys()
+                .filter(|key| clock.runs((*key).clone()))
+                .cloned()
+                .collect();
+            clock.set_rate(head.look_clock, now);
+            if shown {
+                clock.activate(now);
+            } else {
+                clock.deactivate(now);
+            }
+            if blanked {
+                clock.blank(now);
+            } else {
+                clock.wake(now);
+            }
+            clock.retain(|key| head.views.contains_key(key), now);
+            for (key, view) in &head.views {
+                clock.set_display(key.clone(), gpu && view.draws_clocked(), view.refresh, now);
+            }
+            let new_look = std::mem::take(&mut head.look_changed);
+            if new_look {
+                clock.new_look(now);
+            }
+            if let Some(painter) = &mut head.painter {
+                for key in ran {
+                    if new_look || !clock.runs(key.clone()) {
+                        painter.stop_clock(key);
+                    }
+                }
+            }
+        }
+    }
+
     /// Each console's animation clock at this turn (ADR-1102 D3): the
     /// shown console's plays while the VT is ours, its displays are lit
     /// and it has one, and a hidden console's only answers its program's
@@ -373,6 +435,9 @@ impl App {
             due.extend(head.kernel_due());
             due.extend(head.osd_due);
             due.extend(head.brief_due());
+            // a display's next clock frame under a cap, or a flip overdue
+            #[cfg(all(feature = "gpu", feature = "filters"))]
+            due.extend(head.frame_clock.due(now));
             // a trial ends at its bound on a console where nothing else
             // is due, as when vtium-config was killed during its countdown
             due.extend(head.trial.as_ref().map(super::trial::Trial::until));

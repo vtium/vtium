@@ -26,9 +26,10 @@ mod cmdline;
 #[cfg(test)]
 mod doc;
 mod file;
-// Only tests read the frame clock's keys until the frame clock and the
-// measured frame rate read them, which `make unused` holds to.
-#[cfg(test)]
+// The frame clock reads `look-clock`, and only the GPU path has one. Only
+// tests read `look-min-fps` until the measured frame rate reads it, which
+// `make unused` holds to.
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
 mod frames;
 pub mod keys;
 mod palette;
@@ -44,8 +45,10 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
+pub use frames::LookClock;
 #[cfg(test)]
-pub use frames::{LookClock, MinFps};
+pub use frames::MinFps;
 pub use keys::{KEYS, Key, Kind, Scope, TEXT_MAX};
 
 use vtium_render::DecoColor;

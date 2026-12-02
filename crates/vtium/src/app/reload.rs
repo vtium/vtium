@@ -551,11 +551,20 @@ impl App {
         };
         head.take_live(&config, changed);
         head.repalette(&config, top, true);
+        // the frame clock takes the new rate at the turn's end
+        #[cfg(all(feature = "gpu", feature = "filters"))]
+        {
+            head.look_clock = config.look_clock();
+        }
         #[cfg(feature = "filters")]
         {
             let chosen = crate::head::look::choose(head.name(), &config);
             if chosen != head.vtlook {
                 head.vtlook = chosen;
+                #[cfg(feature = "gpu")]
+                {
+                    head.look_changed = true;
+                }
                 self.give_colors_again(h);
             }
         }
