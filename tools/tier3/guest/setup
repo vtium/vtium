@@ -127,6 +127,17 @@ fi
 if [ -d "$disc"/looks ]; then
     install -Dm644 -t /etc/vtium/looks "$disc"/looks/*.vtlook
 fi
+# A variant that checks vtium without a shipped frit removes it from the
+# install tree's frits, so vtium falls back past it (t3_fonts.py).
+if [ -f "$disc"/removed-frits ]; then
+    while read -r name; do
+        find /etc/vtium/fonts -name "$name.vtfrit" -delete
+        if [ -n "$(find /etc/vtium/fonts -name "$name.vtfrit")" ]; then
+            printf 'TIER3-INSTALL-FAIL the frit %s is still in /etc/vtium/fonts\n' "$name" > /dev/ttyS0
+            exit 1
+        fi
+    done < "$disc"/removed-frits
+fi
 if [ -f "$disc"/helper-held ]; then
     printf '#!/bin/sh\nexec /usr/bin/sleep 3600\n' > /usr/bin/vtium-font-helper
     chmod 755 /usr/bin/vtium-font-helper

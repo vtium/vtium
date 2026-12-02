@@ -1043,7 +1043,7 @@ class BatchTest(unittest.TestCase):
     # Variants that draw only fonts of the fresh-install list: the default
     # set, the built-in font, or Cullet Mono's reference set.
     NONE = ["2d-potato-min", "default-font-16", "default-font-40", "builtin-font", "power-off",
-            "seat-seatd", "boot-claim", "heads-open-nodisplay"]
+            "seat-seatd", "boot-claim", "heads-open-nodisplay", "cullet-mono-removed-16"]
 
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -1105,6 +1105,52 @@ class BatchTest(unittest.TestCase):
             self.assertIn("/usr/local/share/fonts/vtium-showcase/" + font, lines)
         self.assertIn("cullet-alone.vtfrit",
                       t3_scenario.VARIANTS["cullet-mono-16"]["deferred_frits"])
+
+    def test_the_default_sets_follow_the_console_that_runs(self):
+        # With no font named, the minspec console draws terminus, and a
+        # console built with any feature cullet-mono, then terminus: the
+        # variant's own console ("features") decides, else the tree's. A
+        # set the guest removes is left out.
+        sets = t3_batch.default_sets
+        self.assertEqual(sets({}), ["terminus"])
+        self.assertEqual(sets({}, ["libseat", "logind"]), ["cullet-mono", "terminus"])
+        self.assertEqual(sets({"features": ""}, ["libseat"]), ["terminus"])
+        self.assertEqual(sets({"features": "logind"}), ["cullet-mono", "terminus"])
+        self.assertEqual(sets({"features": "gpu", "removed_frits": ["cullet-mono"]}),
+                         ["terminus"])
+        # on a tree built with features, a variant that names no font draws
+        # Cullet Mono's layers too, so its batch lists Noto Color Emoji
+        v = t3_scenario.VARIANTS["2d-potato-min"]
+        text = t3_batch.batch(v, t3_heads.guest_conf(v), self.impl["tar"], ["libseat"])
+        lines = [line for line in text.splitlines() if not line.startswith("#")]
+        self.assertEqual(lines, self.FRESH + ["/usr/share/fonts/noto/NotoColorEmoji.ttf"])
+
+    def test_the_disc_names_the_frits_the_guest_removes(self):
+        # guest/setup removes each frit removed-frits names before vtium
+        # starts, and the fallback variant's guest needs no batch file.
+        impl = dict(self.impl, features={"bidi,gpu,images": None})
+        with mock.patch.object(t3_scenario, "make_iso"):
+            t3_scenario.build_disc(t3_fonts.REMOVED, self.dir.name, impl)
+        with open(os.path.join(self.disc, "removed-frits")) as f:
+            self.assertEqual(f.read(), "cullet-mono\n")
+        self.assertFalse(os.path.exists(os.path.join(self.disc, "batch.conf")))
+        with open(os.path.join(t3_common.GUEST, "setup")) as f:
+            setup = f.read()
+        self.assertIn('find /etc/vtium/fonts -name "$name.vtfrit" -delete', setup)
+        with mock.patch.object(t3_scenario, "make_iso"):
+            t3_scenario.build_disc("cullet-mono-16", self.dir.name, impl)
+        self.assertFalse(os.path.exists(os.path.join(self.disc, "removed-frits")))
+
+    def test_the_variants_judged_by_potato_goldens_name_terminus(self):
+        # 2d-potato-min's goldens show terminus, which only the minspec
+        # console draws with no font named, so every variant judged by them
+        # that runs a console built with features names terminus.
+        for name, judge in t3_evaluate.GOLDENS_OF.items():
+            v = t3_scenario.VARIANTS.get(name)
+            if judge != "2d-potato-min" or v is None:
+                continue
+            with self.subTest(name):
+                self.assertIn("font-name=terminus", t3_heads.conf_lines(v))
 
     def test_every_variant_is_placed(self):
         # Each variant's fonts can be placed in the guest, so none stops the
@@ -9498,30 +9544,47 @@ class FontSourcesTest(unittest.TestCase):
     verdict on which font drew each probe."""
 
     def test_the_variants(self):
-        # One variant for each set and height, on the minspec machine, each
-        # logging in and running the check alone, which no golden judges.
+        # One variant for each set and height, and the fallback variant, on
+        # the minspec machine, each with no font named, logging in and
+        # running the check alone, which no golden judges, in make
+        # tier3-minimal. The minspec console draws terminus; vtium built
+        # with features draws cullet-mono, and terminus once the guest lacks
+        # the cullet-mono set.
         potato = t3_scenario.VARIANTS["2d-potato-min"]
-        for size in t3_fonts.SIZES:
-            for name, font in (("default-font-%d" % size, None),
-                               ("cullet-mono-%d" % size, "cullet-mono")):
+        with open(os.path.join(t3_common.ROOT, "Makefile")) as f:
+            minimal = re.search(r"^tier3-minimal:.*\n\t(.*)", f.read(), re.M).group(1)
+        named = [("default-font-%d" % size, "terminus", size) for size in t3_fonts.SIZES]
+        named += [("cullet-mono-%d" % size, "cullet-mono", size) for size in t3_fonts.SIZES]
+        named += [(t3_fonts.REMOVED, "terminus", 16)]
+        for name, font_set, size in named:
+            with self.subTest(name):
                 v = t3_scenario.VARIANTS[name]
                 for key in ("device", "cpus", "memory_mb", "renderer", "images"):
                     self.assertEqual(v[key], potato[key], (name, key))
                 self.assertEqual(t3_scenario.variant_cases(name), [t3_fonts.CASE])
+                self.assertIn(name, minimal.split())
                 with open(os.path.join(t3_common.GUEST, v["conf"])) as f:
                     conf = [line.strip() for line in f if not line.startswith("#")]
                 self.assertIn("display-dpi=72", conf)
                 self.assertIn("font-size=%d" % size, conf)
-                names = [line for line in conf if line.startswith("font-name")]
-                self.assertEqual(names, ["font-name=" + font] if font else [], name)
-                self.assertEqual(v["size"], size)
-                if font:
-                    self.assertEqual(v["features"], "bidi,gpu,images")
+                self.assertEqual([line for line in conf if line.startswith("font-name")], [])
+                self.assertNotIn("conf_extra", v)
+                self.assertEqual((v["font_set"], v["size"]), (font_set, size))
+                if name.startswith("default-font-"):
+                    self.assertNotIn("features", v)
+                    self.assertEqual(t3_batch.default_sets(v), ["terminus"])
+                    continue
+                self.assertEqual(v["features"], "bidi,gpu,images")
+                if name == t3_fonts.REMOVED:
+                    self.assertEqual(v["removed_frits"], ["cullet-mono"])
+                    self.assertNotIn("deferred_frits", v)
+                    self.assertEqual(t3_batch.default_sets(v), ["terminus"])
+                else:
+                    self.assertNotIn("removed_frits", v)
+                    self.assertEqual(t3_batch.default_sets(v), ["cullet-mono", "terminus"])
                     self.assertEqual(v["deferred_frits"], ["cullet-alone.vtfrit"])
                     self.assertTrue(os.path.isfile(os.path.join(
                         t3_common.GUEST, "frits", "cullet-alone.vtfrit")))
-                else:
-                    self.assertNotIn("features", v)
         self.assertIn(t3_fonts.CASE, t3_evaluate.NO_GOLDEN)
         self.assertEqual(t3_evaluate.describe(t3_fonts.CASE),
                          (t3_fonts.CHECKS[t3_fonts.CASE], None))
@@ -9774,11 +9837,12 @@ class FontSourcesTest(unittest.TestCase):
         """The parts of a VM the check reads: the console log, the event
         port, and the keys typed."""
 
-        def __init__(self, d, cell, events=()):
+        def __init__(self, d, cell, events=(), logged=""):
             self.serial = os.path.join(d, "serial.log")
             self.events = os.path.join(d, "events.log")
             self.typed = []
             with open(self.serial, "w") as f:
+                f.write(logged)
                 f.write("vtium[7]: Display Virtual-1 with backend [drm2d] text renderer [cpu], "
                         "cell size %dx%d\n" % cell)
             with open(self.events, "w") as f:
@@ -9790,12 +9854,13 @@ class FontSourcesTest(unittest.TestCase):
         def wait_event(self, marker, timeout):
             return marker
 
-    def check(self, variant, shots, cell, events=()):
+    def check(self, variant, shots, cell, events=(), logged=""):
         """(caps, errors, the keys typed) of the check on a console whose
-        screens are `shots`, the screen before the probes first."""
+        screens are `shots`, the screen before the probes first, and whose
+        log holds `logged` before its display line."""
         glyphs = self.sources()
         with tempfile.TemporaryDirectory() as d:
-            vm = self.FakeVm(d, cell, events)
+            vm = self.FakeVm(d, cell, events, logged)
             caps, errors = {}, {}
             with mock.patch.object(t3_fonts, "wait_stable", side_effect=shots), \
                     mock.patch.object(t3_fonts, "source_glyphs", return_value=glyphs):
@@ -9817,6 +9882,15 @@ class FontSourcesTest(unittest.TestCase):
         self.assertEqual(caps, {})
         self.assertRegex(errors[t3_fonts.CASE], r"^in a 8x16 cell, the letter g matches "
                                                 r"Terminus 14 px, not Terminus 16 px alone; ")
+        # the fallback variant draws terminus once vtium logs the fallback
+        fallback = "vtium[7]: %s\n" % t3_fonts.FALLBACK
+        caps, errors, _ = self.check(t3_fonts.REMOVED, [self.screen(cell), good], cell,
+                                     logged=fallback)
+        self.assertEqual((list(caps), errors), ([t3_fonts.CASE], {}))
+        caps, errors, _ = self.check(t3_fonts.REMOVED, [self.screen(cell), good], cell)
+        self.assertEqual((caps, errors), ({}, {t3_fonts.CASE: "RuntimeError: vtium did not log "
+                                                              "that it falls back from cullet-mono "
+                                                              "to terminus: " + t3_fonts.FALLBACK}))
         # a cell of another height than the variant's
         caps, errors, _ = self.check("default-font-24", [self.screen(cell), good], cell)
         self.assertEqual((caps, errors), ({}, {t3_fonts.CASE: "RuntimeError: the console's cell "

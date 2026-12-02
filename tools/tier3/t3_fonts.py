@@ -1,11 +1,16 @@
 """Tier 3's case of the two font sets every build installs (ADR-1204 D2).
 
-With no font named, vtium draws its default set `terminus`: bitmap Terminus
-at nine strikes from 12 to 32 pixels, then GNU Unifont, then the built-in
-font. The outline set `cullet-mono` draws Cullet Mono, then Noto Color Emoji
-and Unifont. This case draws a row of probe characters with each set at
-cells 16, 24 and 40 pixels high, one variant for each set and height, and
-works out from the pixels which font drew each probe.
+With no font named, vtium draws its default sets in turn: the outline set
+`cullet-mono`, and then `terminus` where it cannot use `cullet-mono`, in a
+console built with any feature, and `terminus` alone in the minspec console.
+`cullet-mono` draws Cullet Mono, then Noto Color Emoji and Unifont.
+`terminus` draws bitmap Terminus at nine strikes from 12 to 32 pixels, then
+GNU Unifont, then the built-in font. This case draws a row of probe
+characters with each set at cells 16, 24 and 40 pixels high, one variant for
+each set and height, with no font named, and works out from the pixels which
+font drew each probe. One more variant removes the `cullet-mono` set from a
+console built with features, and checks that vtium logs the fallback and
+draws `terminus`.
 
 The font helper cannot say which of a set's sources drew a character: its
 sources query names only the sources a machine lacks, and the specimen tells
@@ -76,12 +81,22 @@ UNIFONT_WIDTH = 8
 TERMINUS_STRIKES = (12, 14, 16, 18, 20, 22, 24, 28, 32)
 # The reference set the cullet-mono variants switch to (guest/frits).
 REFERENCE = "cullet-alone"
+# The full package's features, which the cullet-mono variants' vtium is
+# built with, so it draws cullet-mono when no font is named.
+FEATURES = "bidi,gpu,images"
+# The variant whose guest lacks the cullet-mono set, and the line vtium logs
+# when it falls back from cullet-mono to terminus (crates/vtium/src/words.rs).
+REMOVED = "cullet-mono-removed-16"
+FALLBACK = ("No font is named, and the default font set cullet-mono is not installed. "
+            "vtium uses the font set terminus instead.")
 
 # What the case shows and what correct looks like, for the report.
 CHECKS = {
-    CASE: "A row of probe characters drawn with one of the two font sets every build installs, "
-          "terminus with no font named or cullet-mono named, at a cell 16, 24 or 40 pixels "
-          "high (ADR-1204 D2). The case works out from the pixels which font drew each probe. "
+    CASE: "A row of probe characters drawn with no font named, at a cell 16, 24 or 40 pixels "
+          "high, in one of the two font sets every build installs (ADR-1204 D2): terminus in "
+          "the minspec console and where the cullet-mono set is removed, and cullet-mono in a "
+          "console built with features. The case works out from the pixels which font drew "
+          "each probe. "
           "Correct for terminus: the letter and the Powerline separator from Terminus's strike "
           "of the cell's height, or its 32-pixel strike at 40; the Han character, U+20000 and "
           "the emoji from Unifont, in 1 bit; the Nerd Fonts icon as a hollow box. Correct for "
@@ -93,12 +108,14 @@ CHECKS = {
 
 
 def variants():
-    """{name: variant} of the case: default-font-N with no font named and
-    cullet-mono-N with font-name=cullet-mono, for each N of SIZES, on the
-    minspec machine at 1366x768. Each logs in, draws no screen of the
-    scenario and runs the check CASE. The cullet-mono variants run vtium
-    built with the full package's features in place of the minspec
-    binary, and install the reference set REFERENCE."""
+    """{name: variant} of the case, each with no font named, on the minspec
+    machine at 1366x768: default-font-N, which runs the minspec console and
+    draws terminus, and cullet-mono-N, which runs vtium built with the full
+    package's features in place of the minspec binary, draws cullet-mono
+    and installs the reference set REFERENCE, for each N of SIZES; and
+    REMOVED, which runs that build with the cullet-mono set removed from
+    the guest ("removed_frits"), so vtium falls back to terminus. Each logs
+    in, draws no screen of the scenario and runs the check CASE."""
     base = {
         "device": "virtio-vga,xres=1366,yres=768,edid=on",
         "display": "none",
@@ -116,8 +133,10 @@ def variants():
                                              font_set="terminus", size=size)
         out["cullet-mono-%d" % size] = dict(base, conf="vtium-cullet-mono-%d.conf" % size,
                                             font_set="cullet-mono", size=size,
-                                            features="bidi,gpu,images",
+                                            features=FEATURES,
                                             deferred_frits=[REFERENCE + ".vtfrit"])
+    out[REMOVED] = dict(base, conf="vtium-default-font-16.conf", font_set="terminus", size=16,
+                        features=FEATURES, removed_frits=["cullet-mono"])
     return out
 
 
@@ -533,6 +552,9 @@ def run(v, vm, work, caps, errors, log):
         if cell[1] != v["size"]:
             raise RuntimeError("the console's cell is %dx%d, not %d pixels high"
                                % (cell[0], cell[1], v["size"]))
+        if v.get("removed_frits") and FALLBACK not in serial:
+            raise RuntimeError("vtium did not log that it falls back from cullet-mono to "
+                               "terminus: %s" % FALLBACK)
         glyphs = source_glyphs(os.path.join(work, "disc", "tree.tar"), COLUMNS)
         origin = grid_origin(v, cell)
         if font_set == "terminus":

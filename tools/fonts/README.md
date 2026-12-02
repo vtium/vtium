@@ -1,12 +1,14 @@
 # The font files every build installs
 
-Every vtium build, the minspec builds included, installs its own font files in `/usr/share/vtium/fonts/`. The default font set, `terminus`, draws from the first two, and the outline set, `cullet-mono`, from the third:
+Every vtium build, the minspec builds included, installs its own font files in `/usr/share/vtium/fonts/`. The bitmap set, `terminus`, draws from the first two, and the outline set, `cullet-mono`, from the third:
 
 | Files | What they are | Bytes |
 |---|---|---|
 | `ter-u12n.bdf.gz` to `ter-u32b.bdf.gz` | bitmap Terminus 4.49.1's eighteen BDF files, regular and bold at 12, 14, 16, 18, 20, 22, 24, 28 and 32 pixels, gzipped | 327,314 |
 | `unifont_all-17.0.03.hex` | GNU Unifont 17.0.03, every plane, uncompressed | 8,329,308 |
 | `CulletMono-Regular.ttf`, `CulletMono-Bold.ttf` | Cullet Mono, vtium's outline Terminus with Nerd Fonts' icons | 5,234,744 |
+
+With no font named, vtium draws `cullet-mono`, and `terminus` where it cannot use `cullet-mono`. The minspec build draws `terminus`.
 
 ## Staging them
 

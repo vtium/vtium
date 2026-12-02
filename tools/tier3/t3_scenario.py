@@ -343,6 +343,11 @@ SEAT = {
     "device": "virtio-vga,xres=1366,yres=768,edid=on",
     "display": "none",
     "conf": "vtium-minimal.conf",
+    # 2d-potato-min's goldens show terminus, the font the minspec console
+    # draws with no font named. A console built with features draws
+    # cullet-mono then (ADR-1204 D2), so these variants name terminus to
+    # draw what those goldens show on any tree.
+    "conf_extra": ["font-name=terminus"],
     "renderer": "cpu",
     "cpus": 1,
     "memory_mb": 512,
@@ -461,11 +466,13 @@ VARIANTS["builtin-font"] = dict(POWER, conf="vtium-minimal.conf", builtin=True, 
 VARIANTS["apply-root"] = dict(POWER, conf="vtium-minimal.conf", login=False, agent=True,
                               checks=[t3_apply.CASE])
 
-# The font sets every build installs (ADR-1204 D2, t3_fonts): default-font-N
-# names no font and draws terminus, cullet-mono-N names cullet-mono, each at a
-# cell N pixels high on the minspec machine. Each logs in and runs the check
-# font-sources, which draws a row of probe characters and works out from the
-# pixels which font drew each one.
+# The font sets every build installs (ADR-1204 D2, t3_fonts), each with no
+# font named at a cell N pixels high on the minspec machine: default-font-N
+# runs the minspec console and draws terminus, cullet-mono-N runs a console
+# built with features and draws cullet-mono, and cullet-mono-removed-16 runs
+# that console without the cullet-mono set and draws terminus. Each logs in
+# and runs the check font-sources, which draws a row of probe characters and
+# works out from the pixels which font drew each one.
 VARIANTS.update(t3_fonts.variants())
 
 # boot-claim checks that vtium console enable --direct --all starts vtium at
@@ -1128,7 +1135,9 @@ def build_disc(variant, work, impl):
     fonts of tier 3's text font set that the guest image lacks in text-fonts
     if it draws from that set (TEXT_FONTS), a
     `helper-held` file if its helper never answers, tier 3's vtlooks
-    (guest/looks) in looks if it draws them, a `pointer` file if it
+    (guest/looks) in looks if it draws them, a `removed-frits` file that
+    names the shipped frits its guest removes if it removes any, a
+    `pointer` file if it
     reads the cursor plane, the showcase's fonts in showcase-fonts and its
     pictures and palettes in screens/showcase (t3_showcase) if it draws the
     showcase, a `no-udev` file if it runs without a udev daemon, the
@@ -1150,7 +1159,7 @@ def build_disc(variant, work, impl):
     conf = t3_heads.guest_conf(VARIANTS[variant])
     with open(os.path.join(disc, "vtium.conf"), "w") as f:
         f.write(conf)
-    batch = t3_batch.batch(VARIANTS[variant], conf, impl["tar"])
+    batch = t3_batch.batch(VARIANTS[variant], conf, impl["tar"], impl.get("tree_features", ()))
     if batch is not None:
         with open(os.path.join(disc, "batch.conf"), "w") as f:
             f.write(batch)
@@ -1207,6 +1216,9 @@ def build_disc(variant, work, impl):
                         os.path.join(disc, "deferred-frits"))
     if VARIANTS[variant].get("looks"):
         shutil.copytree(os.path.join(GUEST, "looks"), os.path.join(disc, "looks"))
+    if VARIANTS[variant].get("removed_frits"):
+        with open(os.path.join(disc, "removed-frits"), "w") as f:
+            f.write("".join(name + "\n" for name in VARIANTS[variant]["removed_frits"]))
     if VARIANTS[variant].get("helper") == "held":
         open(os.path.join(disc, "helper-held"), "w").close()
     if VARIANTS[variant].get("pointer"):

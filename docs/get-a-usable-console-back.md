@@ -78,7 +78,7 @@ When none of the earlier files gives a usable console, or the history is empty, 
 $ vtium-config restore --default
 ```
 
-vtium's default configuration sets no setting, so vtium runs one terminal on every display, in the font set `terminus`. Before it installs, the command shows what it changes in `/etc/vtium/vtium.conf`, and asks `Install vtium's default configuration? [y/N]`. After `y`, it makes a new draft named `default` and installs that draft with sudo. Your other drafts stay as they were. The file it replaces joins the installed history, so `vtium-config restore 1 --apply` brings that file back if you need it. Then it asks whether to restart vtium, as above.
+vtium's default configuration sets no setting, so vtium runs one terminal on every display, in its default font set, `cullet-mono` or, in the minspec build, `terminus`. Before it installs, the command shows what it changes in `/etc/vtium/vtium.conf`, and asks `Install vtium's default configuration? [y/N]`. After `y`, it makes a new draft named `default` and installs that draft with sudo. Your other drafts stay as they were. The file it replaces joins the installed history, so `vtium-config restore 1 --apply` brings that file back if you need it. Then it asks whether to restart vtium, as above.
 
 Run `vtium check-config` afterwards. The default configuration always passes the check, so it exits 0.
 
@@ -128,7 +128,7 @@ When no other VT and no other machine is at hand, you can type the recovery on t
 4. Type your password and press Enter.
 5. Type `y` and press Enter, to answer the question whether to restart vtium.
 
-The screen clears for a moment. vtium then starts again on this VT in its default font set, `terminus`, and your shell's prompt comes back, readable. The session's scrollback is gone. If the screen does not change, a step went wrong, such as a mistyped password. Start again from step 1.
+The screen clears for a moment. vtium then starts again on this VT in its default font set, and your shell's prompt comes back, readable. The session's scrollback is gone. If the screen does not change, a step went wrong, such as a mistyped password. Start again from step 1.
 
 ## From another VT or over ssh
 
