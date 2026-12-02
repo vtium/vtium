@@ -586,9 +586,8 @@ impl Damage {
     /// display applied every one of [`moves`](Self::moves) to what it drew
     /// at `since`: it changed in place, or its row came in with a move.
     /// It holds only while [`moves`](Self::moves) can say; a display reads
-    /// [`changed`](Self::changed) otherwise. No renderer applies the moves
-    /// yet, so only tests and the `test-hooks` feature build it.
-    #[cfg(any(test, feature = "test-hooks"))]
+    /// [`changed`](Self::changed) otherwise. The CPU path's copy reads it
+    /// once it applied the moves inside its ring.
     pub fn changed_after_moves(&self, row: usize, col: usize, since: Age) -> bool {
         self.ages(row, col)
             .is_some_and(|(r, cell)| self.all.max(r.whole).max(cell) > since.0)
@@ -596,7 +595,6 @@ impl Damage {
 
     /// Whether any cell of `row` changed after `since` once a display
     /// applied every one of [`moves`](Self::moves).
-    #[cfg(any(test, feature = "test-hooks"))]
     pub fn row_changed_after_moves(&self, row: usize, since: Age) -> bool {
         self.ages(row, 0)
             .is_some_and(|(r, _)| self.all.max(r.whole).max(r.any) > since.0)

@@ -173,8 +173,8 @@ impl<F: Face> Renderer<F> {
             self.ring_rest();
         }
         #[cfg(feature = "scroll-pan")]
-        if !reset && scrolled != 0 {
-            self.scroll_rows(&grid, scrolled);
+        if !reset {
+            self.ring_moves(&grid, scrolled);
         }
         #[cfg(feature = "scroll-pan")]
         self.rows_above_exist(&grid, reset);

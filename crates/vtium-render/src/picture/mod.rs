@@ -391,6 +391,24 @@ pub(crate) struct Pictures {
     lines: u64,
 }
 
+/// Hands `stamp` each cell of a grid `cols` by `rows` that the placement
+/// `d` covers.
+fn each_cell(d: &Drawn, (cols, rows): (usize, usize), stamp: &mut impl FnMut(usize, usize)) {
+    let r0 = d.row.max(0);
+    let r1 = d.row.saturating_add(i64::from(d.rows));
+    let rows = usize::try_from(r0).unwrap_or(usize::MAX)
+        ..usize::try_from(r1.max(0)).unwrap_or(0).min(rows);
+    let c0 = usize::try_from(d.col).unwrap_or(usize::MAX);
+    let c1 = usize::try_from(d.col.saturating_add(d.cols))
+        .unwrap_or(usize::MAX)
+        .min(cols);
+    for r in rows {
+        for c in c0..c1 {
+            stamp(c, r);
+        }
+    }
+}
+
 impl Pictures {
     /// No pictures, until [`Pictures::display`] says what they draw on.
     pub(crate) fn new() -> Pictures {
@@ -429,6 +447,49 @@ impl Pictures {
         }
     }
 
+    /// The grid's rows from `top` to `bottom` move `n` rows up, or down
+    /// when `n` is negative, with their pixels, as the copy's ring moves a
+    /// range of rows; the grid is `cols` by `rows`. Call it before the
+    /// cells' history moves. A placement the last frame drew wholly inside
+    /// the range, before and after the move, moves with its pixels, so its
+    /// record moves with it and the next frame does not draw it again. A
+    /// placement that meets the range and that its edge cuts, before or
+    /// after the move, has its pixels split: each cell it covered goes to
+    /// `stamp`, so the cells' history carries the stamps with the moved
+    /// lines and those lines are drawn again, and its record is forgotten,
+    /// so the next frame draws its new cells too.
+    ///
+    /// References:
+    /// - ADR-1310 D6, "The copy applies moves": the region's pixel rows shift within the ring.
+    /// - ADR-1100: each placement is anchored to its line and travels with it.
+    #[cfg(feature = "scroll-pan")]
+    pub(crate) fn move_rows(
+        &mut self,
+        (top, bottom): (usize, usize),
+        n: i64,
+        grid: (usize, usize),
+        mut stamp: impl FnMut(usize, usize),
+    ) {
+        let (top, bottom) = (
+            i64::try_from(top).unwrap_or(i64::MAX),
+            i64::try_from(bottom).unwrap_or(i64::MAX),
+        );
+        let last = |d: &Drawn| d.row.saturating_add(i64::from(d.rows)).saturating_sub(1);
+        self.last.retain(|_, d| {
+            if last(d) < top || d.row > bottom {
+                return true;
+            }
+            let to = d.row.saturating_sub(n);
+            let inside = |row: i64| row >= top && last(&Drawn { row, ..*d }) <= bottom;
+            if inside(d.row) && inside(to) {
+                d.row = to;
+                return true;
+            }
+            each_cell(d, grid, &mut stamp);
+            false
+        });
+    }
+
     /// The cells whose pictures changed since the last frame: each cell,
     /// of a grid `cols` by `rows`, of the old and the new box of every
     /// placement that arrived, left or changed, goes to `stamp`. A picture
@@ -448,21 +509,7 @@ impl Pictures {
         for p in placements {
             now.insert(p.key, Drawn::of(p, above));
         }
-        let mut cells = |d: &Drawn| {
-            let r0 = d.row.max(0);
-            let r1 = d.row.saturating_add(i64::from(d.rows));
-            let rows = usize::try_from(r0).unwrap_or(usize::MAX)
-                ..usize::try_from(r1.max(0)).unwrap_or(0).min(rows);
-            let c0 = usize::try_from(d.col).unwrap_or(usize::MAX);
-            let c1 = usize::try_from(d.col.saturating_add(d.cols))
-                .unwrap_or(usize::MAX)
-                .min(cols);
-            for r in rows {
-                for c in c0..c1 {
-                    stamp(c, r);
-                }
-            }
-        };
+        let mut cells = |d: &Drawn| each_cell(d, (cols, rows), &mut stamp);
         for (k, d) in &now {
             if self.last.get(k) != Some(d) {
                 cells(d);

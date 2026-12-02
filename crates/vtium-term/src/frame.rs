@@ -581,7 +581,6 @@ impl<'a> Frame<'a> {
     /// Whether any cell of `row` still differs for this display once it
     /// applied every one of [`moves`](Self::moves) to its picture. While
     /// the record cannot say, it is [`row_changed`](Self::row_changed).
-    #[cfg(any(test, feature = "test-hooks"))]
     pub fn row_changed_after_moves(&self, row: usize) -> bool {
         if self.moves().is_none() {
             return self.row_changed(row);
@@ -598,10 +597,9 @@ impl<'a> Frame<'a> {
     /// Whether the cell drawn at `row`, column `col` from the left still
     /// differs for this display once it applied every one of
     /// [`moves`](Self::moves) to its picture. While the record cannot
-    /// say, it is the cell's [`FrameCell::changed`]. No renderer applies
-    /// the moves yet, so only tests and the `test-hooks` feature build it
-    /// and `row_changed_after_moves`.
-    #[cfg(any(test, feature = "test-hooks"))]
+    /// say, it is the cell's [`FrameCell::changed`]. The CPU path's copy
+    /// reads it and `row_changed_after_moves` once it applied the moves
+    /// inside its ring.
     pub fn changed_after_moves(&self, row: usize, col: usize) -> bool {
         if self.moves().is_none() {
             #[cfg(feature = "bidi")]
