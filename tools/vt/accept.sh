@@ -69,6 +69,15 @@
 # machine, such as the browser demo's emulated one, can take longer than a
 # second to switch to a font set it has not loaded yet, and its review sets
 # a longer wait.
+#
+# ACCEPT_SHOTS names a directory holding the FIFOs request and reply of a
+# capture server, shot.sh --serve, which make vt-accept SHOTS=1 starts. With
+# it, the walk asks for a PNG of each page's screen once the page, its
+# guidance and the prompt are drawn, and waits up to 60 seconds for the
+# answer before it reads a key. The PNG goes beside the pass's record, in a
+# directory named after the pass, as PAGE.png, and a redraw takes it again.
+# The record's shots line names the directory and each screen not saved,
+# with the reason, and the prompt says "no shot" when one is not saved.
 set -u
 shopt -u patsub_replacement 2>/dev/null || true
 
@@ -655,6 +664,7 @@ write_record() {
 		printf -- '- started: %s\n' "$started"
 		printf -- '- updated: %s\n' "$(date -Iseconds)"
 		[ -z "$only" ] || printf -- '- pages: %s\n' "$only"
+		[ -z "$shots" ] || printf -- '- shots: %s\n' "$(one_line "$(shots_line)")"
 		printf -- '- answered: %d of %d\n\n' "$n" ${#pages[@]}
 		printf '| page | answer | comment |\n|---|---|---|\n'
 		for i in "${!pages[@]}"; do
@@ -763,6 +773,57 @@ read_comment() {
 
 ask_keys='y yes  n no  u unsure  s skip  c comment  r redraw  b back  q quit'
 
+# The capture server's FIFOs, open read-write so that neither open waits for
+# the other end, and the screens it did not save, by entry id.
+shots=
+shot_req=
+shot_rep=
+declare -A shot_failed=()
+open_shots() {
+	local d=${ACCEPT_SHOTS:-}
+	[ -n "$d" ] && [ -n "$recording" ] || return 0
+	if [ -p "$d/request" ] && [ -p "$d/reply" ] &&
+		exec {shot_req}<>"$d/request" {shot_rep}<>"$d/reply"; then
+		shots=$passes/$pass
+	else
+		printf 'accept: ACCEPT_SHOTS names no directory holding the FIFOs request and reply; the pass takes no shots\n' >&2
+	fi
+}
+
+# The record's shots line.
+shots_line() {
+	local k line="$shots, a PNG of each page's screen as the walk drew it (tools/vt/shot.sh)"
+	for k in "${!shot_failed[@]}"; do
+		line+="; $k not saved: ${shot_failed[$k]}"
+	done
+	printf '%s' "$line"
+}
+
+# Asks the capture server for a PNG of page I's screen as it is now, and
+# waits for its answer; sets shot_note to " (no shot)" when none was saved.
+shot_note=
+take_shot() {
+	local id reply
+	shot_note=
+	[ -n "$shots" ] || return 0
+	id=$(entry_id "$1")
+	id=${id//[^A-Za-z0-9._@+-]/_}
+	[ -d "$shots" ] || mkdir -m 0700 -- "$shots" 2>/dev/null
+	# A late answer to an earlier request is dropped.
+	while read -r -t 0 -u "$shot_rep" && read -r -u "$shot_rep" reply; do :; done
+	printf '%s\n' "$shots/$id.png" >&"$shot_req"
+	if ! read -r -t 60 -u "$shot_rep" reply; then
+		reply='failed: the capture server gave no answer in 60 seconds'
+	fi
+	if [[ $reply == ok\ * ]]; then
+		unset 'shot_failed[$id]'
+	else
+		shot_failed[$id]=${reply#*: }
+		shot_note=' (no shot)'
+	fi
+	write_record
+}
+
 # Shows page I with its footer and reads keys until one answers the page, goes
 # back or quits; go says which. When the footer does not fit below the page,
 # it gets a screen of its own.
@@ -790,6 +851,8 @@ ask() {
 		printf '%s\n' "${foot[@]}"
 		drain
 		prompt "$ask_keys"
+		take_shot "$i"
+		[ -z "$shot_note" ] || prompt "$ask_keys$shot_note"
 		while :; do
 			read_key
 			case $key in
@@ -1081,6 +1144,7 @@ else
 	case $key in q | Q) clear_screen; exit 0 ;; esac
 fi
 [ -n "$resume" ] || new_pass
+open_shots
 write_record
 
 i=$start

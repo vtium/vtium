@@ -51,6 +51,14 @@
 #                     the review's (run-vt.sh --config)
 #   VTIUM_VT_DRY_RUN  1: pick the VT and print the run-vt.sh command, and run
 #                     run-vt.sh --dry-run without sudo
+#   VTIUM_VT_SHOTS    for the acceptance pass: 1 (SHOTS=1) saves a PNG of
+#                     each page's screen beside the pass's record. This
+#                     script makes two FIFOs in a directory of its own beside
+#                     the log and serves them with shot.sh --serve, as the
+#                     user, while the run lasts; shot.sh runs ffmpeg through
+#                     sudo -n on the credentials the run's sudo -v caches,
+#                     and its lines go to the log. run-vt.sh hands the
+#                     directory to the pass (run-vt.sh --shots).
 #   VTIUM_VT_DEBUG    1: vtium logs its debug messages too, and the kernel's
 #                     DRM state is copied into a directory beside the log
 #                     each time a display comes or goes and at the end
@@ -295,6 +303,9 @@ dry=${VTIUM_VT_DRY_RUN:-}
 case $dry in '' | 1) ;; *) die "VTIUM_VT_DRY_RUN=$dry: 1 or nothing" ;; esac
 debug=${VTIUM_VT_DEBUG:-}
 case $debug in '' | 1) ;; *) die "VTIUM_VT_DEBUG=$debug: 1 or nothing" ;; esac
+want_shots=${VTIUM_VT_SHOTS:-}
+case $want_shots in '' | 1) ;; *) die "VTIUM_VT_SHOTS=$want_shots: 1 or nothing" ;; esac
+[ -z "$want_shots" ] || [ "$mode" = accept ] || die "SHOTS goes with make vt-accept"
 active_file=/sys/class/tty/tty0/active
 sudo=sudo
 if [ -n "$standins" ]; then
@@ -376,6 +387,7 @@ label=$(git -C "$here" describe --always --dirty 2>/dev/null | tr -cd '[:alnum:]
 log=$vt_dir/vt-$(date +%Y%m%dT%H%M%S)-tty$vt-XXXXXX.log
 transcript=
 drm=
+shots=
 
 # The command, once the log's name, and with it the transcript's, is final.
 build_cmd() {
@@ -384,6 +396,7 @@ build_cmd() {
 	[ -z "$look" ] || render+=(--look="$look")
 	[ -z "$transcript" ] || record=(--transcript="$transcript")
 	[ -z "$drm" ] || state=(--debug="$drm")
+	[ -z "$shots" ] || state+=(--shots="$shots")
 	cmd=("$here/run-vt.sh" --bin="$bin" "${helper_arg[@]}" --label="dev build ${label:-unknown}"
 		--features="${VTIUM_VT_FEATURES:-}" --passes="$passes" "${render[@]}" "${pages_arg[@]}" "${state[@]}" "${session[@]}"
 		"${conf_arg[@]}" "${record[@]}" "$vt" -- "${extra[@]}")
@@ -399,6 +412,7 @@ banner() {
 if [ -n "$dry" ]; then
 	[ "$mode" != shell ] || transcript=${log%.log}.transcript
 	[ -z "$debug" ] || drm=${log%.log}.drm
+	[ -z "$want_shots" ] || shots=${log%.log}.shots
 	build_cmd
 	banner
 	show=("$sudo" "${cmd[@]}")
@@ -413,6 +427,8 @@ if [ -n "$dry" ]; then
 		echo "  (vtium's log would go to $log; the answers are read from $answers)"
 	fi
 	[ -z "$drm" ] || echo "  (the DRM state would be copied into $drm)"
+	[ -z "$shots" ] || printf '  (each page'"'"'s screen would be saved beside the pass'"'"'s record, served by:\n   %s)\n' \
+		"$here/shot.sh --serve=$shots --under=$passes"
 	echo "  run-vt.sh --dry-run, without sudo:"
 	"${cmd[0]}" --dry-run "${cmd[@]:1}"
 	exit
@@ -433,10 +449,24 @@ if [ -n "$debug" ]; then
 	drm=${log%.log}.drm
 	mkdir -m 0700 -- "$drm" || die "cannot create the directory $drm for the DRM state"
 fi
+# So is the directory of the capture server's FIFOs, which only the user's
+# processes can open.
+if [ -n "$want_shots" ]; then
+	shots=${log%.log}.shots
+	mkdir -m 0700 -- "$shots" && mkfifo -m 0600 -- "$shots/request" "$shots/reply" ||
+		die "cannot create the capture server's FIFOs in $shots"
+fi
 build_cmd
 # Ask for the password, if sudo wants one, here, before the operator leaves
 # for the VT.
 "$sudo" -v || die "sudo failed"
+# The capture server, which ends with this script.
+server=
+if [ -n "$shots" ]; then
+	"$here/shot.sh" --serve="$shots" --under="$passes" >>"$log" 2>&1 </dev/null &
+	server=$!
+	trap 'kill "$server" 2>/dev/null; wait "$server" 2>/dev/null; rm -rf -- "$shots"' EXIT
+fi
 
 # A pass written from here on belongs to this run.
 started=$(date +%s)
