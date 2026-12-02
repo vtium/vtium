@@ -6,11 +6,14 @@
 //! - ADR-1400 D4, "When vtium runs as one process": the three cases, and the seat managers.
 //! - ADR-1400 D4, "Seat mode under the split": the split under seatd and
 //!   under logind, and the two seat units.
+//! - ADR-1400 D4, "The kernel floor": the landlock ABI that the split needs
+//!   once it starts session processes, and the line below it.
 
 use std::ffi::OsString;
+use std::io;
 
 use super::broker;
-use super::start::{self, ACCOUNT, Account, Mode};
+use super::start::{self, ACCOUNT, Account, Mode, SESSION_ACCOUNT};
 use super::watch::FAILURE;
 use super::words;
 
@@ -24,7 +27,19 @@ pub trait Facts {
     /// Whether `account` may connect to seatd's socket, which takes write
     /// permission on the socket's file.
     fn reaches_seatd(&self, account: &Account) -> bool;
+    /// The highest landlock ABI the running kernel reports, or why it
+    /// reports none.
+    fn landlock_abi(&self) -> io::Result<u32>;
 }
+
+/// Whether vtium's kernel floor applies: only in a build that starts a
+/// session process for each console, the feature `session-processes`.
+/// Until then the split runs on any kernel, as the first two slices do.
+///
+/// References:
+/// - ADR-1400 D4, "The kernel floor": the floor takes effect when the
+///   third slice lands.
+pub const FLOOR_APPLIES: bool = cfg!(feature = "session-processes");
 
 /// What vtium finds about the seat managers at its start.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -95,6 +110,10 @@ impl Facts for System {
     fn reaches_seatd(&self, _account: &Account) -> bool {
         false
     }
+
+    fn landlock_abi(&self) -> io::Result<u32> {
+        vtium_platform::landlock::abi()
+    }
 }
 
 /// Whether `account` may connect to a Unix socket whose file has the mode
@@ -131,10 +150,13 @@ pub enum Plan {
     /// vtium starts a broker and a drawer that runs as the account, and
     /// reaches its seat as `mode` says. With `seatd_only`, vtium looked
     /// for seatd alone and found none, so it splits on the kernel's VT.
+    /// `session` is the account the session processes run as, where the
+    /// build starts them.
     Split {
         account: Account,
         mode: Mode,
         seatd_only: bool,
+        session: Option<Account>,
     },
 }
 
@@ -162,6 +184,21 @@ pub enum Plan {
 /// - ADR-1400 D4, "Seat mode under the split": the two seat units, the
 ///   drawer under logind and under seatd, and seatd's group.
 pub fn plan(facts: &dyn Facts) -> Plan {
+    plan_at(facts, FLOOR_APPLIES)
+}
+
+/// [`plan`], with the kernel floor applied or not as `floor` says. Where
+/// it applies, vtium splits only on a kernel whose landlock ABI is at the
+/// floor, [`vtium_platform::landlock::FLOOR_ABI`], and only when the
+/// account [`SESSION_ACCOUNT`] exists too. Below the floor it runs as one
+/// process, as root, and logs one line that names the ABI it found.
+///
+/// References:
+/// - ADR-1400 D4, "The kernel floor": the call that finds the ABI, and
+///   one process below the floor with one line.
+/// - ADR-1400 D4, "When vtium runs as one process": from the third slice
+///   on, vtium needs both accounts and a kernel at its floor to split.
+pub fn plan_at(facts: &dyn Facts, floor: bool) -> Plan {
     if !facts.root() {
         return Plan::OneProcess(None);
     }
@@ -169,14 +206,28 @@ pub fn plan(facts: &dyn Facts) -> Plan {
     if seat.served && !seat.seatd {
         return Plan::Seat(words::ONE_PROCESS_SEAT_UNIT.to_owned());
     }
+    if floor {
+        let abi = facts.landlock_abi();
+        if !vtium_platform::landlock::at_floor(&abi) {
+            return Plan::OneProcess(Some(words::below_floor(&abi)));
+        }
+    }
     let Some(account) = facts.account(ACCOUNT) else {
         return Plan::OneProcess(Some(words::no_account(ACCOUNT)));
+    };
+    let session = match floor {
+        true => match facts.account(SESSION_ACCOUNT) {
+            Some(session) => Some(session),
+            None => return Plan::OneProcess(Some(words::no_account(SESSION_ACCOUNT))),
+        },
+        false => None,
     };
     if seat.logind {
         return Plan::Split {
             account,
             mode: Mode::Logind,
             seatd_only: false,
+            session,
         };
     }
     if seat.seatd {
@@ -187,21 +238,24 @@ pub fn plan(facts: &dyn Facts) -> Plan {
             account,
             mode: Mode::Seatd,
             seatd_only: false,
+            session,
         };
     }
     Plan::Split {
         account,
         mode: Mode::Direct,
         seatd_only: seat.seatd_only,
+        session,
     }
 }
 
 /// Logs what [`plan`] decides from `facts`, and returns the drawer's
-/// account and mode when vtium splits. A vtium that splits after it
+/// account and mode, and the session processes' account where the build
+/// starts them, when vtium splits. A vtium that splits after it
 /// looked for seatd alone and found none logs that once here. A vtium
 /// that runs as one process logs it as it pins libseat to seatd, so the
 /// line never comes twice.
-pub(super) fn decide(facts: &dyn Facts) -> Option<(Account, Mode)> {
+pub(super) fn decide(facts: &dyn Facts) -> Option<(Account, Mode, Option<Account>)> {
     match plan(facts) {
         Plan::OneProcess(line) => {
             if let Some(line) = line {
@@ -217,6 +271,7 @@ pub(super) fn decide(facts: &dyn Facts) -> Option<(Account, Mode)> {
             account,
             mode,
             seatd_only,
+            session,
         } => {
             // vtium looked for seatd alone and found none, so it splits on
             // the kernel's VT, as vtium in one process runs on it then.
@@ -226,7 +281,7 @@ pub(super) fn decide(facts: &dyn Facts) -> Option<(Account, Mode)> {
             }
             #[cfg(not(feature = "libseat"))]
             let _ = seatd_only;
-            Some((account, mode))
+            Some((account, mode, session))
         }
     }
 }
@@ -235,8 +290,8 @@ pub(super) fn decide(facts: &dyn Facts) -> Option<(Account, Mode)> {
 /// until the drawer ends, and returns the broker's exit status. Returns
 /// `None` when vtium runs as one process.
 pub fn split(args: &[OsString]) -> Option<u8> {
-    let (account, mode) = decide(&System)?;
-    Some(match broker(args, &account, mode) {
+    let (account, mode, session) = decide(&System)?;
+    Some(match broker(args, &account, mode, session) {
         Ok(status) => status,
         Err(e) => {
             log::error!(target: "broker", "vtium cannot start its drawing process: {e}");

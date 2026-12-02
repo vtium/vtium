@@ -98,6 +98,11 @@ pub enum ToSession {
     /// Copy what `what` names, and answer with
     /// [`TextKind::Copied`] under `id`, never 0.
     Copy { id: u32, what: CopyWhat },
+    /// The console's pty master, which comes with the message. The broker
+    /// sends it as the first message on a new session process's socket,
+    /// before the compositor holds its end, and a session process takes
+    /// its pty from that first message alone.
+    Pty,
 }
 
 // The kinds. The compositor's start at 0x100, so a message read the wrong
@@ -119,6 +124,7 @@ const FOCUS: u16 = 0x105;
 const SHOWN: u16 = 0x106;
 const SCROLL_VIEW: u16 = 0x107;
 const COPY: u16 = 0x108;
+const PTY: u16 = 0x109;
 
 impl FromSession {
     /// Whether the message carries a descriptor.
@@ -247,7 +253,7 @@ impl FromSession {
 impl ToSession {
     /// Whether the message carries a descriptor.
     pub fn carries_descriptor(&self) -> bool {
-        matches!(self, ToSession::Paste { bytes } if *bytes != 0)
+        matches!(self, ToSession::Paste { bytes } if *bytes != 0) || *self == ToSession::Pty
     }
 
     /// The message's bytes.
@@ -287,6 +293,7 @@ impl ToSession {
                 o.u32(*id);
                 what.write(&mut o);
             }
+            ToSession::Pty => o = Out::message(PTY),
         }
         o.finish()
     }
@@ -316,6 +323,7 @@ impl ToSession {
                 id: r.id("copy id")?,
                 what: CopyWhat::read(&mut r)?,
             },
+            PTY => ToSession::Pty,
             other => return Err(Refusal::Kind(other)),
         };
         r.end(message)

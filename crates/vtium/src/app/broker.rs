@@ -107,10 +107,18 @@ fn exit_status(status: Status) -> ExitStatus {
 struct Starter {
     courier: Rc<Courier>,
     console: ConsoleRef,
+    /// Where the console's session process's end is held, which goes with
+    /// the session.
+    #[cfg(feature = "session-processes")]
+    root: Option<Rc<RootHelpers>>,
 }
 
 impl Remote for Starter {
     fn hang_up(&self) {
+        #[cfg(feature = "session-processes")]
+        if let Some(root) = &self.root {
+            root.session_ends.borrow_mut().remove(&self.console);
+        }
         let request = Request::CloseSession {
             console: self.console.clone(),
         };
@@ -131,6 +139,12 @@ pub struct RootHelpers {
     courier: Rc<Courier>,
     next: Cell<u32>,
     waiting: RefCell<BTreeMap<u32, mpsc::Sender<ExitStatus>>>,
+    /// This process's end of each console's session process's socket.
+    /// The drawing process holds it, so the session process runs, and
+    /// reads nothing from it yet: it keeps every console's terminal in
+    /// its own process until it becomes the compositor.
+    #[cfg(feature = "session-processes")]
+    session_ends: RefCell<BTreeMap<ConsoleRef, OwnedFd>>,
 }
 
 impl RootHelpers {
@@ -139,7 +153,50 @@ impl RootHelpers {
             courier,
             next: Cell::new(1),
             waiting: RefCell::default(),
+            #[cfg(feature = "session-processes")]
+            session_ends: RefCell::default(),
         }
+    }
+
+    /// Asks the root process for the session process of `console`, whose
+    /// session is open, and holds this process's end of its socket.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "One process for each session".
+    #[cfg(feature = "session-processes")]
+    fn start_session_process(&self, console: &ConsoleRef) {
+        let request = Request::StartSessionProcess {
+            console: console.clone(),
+        };
+        let answers =
+            |o: &Order| matches!(o, Order::SessionProcess { console: c, .. } if c == console);
+        match self.courier.call(&request, answers) {
+            Ok((
+                Order::SessionProcess {
+                    started: Ok(()), ..
+                },
+                Some(end),
+            )) => {
+                self.session_ends.borrow_mut().insert(console.clone(), end);
+            }
+            Ok((order, _)) => {
+                log::warn!(target: "broker", "vtium's root process started no session process for head {} console {}: {order:?}", console.head.as_str(), console.console)
+            }
+            Err(e) => {
+                log::warn!(target: "broker", "vtium cannot ask its root process for a session process: {e}")
+            }
+        }
+    }
+
+    /// The root process started `console`'s session process again, with
+    /// the end `end` of its new socket, or it ended for good.
+    #[cfg(feature = "session-processes")]
+    fn session_process(&self, console: ConsoleRef, end: Option<OwnedFd>) {
+        let mut ends = self.session_ends.borrow_mut();
+        match end {
+            Some(end) => ends.insert(console, end),
+            None => ends.remove(&console),
+        };
     }
 
     /// Asks the root process to start a helper of `kind`, and gives the
@@ -645,9 +702,15 @@ impl App {
             .unwrap_or_default();
         let console = console_ref(head, id)?;
         let master = open_session(courier, &console, size, display, truecolor)?;
+        #[cfg(feature = "session-processes")]
+        if let Some(root) = &self.root_helpers {
+            root.start_session_process(&console);
+        }
         let starter = Starter {
             courier: Rc::clone(courier),
             console,
+            #[cfg(feature = "session-processes")]
+            root: self.root_helpers.clone(),
         };
         Pty::passed(master, Box::new(starter))
     }
@@ -800,6 +863,22 @@ impl App {
                 drop(fd);
                 self.let_go(&Request::StopHelper { helper });
             }
+            #[cfg(feature = "session-processes")]
+            Order::SessionProcess {
+                console,
+                started: Ok(()),
+            } => {
+                if let Some(root) = &self.root_helpers {
+                    root.session_process(console, fd);
+                }
+            }
+            #[cfg(feature = "session-processes")]
+            Order::SessionProcessEnd { console, status } => {
+                log::warn!(target: "broker", "head {} console {}: the session process ended for good: {status:?}", console.head.as_str(), console.console);
+                if let Some(root) = &self.root_helpers {
+                    root.session_process(console, None);
+                }
+            }
             other => log::debug!(
                 target: "broker",
                 "vtium's drawing process ignores the order {other:?}"
@@ -912,6 +991,14 @@ mod tests {
                 );
                 match link.next_request().unwrap() {
                     Got::Message(Ok(request)) => {
+                        // The stand-in starts no session process.
+                        if let Request::StartSessionProcess { console } = &request {
+                            let order = Order::SessionProcess {
+                                console: console.clone(),
+                                started: Err(Errno(38)),
+                            };
+                            link.order(&order, None).unwrap();
+                        }
                         if let Request::OpenSession { console, grid, .. } = &request {
                             let cell = 1..=CELL_MAX;
                             let allowed = grid.cols >= 1
@@ -1072,6 +1159,19 @@ mod tests {
         drop((app, lp));
         let seen = seen.join().unwrap();
         let console = console_ref("console", id).unwrap();
+        // With session processes, the drawing process asks for the
+        // console's session process once the console's session is open.
+        #[cfg(feature = "session-processes")]
+        let seen = {
+            let mut seen = seen;
+            assert_eq!(
+                seen.remove(1),
+                Request::StartSessionProcess {
+                    console: console.clone()
+                }
+            );
+            seen
+        };
         assert_eq!(seen.len(), 3, "{seen:?}");
         // The stand-in display is not a DRM device, so the session is told
         // fbdev.

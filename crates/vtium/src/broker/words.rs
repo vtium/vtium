@@ -11,6 +11,25 @@ pub fn no_account(account: &str) -> String {
     format!("The system account {account} does not exist, so vtium runs as one process, as root.")
 }
 
+/// The journal line of a vtium started as root on a kernel below vtium's
+/// floor, which runs as one process: `abi` is the kernel's answer to
+/// landlock's version query, the highest ABI it supports or the error
+/// that says it has no landlock.
+///
+/// References:
+/// - ADR-1400 D4, "The kernel floor": one line that says the kernel is
+///   below the floor and names the landlock ABI it found.
+pub fn below_floor(abi: &std::io::Result<u32>) -> String {
+    let found = match abi {
+        Ok(v) => format!("landlock ABI {v}"),
+        Err(e) => format!("no landlock ABI ({e})"),
+    };
+    format!(
+        "This kernel is below vtium's floor: it reports {found}, and vtium splits only from landlock ABI {}, of Linux 6.12, with landlock among the active security modules. So vtium runs as one process, as root.",
+        vtium_platform::landlock::FLOOR_ABI
+    )
+}
+
 /// The journal line of a vtium started as root where seatd serves the
 /// seat and the system account `account`, which the drawing process runs
 /// as, may not connect to seatd's socket. vtium then runs as one process.
@@ -126,5 +145,33 @@ pub fn systemd_not_told(why: &std::io::Error) -> String {
 pub fn control_unwatched(why: &std::io::Error) -> String {
     format!(
         "vtium's root process cannot watch its control socket, so vtium reload cannot reach it, and SIGHUP still reloads it: {why}"
+    )
+}
+
+/// The journal line of a session process that died and starts again, on
+/// the same pty master with a blank terminal, while its console's session
+/// runs on.
+#[cfg(feature = "session-processes")]
+pub fn session_process_restarted(
+    console: &super::protocol::ConsoleRef,
+    status: super::protocol::Status,
+) -> String {
+    format!(
+        "head {}: console {}: the session process ended ({status:?}), so vtium starts it again with a blank screen. The session runs on.",
+        console.head.as_str(),
+        console.console
+    )
+}
+
+/// The journal line of a session process that ended too soon after its
+/// start too many times running, so vtium does not start it again.
+#[cfg(feature = "session-processes")]
+pub fn session_process_too_quick(console: &super::protocol::ConsoleRef) -> String {
+    format!(
+        "head {}: console {}: the session process ended within {} s of its start {} times running, so vtium does not start it again.",
+        console.head.as_str(),
+        console.console,
+        vtium::respawn::QUICK.as_secs(),
+        vtium::respawn::QUICK_RESTARTS.saturating_add(1)
     )
 }

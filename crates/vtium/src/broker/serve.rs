@@ -143,6 +143,10 @@ impl Serve for Unserved {
                 helper,
                 started: refused,
             },
+            Request::StartSessionProcess { console } => Order::SessionProcess {
+                console,
+                started: refused,
+            },
             other => {
                 log::debug!(target: "broker", "vtium's root process does not serve {other:?} yet");
                 return Ok(());
@@ -168,7 +172,8 @@ impl Serve for Jobs {
             | Request::StopHelper { .. }
             | Request::Power { .. }
             | Request::Reloaded(_)
-            | Request::SessionsEnd { .. } => self.processes.serve(request, out),
+            | Request::SessionsEnd { .. }
+            | Request::StartSessionProcess { .. } => self.processes.serve(request, out),
             other => Unserved.serve(other, out),
         }
     }
@@ -181,6 +186,10 @@ impl Serve for Jobs {
     /// rest are hung up, as vtium in one process does at its exit.
     fn end(&mut self) {
         self.processes.sessions.end();
+        #[cfg(feature = "session-processes")]
+        if let Some(processes) = &mut self.processes.session_processes {
+            processes.end();
+        }
     }
 }
 
@@ -210,6 +219,15 @@ pub struct Processes {
     /// The reloads, where the root process read vtium.conf at its start
     /// and so can read it again.
     pub reloads: Option<reload::Reloads>,
+    /// The session processes, where the build starts them and the account
+    /// `vtium-session` exists; without them the root process refuses to
+    /// start one, with `ENOSYS`.
+    #[cfg(feature = "session-processes")]
+    pub session_processes: Option<super::session_processes::SessionProcesses>,
+    /// When the root process started, from which a session process's
+    /// respawn count reads its times.
+    #[cfg(feature = "session-processes")]
+    pub(super) started: std::time::Instant,
 }
 
 impl Processes {
@@ -225,6 +243,10 @@ impl Processes {
             unasked: std::collections::VecDeque::new(),
             signalled: std::rc::Rc::default(),
             reloads: None,
+            #[cfg(feature = "session-processes")]
+            session_processes: None,
+            #[cfg(feature = "session-processes")]
+            started: now(),
         }
     }
 
@@ -292,7 +314,38 @@ impl Processes {
             Request::CloseSession { console } => {
                 self.sessions.close(&console);
                 self.helpers.stop_console(&console);
+                #[cfg(feature = "session-processes")]
+                if let Some(processes) = &mut self.session_processes {
+                    processes.stop(&console);
+                }
                 Ok(())
+            }
+            #[cfg(feature = "session-processes")]
+            Request::StartSessionProcess { console } => {
+                let started = match (&mut self.session_processes, self.sessions.master(&console)) {
+                    (None, _) => Err(sessions::errno(libc::ENOSYS)),
+                    (Some(_), None) => Err(sessions::errno(libc::ENOENT)),
+                    (Some(processes), Some(master)) => {
+                        let at = now().saturating_duration_since(self.started);
+                        processes.start(&console, master, at)
+                    }
+                };
+                match started {
+                    Ok(fd) => out.order(
+                        Order::SessionProcess {
+                            console,
+                            started: Ok(()),
+                        },
+                        Some(fd),
+                    ),
+                    Err(errno) => out.order(
+                        Order::SessionProcess {
+                            console,
+                            started: Err(errno),
+                        },
+                        None,
+                    ),
+                }
             }
             Request::Winch { console } => {
                 self.sessions.winch(&console);
@@ -349,6 +402,10 @@ impl Processes {
     fn tick(&mut self, out: &mut Outbox<'_>) {
         for (console, status) in self.sessions.reap() {
             self.helpers.stop_console(&console);
+            #[cfg(feature = "session-processes")]
+            if let Some(processes) = &mut self.session_processes {
+                processes.stop(&console);
+            }
             self.unasked
                 .push_back(Order::SessionExit { console, status });
         }
@@ -371,6 +428,19 @@ impl Processes {
         {
             if let Err(e) = out.order(order, None) {
                 log::warn!(target: "broker", "vtium's root process cannot tell its drawing process: {e}");
+            }
+        }
+        #[cfg(feature = "session-processes")]
+        if let Some(processes) = &mut self.session_processes {
+            let at = now().saturating_duration_since(self.started);
+            let sessions = &self.sessions;
+            processes.reap(at, |console| sessions.master(console));
+            while !out.full()
+                && let Some((order, fd)) = processes.next_order()
+            {
+                if let Err(e) = out.order(order, fd) {
+                    log::warn!(target: "broker", "vtium's root process cannot tell its drawing process: {e}");
+                }
             }
         }
         // A reload begins only once the drawer's socket has room for its
