@@ -7,8 +7,14 @@
 # main workspace does not build it; make test-tools runs its tests, which
 # need no device.
 #
+# The wire way times the screen's codec under the privilege split: a
+# session process writes each frame into its screen file and sends the
+# frame message, and the compositor reads the rows back and draws them,
+# against the same frame drawn in one process.
+#
 # References:
 # - ADR-1310 D6, "The measurement": the three ways and what to record.
+# - ADR-1400 D4, "The wire format of the screen, and its cost": the budget the wire way measures.
 [package]
 name = "vtium-scroll-timing"
 description = "Times three ways to scroll the CPU path's display on a KMS device"
@@ -40,6 +46,19 @@ drm-ffi = "=0.9.1"
 rustix = { version = "=1.1.6", default-features = false, features = ["std", "event", "fs", "time", "system"] }
 # drm2d's log lines, which the tool prints to standard error.
 log = "0.4"
+# The wire way: the session process's encoder (term::wire) and the
+# compositor's mirror (head::mirror), which only `session-processes`
+# builds, and the snapshot a one-process vtium draws from.
+vtium = { path = "../../crates/vtium", features = ["session-processes"] }
+# The wire way's terminal, which parses the scrolling text.
+vtium-term = { path = "../../crates/vtium-term" }
+# The wire way draws each frame with the console's own CPU renderer, in
+# the built-in unifont, so both ways time the redraw vtium does.
+vtium-render = { path = "../../crates/vtium-render" }
+vtium-font = { path = "../../crates/vtium-font" }
+# The socket between the two processes, the frame message and the screen
+# file, as the session process and the compositor use them.
+vtium-session-protocol = { path = "../../crates/vtium-session-protocol" }
 
 [workspace]
 members = ["."]

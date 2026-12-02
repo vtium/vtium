@@ -26,6 +26,8 @@ use vtium_scroll_timing::{Counts, Geometry, Unit};
 
 use crate::kms::Kms;
 
+pub mod wire;
+
 /// How long a flip or a display may take before the run gives up on it.
 const BOUND: Duration = Duration::from_secs(2);
 
@@ -77,6 +79,8 @@ pub struct Plan {
     pub spares: Vec<Option<u32>>,
     pub frames: usize,
     pub warmup: usize,
+    /// Whether to run the wire way, which `--ways wire` names.
+    pub wire: bool,
 }
 
 impl Plan {
@@ -459,6 +463,10 @@ pub fn pan_way(
     facts: &mut Facts,
 ) -> io::Result<Vec<Measured>> {
     let mut out = Vec::new();
+    // `--ways wire` alone names no way to scroll.
+    if plan.ways.is_empty() {
+        return Ok(out);
+    }
     let mut kms = Kms::open(path, size)?;
     let (w, h) = kms.mode();
     let refresh = kms.refresh_hz();
