@@ -34,14 +34,10 @@
 //! the machine's speed decides what vtium draws, and it decides only
 //! whether a display's filters run, never the terminal's state.
 //!
-//! Only tests call the run until the binary measures a vtlook against its
-//! floor, so it builds only for them.
-//!
 //! References:
 //! - ADR-1304 D16: the floor, its values and the higher of the two, the run of 8 frames off-screen at the display's size, timed with `glFinish` on every driver, the rate as one second over the median frame, and the log line.
 //! - ADR-1305 D4: the run's ticks from time 0 a refresh apart, or time 0 under `look-clock=off`, and a feedback look's frames in sequence from an empty history, freed when the display misses its floor.
 //! - docs/architecture.md, "Time enters in named places only": tests drive the floor with the timings they give.
-#![cfg(any(test, feature = "test-hooks"))]
 
 use core::num::NonZeroU16;
 use std::time::{Duration, Instant};
@@ -219,7 +215,9 @@ pub enum Judged {
 }
 
 impl Judged {
-    /// Whether the display keeps its vtlook.
+    /// Whether the display keeps its vtlook. The binary reads a miss
+    /// through [`Judged::missed`], so only tests ask this.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn met(&self) -> bool {
         !matches!(self, Judged::Missed { .. })
     }

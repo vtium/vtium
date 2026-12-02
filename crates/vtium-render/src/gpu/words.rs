@@ -41,14 +41,14 @@ pub(crate) fn compiling_spatial(places: &str, log: &str) -> String {
 /// rate, `size` the display's size such as `3840x2160`, and `needs` the
 /// floor, a number or [`refresh_floor`]'s words. The head writes the
 /// line's start, which names the vtlook and the display.
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(feature = "filters")]
 pub(crate) fn missed_floor(fps: &str, size: &str, needs: &str) -> String {
     format!("measured {fps} fps at {size}, needs {needs}")
 }
 
 /// A floor of the display's refresh rate, `fps` that rate in whole frames
 /// a second.
-#[cfg(any(test, feature = "test-hooks"))]
+#[cfg(feature = "filters")]
 pub(crate) fn refresh_floor(fps: &str) -> String {
     format!("{fps} (refresh)")
 }
