@@ -93,7 +93,7 @@ pub struct Report {
 /// Runs the check on the tree at `root`, which holds `crates/`, `tools/`
 /// and `tools/strings/crates.tsv` and `forbidden.tsv`.
 pub fn check(root: &Path) -> Result<Report, String> {
-    let crates = read_crates(&root.join("tools/strings/crates.tsv"))?;
+    let cover = Cover::read(&root.join("tools/strings/crates.tsv"))?;
     let forbidden_path = root.join("tools/strings/forbidden.tsv");
     let forbidden = rules::read_forbidden(
         &fs::read_to_string(&forbidden_path)
@@ -101,22 +101,15 @@ pub fn check(root: &Path) -> Result<Report, String> {
     )
     .map_err(|e| format!("{}: {e}", forbidden_path.display()))?;
     let tree = Tree::read(root)?;
-    for name in &crates {
-        if !tree.packages.contains_key(name) {
-            return Err(format!(
-                "tools/strings/crates.tsv lists {name}, but no Cargo.toml under crates/ or tools/ names that package"
-            ));
-        }
-    }
-    let covered: BTreeSet<&str> = crates.iter().map(String::as_str).collect();
-    let in_scope = |f: &File| f.package.as_deref().is_some_and(|p| covered.contains(p));
+    cover.check_against(&tree)?;
+    let in_scope = |f: &File| cover.covers(&tree, f);
     let used = uses(&tree);
     let constants = constants(&tree, &in_scope);
 
     let mut reach: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
 
     let mut report = Report {
-        crates: crates.clone(),
+        crates: cover.lines.clone(),
         files_read: tree.files.len(),
         ..Report::default()
     };
@@ -139,17 +132,107 @@ pub fn check(root: &Path) -> Result<Report, String> {
     Ok(report)
 }
 
-/// The crates of `crates.tsv`, one a line, its first column, with lines
-/// that start with `#` and blank lines left out.
-pub fn read_crates(path: &Path) -> Result<Vec<String>, String> {
-    let text =
-        fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    Ok(text
-        .lines()
-        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
-        .filter_map(|l| l.split('\t').next())
-        .map(|c| c.trim().to_owned())
-        .collect())
+/// What `crates.tsv` covers. A line names a crate by its package name,
+/// and the check covers the whole crate. A line may name a part of a
+/// crate instead, as the package's name, a slash and a path in the
+/// crate's folder, such as `vtium/src/check`, while the rest of the
+/// crate's words wait to move: the part is the file or folder at that
+/// path, and a path to a module also takes the module's `.rs` file. A
+/// line that starts with `!` names a part of a covered crate that the
+/// check passes over, such as a table that keeps its text in its rows.
+#[derive(Debug, Default)]
+pub struct Cover {
+    /// The lines that name what the check covers, as they are written.
+    pub lines: Vec<String>,
+    /// The crates those lines name, each once, in the order of the lines.
+    pub crates: Vec<String>,
+    /// Each part a line names, as its crate and its path; a whole crate's
+    /// path is empty.
+    parts: Vec<(String, PathBuf)>,
+    /// The parts that `!` lines name.
+    skipped: Vec<(String, PathBuf)>,
+}
+
+impl Cover {
+    /// Reads `crates.tsv`: the first column of each line, with lines that
+    /// start with `#` and blank lines left out.
+    pub fn read(path: &Path) -> Result<Cover, String> {
+        let text =
+            fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        let mut cover = Cover::default();
+        for line in text
+            .lines()
+            .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        {
+            let entry = line.split('\t').next().unwrap_or_default().trim();
+            let (skip, entry) = match entry.strip_prefix('!') {
+                Some(rest) => (true, rest),
+                None => (false, entry),
+            };
+            let (package, part) = entry.split_once('/').unwrap_or((entry, ""));
+            let row = (package.to_owned(), PathBuf::from(part));
+            if skip {
+                cover.skipped.push(row);
+                continue;
+            }
+            if !cover.crates.iter().any(|c| c == package) {
+                cover.crates.push(package.to_owned());
+            }
+            cover.lines.push(entry.to_owned());
+            cover.parts.push(row);
+        }
+        Ok(cover)
+    }
+
+    /// Fails on a line that names a crate no manifest names, or a part
+    /// that holds no source file.
+    pub fn check_against(&self, tree: &Tree) -> Result<(), String> {
+        for (package, part) in self.parts.iter().chain(&self.skipped) {
+            if !tree.packages.contains_key(package) {
+                return Err(format!(
+                    "tools/strings/crates.tsv lists {package}, but no Cargo.toml under crates/ or tools/ names that package"
+                ));
+            }
+            let held = tree.files.iter().any(|f| {
+                f.package.as_deref() == Some(package.as_str())
+                    && in_crate(tree, f).is_some_and(|p| within(p, part))
+            });
+            if !held {
+                return Err(format!(
+                    "tools/strings/crates.tsv names {}, but {package} has no source file there",
+                    Path::new(package).join(part).display()
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the check covers `file`: a line names its crate or a part
+    /// that holds it, and no `!` line names a part that holds it.
+    pub fn covers(&self, tree: &Tree, file: &File) -> bool {
+        let (Some(package), Some(path)) = (file.package.as_deref(), in_crate(tree, file)) else {
+            return false;
+        };
+        let named = |rows: &[(String, PathBuf)]| {
+            rows.iter()
+                .any(|(p, part)| p == package && within(path, part))
+        };
+        named(&self.parts) && !named(&self.skipped)
+    }
+}
+
+/// The path of `file` in its crate's folder.
+fn in_crate<'a>(tree: &Tree, file: &'a File) -> Option<&'a Path> {
+    let dir = tree.packages.get(file.package.as_deref()?)?;
+    let dir = dir.strip_prefix(&tree.root).unwrap_or(dir);
+    file.rel.strip_prefix(dir).ok()
+}
+
+/// Whether `path`, a path in a crate's folder, is in the part `part`: the
+/// whole crate when `part` is empty, else the file or folder at `part`,
+/// or the module file `part`.rs.
+fn within(path: &Path, part: &Path) -> bool {
+    part.as_os_str().is_empty() || path.starts_with(part) || path == part.with_extension("rs")
 }
 
 /// Every words item that code outside tests names, anywhere in the tree,
