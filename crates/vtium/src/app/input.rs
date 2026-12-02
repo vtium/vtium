@@ -13,6 +13,7 @@ use vtium_settings::Policy;
 use vtium_term::{Key, KeyEvent as TermKeyEvent, Mods};
 
 use crate::head::Attached;
+use crate::term::Input;
 
 use super::{App, held};
 
@@ -45,9 +46,7 @@ impl App {
                     .keyboard_reaches(&self.vt_heads, h, self.focus, open);
             if focused != head.focused {
                 head.focused = focused;
-                if head.console.session.term_mut().terminal.focus(focused) {
-                    head.send_user_bytes();
-                }
+                head.console.session.input(Input::Focus(focused));
             }
         }
     }
@@ -300,10 +299,8 @@ impl App {
             .heads
             .get_mut(to.head)
             .and_then(|head| head.console_mut(to.id));
-        if let Some(console) = console
-            && console.session.term_mut().terminal.key(release)
-        {
-            console.session.send_replies();
+        if let Some(console) = console {
+            console.session.input(Input::Key(release));
         }
     }
 

@@ -3,7 +3,14 @@
 //! paste and scroll, the link under the pointer, and the link hints that
 //! copy a link's address from the keyboard.
 //!
+//! The head keeps the pointer's place in pixels, which button's press is
+//! vtium's, the clicks and the drag, the zoom and the seat's selection
+//! buffer. It reaches the console's terminal only through the session's
+//! [`Input`] values, its copies and its mouse modes, so the session's
+//! half can run in a process of its own.
+//!
 //! References:
+//! - ADR-1400 D4, "One process for each session": the pointer crosses the seam in cells and pixels.
 //! - ADR-1002, "What a link does" and "What the marks are for": Ctrl with a click on a link or on a command's output.
 //! - ADR-1002, section 7: the link hints.
 
@@ -11,6 +18,7 @@ use vtium_platform::input::{Button, PointerEvent};
 use vtium_term::{Mods, MouseButton, MouseEvent, MouseTracking};
 
 use crate::layout::Zoom;
+use crate::term::{Copy, Hints, Input, Report, Select};
 
 use super::Head;
 
@@ -68,10 +76,9 @@ impl Head {
         natural: bool,
         selection: &mut Option<Vec<u8>>,
     ) -> Option<Zoom> {
-        let tracking = self.console.session.term().terminal.mouse_tracking() != MouseTracking::Off;
-        let terminal = &self.console.session.term().terminal;
-        let shift = mods.contains(Mods::SHIFT) && !terminal.mouse_captures_shift();
-        let moved = matches!(event, PointerEvent::Moved { .. });
+        let session = &self.console.session;
+        let tracking = session.mouse_tracking() != MouseTracking::Off;
+        let shift = mods.contains(Mods::SHIFT) && !session.mouse_captures_shift();
         // A click or a scroll ends link hints, and a movement ends vtium's
         // note.
         match event {
@@ -98,10 +105,7 @@ impl Head {
                     drag.moved |= (col, row) != drag.from;
                     self.console
                         .session
-                        .term_mut()
-                        .terminal
-                        .screen_mut()
-                        .select_to(col, row);
+                        .input(Input::Select(Select::To(col, row)));
                 } else if tracking
                     && if held.is_some() {
                         !self.pointer.ours
@@ -140,15 +144,10 @@ impl Head {
                     Wheel::Report(button) => self.report_pointer(button, MouseEvent::Press, mods),
                     Wheel::Zoom(dir) => zoom = Some(dir),
                     Wheel::Scroll { up } => {
-                        let terminal = &mut self.console.session.term_mut().terminal;
-                        if !terminal.alternate_scroll(up, WHEEL_LINES) {
-                            let screen = terminal.screen_mut();
-                            if up {
-                                screen.scroll_view_up(WHEEL_LINES);
-                            } else {
-                                screen.scroll_view_down(WHEEL_LINES);
-                            }
-                        }
+                        self.console.session.input(Input::Wheel {
+                            up,
+                            lines: WHEEL_LINES,
+                        });
                     }
                 }
             }
@@ -156,25 +155,10 @@ impl Head {
             // Hiding the pointer clears the selection.
             PointerEvent::Hide => {
                 self.pointer.visible = false;
-                self.console
-                    .session
-                    .term_mut()
-                    .terminal
-                    .screen_mut()
-                    .clear_selection();
+                self.console.session.input(Input::Select(Select::Clear));
             }
         }
         self.hover(mods.contains(Mods::CTRL));
-        // Only motion may be coalesced while the child does not read; a
-        // press, a release, a wheel report or a paste is queued whole.
-        let bytes = self.console.session.term_mut().terminal.take_replies();
-        if let Some(pty) = self.console.session.pty_mut().filter(|_| !bytes.is_empty()) {
-            if moved {
-                pty.write_motion(&bytes);
-            } else {
-                pty.write(&bytes);
-            }
-        }
         self.draw_now = true;
         zoom
     }
@@ -182,16 +166,11 @@ impl Head {
     /// A change of the mouse tracking the program asked for clears the
     /// selection.
     pub(crate) fn tracking_changed(&mut self) {
-        let tracking = self.console.session.term().terminal.mouse_tracking();
+        let tracking = self.console.session.mouse_tracking();
         if tracking != self.tracking {
             self.tracking = tracking;
             self.pointer.drag = None;
-            self.console
-                .session
-                .term_mut()
-                .terminal
-                .screen_mut()
-                .clear_selection();
+            self.console.session.input(Input::Select(Select::Clear));
         }
     }
 
@@ -218,12 +197,7 @@ impl Head {
     pub(crate) fn hover(&mut self, ctrl: bool) {
         self.pointer.ctrl = ctrl;
         let at = self.pointer_over();
-        self.console
-            .session
-            .term_mut()
-            .terminal
-            .screen_mut()
-            .set_pointer(at, ctrl);
+        self.console.session.input(Input::Hover { at, ctrl });
     }
 
     /// [`Head::hover`] with `ctrl` as the head's keyboards hold it now,
@@ -252,13 +226,14 @@ impl Head {
 
     /// Reports a pointer event at the pointer to the program.
     fn report_pointer(&mut self, button: MouseButton, event: MouseEvent, mods: Mods) {
-        let (col, row) = self.pointer_cell();
-        let (x, y) = (self.pointer.x, self.pointer.y);
-        self.console
-            .session
-            .term_mut()
-            .terminal
-            .mouse(col, row, x, y, button, event, mods);
+        let report = Report {
+            cell: self.pointer_cell(),
+            pixel: (self.pointer.x, self.pointer.y),
+            button,
+            event,
+            mods,
+        };
+        self.console.session.input(Input::Report(report));
     }
 
     /// A button that selects or pastes: the left button
@@ -292,12 +267,10 @@ impl Head {
             }
             (Button::Right, true) if ctrl => {
                 self.pointer.drag = None;
-                let screen = self.console.session.term_mut().terminal.screen_mut();
-                self.pointer.output = screen.select_output(col, row);
+                let output = Input::Select(Select::Output(col, row));
+                self.pointer.output = self.console.session.input(output).took;
                 if self.pointer.output {
                     self.copy(selection);
-                } else {
-                    screen.clear_selection();
                 }
             }
             (Button::Right, false) if std::mem::take(&mut self.pointer.output) => {}
@@ -308,55 +281,37 @@ impl Head {
                     _ => 1,
                 };
                 self.pointer.drag = None;
-                let screen = self.console.session.term_mut().terminal.screen_mut();
-                match self.pointer.clicks {
+                let select = match self.pointer.clicks {
                     1 => {
-                        screen.select_start(col, row);
                         self.pointer.drag = Some(Drag {
                             from: (col, row),
                             moved: false,
                         });
+                        Select::Start(col, row)
                     }
-                    2 => {
-                        screen.select_word(col, row);
-                        self.copy(selection);
-                    }
-                    _ => {
-                        screen.select_line(col, row);
-                        self.copy(selection);
-                    }
+                    2 => Select::Word(col, row),
+                    _ => Select::Line(col, row),
+                };
+                self.console.session.input(Input::Select(select));
+                if self.pointer.clicks > 1 {
+                    self.copy(selection);
                 }
             }
             (Button::Left, false) => match self.pointer.drag.take() {
                 Some(Drag { moved: true, .. }) => self.copy(selection),
                 Some(Drag { moved: false, .. }) => {
-                    self.console
-                        .session
-                        .term_mut()
-                        .terminal
-                        .screen_mut()
-                        .clear_selection();
+                    self.console.session.input(Input::Select(Select::Clear));
                 }
                 None => {}
             },
             (Button::Middle, true) => {}
             (Button::Middle, false) => {
                 self.paste(selection.as_deref());
-                self.console
-                    .session
-                    .term_mut()
-                    .terminal
-                    .screen_mut()
-                    .clear_selection();
+                self.console.session.input(Input::Select(Select::Clear));
             }
             (Button::Right, _) => {
                 self.pointer.drag = None;
-                self.console
-                    .session
-                    .term_mut()
-                    .terminal
-                    .screen_mut()
-                    .clear_selection();
+                self.console.session.input(Input::Select(Select::Clear));
             }
         }
     }
@@ -366,15 +321,12 @@ impl Head {
     /// when the pointer is over no link.
     fn copy_link(&mut self, selection: &mut Option<Vec<u8>>) -> bool {
         let over = self.pointer_over();
-        let screen = self.console.session.term_mut().terminal.screen_mut();
-        let Some(uri) = over
-            .and_then(|(x, y)| screen.link_at(x, y))
-            .and_then(|link| screen.link_uri(link))
-        else {
+        let session = &mut self.console.session;
+        let Some(uri) = over.and_then(|(x, y)| session.copy(Copy::LinkAt(x, y))) else {
             return false;
         };
-        *selection = Some(uri.as_bytes().to_vec());
-        screen.clear_selection();
+        *selection = Some(uri.into_bytes());
+        session.input(Input::Select(Select::Clear));
         true
     }
 
@@ -393,16 +345,13 @@ impl Head {
             self.end_link_hints();
             return;
         }
-        let screen = self.console.session.term_mut().terminal.screen_mut();
-        let links = screen.view_links();
-        if links.is_empty() {
-            screen.set_overlay_note(Some(crate::notice::NO_LINKS.to_owned()));
+        let session = &mut self.console.session;
+        if !session.input(Input::Hints(Hints::Start)).took {
+            session.input(Input::Note(Some(crate::notice::NO_LINKS.to_owned())));
             self.note_shows = true;
             return;
         }
-        let labels = crate::hints::labels(links.len());
-        screen.set_link_hints(links.into_iter().zip(labels).collect());
-        screen.set_overlay_note(Some(crate::notice::LINK_HINTS.to_owned()));
+        session.input(Input::Note(Some(crate::notice::LINK_HINTS.to_owned())));
         self.note_shows = false;
         self.hints = Some(crate::hints::Hints::default());
     }
@@ -426,26 +375,25 @@ impl Head {
             return false;
         };
         self.draw_now = true;
-        let screen = self.console.session.term_mut().terminal.screen_mut();
-        let labelled: Vec<_> = screen
+        let session = &mut self.console.session;
+        let labelled: Vec<_> = session
             .link_hints()
             .iter()
             .map(|h| (h.link, h.label.clone()))
             .collect();
         match hints.key(&labelled, crate::hints::hint_key(keysyms, command)) {
             crate::hints::Step::Typed => {
-                let hints = hints.clone();
-                screen.show_link_hints(|label| hints.shows(label));
+                session.input(Input::Hints(Hints::Show(hints.typed())));
             }
             crate::hints::Step::Ignored => {}
             crate::hints::Step::Picked(link) => {
-                let uri = screen.link_uri(link).map(str::to_owned);
+                let uri = session.copy(Copy::Link(link));
                 self.end_link_hints();
                 if let Some(uri) = uri {
-                    let screen = self.console.session.term_mut().terminal.screen_mut();
-                    screen.clear_selection();
+                    let session = &mut self.console.session;
+                    session.input(Input::Select(Select::Clear));
                     let note = crate::notice::link_copied(&uri);
-                    screen.set_overlay_note(Some(note));
+                    session.input(Input::Note(Some(note)));
                     self.note_shows = true;
                     *selection = Some(uri.into_bytes());
                 }
@@ -459,9 +407,9 @@ impl Head {
     /// line go.
     pub(crate) fn end_link_hints(&mut self) {
         if self.hints.take().is_some() {
-            let screen = self.console.session.term_mut().terminal.screen_mut();
-            screen.set_link_hints(Vec::new());
-            screen.set_overlay_note(None);
+            let session = &mut self.console.session;
+            session.input(Input::Hints(Hints::End));
+            session.input(Input::Note(None));
             self.draw_now = true;
         }
     }
@@ -470,12 +418,7 @@ impl Head {
     /// hints: at a key press or a pointer movement.
     pub(crate) fn end_note(&mut self) {
         if std::mem::take(&mut self.note_shows) {
-            self.console
-                .session
-                .term_mut()
-                .terminal
-                .screen_mut()
-                .set_overlay_note(None);
+            self.console.session.input(Input::Note(None));
             self.draw_now = true;
         }
     }
@@ -483,24 +426,16 @@ impl Head {
     /// Copies the selected text into the selection buffer; with nothing
     /// selected the buffer keeps what it holds.
     fn copy(&self, selection: &mut Option<Vec<u8>>) {
-        if let Some(text) = self
-            .console
-            .session
-            .term()
-            .terminal
-            .screen()
-            .selection_text()
-            .filter(|t| !t.is_empty())
-        {
+        if let Some(text) = self.console.session.copy(Copy::Selection) {
             *selection = Some(text.into_bytes());
         }
     }
 
     /// Pastes the selection buffer to the program, filtered, and
-    /// bracketed while it asks (`Terminal::paste`).
+    /// bracketed while it asks, and sends it at once.
     pub(crate) fn paste(&mut self, selection: Option<&[u8]>) {
         if let Some(text) = selection {
-            self.console.session.term_mut().terminal.paste(text);
+            self.console.session.input(Input::Paste(text));
         }
     }
 }
