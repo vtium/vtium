@@ -296,13 +296,7 @@ impl Mirror {
         let cursor = cursor_from(&frame.cursor);
         // every part passed: the frame is taken whole
         let first = usize::from(frame.first);
-        self.take_lines(sources, first);
-        for (bytes, r) in records.into_iter().zip(first..) {
-            if let Some(slot) = self.records.get_mut(r) {
-                slot.clear();
-                slot.extend_from_slice(self.copy.get(bytes).unwrap_or_default());
-            }
-        }
+        self.take_rows(sources, &records, first);
         self.damage.mark_rows(first..usize::from(frame.end));
         if let Some(palette) = palette
             && palette != self.palette
@@ -398,10 +392,12 @@ impl Mirror {
         Ok(read)
     }
 
-    /// Takes the lines of `sources` as the rows from `first` on. A held
-    /// line that only one row takes, from a row the frame sent again,
-    /// moves to that row; any other held line is copied.
-    fn take_lines(&mut self, sources: Vec<Source>, first: usize) {
+    /// Takes the lines of `sources` as the rows from `first` on, with the
+    /// records they were built from: a built row's record is its bytes in
+    /// the copy of the frame, at `records`. A held line that only one row
+    /// takes, from a row the frame sent again, moves to that row with its
+    /// record; any other held line and record are copied.
+    fn take_rows(&mut self, sources: Vec<Source>, records: &[Range<usize>], first: usize) {
         let span = first..first.saturating_add(sources.len());
         let mut uses = vec![0u16; self.lines.len()];
         for s in &sources {
@@ -411,31 +407,33 @@ impl Mirror {
                 *n = n.saturating_add(1);
             }
         }
-        let mut old: Vec<Option<Line>> = std::mem::take(&mut self.lines)
+        let held = std::mem::take(&mut self.lines)
             .into_iter()
-            .map(Some)
-            .collect();
-        let mut taken: Vec<Option<Line>> = sources
+            .zip(std::mem::take(&mut self.records));
+        let mut old: Vec<Option<(Line, Vec<u8>)>> = held.map(Some).collect();
+        let mut taken: Vec<Option<(Line, Vec<u8>)>> = sources
             .into_iter()
-            .map(|s| match s {
-                Source::Built(line) => Some(line),
+            .zip(records)
+            .map(|(s, bytes)| match s {
+                Source::Built(line) => {
+                    let record = self.copy.get(bytes.clone()).unwrap_or_default();
+                    Some((line, record.to_vec()))
+                }
                 Source::Held(k) if span.contains(&k) && uses.get(k) == Some(&1) => {
                     old.get_mut(k).and_then(Option::take)
                 }
                 Source::Held(k) => old.get(k).cloned().flatten(),
             })
             .collect();
-        self.lines = old
-            .into_iter()
-            .enumerate()
-            .map(|(r, line)| {
-                let new = r
-                    .checked_sub(first)
-                    .and_then(|i| taken.get_mut(i))
-                    .and_then(Option::take);
-                new.or(line).unwrap_or_else(|| Line::new(LineId::new(0), 0))
-            })
-            .collect();
+        let rows = old.into_iter().enumerate().map(|(r, row)| {
+            let new = r
+                .checked_sub(first)
+                .and_then(|i| taken.get_mut(i))
+                .and_then(Option::take);
+            new.or(row)
+                .unwrap_or_else(|| (Line::new(LineId::new(0), 0), Vec::new()))
+        });
+        (self.lines, self.records) = rows.unzip();
     }
 
     /// The rows above the screen once `frame`'s changed span of them is
