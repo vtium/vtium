@@ -15,7 +15,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use crate::check;
 use crate::finish;
@@ -159,16 +159,40 @@ const FONTFORGE_SKIP: [&str; 2] = ["-skippyfile", "-skippyplug"];
 /// FontForge's version, from the line `fontforge VERSION` that
 /// `fontforge --version` prints.
 fn fontforge_version(work: &Path) -> Result<String, String> {
-    let out = sandboxed("fontforge", work)
+    version_of("fontforge", work)
+}
+
+/// The version that `program --version` reports as the line
+/// `fontforge VERSION`. When no such line comes, the error carries the exit
+/// status and the first lines of the program's error output, so that a
+/// FontForge that cannot start names its cause.
+fn version_of(program: &str, work: &Path) -> Result<String, String> {
+    let out = sandboxed(program, work)
         .args(FONTFORGE_SKIP)
         .arg("--version")
-        .stderr(Stdio::null())
         .output()
         .map_err(|e| format!("cannot run fontforge, which the build needs: {e}"))?;
-    String::from_utf8_lossy(&out.stdout)
+    if let Some(version) = String::from_utf8_lossy(&out.stdout)
         .lines()
         .find_map(|l| l.strip_prefix("fontforge ").map(|v| v.trim().to_owned()))
-        .ok_or_else(|| "fontforge --version printed no line \"fontforge VERSION\"".to_owned())
+    {
+        return Ok(version);
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let lines: Vec<&str> = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .take(3)
+        .collect();
+    let mut message = format!(
+        "fontforge --version printed no line \"fontforge VERSION\" and ended with {}",
+        out.status
+    );
+    if !lines.is_empty() {
+        message.push_str(&format!(": {}", lines.join(" / ")));
+    }
+    Err(message)
 }
 
 /// The glyph sets that a patcher log reports adding, in the order of the
@@ -478,6 +502,23 @@ pub fn run(out: &Path, cache: &Path) -> Result<(), Vec<String>> {
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fontforge_that_cannot_start_names_its_cause() {
+        use std::os::unix::fs::PermissionsExt;
+        let work = scratch("fontforge-stderr");
+        let stand_in = work.join("fontforge");
+        fs::write(
+            &stand_in,
+            "#!/bin/sh\necho 'fontforge: error while loading shared libraries: libwoff2enc.so.1.0.2: cannot open shared object file' >&2\nexit 127\n",
+        )
+        .unwrap();
+        fs::set_permissions(&stand_in, fs::Permissions::from_mode(0o755)).unwrap();
+        let err = version_of(stand_in.to_str().unwrap(), &work).unwrap_err();
+        assert!(err.contains("libwoff2enc.so.1.0.2"), "{err}");
+        assert!(err.contains("127"), "{err}");
+        fs::remove_dir_all(&work).unwrap();
+    }
 
     #[test]
     fn icon_sets_are_read_from_the_log_once_each() {
