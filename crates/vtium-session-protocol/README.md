@@ -6,7 +6,9 @@ Every message is 64 bytes, and both ends share one `SOCK_SEQPACKET` socket, whic
 
 A session process sends `FromSession`. It sends its screen file, a frame, a picture and its removal, the bell, and a text. A text is the clipboard's, a copy's, or the name of the font that OSC 50 asks for, with what the request does to vtium-config's live trial. The session process also passes on a program's request to resize the grid (XTWINOPS 8), the blank sequences, and setBackground and setForeground. When a program sends a picture that only the image helper decodes and the session process has no helper, it asks for one.
 
-The compositor sends `ToSession`: the console's grid, a key, a pointer event, pasted text, focus, and whether the console is shown. It also scrolls the view, and asks to copy the selection or a link's address. It sends the terminal's settings, a record in a sealed memory file, at the session's start and after each reload, look or trial. A session process opens no file, so the record holds every value its terminal takes from vtium.conf. It also says whether a palette that changed reaches a running program's colors at once or at its next reset.
+The compositor sends `ToSession`: the console's grid, the size in pixels of the display it fills, a key, pasted text, focus, and whether the console is shown. It also scrolls the view, jumps the view to a prompt, resets the terminal at the reset key, and asks to copy the selection or a link's address. It sends the terminal's settings, a record in a sealed memory file, at the session's start and after each reload, look or trial. A session process opens no file, so the record holds every value its terminal takes from vtium.conf. It also says whether a palette that changed reaches a running program's colors at once or at its next reset.
+
+The compositor keeps the pointer's gesture: which button's press is vtium's and which the program's, the clicks and the drag. It decides from the frame's mouse modes, and sends the session process what the gesture makes. `Pointer` is an event reported to a program that tracks the pointer, with its button as vtium-term names it. `Select` changes vtium's selection at a cell: a start, an extension, a word, a line, a command's output, or a clear. `Hover` names the cell the pointer is over and whether Ctrl is held, which shows the hovered link's address. `Wheel` is a wheel step that no program takes as a report, which scrolls the view or, on the alternate screen, becomes cursor keys. `Note` passes vtium's note on the overlay row in a sealed memory file, or takes it away. A Ctrl+click copies the link that the newest frame names as hovered, so no message names a link by its cell.
 
 Some messages from the compositor answer what a session process sent or asked. `Drawn` says that the compositor copied a frame's rows, so the session process may write the screen file again. It also says whether a display still owes the finished frame of a synchronized update, and while one does, the terminal parses none of its program's output. `Reach` sets how many rows above the screen each frame holds. `Hints` starts the link hints, shows the labels that begin with the letters typed so far, and ends them. A font request, a grid request and setBackground or setForeground each stop the terminal's parsing until `Answered` names that kind. That way a query that follows the request answers what the compositor did. `HoldReplies` holds the replies to queries while the font's new cell is still to come, and then sends them. `FontName` names the font the head draws in, which OSC 50's query reports, and `Trial` names the font on trial and its size, or says that no trial runs. Both names cross in sealed memory files. `Offer` gives the console's picture budget, the protocols its displays draw and its cell. `ImageHelper` passes the socket of the image helper that the broker started, or says that none can start. `LoginPicture` passes the login picture's pixels in a sealed memory file, with where the picture goes and, for a banner, the row the login prompt starts on.
 
@@ -21,8 +23,8 @@ The crate forbids unsafe code and depends on std and rustix alone. Its tests als
 | Path | What it is |
 |---|---|
 | `src/lib.rs` | The bounds, and `Refusal`, why a reader refused a message, a row, a placement or a file. Each public item of the modules below keeps its path at the crate's root. |
-| `src/fields.rs` | The field types: `Rgb`, `Color`, `Style`, `Cursor`, `Grid`, `Key`, `Pointer`, `Blank`, `TextKind`, `FontTrial`, `CopyWhat`, `PointerShape`, `MouseTracking`, `Extent`, `DisplayRequest`, `Asked`, `Recolor`, `Letters`, `HintStep`, `Offer` and `LoginPicture`. |
-| `src/messages.rs` | `FromSession`, `Frame` and `ToSession`, the number of each kind, and their encoders and readers. A frame's checks against its grid and against the keys the compositor sent, and a pointer event's against its grid, are here too. |
+| `src/fields.rs` | The field types: `Rgb`, `Color`, `Style`, `Cursor`, `Grid`, `Key`, `Pointer`, `PointerButton`, `Select`, `Hover`, `Blank`, `TextKind`, `FontTrial`, `CopyWhat`, `PointerShape`, `MouseTracking`, `Extent`, `DisplayRequest`, `Asked`, `Recolor`, `Letters`, `HintStep`, `Offer` and `LoginPicture`. The checks of a pointer event, a change of the selection and the hovered cell against the grid are here too. |
+| `src/messages.rs` | `FromSession`, `Frame` and `ToSession`, the number of each kind, and their encoders and readers. A frame's checks against its grid and against the keys the compositor sent are here too. |
 | `src/settings.rs` | `Settings`, the record of the terminal's settings, with `BlinkText`, `TextDirection` and `ClusterWidth`, its encoder and its reader. |
 | `src/row.rs` | `Row`, `Cell`, `Content`, `Width`, `LineSize`, `SizedRun` and `RowOrder`: one row's record in the screen file, its encoder and its reader. |
 | `src/screen.rs` | `Layout`, `Palette`, `Placement` and `Hint`, and the two sides of the screen file. `ScreenWriter` is the side the session process writes. From `ScreenFile` the compositor copies a frame's rows, the rows above the screen, the palette, the placements and the labels. |
@@ -36,7 +38,8 @@ The crate forbids unsafe code and depends on std and rustix alone. Its tests als
 | Bound | Value | What happens past it |
 |---|---|---|
 | `SIZE` | 64 bytes, every message | A message of another size is refused. |
-| `COLUMNS_MAX`, `ROWS_MAX` | 8192 columns and 2048 rows, as vtium-term bounds a screen | A grid, a screen file's layout, a resize, the cursor or a pointer event past them is refused. |
+| `COLUMNS_MAX`, `ROWS_MAX` | 8192 columns and 2048 rows, as vtium-term bounds a screen | A grid, a screen file's layout, a resize or the cursor past them is refused. So is the cell of a pointer event, a change of the selection or the hovered cell. |
+| The display's size | 1 pixel to `COLUMNS_MAX` or `ROWS_MAX` cells of `CELL_MAX` pixels on each side, the largest grid's | The display's size is refused. |
 | `CELL_MAX` | 1024 pixels, a character cell's width or height | The grid or the placement is refused. |
 | A row's cells | at most the screen's columns: fewer on a line of the scrollback, trimmed of its empty end | The row is refused. |
 | Row's tables | as many links and sized runs as the row has cells, and one style more, for the fill | The row is refused. |
@@ -60,9 +63,10 @@ The crate forbids unsafe code and depends on std and rustix alone. Its tests als
 | `COLOR_REGISTERS_MIN`, `COLOR_REGISTERS_MAX` | 2 to 65,535 sixel color registers, as `num-color-registers` bounds them | The settings are refused. |
 | `COPY_BYTES_MAX`, `ADDRESS_BYTES_MAX` | 16 MiB of copied text, of which a link's address takes at most 2083 bytes, as vtium-term bounds an OSC 8 URI | The text is refused. |
 | `PASTE_BYTES_MAX` | 16 MiB of pasted text | The paste is refused. |
-| `VIEW_SCROLL_MAX` | 131,072 lines in one scroll of the view, past the largest scrollback and screen | The scroll is refused. |
+| `VIEW_SCROLL_MAX` | 131,072 lines in one scroll of the view or one wheel step, past the largest scrollback and screen | The scroll or the wheel step is refused. |
+| `NOTE_BYTES_MAX` | 4096 bytes of vtium's note on the overlay row, which holds a copied link's address of 2083 bytes and the note's words | The note is refused. |
 | `BLANK_MINUTES_MAX` | 60 minutes of blank timeout, as the Linux console caps it | The request is refused. |
-| `BUTTON_MAX` | button 11 | The pointer event is refused. |
+| A pointer event's button | none, the left, middle and right buttons, and the wheel's two steps, as vtium-term's `MouseButton` names them | The pointer event is refused. |
 
 `cargo test -p vtium-session-protocol` runs the crate's tests. They send every message across a real socket pair and a real screen file, and plant each refused value in a message, a row, a placement and the palette. `tests/lines.rs` takes the screen's rows and the rows above it from vtium-term's frames. They come from every case of the conformance corpus, from streams that reach each part of a line, and from 300 streams of the grammar with a resize. Each row goes through the writer and the reader, and must come back as the parts vtium-term builds its line from. So a bound that refuses or drops what vtium-term makes fails there.
 
@@ -72,6 +76,7 @@ References:
 - ADR-1400 D4, the note of 2026-12-02 on what the protocol does not carry yet: the sized runs, the rows above, the link hints' labels and each row's order cross too.
 - ADR-1400 D4, the note of 2026-12-02 on the protocol's bounds, and its later note: a row's arena holds at most 129 bytes for each of its cells.
 - ADR-1400 D4, "One process for each session", its edit of 2026-12-02: the terminal's settings cross from the compositor as one record.
+- ADR-1400 D4, the later note of 2026-12-02 on the input: the compositor keeps the gesture and sends what it makes, and a Ctrl+click copies the hovered link.
 - ADR-1406 D3: the keys a reload applies at once, on every console.
 - ADR-1308 D3, "The text's bound": a run's text keeps whole grapheme clusters, at most 32 codepoints.
 - ADR-1513 D4: a crate comes at a seam that both ends must speak, as vtium-broker-protocol does.
