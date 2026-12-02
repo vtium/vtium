@@ -2611,7 +2611,7 @@ class Make(Case):
             with self.subTest(setting=setting):
                 p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", setting)
                 self.assertNotEqual(p.returncode, 0, p.stdout)
-                self.assertIn("HWACCEL and DISPLAY_BUFFERS set the defaults a build bakes into the console", p.stderr)
+                self.assertIn("HWACCEL, DISPLAY_BUFFERS and DEFAULT_FONT set the defaults a build bakes into the console", p.stderr)
                 self.assertEqual(self.s.calls_of("cargo") + self.s.calls_of("sudo"), [])
         p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", HWACCEL="on")
         self.assertEqual(p.returncode, 0, "one exported in the shell is not refused: " + p.stderr)
@@ -4272,7 +4272,7 @@ fi
                             f"VTIUM_BIN={self.s.bin}", f"VTIUM_HELPER_BIN={self.s.helper}", "HWACCEL=on"],
                            env=self.s.env(), capture_output=True, text=True, timeout=BUILD_BOUND)
         self.assertNotEqual(p.returncode, 0, p.stdout)
-        self.assertIn("vt-install: HWACCEL and DISPLAY_BUFFERS set the defaults a build bakes into the console", p.stderr)
+        self.assertIn("vt-install: HWACCEL, DISPLAY_BUFFERS and DEFAULT_FONT set the defaults a build bakes into the console", p.stderr)
         self.assertEqual(self.s.calls_of("cargo") + self.s.calls_of("sudo"), [])
 
     def test_make_builds_a_console_without_pictures_and_no_image_helper(self):
