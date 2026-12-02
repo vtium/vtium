@@ -59,7 +59,7 @@ The table applies to the finished frame, after vtium has rotated the frame for a
 - On the CPU path, vtium looks up each pixel as it writes the pixel to the display's buffer. It remembers the last color it looked up, so a run of one color, such as a background, costs one lookup.
 - On the GPU path, vtium uploads the table as a 3D texture, and the graphics card looks up each pixel as it draws the frame.
 
-Both paths read the same table, so a head looks the same on either. While a head's vtlook holds a filter, vtium draws the pointer into the frame instead of on the display's cursor plane, so the effect reaches the pointer too.
+Both paths read the same table, so a head looks the same on either. vtium draws the pointer into the frame on every display, so the effect reaches the pointer too.
 
 Frame filters are a build feature, `filters`. The `vtium` and `vtium-git` packages build it from 0.1.0-alpha.10 on, and the minspec builds leave it out. A build without it reads the `vtlook` key and draws every head with the built-in vtlook. `vtium --version` names `filters` on its `features` line when the build has it. See [An effect that does not apply](../troubleshooting.md#an-effect-that-does-not-apply) for what to check.
 

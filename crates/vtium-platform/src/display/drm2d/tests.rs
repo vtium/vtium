@@ -1,5 +1,5 @@
 //! drm2d against the stand-in card: modesets, the
-//! damage clips and cursor commits a frame sequence sends, failed swaps,
+//! damage clips a frame sequence sends, failed swaps,
 //! the waits on a pending flip, a monitor's power cycle and the wake-up
 //! retries.
 
