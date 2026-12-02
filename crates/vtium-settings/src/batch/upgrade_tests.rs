@@ -2,10 +2,10 @@
 //! file, keeps the file it replaces, and never adds back a file the
 //! administrator removed.
 
-#![expect(
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "a test fails by panicking"
+#![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+#![cfg_attr(
+    feature = "filters",
+    expect(clippy::panic, reason = "a test fails by panicking")
 )]
 
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
@@ -118,6 +118,7 @@ impl Machine {
 }
 
 /// Whether the batch file's text `text` lists `path` on a line of its own.
+#[cfg(feature = "filters")]
 fn lists(text: &str, path: &Path) -> bool {
     text.lines().any(|l| l == path.display().to_string())
 }

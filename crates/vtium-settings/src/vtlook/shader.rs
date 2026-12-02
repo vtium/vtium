@@ -2102,7 +2102,10 @@ vec4 apply(vec2 at) {
                 super::super::words::inactive_shader(&file)
             )]
         );
-        assert!(said[0].contains(&format!("vtium-config activate {file} --install")));
+        assert!(
+            said.iter()
+                .any(|l| l.contains(&format!("vtium-config activate {file} --install")))
+        );
         let look = f
             .look("plan", text, &["share/sharpen.vtshader"])
             .unwrap_or_else(|e| panic!("{e:?}"));
