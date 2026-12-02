@@ -282,9 +282,17 @@ const SCROLL_LOG_BOUND: Bound = bound! {
     cite: "vtium's own: 32 entries hold the ages of several displays with three buffers each through a steady stream of short scrolls; ADR-1310 D2 asks for a log of fixed size",
 };
 
+const MOVE_LOG_BOUND: Bound = bound! {
+    name: "MOVE_LOG",
+    value: 64,
+    what: "Moves of rows the scroll record keeps, oldest first: the scrolls of the whole view, the scrolls inside margins and on the alternate screen, and the inserts and deletes of lines, with each run of one range moving one way between two checkpoints taking one entry",
+    past: "The oldest move goes; a display whose buffer is older than that move reads no moves, and its frame marks every moved row changed, as without the record",
+    cite: "vtium's own: a program that scrolls one region takes an entry or two between frames, so 64 entries hold two kinds of move at each of the scroll log's 32 checkpoints; ADR-1310 D2, \"Moves of a range of rows\", asks for the log beside the count",
+};
+
 /// Every bound, in the README table's order.
 #[cfg(test)]
-pub(crate) const BOUNDS: [Bound; 29] = [
+pub(crate) const BOUNDS: [Bound; 30] = [
     COLUMNS,
     ROWS,
     CLUSTER,
@@ -314,6 +322,7 @@ pub(crate) const BOUNDS: [Bound; 29] = [
     IMAGE_NOTE_BYTES,
     BIDI_PARAGRAPH_ROWS,
     SCROLL_LOG_BOUND,
+    MOVE_LOG_BOUND,
 ];
 
 /// Cells a line holds, and columns a screen and its damage have. The
@@ -436,6 +445,13 @@ pub(crate) const BIDI_PARAGRAPH_ROWS_MAX: usize = BIDI_PARAGRAPH_ROWS.value;
 /// stream of short scrolls. An age older than the oldest entry reads no
 /// count, and its display redraws every moved row, as without the record.
 pub(crate) const SCROLL_LOG: usize = SCROLL_LOG_BOUND.value;
+
+/// The moves of rows the scroll record keeps. Moves of one range in one
+/// direction between two checkpoints share an entry, so a program that
+/// scrolls one region takes an entry or two for each frame. A display
+/// older than the oldest move kept reads no moves, and redraws every
+/// moved row, as without the record.
+pub(crate) const MOVE_LOG: usize = MOVE_LOG_BOUND.value;
 
 /// The most bytes of XTVERSION's text.
 pub const VERSION_MAX: usize = VERSION.value;
