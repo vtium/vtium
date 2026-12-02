@@ -10,14 +10,20 @@
 //! the panel's own pixels, so its stripes stay on the panel's red, green
 //! and blue columns however the display is turned.
 //!
-//! A pixel's color is worked out as the GPU path works it out: each 8-bit
-//! channel as a 32-bit float from 0 to 1, every filter of the chain in
-//! turn, and one rounding back to 8 bits at the end, as the GPU writes its
-//! frame.
+//! A pixel's color is worked out with the arithmetic OpenGL uses on the GPU
+//! path, so the two paths draw the same bytes. Each 8-bit channel becomes a
+//! 32-bit float from 0 to 1 as the GPU reads an 8-bit texel: the byte times
+//! the float nearest 1/255, not the byte divided by 255, which differs in
+//! the last place for about half the bytes. Every filter of the chain then
+//! multiplies it in turn, and one rounding at the end writes it back to 8
+//! bits as the GPU writes its frame: to the nearest level, and a level that
+//! lands exactly on a half goes to the even neighbour. At a strength of
+//! 0.3, 255 × 0.7 is 178.5 in 32-bit floats, which the GPU writes as 178.
 //!
 //! References:
 //! - ADR-1304 D3, the maintainer's decision of 2026-11-30: scanlines and the mask run on the CPU path as functions of a pixel's color, its place in the upright frame and its place on the panel, and curvature and glow stay on the GPU path.
 //! - ADR-1304 D15: the mask reads the panel's own pixel, so its stripes follow the panel's subpixel columns.
+//! - ADR-1304 D3, the maintainer's decision of 2026-12-02: the CPU path uses GL's arithmetic, so tier 2 compares the GPU path's scanlines and mask with the CPU path's exactly.
 
 use super::{Fixed, Given};
 use crate::target::Orientation;
@@ -182,7 +188,8 @@ impl CpuSpatial {
 /// each filter's factor in turn and one rounding at the end, so a pixel
 /// costs a few integer steps and three lookups. The chain is at most a
 /// scanlines and a mask, which a vtlook names once each, so it holds 8
-/// combinations at most, 6 KiB.
+/// combinations at most, 6 KiB. The read and the rounding are the GPU's,
+/// as the module's comment describes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Chain {
     filters: Vec<CpuSpatial>,
@@ -211,7 +218,7 @@ impl Chain {
                 let mut table = [[0u8; 256]; 3];
                 for (channel, levels) in table.iter_mut().enumerate() {
                     for (v, out) in (0u8..=255).zip(levels.iter_mut()) {
-                        let mut x = f32::from(v) / 255.0;
+                        let mut x = f32::from(v) * ONE_LEVEL;
                         for m in &factors {
                             x *= m.get(channel).copied().unwrap_or(1.0);
                         }
@@ -289,9 +296,14 @@ pub(crate) fn upright(
     }
 }
 
-/// A channel from 0 to 1 as an 8-bit level, rounded to the nearest.
+/// One 8-bit level as a 32-bit float, the float nearest 1/255. A channel's
+/// byte times it is the channel from 0 to 1 as the GPU reads an 8-bit texel.
+const ONE_LEVEL: f32 = 1.0 / 255.0;
+
+/// A channel from 0 to 1 as an 8-bit level, rounded to the nearest and a
+/// half to the even level, as the GPU writes an 8-bit frame.
 fn level(x: f32) -> u8 {
-    let v = (x * 255.0 + 0.5).floor();
+    let v = (x * 255.0).round_ties_even();
     if v.is_nan() || v <= 0.0 {
         return 0;
     }
@@ -417,6 +429,36 @@ mod tests {
         assert_eq!(
             Chain::new(&chain).run(0x0005_0505, (0, 1), (1, 0)),
             0x0004_0504
+        );
+    }
+
+    // A level that lands exactly on a half rounds to the even neighbour, as
+    // the GPU writes an 8-bit frame: 255 on a scanline at a strength of
+    // 0.3 is 255 × 0.7 = 178.5 in 32-bit floats, which becomes 178, where
+    // rounding a half up would give 179.
+    #[test]
+    fn a_level_on_a_half_rounds_to_even() {
+        let f = scanlines(3, 3000);
+        assert_eq!(
+            Chain::new(&[f]).run(0x00ff_ffff, (0, 2), (0, 0)),
+            0x00b2_b2b2
+        );
+        assert_eq!(level(178.5 / 255.0), 178);
+        assert_eq!(level(179.5 / 255.0), 180);
+    }
+
+    // A channel is read as its byte times the float nearest 1/255, as the
+    // GPU reads an 8-bit texel, not as its byte divided by 255. The two
+    // differ in the last place for 126 of the 256 bytes. 30 on a scanline
+    // at a strength of 0.35 is 30 × 0.65 = 19.5: read through the
+    // reciprocal it lies a little above the half and becomes 20, and
+    // divided by 255 it lies a little below and would become 19.
+    #[test]
+    fn a_channel_is_read_through_the_reciprocal_of_255() {
+        let f = scanlines(3, 3500);
+        assert_eq!(
+            Chain::new(&[f]).run(0x001e_1e1e, (0, 2), (0, 0)),
+            0x0014_1414
         );
     }
 

@@ -253,14 +253,15 @@ fn drawn_turned(
 }
 
 /// `px` through `filters` at the upright place `upright` and the panel
-/// place `panel`, as the GPU path works it: each channel from 0 to 1,
-/// rounded once at the end.
+/// place `panel`, as the GPU path works it: each channel read from 0 to 1
+/// as the byte times the float nearest 1/255, and rounded once at the end
+/// to the nearest level, a half to the even one.
 fn through(filters: &[CpuSpatial], px: u32, upright: (u32, u32), panel: (u32, u32)) -> u32 {
-    let mut c = [16, 8, 0].map(|s| (px >> s & 0xff) as f32 / 255.0);
+    let mut c = [16, 8, 0].map(|s| (px >> s & 0xff) as f32 * (1.0 / 255.0));
     for f in filters {
         c = f.apply(c, upright, panel);
     }
-    let [r, g, b] = c.map(|v| (v * 255.0 + 0.5).floor().clamp(0.0, 255.0) as u32);
+    let [r, g, b] = c.map(|v| (v * 255.0).round_ties_even().clamp(0.0, 255.0) as u32);
     r << 16 | g << 8 | b
 }
 
