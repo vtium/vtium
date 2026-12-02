@@ -14,6 +14,10 @@
 //! (`pointers`). It exits 0 when every file is in place and 1 when one is
 //! not.
 //!
+//! `render` draws every screen on the CPU path, and in a build with the
+//! `gpu` feature each screen only the GPU path draws on Mesa's llvmpipe,
+//! judging nothing.
+//!
 //! `run` exits 0 when every case passes, 1 when one does not and 2 when it
 //! refuses to run; `compare` exits 0 on pass or near, 1 on fail and 2 on
 //! an input it refuses.
@@ -28,7 +32,7 @@ use vtium_tier2::ppm;
 use vtium_tier2::report::CaseReport;
 use vtium_tier2::report::Status;
 use vtium_tier2::runner::{self, Run};
-use vtium_tier2::screens::{CASES, WAITING};
+use vtium_tier2::screens::{CASES, GPU_ONLY, WAITING};
 use vtium_tier2::tol::Tolerance;
 
 const HERE: &str = env!("CARGO_MANIFEST_DIR");
@@ -95,6 +99,7 @@ fn run(opts: &[(String, String)]) -> ExitCode {
     let goldens = here.join("goldens");
     let r = Run {
         cases: CASES,
+        gpu_only: GPU_ONLY,
         goldens: &goldens,
         pending: &lists.pending,
         provisional: &lists.provisional,
@@ -104,18 +109,22 @@ fn run(opts: &[(String, String)]) -> ExitCode {
     if let Err(e) = r.check_lists() {
         return refuse(e);
     }
-    #[cfg_attr(
-        not(feature = "gpu"),
-        expect(unused_mut, reason = "the GPU cases join them")
-    )]
     let mut cases = match r.cases() {
         Ok(c) => c,
         Err(e) => return refuse(e),
     };
     #[cfg(feature = "gpu")]
-    cases.extend(gpu_cases(here, &out));
+    cases.extend(gpu_cases(here, &out, &goldens, &lists.provisional));
     #[cfg(not(feature = "gpu"))]
-    println!("GPU path not built: no @gpu cases (make tier2 builds tier 2 with --features gpu)");
+    {
+        println!(
+            "GPU path not built: no @gpu cases, and the screens only the GPU path draws are not run (make tier2 builds tier 2 with --features gpu)"
+        );
+        cases.extend(runner::not_run(
+            GPU_ONLY,
+            "tier 2 is built without its gpu feature, which draws on Mesa's llvmpipe",
+        ));
+    }
     for c in &cases {
         let mut line = format!("{:<11} {}", c.status.name(), c.name);
         if c.pixels > 0 {
@@ -143,9 +152,10 @@ fn run(opts: &[(String, String)]) -> ExitCode {
     let bad = cases.iter().filter(|c| !c.status.passes()).count();
     let count = |st: Status| cases.iter().filter(|c| c.status == st).count();
     let (pending, provisional) = (count(Status::Pending), count(Status::Provisional));
+    let not_run = count(Status::NotRun);
     println!(
-        "tier2: {} case(s) judged, {provisional} provisional, {pending} pending, {bad} not passing; report {}",
-        cases.len() - pending - provisional,
+        "tier2: {} case(s) judged, {provisional} provisional, {pending} pending, {not_run} not run, {bad} not passing; report {}",
+        cases.len() - pending - provisional - not_run,
         report.display()
     );
     if bad > 0 {
@@ -155,22 +165,45 @@ fn run(opts: &[(String, String)]) -> ExitCode {
     }
 }
 
-/// Each screen's case on the GPU path, drawn on Mesa's llvmpipe; one error
-/// case when llvmpipe cannot be set up, which fails the run.
+/// Each screen's case on the GPU path, drawn on Mesa's llvmpipe, then
+/// each case of the screens only the GPU path draws. When llvmpipe cannot
+/// be set up, one error case, which fails the run, and each screen only
+/// the GPU path draws is not run, with the reason.
 #[cfg(feature = "gpu")]
-fn gpu_cases(here: &Path, out: &Path) -> Vec<CaseReport> {
+fn gpu_cases(here: &Path, out: &Path, goldens: &Path, provisional: &[String]) -> Vec<CaseReport> {
+    use vtium_tier2::gpu;
     let screens: Vec<_> = CASES.iter().map(|c| c.screen).collect();
-    match vtium_tier2::gpu::llvmpipe() {
-        Ok(mut gl) => vtium_tier2::gpu::reports(
-            &screens,
-            here,
-            &mut gl,
-            (&out.join("actual"), &out.join("diff")),
-        ),
+    let (actual_dir, diff_dir) = (out.join("actual"), out.join("diff"));
+    let only = gpu::OnlyRun {
+        root: here,
+        goldens,
+        provisional,
+        actual_dir: &actual_dir,
+        diff_dir: &diff_dir,
+        rel: out,
+    };
+    match gpu::llvmpipe() {
+        Ok(mut gl) => {
+            let mut cases = gpu::reports(&screens, here, &mut gl, (&actual_dir, &diff_dir));
+            cases.extend(gpu::only_reports(
+                GPU_ONLY,
+                Ok(&mut gl),
+                gpu::SHADERS,
+                &only,
+            ));
+            cases
+        }
         Err(e) => {
-            let mut r = CaseReport::new(&vtium_tier2::gpu::case_name("*"), Status::Error);
-            r.note = Some(e);
-            vec![r]
+            let mut r = CaseReport::new(&gpu::case_name("*"), Status::Error);
+            r.note = Some(e.clone());
+            let mut cases = vec![r];
+            cases.extend(gpu::only_reports::<vtium::gpu::PlatformGl>(
+                GPU_ONLY,
+                Err(e),
+                gpu::SHADERS,
+                &only,
+            ));
+            cases
         }
     }
 }
@@ -198,10 +231,41 @@ fn render(opts: &[(String, String)]) -> ExitCode {
             }
         }
     }
+    #[cfg(feature = "gpu")]
+    if let Err(e) = render_gpu_only(&out) {
+        eprintln!("tier2: {e}");
+        failed = true;
+    }
     if failed {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+/// Draws each screen only the GPU path draws on Mesa's llvmpipe into
+/// `out`, under the screen's own name, as its golden would hold it.
+#[cfg(feature = "gpu")]
+fn render_gpu_only(out: &Path) -> Result<(), String> {
+    use vtium_tier2::gpu;
+    let mut gl = gpu::llvmpipe()?;
+    let mut failed = Vec::new();
+    for case in GPU_ONLY {
+        let s = &case.screen;
+        match gpu::draw_only(s, &mut gl, gpu::SHADERS, None) {
+            Ok(img) => {
+                let path = out.join(format!("{}.ppm", s.name));
+                std::fs::write(&path, img.to_ppm())
+                    .map_err(|e| format!("{}: {e}", path.display()))?;
+                println!("{}", path.display());
+            }
+            Err(e) => failed.push(format!("{}: {e}", s.name)),
+        }
+    }
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(failed.join("; "))
     }
 }
 

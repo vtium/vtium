@@ -1,0 +1,3 @@
+# the GPU path against tier 2's own Rust version of sharpen applied to the CPU path's drawing of the screen with no vtlook (ADR-1304, Verification). Sharpen's arithmetic lands on an exact half level at some pixels, where one ulp of the GPU's own evaluation order decides which way the level rounds, so such a pixel may differ by 1 level: ADR-1303's bound for a floating-point step, held to 1% of the 432x224 frame. A wrong weight or neighbour moves a channel by far more.
+max_delta=1
+max_pixels=968

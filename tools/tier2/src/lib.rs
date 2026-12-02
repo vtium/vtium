@@ -31,6 +31,7 @@ pub mod notices;
 pub mod pictures;
 pub mod pointers;
 pub mod ppm;
+pub mod reference;
 pub mod report;
 pub mod runner;
 pub mod screens;

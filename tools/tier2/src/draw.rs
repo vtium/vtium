@@ -27,7 +27,7 @@ use vtium::head::NOTICES_MAX;
 use vtium::head::view::OverlayColors;
 use vtium_font::set::{Set, SetFace};
 use vtium_font::{Cell, Face, Font, Glyph, Psf, Style as FontStyle, Unifont};
-use vtium_render::filter::{Given, Map, Table};
+use vtium_render::filter::{CpuSpatial, Given, Map, Table};
 use vtium_render::{
     Budgets, Canvas, Config, DecoColor, DecorationColors, Depth, DrawState, Mark, Orientation,
     Placement, Profile, Renderer, Storage,
@@ -1528,6 +1528,7 @@ pub(crate) fn renderer<F: Face>(
     if let Some(table) = color_table(screen)? {
         r.set_color_table(Some(&table)).map_err(|e| e.to_string())?;
     }
+    r.set_spatial_cpu(&spatial_cpu(screen)?);
     if let Some(file) = screen.pointer_file {
         let pictures = crate::pointers::pictures(file, r.pointer_cell_height())?;
         r.set_pointer_pictures(Some(pictures));
@@ -1535,16 +1536,67 @@ pub(crate) fn renderer<F: Face>(
     Ok(r)
 }
 
-/// The color table of `screen`'s color filters, `None` for a screen with
-/// none.
-pub(crate) fn color_table(screen: &Screen) -> Result<Option<Table>, String> {
-    if let Some(bytes) = screen.vtlook {
-        if screen.color_filters.is_some() {
-            return Err("a screen with both a vtlook file and color filters".to_owned());
+/// `screen`'s vtlook file, read by vtium-settings's vtlook reader with no
+/// shader folder, so each spatial filter reads as a filter vtium knows by
+/// name, its values checked against the declaration that the packaged
+/// shader file's header matches. `None` for a screen with no vtlook file.
+pub fn vtlook(screen: &Screen) -> Result<Option<vtium_settings::vtlook::Vtlook>, String> {
+    let Some(bytes) = screen.vtlook else {
+        return Ok(None);
+    };
+    if screen.color_filters.is_some() {
+        return Err("a screen with both a vtlook file and color filters".to_owned());
+    }
+    let file = std::path::Path::new("screen.vtlook");
+    vtium_settings::vtlook::read_text("screen", file, bytes)
+        .map(Some)
+        .map_err(|f| format!("the screen's vtlook file: {f:?}"))
+}
+
+/// The spatial filters of `screen`'s vtlook that the CPU path draws,
+/// scanlines and the mask, in the vtlook's order, as the console gives
+/// them to a renderer on the CPU path. The others draw on the GPU path
+/// alone.
+///
+/// References:
+/// - ADR-1304 D3, the maintainer's decision of 2026-11-30: scanlines and the mask run on the CPU path, in the vtlook's order and before the color table's lookup.
+pub(crate) fn spatial_cpu(screen: &Screen) -> Result<Vec<CpuSpatial>, String> {
+    use vtium_settings::vtlook::Value;
+    let Some(look) = vtlook(screen)? else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for f in look.spatial.iter().chain(&look.planned) {
+        let name = f.declaration.name;
+        if !matches!(name, "scanlines" | "mask") {
+            continue;
         }
-        let file = std::path::Path::new("screen.vtlook");
-        let look = vtium_settings::vtlook::read_text("screen", file, bytes)
-            .map_err(|f| format!("the screen's vtlook file: {f:?}"))?;
+        let values: Vec<(&str, Given)> = f
+            .values
+            .iter()
+            .filter_map(|(param, value)| {
+                let given = match value {
+                    Value::Number(n) => Given::Number(*n),
+                    Value::Integer(n) => Given::Integer(*n),
+                    Value::Choice(w) => Given::Choice(w),
+                    Value::Color(_) | Value::Switch(_) | Value::File(_) => return None,
+                };
+                Some((*param, given))
+            })
+            .collect();
+        out.push(CpuSpatial::new(name, &values).ok_or(format!("{name}: values {values:?}"))?);
+    }
+    Ok(out)
+}
+
+/// The color table of `screen`'s color filters, `None` for a screen with
+/// none, a vtlook with spatial filters alone among them, as the console
+/// gives a head no table for such a vtlook.
+pub(crate) fn color_table(screen: &Screen) -> Result<Option<Table>, String> {
+    if let Some(look) = vtlook(screen)? {
+        if look.color.is_empty() {
+            return Ok(None);
+        }
         return vtium_settings::vtlook::table(&look)
             .map(Some)
             .map_err(|f| format!("the screen's vtlook file: {f:?}"));

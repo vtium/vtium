@@ -7,7 +7,7 @@ The crate is a workspace member, so `cargo test --workspace` builds the tool and
 ```
 make tier2                       # every screen against its golden, after make tier2-fonts
 make tier2-fonts                 # fetch the outline fonts into their cache
-target/release/tier2 render      # draw every screen into out/render, judging nothing
+target/release/tier2 render      # draw every screen into out/render, those only the GPU path draws on llvmpipe, judging nothing
 target/release/tier2 compare GOLDEN ACTUAL [--tol FILE] [--diff OUT.ppm]
 target/release/tier2 fetch-fonts # what make tier2-fonts runs
 ```
@@ -31,8 +31,9 @@ target/release/tier2 fetch-fonts # what make tier2-fonts runs
 | `src/compare.rs` | The comparison, its verdict, its regions and the diff image. |
 | `src/report.rs` | The report's JSON. |
 | `src/runner.rs` | The lists, their checks, and judging every case. |
-| `src/gpu.rs` | The GPU path's screens: each drawn through `Renderer::draw_gpu` on a GL and judged against the CPU path's drawing within its own sidecar. |
-| `gpu/` | The GPU path's sidecars, `<screen>.tol`, one for each screen the GPU path draws: exact for now, `max_delta=0` and `max_pixels=0`, the maintainer's decision of 2026-11-03, and provisional. |
+| `src/gpu.rs` | The GPU path's screens: each drawn through `Renderer::draw_gpu` on a GL and judged against the CPU path's drawing within its own sidecar, a vtlook's spatial filters drawn through the chain of the packaged shader files, and the screens only the GPU path draws, each judged as its kind says. |
+| `src/reference.rs` | Tier 2's own Rust version of sharpen's formula, which the screens of sharpen are judged against. |
+| `gpu/` | The GPU path's sidecars, `<screen>.tol`, one for each screen the GPU path draws and for each screen only the GPU path draws that is judged against a drawing: exact for now, `max_delta=0` and `max_pixels=0`, the maintainer's decision of 2026-11-03, and provisional. |
 | `src/bin/tier2.rs` | The commands. |
 | `pending.tsv` | Each screen tier 2 owes and no screen draws yet, with the issue that owes it: a case the run reports as pending. |
 | `provisional.tsv` | vtium's goldens the operator has not reviewed. |
@@ -138,6 +139,8 @@ vtium's own screens are drawn in unifont:
 | `small-640x480` | A 640x480 display in an 8x16 PSF1 font as 80 by 30 cells, where everything vtium supports is usable: the same parts at 80 columns, with more styles and color ramps (vtium/vtium#75, #119) |
 | `look-amber`, `look-deuteranopia`, `look-amber-floor`, `look-green`, `look-white`, `look-deuteranopia-correct` | A vtlook's color filters on the CPU path, merged into one color table that every pixel is looked up in, the pointer's included: an amber tint with more contrast, a simulation of deuteranopia, the amber look with a brightness floor of 0.15 (ADR-1304 D21), the green and white presets (ADR-1304 D2), and the deuteranopia preset, which corrects for deuteranopia, read from its file in `crates/vtium/install/looks` by vtium-settings's vtlook reader |
 | `look-cube-sepia` | A vtlook's cube filter on the CPU path: `cubes/sepia.cube`, a 3D color table of 9 a side that holds the sepia matrix, read by the console's `.cube` reader and sampled into the color table of 33 a side. The screen is `look-amber`'s, and every pixel turns a warm brown, a cream or black (ADR-1304 D2, D9) |
+| `look-dim`, `look-high-contrast`, `look-night`, `look-protanopia`, `look-tritanopia` | The preset vtlooks of color filters vtium ships, read from their files in `crates/vtium/install/looks` by vtium-settings's vtlook reader, on `look-amber`'s screen: the dim screen, more contrast, the warm night light, and the corrections for protanopia and tritanopia (ADR-1304 D8, D21) |
+| `shader-plain`, `shader-scanlines`, `shader-scanlines-dense`, `shader-mask`, `shader-mask-slot-right` | The shader card with no vtlook, then the scanlines and mask shaders, which draw on both paths, each at its defaults and at one other setting: scanlines every second row at 0.6, and the slot mask at 0.6 in stripes two pixels wide on a display turned a quarter right, where the mask follows the panel's own columns (ADR-1304 D3, D15). The screens only the GPU path draws are in [The shaders](#the-shaders) |
 | `palette-kiln`, `palette-dracula`, `palette-catppuccin-latte`, `palette-catppuccin-frappe`, `palette-catppuccin-macchiato`, `palette-catppuccin-mocha`, `palette-tokyo-night`, `palette-tokyo-night-storm`, `palette-tokyo-night-moon`, `palette-tokyo-night-day`, `palette-gruvbox-dark`, `palette-gruvbox-light`, `palette-sunny`, `palette-ink` | Each color scheme vtium ships, read from its file in `crates/vtium/install/palettes` by vtium-settings's palette reader and given to the terminal as a head gives a look's palette (ADR-1205 D10). Each draws one screen of 40 by 12 cells: the sixteen colors as labelled swatches, normal, bold and dim text, colored words, a prompt, an `ls --color` listing, a `git diff`, the cursor, and a selected line, in the scheme's cursor and selection colors where its file sets them |
 | `small-320x240-1bit`, `small-640x480-1bit`, `palette-unifont-1bit`, `underline-unifont-1bit`, `legacy-unifont-1bit` | The same screens on a 1-bit display, each cell lit or unlit by its colors and every pixel black or white (vtium/vtium#135) |
 | `light-theme-1bit` | A light theme set by OSC 10 and 11 on a 1-bit display: the screen lit and the default text unlit, colored cells flipping from it (vtium/vtium#135) |
@@ -166,11 +169,12 @@ A case is compared with its golden exactly, outside any mask its sidecar gives. 
 | `near` | different within both of the sidecar's limits |
 | `pending` | a screen `pending.tsv` lists |
 | `provisional` | a golden in `provisional.tsv`, not yet reviewed: compared, and the status it would get noted, never failing |
+| `not-run` | a screen only the GPU path draws, in a run that has no GL to draw it on, with the reason: a build without the `gpu` feature, or a run that could not set llvmpipe up, which fails on that error of its own. A case not run is never a pass, and the summary counts it apart from the judged cases |
 | `fail` | different past the tolerance |
 | `missing` | no golden, or a golden no screen draws |
 | `error` | the screen did not draw, or its golden or sidecar was refused |
 
-Each list is checked before any case runs: a pending row that a screen draws or whose golden `goldens/` holds, a provisional golden no screen draws, and two screens of one name are each refused.
+Each list is checked before any case runs: a pending row that a screen draws or whose golden `goldens/` holds, a provisional golden no screen draws, two screens of one name, and a golden of a screen only the GPU path draws that is judged against a drawing, are each refused.
 
 Refused rather than judged: a PPM that is not P6 with a maxval of 255, with a side of 0 or past 16384, or with a raster shorter or longer than its header says; a sidecar line that is not `key=value`, an unknown or repeated key, a value that is not a decimal number, a `max_delta` past 255, one limit at 0 with the other not, and a mask that is empty, inverted or reaches past the golden. A mask that hides no difference is noted in the report.
 
@@ -179,6 +183,20 @@ Refused rather than judged: a PPM that is not P6 with a maxval of 255, with a si
 `run` judges each screen on the GPU path too, as the case `<screen>@gpu`, when tier 2 is built with its `gpu` feature, which `make tier2` turns on. It draws on Mesa's llvmpipe, through vtium-platform's software context and vtium-gpu's adapter, which the console names as `vtium::gpu::PlatformGl`, and a run that cannot set llvmpipe up reports one `error` case and fails; CI's tier2 job installs Mesa's EGL and llvmpipe for it. A GPU case passes when its drawing equals the CPU path's, is `near` within its sidecar, fails past it, and is `pending`, with the reason, for a screen the GPU path does not draw yet; its drawing and difference go to `out/actual/` and `out/diff/` under the case's name. The GPU path is judged against the CPU path's drawing of the same screen, which the run judges exactly against the screen's golden (ADR-1303 D1, "How the GPU path is judged"). `src/gpu.rs` draws each screen as `draw` does, in every configuration that must draw the same bytes, through `Renderer::draw_gpu`: into two buffers the GL makes in memory, whose ages follow the swaps, a second part fed after two frames, and the console's overlay in a frame of its own after the last, as the GPU path takes it from the console. It reads the buffer shown last back and compares it with the CPU path's drawing within the GPU path's own sidecar, `gpu/<screen>.tol`; the golden's sidecar never judges the GPU path, and no mask hides a GPU difference. Each GPU sidecar is exact for now, `max_delta=0` and `max_pixels=0`: the maintainer decided on 2026-11-03 to judge the GPU path exactly while every screen it draws measures no difference from the CPU path's drawing on llvmpipe. Each of them measures none, the picture screens among them. A picture screen is judged a second time as `<screen>@gpu-copy`, with each picture at another size drawn from the CPU path's copy (ADR-1303 D2): that case reads no sidecar and is always judged exactly, since the copy step's textures hold the CPU path's pixels. A self-test holds each sidecar to that, so a sidecar that widens fails until the decision and the test change with it. The sidecars stay provisional: ADR-1303 proposed a starting tolerance of 1 level and 3 per cent of a screen's pixels for GPUs that round differently, and a GPU that needs it brings that question back to the maintainer.
 
 The GPU path draws every orientation in color; a 1-bit screen waits for present's depth reduction. The GPU path composes glyph ink that passes its cell as the CPU path does (ADR-1306 D9), so the ink screens' GPU cases are judged like the rest. A screen drawn with a vtlook's color filters draws through present's color step, which samples the same color table as the CPU path. `gpu::waits` says so for each. The console's overlay reaches the GPU path upright, in the text's view, as it takes it from the console: each area the CPU path's overlay covers is mapped back into the view (`Surface::view_area`), and each of its pixels read from the display pixel the CPU path turned it to (`Surface::place`). A self-test draws a notice and the focus mark at the three turns on llvmpipe, on the CPU path's pixels. The self-tests draw through the whole GPU path on the tests' stand-in GL, which draws nothing and reads back zeros, and see the comparison fail: the judge sees a GPU path that draws nothing.
+
+### The shaders
+
+A screen whose vtlook holds spatial filters draws them on the GPU path through the chain of the shader files vtium ships, `crates/vtium/install/shaders/`. Each file is read by vtium-settings's shader reader and joined by vtium-gpu's `chain`, as the console builds a display's chain. A pipeline that drops the vtlook's filters, because the driver refused a shader, makes the case an error, so the built-in vtlook never passes for the look.
+
+Scanlines and the mask draw on the CPU path too, through vtium-render's Rust versions, so their screens are cases like the others: the CPU path judged against a golden, and the GPU path against the CPU path's drawing (ADR-1304 D3). Sharpen, curvature and glow draw on the GPU path alone, so their screens are of a kind of their own, `screens::GPU_ONLY`, each reported as `<screen>@gpu` and judged one of three ways:
+
+| Judge | Screens | Against |
+|---|---|---|
+| Rust reference | `look-sharpen`, `shader-sharpen-strong` | `src/reference.rs`'s sharpen applied to the CPU path's drawing of the screen with no vtlook, within the sidecar in `gpu/` |
+| Golden | `shader-curvature`, `shader-curvature-strong`, `shader-glow`, `shader-glow-wide`, `look-crt` | their own goldens in `goldens/`, drawn on llvmpipe, provisional until the maintainer reviews them |
+| One tile | `shader-tiles-sharpen`, `shader-tiles-crt` | the same screen drawn in one tile, while this drawing holds the largest texture to 256 pixels, so the upright frame and each pass's frame are drawn in two tiles that overlap by twice the chain's reach (ADR-1304, Verification, "The reach holds across tiles") |
+
+A run with no GL reports each of these as `not-run`, with the reason. The shader screens draw the shader card, 48 by 14 cells of DejaVu Sans Mono with the 16 colors, the 256-color cube, the gray ramp, a gradient, line drawing, text and the pointer; `shader-plain` is the card with no vtlook.
 
 ## vtium's goldens
 

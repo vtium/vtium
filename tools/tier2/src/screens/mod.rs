@@ -19,7 +19,7 @@ use images::{OUTLINE_PICTURE_CASES, PICTURE_CASES};
 use ink::INK_CASES;
 use lines::LINE_CASES;
 use login::LOGIN_CASES;
-use looks::LOOK_CASES;
+use looks::{GPU_ONLY_CASES, LOOK_CASES};
 use outline::OUTLINE_CASES;
 use overlays::OVERLAY_CASES;
 use pointer::POINTER_CASES;
@@ -44,6 +44,63 @@ mod text;
 #[derive(Clone, Copy, Debug)]
 pub struct Case {
     pub screen: Screen,
+}
+
+/// A screen only the GPU path draws: a vtlook with spatial filters that
+/// the CPU path does not draw, such as sharpen, curvature and glow. The
+/// screen's `vtlook` holds the vtlook, and `judge` says what its drawing
+/// on Mesa's llvmpipe is judged against. Its case in the report is
+/// `<name>@gpu`, and a run with no GL reports it as not run.
+///
+/// References:
+/// - ADR-1304, Verification, "Tier 2 judges each filter": sharpen against tier 2's own Rust version of its formula, curvature and glow against vtium's own goldens drawn on the GPU path alone; "The reach holds across tiles".
+#[derive(Clone, Copy, Debug)]
+pub struct GpuOnly {
+    pub screen: Screen,
+    pub judge: Judge,
+}
+
+/// What a [`GpuOnly`] screen's drawing is judged against.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Judge {
+    /// Tier 2's own Rust version of the vtlook's spatial filters
+    /// (`crate::reference`), applied to the CPU path's drawing of the
+    /// screen with no vtlook, within the sidecar `gpu/<name>.tol`.
+    Reference,
+    /// Its own golden, `goldens/<name>.ppm`, drawn on llvmpipe, which
+    /// stays provisional until the maintainer reviews it.
+    Golden,
+    /// The same screen drawn whole in one tile, within the sidecar
+    /// `gpu/<name>.tol`, while this drawing holds the largest texture to
+    /// `largest` pixels a side, so the upright frame is drawn in tiles
+    /// that overlap by twice the chain's reach.
+    OneTile { largest: u32 },
+}
+
+impl Judge {
+    /// Whether the screen has a golden of its own.
+    pub fn by_golden(self) -> bool {
+        self == Judge::Golden
+    }
+
+    /// How the report and the lists' check name it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Judge::Reference => "against its Rust reference",
+            Judge::Golden => "against its golden",
+            Judge::OneTile { .. } => "against its drawing in one tile",
+        }
+    }
+}
+
+/// The screens only the GPU path draws, in the order the report lists
+/// them, after every screen's GPU case.
+pub const GPU_ONLY: &[GpuOnly] = GPU_ONLY_CASES;
+
+/// A [`GpuOnly`] screen's case in the report: its name, with `@gpu`
+/// after it, as each screen's case on the GPU path is named.
+pub fn gpu_only_name(screen: &str) -> String {
+    format!("{screen}@gpu")
 }
 
 /// Every case, in the order the report lists them: the screens below,
