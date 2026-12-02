@@ -53,7 +53,11 @@
 # sets it to "vtium dev build <git describe>". ACCEPT_VT, ACCEPT_BINARY and
 # ACCEPT_FEATURES, when set, name the VT, the binary and its features in the
 # record, and ACCEPT_RENDER_PATH, gpu or cpu, the render path vtium was run
-# on, with --hwaccel or --no-hwaccel. ACCEPT_NOPROMPT=1 shows the guidance, asks nothing and records
+# on, with --hwaccel or --no-hwaccel. ACCEPT_LOOK, when set, names the vtlook
+# the pass runs with, which run-vt.sh writes into the pass's vtium.conf: the
+# title page and the record name it, and the pages get it, as the vtlook page
+# does. A pass with a vtlook and one without, or with another, never resume
+# each other. ACCEPT_NOPROMPT=1 shows the guidance, asks nothing and records
 # nothing: any key goes to the next page and q quits. ACCEPT_NOPAGE=1 also waits
 # for no key and leaves the last page on the screen, for checking the pages
 # outside a VT. ACCEPT_PAGES names another directory of pages, for the
@@ -78,6 +82,10 @@ gpu) render_path='gpu, vtium run with --hwaccel' ;;
 cpu) render_path='cpu, vtium run with --no-hwaccel' ;;
 *) render_path='not given' ;;
 esac
+# The vtlook the pass runs with, a name as vtium takes it (ADR-1304 D4).
+look=${ACCEPT_LOOK:-}
+[[ -z $look || $look =~ ^[A-Za-z0-9._+-]{1,64}$ ]] ||
+	{ printf 'accept: ACCEPT_LOOK names a vtlook: 1 to 64 letters, digits and ._+-\n' >&2; exit 2; }
 pass=
 record=
 rows=25
@@ -624,6 +632,7 @@ write_record() {
 		printf -- '- binary: %s\n' "$(one_line "${ACCEPT_BINARY:-not given}")"
 		printf -- '- features: %s\n' "$(one_line "${ACCEPT_FEATURES:-not given}")"
 		printf -- '- render-path: %s\n' "$render_path"
+		[ -z "$look" ] || printf -- '- vtlook: %s, which the pass'"'"'s vtium.conf names: vtlook = %s\n' "$look" "$look"
 		printf -- '- terminal: TERM=%s, %s rows by %s columns at the start\n' "$(one_line "${TERM:-unset}")" "$start_rows" "$start_cols"
 		printf -- '- da1: %s\n' "${da1:-no answer}"
 		printf '%s\n' "${hardware_lines[@]}"
@@ -664,7 +673,7 @@ rate() {
 # finds the pass and reads its record; a comment comes back with its
 # backslashes doubled and its line breaks as \n, which printf %b undoes.
 resumable() {
-	local newest k v comment i found limit=
+	local newest k v comment i found limit='' seen_look=''
 	newest=$("$here/feedback.sh" --dir "$passes" --newest "$label" --pages "$only" 2>/dev/null) || return 1
 	[ -n "$newest" ] || return 1
 	answers=() notes=() extra=()
@@ -676,6 +685,7 @@ resumable() {
 		'#hardware') [ "${v%%;*}" = "$hardware" ] || return 1 ;;
 		'#render-path') [ "$v" = "$render_path" ] || return 1 ;;
 		'#pages') limit=$v ;;
+		'#vtlook') seen_look=${v%%,*} ;;
 		'#'*) ;;
 		*)
 			found=
@@ -692,6 +702,9 @@ resumable() {
 	[[ $pass =~ ^[0-9T]+-[0-9]+$ ]] || return 1
 	# A full pass and a pass of only some pages never resume each other.
 	[ "$limit" = "$only" ] || return 1
+	# Nor do passes with different vtlooks, or a pass with one and one
+	# without.
+	[ "$seen_look" = "$look" ] || return 1
 	record=$passes/$pass.md
 	for i in "${!pages[@]}"; do
 		[ -n "${answers[$i]:-}" ] || return 0
@@ -1001,7 +1014,7 @@ fi
 
 clear_screen
 printf '\033[1mvtium acceptance pass\033[0m\n\n'
-printf '  running   %s, render path %s\n' "$label" "${render_path%%,*}"
+printf '  running   %s, render path %s%s\n' "$label" "${render_path%%,*}" "${look:+, vtlook $look}"
 printf '  terminal  TERM=%s, %s rows by %s columns\n' "${TERM:-unset}" "$rows" "$cols"
 if [ -n "$(small_mark)" ]; then
 	printf '  \033[31mThe terminal is smaller than 80x25: a page may be cut, and its\n'
