@@ -10,6 +10,7 @@
 //! - ADR-1200 D14: the child that reads the fonts.
 //! - ADR-1200 D17: the size a cell is drawn at, and the W rule for its
 //!   width.
+//! - ADR-1311 D1: the zero's rule for a proportional face's width.
 //! - ADR-1302 D3: the baseline.
 
 use swash::scale::image::{Content, Image};
@@ -238,14 +239,7 @@ fn w_width(drawer: &mut Drawer<'_>, ppem: f32, h: u32) -> Result<u32, String> {
     let mut scaler = drawer.context.builder(font).size(ppem).build();
     // swash's Render rasterises with zeno inside swash, so the glyph
     // bound is checked on the same outline first
-    if scaler
-        .scale_outline(g)
-        .is_some_and(|outline| !fits(outline.path()))
-    {
-        return Err(format!(
-            "its {c} draws wider or taller than {GLYPH_SIDE_TEXT} pixels in a character cell {h} pixels high, so vtium cannot size a character cell from this font"
-        ));
-    }
+    bounded(&mut scaler, c, g, h)?;
     let ink = Render::new(&[Source::Outline])
         .render(&mut scaler, g)
         .or_else(|| drawer.draw(g, ppem, (u32::MAX, u32::MAX)))
@@ -260,12 +254,97 @@ fn w_width(drawer: &mut Drawer<'_>, ppem: f32, h: u32) -> Result<u32, String> {
     Ok(width.clamp(1, vtium_font::CELL_SIDE_MAX))
 }
 
-/// The width of an outline font's own cell `height` pixels high
-/// (ADR-1200 D17): the W rule's over each of `faces`, each a font's
-/// bytes and the family to take from it, the widest of them, so a bold
+/// Whether a face is proportional: it does not mark itself fixed-pitch,
+/// and its printable ASCII, U+0021 to U+007E, does not all advance by the
+/// same width. A face that lacks any of those characters does not advance
+/// them all alike, so a script or symbol font that maps only digits or
+/// marks, often of one width, counts as proportional too. vtium-config's
+/// description of a font calls a face monospaced exactly when this is
+/// false, and the cell's width takes the zero's rule exactly when it is
+/// true, so the two never disagree about a face.
+///
+/// References:
+/// - ADR-1311 D1: which face draws in the zero's cell.
+/// - ADR-1205 D3: the Fonts tab sorts fonts into monospaced and not.
+pub(crate) fn proportional(font: FontRef<'_>) -> bool {
+    if font.metrics(&[]).is_monospace {
+        return false;
+    }
+    let charmap = font.charmap();
+    let advances = font.glyph_metrics(&[]);
+    let width = |g: u16| advances.advance_width(g).to_bits();
+    let ascii: Vec<u16> = (0x21u32..0x7f).map(|c| charmap.map(c)).collect();
+    let even = match ascii.first() {
+        Some(&first) if ascii.iter().all(|&g| g != 0) => {
+            ascii.iter().all(|&g| width(g) == width(first))
+        }
+        _ => false,
+    };
+    !even
+}
+
+/// The zero's rule: a proportional face's cell is as wide as its digit
+/// zero's advance at `ppem`, rounded, and a face with no zero takes half
+/// the height `h`, as the W rule does for a face with none of its
+/// letters. The zero's ink does not count, because ink past the advance
+/// is overhang, which draws into the neighbours as any wider glyph's
+/// does. Most text fonts advance their digits alike, so a column of
+/// numbers keeps each digit in its cell, and the cell is the font's usual
+/// character width, the width CSS calls `ch`. A zero whose outline
+/// passes the glyph bound fails the face, as the W rule fails a face
+/// whose W does.
+///
+/// References:
+/// - ADR-1311 D1: the zero's cell, and the overhang of wider glyphs.
+fn zero_width(drawer: &mut Drawer<'_>, ppem: f32, h: u32) -> Result<u32, String> {
+    let font = drawer.font;
+    let g = font.charmap().map('0');
+    if g == 0 {
+        return Ok(h.div_ceil(2).clamp(1, vtium_font::CELL_SIDE_MAX));
+    }
+    let mut scaler = drawer.context.builder(font).size(ppem).build();
+    bounded(&mut scaler, '0', g, h)?;
+    let advance = font.glyph_metrics(&[]).scale(ppem).advance_width(g);
+    Ok((advance.round() as u32).clamp(1, vtium_font::CELL_SIDE_MAX))
+}
+
+/// The width a face's own cell takes at `ppem` in a cell `h` pixels
+/// high: the zero's rule for a proportional face's cell, else the W rule.
+fn own_width(drawer: &mut Drawer<'_>, zero: bool, ppem: f32, h: u32) -> Result<u32, String> {
+    if zero {
+        zero_width(drawer, ppem, h)
+    } else {
+        w_width(drawer, ppem, h)
+    }
+}
+
+/// Refuses a face whose `c`, glyph `g`, has an outline past the glyph
+/// bound at the scaler's size in a cell `h` pixels high. Such an outline
+/// draws as nothing, and so would the face's other letters, so a cell
+/// measured from it would hold only empty glyphs.
+fn bounded(scaler: &mut swash::scale::Scaler<'_>, c: char, g: u16, h: u32) -> Result<(), String> {
+    if scaler
+        .scale_outline(g)
+        .is_some_and(|outline| !fits(outline.path()))
+    {
+        return Err(format!(
+            "its {c} draws wider or taller than {GLYPH_SIDE_TEXT} pixels in a character cell {h} pixels high, so vtium cannot size a character cell from this font"
+        ));
+    }
+    Ok(())
+}
+
+/// The width of an outline font's own cell `height` pixels high, over
+/// each of `faces`, each a font's bytes and the family to take from it.
+/// When the first face is proportional, each face's width is its
+/// zero's, else its W's, and the widest of them is the cell's, so a bold
 /// face wider than the regular one still fits the cell. A face that
 /// cannot be read fails the whole answer, since a cell taken without it
 /// could be too narrow for its glyphs.
+///
+/// References:
+/// - ADR-1200 D17: the W rule, and the bold face joining it.
+/// - ADR-1311 D1: the zero's rule for a proportional face.
 pub fn cell_width(faces: &[(&[u8], &str)], height: u32) -> Result<u32, String> {
     if !(1..=vtium_font::CELL_SIDE_MAX).contains(&height) {
         return Err(format!(
@@ -274,13 +353,17 @@ pub fn cell_width(faces: &[(&[u8], &str)], height: u32) -> Result<u32, String> {
         ));
     }
     let mut widest = None;
+    let mut zero = None;
     for &(data, family) in faces {
         let (font, _, index) = face(data, family)?;
         let ppem = ppem(&metrics(font)?, height);
+        // the first face decides the rule for every face, so a bold face
+        // that measures otherwise still takes the regular face's rule
+        let zero = *zero.get_or_insert_with(|| proportional(font));
         // the W rule measures the unhinted outline whatever `hinting=`
         // says (ADR-1200 D1, D17); only a color W is drawn, unhinted
         let mut drawer = Drawer::new(font, index, Hinting::default());
-        let width = w_width(&mut drawer, ppem, height)?;
+        let width = own_width(&mut drawer, zero, ppem, height)?;
         widest = Some(widest.map_or(width, |w: u32| w.max(width)));
     }
     widest.ok_or_else(|| "no face to take the cell from".to_owned())
@@ -490,9 +573,11 @@ pub fn rasterise(request: &OutlineRequest) -> Result<Outline, String> {
     let mut drawer = Drawer::new(font, index, request.hinting)
         .synthesising(request.synth)
         .widening(widen);
-    // the baseline and the W rule measure the font as it draws itself,
-    // whatever style is drawn over it, so every style shares them
+    // the baseline and the cell's width measure the font as it draws
+    // itself, whatever style is drawn over it, so every style shares them
     let mut plain = Drawer::new(font, index, request.hinting);
+    // a cell the font sets takes the rule `cell_width` takes for it
+    let own_zero = request.cells.iter().any(|&(w, _)| w == 0) && proportional(font);
     let mut strikes = Vec::new();
     let mut color_left: Vec<u32> = Vec::new();
     for (i, &(want_w, h)) in request.cells.iter().enumerate() {
@@ -523,7 +608,7 @@ pub fn rasterise(request: &OutlineRequest) -> Result<Outline, String> {
         let width = if want_w != 0 {
             want_w
         } else {
-            w_width(&mut plain, ppem, h)?
+            own_width(&mut plain, own_zero, ppem, h)?
         };
         let cell = Cell {
             width,

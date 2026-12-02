@@ -141,6 +141,10 @@ pub enum InkFonts {
     /// `smooth` puts a `render=smooth` line under each
     /// ([`crate::fonts::bitmap_frit_text`]).
     Bitmap { smooth: bool },
+    /// Noto Sans CJK SC alone, which [`crate::fonts`] fetches for the test
+    /// frit: a proportional face as a frit's first source, which sets the
+    /// cell as wide as its zero ([`crate::fonts::proportional_frit_text`]).
+    Proportional,
     /// [`InkFonts::DejaVu`], or [`InkFonts::Scripts`] when `scripts`, with
     /// the lines [`BLOCKS_FROM_FONT`] after its sources, so the fonts draw
     /// the box lines and block elements they map, where every other font
@@ -978,6 +982,11 @@ pub fn draw_on(screen: &Screen, painter: &mut impl Paint) -> Result<Image, Strin
                         false => "tier2-bitmap-outline",
                     };
                     (name, text, fetched.as_path())
+                }
+                InkFonts::Proportional => {
+                    crate::fonts::check_proportional(&fetched)?;
+                    let text = crate::fonts::proportional_frit_text(&fetched);
+                    ("tier2-proportional", text, fetched.as_path())
                 }
                 InkFonts::BlocksFromFont { scripts } => {
                     let (name, mut text) = if scripts {

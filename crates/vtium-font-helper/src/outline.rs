@@ -831,6 +831,91 @@ pub fn family_key(name: &str) -> String {
 
 pub use raster::{baseline, cell_width, decorations, own_box, rasterise, size};
 
+/// Marks a built font fixed-pitch in its `post` table, as a monospace
+/// font marks itself, so the cell's width takes the W rule for it. The
+/// tests and tier 2 build fonts that map only the few characters a check
+/// needs, and such a font is otherwise proportional, since it does not
+/// map all of printable ASCII at one width. A font with no `post` table
+/// gains one, whose underline is at 0 and 0 units thick, as a font with
+/// no `post` table reads. The tables are written out again in order of
+/// their tags, each with its checksum. Bytes that are no single font come
+/// back as they were. vtium never calls it on a font it draws for a
+/// person.
+///
+/// References:
+/// - ADR-1311 D1: a proportional face's cell is as wide as its zero.
+pub fn mark_fixed_pitch(font: Vec<u8>) -> Vec<u8> {
+    let u32_at = |at: usize| {
+        font.get(at..at + 4)
+            .and_then(|s| s.try_into().ok())
+            .map(u32::from_be_bytes)
+    };
+    let (Some(version), Some(count)) = (u32_at(0), u32_at(4).map(|n| n >> 16)) else {
+        return font;
+    };
+    let mut tables: Vec<([u8; 4], Vec<u8>)> = Vec::new();
+    for i in 0..count as usize {
+        let record = 12 + 16 * i;
+        let tag = font.get(record..record + 4).and_then(|t| t.try_into().ok());
+        let (Some(tag), Some(offset), Some(length)) =
+            (tag, u32_at(record + 8), u32_at(record + 12))
+        else {
+            return font;
+        };
+        let Some(data) = font.get(offset as usize..offset as usize + length as usize) else {
+            return font;
+        };
+        tables.push((tag, data.to_vec()));
+    }
+    // isFixedPitch is the u32 after the version, the italic angle and the
+    // underline's position and thickness
+    let fixed = 1u32.to_be_bytes();
+    match tables.iter_mut().find(|(tag, _)| tag == b"post") {
+        Some((_, post)) => match post.get_mut(12..16) {
+            Some(mark) => mark.copy_from_slice(&fixed),
+            None => return font,
+        },
+        None => {
+            let mut post = 0x0003_0000u32.to_be_bytes().to_vec();
+            post.extend([0u8; 8]);
+            post.extend(fixed);
+            post.extend([0u8; 16]);
+            tables.push((*b"post", post));
+        }
+    }
+    tables.sort_by_key(|(tag, _)| *tag);
+    let n = tables.len() as u16;
+    let mut power = 1u16;
+    while power * 2 <= n {
+        power *= 2;
+    }
+    let mut out = version.to_be_bytes().to_vec();
+    out.extend(n.to_be_bytes());
+    out.extend((power * 16).to_be_bytes());
+    out.extend((power.ilog2() as u16).to_be_bytes());
+    out.extend((n * 16 - power * 16).to_be_bytes());
+    let mut offset = 12 + 16 * tables.len();
+    let mut body = Vec::new();
+    for (tag, data) in &tables {
+        let mut padded = data.clone();
+        padded.resize(data.len().div_ceil(4) * 4, 0);
+        let sum = padded
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|w| u32::from_be_bytes(*w))
+            .fold(0u32, u32::wrapping_add);
+        out.extend(tag);
+        out.extend(sum.to_be_bytes());
+        out.extend((offset as u32).to_be_bytes());
+        out.extend((data.len() as u32).to_be_bytes());
+        offset += padded.len();
+        body.extend(padded);
+    }
+    out.extend(body);
+    out
+}
+
 mod strike;
 
 /// The child's side: swash, on bytes no one has checked. A panic here ends

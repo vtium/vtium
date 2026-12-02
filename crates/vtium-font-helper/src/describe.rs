@@ -663,25 +663,15 @@ fn opentype_face(bytes: &[u8], index: usize, font: swash::FontRef<'_>) -> Face {
     let pairs = self::mapped(font.charmap(), |_| true);
     let glyphs: Vec<u16> = pairs.iter().take(OUTLINE_PROBES).map(|&(_, g)| g).collect();
     let mapped: Vec<u32> = pairs.into_iter().map(|(c, _)| c).collect();
-    // the widths judge a face only when it maps every printable ASCII
-    // character: a script or symbol font maps a few digits or marks, often
-    // of one width, and is no text font for a terminal
-    let charmap = font.charmap();
-    let advances = font.glyph_metrics(&[]);
-    let width = |g: u16| advances.advance_width(g).to_bits();
-    let ascii: Vec<u16> = (0x21u32..0x7f).map(|c| charmap.map(c)).collect();
-    let even = match ascii.first() {
-        Some(&first) if ascii.iter().all(|&g| g != 0) => {
-            ascii.iter().all(|&g| width(g) == width(first))
-        }
-        _ => false,
-    };
     Read {
         family: &family,
         style: &style,
         version: Some(&version),
         outline: tag(b"CFF ") || tag(b"CFF2") || glyf_outlines(bytes, index, &glyphs),
-        monospaced: font.metrics(&[]).is_monospace || even,
+        // the test the cell's width takes too, so the description and the
+        // cell never disagree; a script or symbol font that maps a few
+        // digits or marks of one width is no monospaced text font
+        monospaced: !crate::outline::raster::proportional(font),
         color: tag(b"COLR") || tag(b"CBDT") || tag(b"sbix"),
         strikes: strikes(bytes, index),
         mapped,
