@@ -349,6 +349,9 @@ considered:
     said: "The CPU path's spatial filters use GL's arithmetic: each channel is read as its byte times the float nearest 1/255, not divided by 255, and written back rounded to the nearest level with a half going to the even level. Tier 2's comparisons of the GPU path stay exact. A sharpen reference of tier 2's own may differ from the GPU path by 1 level on at most 1% of the pixels, because llvmpipe's order of evaluation decides which way a half level goes. A later card that wants integer CPU filters brings a wider tolerance to the maintainer, with its measured speedup."
     via: the maintainer in the steering session, 2026-12-02, relayed by the team lead in the brief of the card that brings the CPU path to GL's arithmetic, after the tier 2 card modelled llvmpipe's scanlines and mask against the CPU path; the wording is the team lead's and this note's agent's
     paraphrase: true
+  - operator: aaronsb
+    said: "land it [the ADR-1304 note on the glow's degree-5 polynomial]"
+    via: the maintainer's answer to decision list item in conversation, 2026-12-02 morning
 status: accepted
 date: 2026-11-03
 deciders:
