@@ -84,7 +84,7 @@
 //! - ADR-1304 D16: the frame-rate floor, the higher of the machine's and the vtlook's, the run of 8 frames when a look loads or a display changes, the fallback for one display, and its log line.
 
 use crate::config::{Config, keys};
-use crate::term::Term;
+use crate::term::{Recolor, Term};
 use vtium_settings::vtlook;
 use vtium_term::Palette;
 
@@ -118,8 +118,8 @@ impl super::Head {
     /// calls this for every head when a login finds the batch changed, and
     /// at a reload, with `now`. When the palette differs from the one the
     /// head had, it becomes the palette each console of the head is
-    /// configured with, and the palette of each console the head opens from
-    /// now on. A console that runs no session draws in it at once, and so
+    /// configured with, which each takes in its settings record, and the
+    /// palette of each console the head opens from now on. A console that runs no session draws in it at once, and so
     /// does every console at a reload. There each color a program set
     /// itself, one that differs from the head's old palette, keeps the
     /// program's value. At a login, a console whose session still runs
@@ -133,58 +133,18 @@ impl super::Head {
     /// - ADR-1406 D4: at a reload the scheme applies at once, and a program's own colors stay.
     pub(crate) fn repalette(&mut self, config: &Config, top: Palette, now: bool) {
         let palette = config.palette_or(|| top);
-        if palette == self.palette {
+        if palette == self.term_settings.palette {
             return;
         }
-        let old = std::mem::replace(&mut self.palette, palette);
-        let palette = self.palette.clone();
-        for console in self.consoles_mut() {
-            let running = console.running();
-            let terminal = &mut console.session.term_mut().terminal;
-            if !running {
-                terminal.set_palette(palette.clone());
-            } else if now {
-                terminal.set_palette(kept(terminal.palette(), &old, &palette));
-                terminal.set_reset_palette(palette.clone());
-            } else {
-                terminal.set_reset_palette(palette.clone());
-            }
-        }
+        self.term_settings.palette = palette;
+        self.resettle(if now { Recolor::Now } else { Recolor::Later });
     }
 
     /// The head's configured palette: the one its look's `palette` names,
     /// else the top level's.
     pub fn palette(&self) -> &Palette {
-        &self.palette
+        &self.term_settings.palette
     }
-}
-
-/// The colors a console draws in, `drawn`, once its configured palette
-/// moves from `old` to `new`: each color that `drawn` holds as `old` has
-/// it takes `new`'s, and each other color, one the program set itself,
-/// stays. A program that set a color to the very value the old palette
-/// gave it has nothing on screen that tells the two apart, so that color
-/// follows the new palette.
-fn kept(drawn: &Palette, old: &Palette, new: &Palette) -> Palette {
-    use vtium_term::Special;
-    let mut out = drawn.clone();
-    for i in 0..=u8::MAX {
-        if drawn.color(i) == old.color(i) {
-            out.set_color(i, new.color(i));
-        }
-    }
-    if drawn.fg() == old.fg() {
-        out.set_fg(new.fg());
-    }
-    if drawn.bg() == old.bg() {
-        out.set_bg(new.bg());
-    }
-    for s in Special::ALL {
-        if drawn.special(s) == old.special(s) {
-            out.set_special(s, new.special(s));
-        }
-    }
-    out
 }
 
 /// The vtlook a head draws with.
@@ -865,7 +825,7 @@ mod tests {
             .map(|h| h.console.session.term().terminal.palette().clone())
             .collect();
         assert_eq!(drawn, [named("nord"), named("solarized")]);
-        let configured: Vec<&Palette> = heads.iter().map(|h| &h.palette).collect();
+        let configured: Vec<&Palette> = heads.iter().map(|h| h.palette()).collect();
         assert_eq!(configured, [&named("nord"), &named("solarized")]);
         // a console the head opens later starts with the head's palette,
         // though its terminal is made from the top level's configuration
@@ -899,7 +859,7 @@ mod tests {
         let solarized = Palette::named("solarized").unwrap_or_default();
         assert_eq!(heads.len(), 1);
         let Some(head) = heads.first() else { return };
-        assert_eq!(head.palette, solarized);
+        assert_eq!(head.palette(), &solarized);
         assert_eq!(head.console.session.term().terminal.palette(), &solarized);
         let later = crate::head::terminal(&top, (0, 0), 0, std::rc::Rc::clone(&clock));
         assert_eq!(
