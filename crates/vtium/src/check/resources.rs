@@ -12,12 +12,9 @@ use vtium_font::set::scope::{self, CurrentSource, Describes};
 use vtium_settings::{Trust, at};
 
 use super::Settings;
+use super::words;
 use crate::font;
 use crate::helper;
-use crate::notice::check_config;
-
-/// The heads that a vtlook named at the top level are for.
-pub(super) const TOP_HEADS: &str = "the heads whose look names no vtlook of its own";
 
 /// Where check-config looks for the shader files of a vtlook's spatial
 /// filters, and whether the heads draw on the GPU path.
@@ -141,20 +138,18 @@ pub(super) fn vtlook_findings(
                 crate::notice::more_errors(failure.more)
             ));
         }
-        let fails = |heads: &str| {
-            format!("The vtlook {name} has errors, so {heads} draw the built-in vtlook instead.")
-        };
+        let fails = |heads: &str| words::vtlook_fails(name, heads);
         out.extend(
             top.iter()
                 .filter(|(top, _)| *top == name)
-                .map(|(_, at)| format!("{at}: {}", fails(TOP_HEADS))),
+                .map(|(_, at)| format!("{at}: {}", fails(words::TOP_HEADS))),
         );
         out.extend(
             looks
                 .iter()
                 .filter(|(_, named, _)| named == name)
                 .map(|(look, _, line)| {
-                    let heads = format!("the heads that use look {look}");
+                    let heads = words::heads_of_look(look);
                     at(conf, Some(*line), fails(&heads)).to_string()
                 }),
         );
@@ -224,21 +219,16 @@ fn cpu_skips(look: &vtium_settings::vtlook::Vtlook, package: Option<&Path>) -> V
         .map(|p| crate::head::look::drawn_on_cpu(look, p))
         .unwrap_or_default();
     let why = if cfg!(feature = "gpu") {
-        "hwaccel is off"
+        words::HWACCEL_OFF
     } else {
-        "this build of vtium has no GPU support"
+        words::NO_GPU_BUILD
     };
     look.spatial
         .iter()
         .enumerate()
         .filter(|(i, _)| !drawn.contains(i))
         .map(|(_, f)| {
-            format!(
-                "{}:{}: The spatial filter {} needs the GPU and {why}, so the heads that use this vtlook draw it without that filter.",
-                look.file.display(),
-                f.line,
-                f.declaration.name
-            )
+            words::spatial_needs_gpu(look.file.display(), f.line, f.declaration.name, why)
         })
         .collect()
 }
@@ -258,14 +248,10 @@ pub(super) fn vtlook_findings(
     _trust: &Trust,
     _gate: &vtium_settings::cullet::Gate,
 ) -> (Vec<String>, Vec<String>) {
-    let none = |heads: &str, name: &str| {
-        format!(
-            "This build of vtium has no frame filters, so {heads} draw the built-in vtlook instead of vtlook {name}."
-        )
-    };
-    let top = top.map(|(name, at)| format!("{at}: {}", none(TOP_HEADS, name)));
+    let none = |heads: &str, name: &str| words::no_filters_build(heads, name);
+    let top = top.map(|(name, at)| format!("{at}: {}", none(words::TOP_HEADS, name)));
     let looks = looks.iter().map(|(look, name, line)| {
-        let heads = format!("the heads that use look {look}");
+        let heads = words::heads_of_look(look);
         at(conf, Some(*line), none(&heads, name)).to_string()
     });
     (top.into_iter().chain(looks).collect(), Vec::new())
@@ -340,11 +326,9 @@ fn pointer_file_findings(
     match locate(path) {
         Located::Unusable(_) => vec![named(crate::pointer_file::unusable_line(path))],
         Located::Svg(_) => match gate.open(path) {
-            Err(r) if r.check != Check::Missing => vec![format!(
-                "{}: vtium treats this pointer file as missing, because {} So vtium draws its own pointer pictures.",
-                path.display(),
-                r.check
-            )],
+            Err(r) if r.check != Check::Missing => {
+                vec![words::pointer_file_refused(path.display(), r.check)]
+            }
             _ => Vec::new(),
         },
         Located::Theme(_) => {
@@ -361,11 +345,10 @@ fn pointer_file_findings(
                         Err(r) if r.check == Check::Missing => {}
                         Err(r) => {
                             if !seen.contains(&file) {
-                                out.push(format!(
-                                    "{}: vtium treats this file of the pointer theme {} as missing, because {} vtium tries the shape's next file, or draws its own picture of the shape.",
+                                out.push(words::pointer_theme_file_refused(
                                     file.display(),
                                     path.display(),
-                                    r.check
+                                    r.check,
                                 ));
                                 seen.push(file);
                             }
@@ -409,14 +392,6 @@ pub(super) fn batch_findings(read: &vtium_settings::batch::Read) -> (Vec<String>
     (counted, notes)
 }
 
-/// The heads that a color scheme named at the top level are for.
-pub(super) const TOP_SCHEME_HEADS: &str = "the heads whose look names no color scheme of its own";
-
-/// What the heads draw in place of a color scheme the top level names
-/// that fails, and of one a look names.
-pub(super) const TOP_INSTEAD: &str = "draw the color scheme legacy instead";
-pub(super) const LOOK_INSTEAD: &str = "draw the color scheme that vtium.conf's top level names instead, or legacy when that one fails too";
-
 /// What check-config says of the palette files, the color schemes, that a
 /// start would read: `top`, the one vtium.conf's top level or the command
 /// line names, with where it is named, and those its looks name in
@@ -457,17 +432,19 @@ pub(super) fn palette_findings(
         // a line for each place that names the scheme, saying `said` of
         // the heads that place is for and what they draw instead
         let places = |said: &dyn Fn(&str, &str) -> String| {
-            let top = top
-                .iter()
-                .filter(|(top, _)| *top == name)
-                .map(|(_, at)| format!("{at}: {}", said(TOP_SCHEME_HEADS, TOP_INSTEAD)));
+            let top = top.iter().filter(|(top, _)| *top == name).map(|(_, at)| {
+                format!(
+                    "{at}: {}",
+                    said(words::TOP_SCHEME_HEADS, words::TOP_INSTEAD)
+                )
+            });
             let looks =
                 looks
                     .iter()
                     .filter(|(_, named, _)| named == name)
                     .map(|(look, _, line)| {
-                        let heads = format!("the heads that use look {look}");
-                        at(conf, Some(*line), said(&heads, LOOK_INSTEAD)).to_string()
+                        let heads = words::heads_of_look(look);
+                        at(conf, Some(*line), said(&heads, words::LOOK_INSTEAD)).to_string()
                     });
             top.chain(looks).collect::<Vec<_>>()
         };
@@ -476,39 +453,33 @@ pub(super) fn palette_findings(
                 notes.extend(scheme.ignored.iter().map(|i| {
                     let follows = matches!(i.key.as_str(), "config-file" | "theme");
                     let why = if follows {
-                        "vtium never follows it, so a color scheme sets colors and nothing else"
+                        words::SCHEME_KEY_FOLLOWS
                     } else {
-                        "it is not a color vtium reads"
+                        words::SCHEME_KEY_NOT_COLOR
                     };
-                    format!(
-                        "{}:{}: The color scheme {name} sets {}, which vtium ignores: {why}.",
-                        scheme.file.display(),
-                        i.line,
-                        i.quoted()
-                    )
+                    words::scheme_key_ignored(scheme.file.display(), i.line, name, i.quoted(), why)
                 }));
                 // the reader lists the first keys it ignores and counts the
                 // rest, so one note stands for all of those
                 let keys = match scheme.more_ignored {
                     0 => None,
-                    1 => Some("1 more key".to_owned()),
-                    n => Some(format!("{n} more keys")),
+                    1 => Some(words::ONE_MORE_KEY.to_owned()),
+                    n => Some(words::more_keys(n)),
                 };
-                notes.extend(keys.map(|keys| {
-                    format!(
-                        "{}: The color scheme {name} sets {keys} that vtium ignores.",
-                        scheme.file.display()
-                    )
-                }));
+                notes.extend(
+                    keys.map(|keys| words::scheme_keys_ignored(scheme.file.display(), name, keys)),
+                );
             }
             Ok(None) => {
                 let folders: Vec<String> =
                     folders.iter().map(|f| f.display().to_string()).collect();
                 counted.extend(places(&|heads, instead| {
-                    format!(
-                        "The color scheme {name} does not exist. No built-in color scheme has that name, and there is no file {name}{} in {}. So {heads} {instead}.",
+                    words::scheme_missing(
+                        name,
                         palette::SUFFIX,
-                        folders.join(" or ")
+                        folders.join(" or "),
+                        heads,
+                        instead,
                     )
                 }));
             }
@@ -527,16 +498,12 @@ pub(super) fn palette_findings(
                 // a file the gate refuses has no errors of its own, so the
                 // places that name it say what vtium does with it
                 let said = match failure.faults.first().map(|f| &f.reason) {
-                    Some(palette::Reason::Inactive) => {
-                        format!("The color scheme {name} is not active")
-                    }
-                    Some(palette::Reason::Refused(_)) => {
-                        format!("vtium treats the color scheme {name} as missing")
-                    }
-                    _ => format!("The color scheme {name} has errors"),
+                    Some(palette::Reason::Inactive) => words::scheme_inactive(name),
+                    Some(palette::Reason::Refused(_)) => words::scheme_refused(name),
+                    _ => words::scheme_has_errors(name),
                 };
                 counted.extend(places(&|heads, instead| {
-                    format!("{said}, so {heads} {instead}.")
+                    words::scheme_fails(&said, heads, instead)
                 }));
             }
         }
@@ -609,16 +576,10 @@ pub(super) fn font_files(file: &Path, settings: &Settings) -> Vec<String> {
         let at = format!("{}:{}", file.display(), n.saturating_add(1));
         match gate.open(font) {
             Err(r) if r.check == vtium_settings::cullet::Check::Missing => {}
-            Err(r) if r.check == vtium_settings::cullet::Check::Inactive => out.push(format!(
-                "{at}: The font {} is not active, so vtium treats it as missing and draws its characters from the next font in the set. A font is active while {b} lists the file's path. To activate it, press Space on it in vtium-config's Fonts tab, or run vtium-config activate with the file's path, then install the change.",
-                font.display(),
-                b = vtium_settings::batch::BATCH_FILE
-            )),
-            Err(r) => out.push(format!(
-                "{at}: vtium treats the font {} as missing, because {} vtium draws its characters from the next font in the set.",
-                font.display(),
-                r.check
-            )),
+            Err(r) if r.check == vtium_settings::cullet::Check::Inactive => out.push(
+                words::font_file_inactive(at, font.display(), vtium_settings::batch::BATCH_FILE),
+            ),
+            Err(r) => out.push(words::font_file_refused(at, font.display(), r.check)),
             Ok(_) => {}
         }
     }
@@ -655,7 +616,7 @@ pub(super) struct Needs {
 /// - ADR-1204 D7: `vtium check-config` names each missing font with its
 ///   version and page, as `vtium config fonts` does.
 pub(super) fn font_needs(name: &str, file: &Path, settings: &Settings) -> Needs {
-    use check_config::font_needs;
+    use vtium_settings::fonts_report;
     let Some(ask) = settings.sources else {
         return Needs::default();
     };
@@ -668,7 +629,7 @@ pub(super) fn font_needs(name: &str, file: &Path, settings: &Settings) -> Needs 
         Err(why) => {
             return Needs {
                 warnings: Vec::new(),
-                notes: vec![font_needs::not_checked(name, &why)],
+                notes: vec![fonts_report::not_checked(name, &why)],
             };
         }
     };
@@ -690,7 +651,7 @@ pub(super) fn font_needs(name: &str, file: &Path, settings: &Settings) -> Needs 
         // a font this machine has and cannot read is no font to install:
         // a note that says why, with no page
         if kind == "refused" {
-            out.notes.push(font_needs::refused(name, font, value));
+            out.notes.push(fonts_report::refused(name, font, value));
             continue;
         }
         // a font this machine has and the font helper refuses, because the
@@ -699,9 +660,10 @@ pub(super) fn font_needs(name: &str, file: &Path, settings: &Settings) -> Needs 
         // would not help; a font named by its path is the font file line's
         // to report, with the font set's file and line
         if kind == "missing"
-            && let Some((path, because)) = value.split_once(vtium_settings::batch::MISSING_BECAUSE)
+            && let Some((path, because)) =
+                value.split_once(vtium_settings::batch::words::MISSING_BECAUSE)
         {
-            if named == check_config::font_needs::Named::ByName {
+            if named == vtium_settings::fonts_report::Named::ByName {
                 out.warnings.push(refused_font(name, font, path, because));
             }
             continue;
@@ -714,23 +676,23 @@ pub(super) fn font_needs(name: &str, file: &Path, settings: &Settings) -> Needs 
                     (k == "lacks" && l.parse() == Ok(line) && s == spelling).then_some(v)
                 });
                 let said = match (version, lacks) {
-                    (None, None) => font_needs::missing(name, font, named),
-                    (Some(v), None) => font_needs::missing_version(name, font, v, named),
-                    (None, Some(c)) => font_needs::lacks(name, font, c, named),
-                    (Some(v), Some(c)) => font_needs::lacks_version(name, font, v, c, named),
+                    (None, None) => fonts_report::missing(name, font, named),
+                    (Some(v), None) => fonts_report::missing_version(name, font, v, named),
+                    (None, Some(c)) => fonts_report::lacks(name, font, c, named),
+                    (Some(v), Some(c)) => fonts_report::lacks_version(name, font, v, c, named),
                 };
                 (said, true)
             }
             "older" => match version {
-                Some(v) => (font_needs::older(name, font, v, value), false),
+                Some(v) => (fonts_report::older(name, font, v, value), false),
                 None => continue,
             },
-            "sha256" => (font_needs::other_file(name, font), false),
+            "sha256" => (fonts_report::other_file(name, font), false),
             _ => continue,
         };
-        let page = url.as_deref().map(font_needs::page);
+        let page = url.as_deref().map(fonts_report::page);
         let mut note = said;
-        for more in page.into_iter().chain([font_needs::how_to_install()]) {
+        for more in page.into_iter().chain([fonts_report::how_to_install()]) {
             note.push(' ');
             note.push_str(&more);
         }
@@ -752,15 +714,10 @@ pub(super) fn font_needs(name: &str, file: &Path, settings: &Settings) -> Needs 
 /// References:
 /// - ADR-1205 D4: a font draws only while the batch lists it and it passes the trust rule.
 pub(super) fn refused_font(set: &str, font: &str, path: &str, because: &str) -> String {
-    if because == vtium_settings::batch::NOT_ACTIVE {
-        format!(
-            "Font set {set} needs the font {font}, and its file {path} is not active, so vtium treats the font as missing and draws its characters from the next font in the set. A font is active while {b} lists the file's path. To activate it, press Space on it in vtium-config's Fonts tab, or run vtium-config activate with the file's path, then install the change.",
-            b = vtium_settings::batch::BATCH_FILE
-        )
+    if because == vtium_settings::batch::words::NOT_ACTIVE {
+        words::needed_font_inactive(set, font, path, vtium_settings::batch::BATCH_FILE)
     } else {
-        format!(
-            "Font set {set} needs the font {font}, and vtium treats its file {path} as missing, because {because} vtium draws the font's characters from the next font in the set."
-        )
+        words::needed_font_refused(set, font, path, because)
     }
 }
 
@@ -768,11 +725,13 @@ pub(super) fn refused_font(set: &str, font: &str, path: &str, because: &str) -> 
 /// it: a family's or a kbd font's name, or a file's path, and which of the
 /// two it is. `None` for `vconsole`, `console:` and `builtin:`, which name
 /// no font a person installs.
-pub(super) fn font_of(spelling: &str) -> Option<(&str, check_config::font_needs::Named)> {
+pub(super) fn font_of(spelling: &str) -> Option<(&str, vtium_settings::fonts_report::Named)> {
     let (kind, rest) = spelling.split_once(':')?;
     match kind {
-        "font" | "kbd" => Some((rest, check_config::font_needs::Named::ByName)),
-        "file" | "bdf" | "hex" | "outline" => Some((rest, check_config::font_needs::Named::ByPath)),
+        "font" | "kbd" => Some((rest, vtium_settings::fonts_report::Named::ByName)),
+        "file" | "bdf" | "hex" | "outline" => {
+            Some((rest, vtium_settings::fonts_report::Named::ByPath))
+        }
         _ => None,
     }
 }
@@ -884,7 +843,7 @@ mod tests {
             .filter_map(|said| {
                 let (n, rest) = said.strip_prefix(&prefix)?.split_once(": The font ")?;
                 assert!(
-                    rest.contains("is not active"),
+                    rest.contains("is not active, so vtium treats it as missing"),
                     "a warning other than an inactive font: {said}"
                 );
                 let path = rest.split(' ').next()?;

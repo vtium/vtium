@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use vtium_render::filter::Layer;
 
 use super::read::Vtlook;
+use super::words;
 use crate::bounds::{ERRORS_MAX, QUOTE_MAX};
 
 /// The stage at which a vtlook fails.
@@ -38,8 +39,8 @@ impl Stage {
         match self {
             Stage::Reading => "reading",
             Stage::Checking => "checking",
-            Stage::Building => "building the color table",
-            Stage::Compiling => "compiling the shader",
+            Stage::Building => words::BUILDING_TABLE,
+            Stage::Compiling => words::COMPILING_SHADER,
             Stage::Drawing => "drawing",
         }
     }
@@ -78,12 +79,12 @@ impl fmt::Display for Part {
                 name,
                 place,
                 of,
-            } => write!(f, "{} filter {place} of {of}, {name}", layer.word()),
+            } => words::filter_place(f, layer.word(), place, of, name),
             Part::Pair {
                 layer,
                 names: [a, b],
                 places: [p, q],
-            } => write!(f, "{} filters {p} and {q}, {a} and {b}", layer.word()),
+            } => words::filter_pair(f, layer.word(), p, q, a, b),
         }
     }
 }
@@ -203,17 +204,19 @@ pub fn log_line(failure: &Failure, head: &str) -> Option<String> {
         .saturating_add(failure.more)
     {
         0 => String::new(),
-        1 => "; 1 more error".to_owned(),
-        n => format!("; {n} more errors"),
+        1 => words::ONE_MORE_ERROR.to_owned(),
+        n => words::more_errors(n),
     };
     // a message that ends a sentence of its own, as a reading-stage
     // message does, drops its full stop before the semicolon that follows
     let said = first.to_string();
     let said = said.strip_suffix('.').unwrap_or(&said);
-    Some(format!(
-        "vtlook {} ({}): {said}{more}; head {head} draws the built-in vtlook instead",
-        first.vtlook,
-        first.at()
+    Some(words::vtlook_failed(
+        &first.vtlook,
+        first.at(),
+        said,
+        more,
+        head,
     ))
 }
 
@@ -225,12 +228,11 @@ pub fn planned_notes(look: &Vtlook) -> Vec<String> {
     look.planned
         .iter()
         .map(|f| {
-            format!(
-                "{}:{}: The {} filter {} is planned: vtium reads it and does nothing with it yet.",
+            words::filter_planned(
                 look.file.display(),
                 f.line,
                 f.declaration.layer.word(),
-                f.declaration.name
+                f.declaration.name,
             )
         })
         .collect()
@@ -243,20 +245,11 @@ pub fn planned_line(look: &Vtlook, head: &str) -> Option<String> {
     let names: Vec<&str> = look.planned.iter().map(|f| f.declaration.name).collect();
     let (last, rest) = names.split_last()?;
     let said = if rest.is_empty() {
-        format!(
-            "the planned filter {last} does nothing yet, so head {head} draws the vtlook without it"
-        )
+        words::planned_filter(last, head)
     } else {
-        format!(
-            "the planned filters {} and {last} do nothing yet, so head {head} draws the vtlook without them",
-            rest.join(", ")
-        )
+        words::planned_filters(rest.join(", "), last, head)
     };
-    Some(format!(
-        "vtlook {} ({}): {said}",
-        look.name,
-        look.file.display()
-    ))
+    Some(words::vtlook_drawn(&look.name, look.file.display(), said))
 }
 
 #[cfg(test)]

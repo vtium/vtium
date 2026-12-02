@@ -203,9 +203,9 @@ fn the_judgement_says_why_it_read_the_rules_alone() {
     assert_eq!(
         texts,
         [
-            "No display is connected, so vtium checked the routes by the rules alone.",
-            "No keyboard is connected, so vtium checked the routes by the rules alone.",
-            "vtium checked the routes by the rules alone, without the connected devices.",
+            vtium_settings::messages::words::JUDGED_NO_DISPLAY,
+            vtium_settings::messages::words::JUDGED_NO_KEYBOARD,
+            vtium_settings::messages::words::JUDGED_RULES_ALONE,
         ]
     );
 }

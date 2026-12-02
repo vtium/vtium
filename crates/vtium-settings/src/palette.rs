@@ -55,6 +55,7 @@ use crate::bounds::{ERRORS_MAX, PALETTE_FILE_MAX};
 use crate::cullet::{Check, Gate};
 use crate::error::Quoted;
 use crate::split::BOM;
+use crate::words;
 
 /// The administrator's palette folder: set at build time with
 /// `VTIUM_PALETTES`. Its file wins over the package's on the same name.
@@ -152,42 +153,17 @@ pub enum Reason {
 impl fmt::Display for Reason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Reason::NotKeyValue => f.write_str(
-                "This line is not a setting. Each line of a color scheme reads key = value, or is a comment that starts with #.",
-            ),
-            Reason::BadColor { key, value } => write!(
-                f,
-                "The color {value} of {key} is not one vtium can read. A color is #rrggbb, rrggbb or an X11 color name such as DarkSlateGray."
-            ),
-            Reason::BadEntry(value) => write!(
-                f,
-                "The palette line {value} does not read N=COLOR. N is the number of a color from 0 to 255, in decimal, or in binary, octal or hexadecimal after 0b, 0o or 0x."
-            ),
-            Reason::PastLastColor(index) => write!(
-                f,
-                "The color number {index} is past 255, the last of the 256 colors."
-            ),
-            Reason::NotText => f.write_str("The file is not UTF-8 text."),
-            Reason::TooLarge => write!(
-                f,
-                "The file is larger than {PALETTE_FILE_MAX} bytes, the most a color scheme may hold."
-            ),
-            Reason::Shadows(CUSTOM) => write!(
-                f,
-                "The file takes the name {CUSTOM}, which stands for the colors of vtium.conf's palette-* keys, so vtium never reads it. Give the file another name."
-            ),
-            Reason::Shadows(name) => write!(
-                f,
-                "The file takes the name of the built-in color scheme {name}, so vtium never reads it. Give the file another name."
-            ),
-            Reason::Refused(check) => {
-                write!(f, "vtium treats the file as missing, because {check}")
-            }
-            Reason::Inactive => write!(
-                f,
-                "The color scheme is not active, so vtium treats the file as missing. A color scheme is active while {BATCH_FILE} lists the file's path. To activate it, press Space on it in vtium-config's Looks tab, or run vtium-config activate with the file's path, then install the change."
-            ),
-            Reason::Unreadable(kind) => write!(f, "vtium cannot read the file: {kind}."),
+            Reason::NotKeyValue => f.write_str(words::PALETTE_NOT_KEY_VALUE),
+            Reason::BadColor { key, value } => words::palette_bad_color(f, value, key),
+            Reason::BadEntry(value) => words::palette_bad_entry(f, value),
+            Reason::PastLastColor(index) => words::palette_past_last_color(f, index),
+            Reason::NotText => f.write_str(words::PALETTE_NOT_TEXT),
+            Reason::TooLarge => words::palette_too_large(f, PALETTE_FILE_MAX),
+            Reason::Shadows(CUSTOM) => words::palette_shadows_custom(f, CUSTOM),
+            Reason::Shadows(name) => words::palette_shadows(f, name),
+            Reason::Refused(check) => words::palette_refused(f, check),
+            Reason::Inactive => words::palette_inactive(f, BATCH_FILE),
+            Reason::Unreadable(kind) => words::palette_unreadable(f, kind),
         }
     }
 }
@@ -244,14 +220,10 @@ impl Failure {
             .saturating_add(self.more);
         let more = match others {
             0 => String::new(),
-            1 => " 1 more error.".to_owned(),
-            n => format!(" {n} more errors."),
+            1 => words::ONE_MORE_ERROR.to_owned(),
+            n => words::more_errors(n),
         };
-        format!(
-            "Color scheme {} ({}): {why}{more} {instead}",
-            self.name,
-            self.at()
-        )
+        words::scheme_failed(&self.name, self.at(), why, more, instead)
     }
 }
 

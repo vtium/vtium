@@ -25,6 +25,7 @@ use vtium_render::filter::{Given, Layer, Map, Table};
 use super::cube::{Cubes, Unread, load};
 use super::read::{Filter, Value, Vtlook};
 use super::report::{Failure, Part, Report, Stage};
+use super::words;
 use crate::bounds::ERRORS_MAX;
 
 /// The color table of `look`'s color filters, applied in the order of
@@ -99,9 +100,7 @@ fn cube_map(
     };
     let read = match gate {
         Some(cubes) => load(&path, cubes.gate),
-        None => Err(Unread::Missing(
-            "vtium treats the file as missing, because it reads a .cube file only after checking the file against the batch and the trust rule, and this table was built without either.".to_owned(),
-        )),
+        None => Err(Unread::Missing(words::CUBE_INACTIVE.to_owned())),
     };
     match read {
         Ok(cube) => Ok(Map::cube(Arc::new(cube))),
@@ -127,7 +126,7 @@ fn formula_map(look: &Vtlook, f: &Filter, part: Part) -> Result<Map, (Vec<Report
             line: Some(f.line),
             part: Some(part),
             stage: Stage::Building,
-            message: format!("{} has no color table", f.declaration.name),
+            message: words::no_color_table(f.declaration.name),
         };
         (vec![report], 0)
     })

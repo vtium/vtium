@@ -142,7 +142,7 @@ fn a_look_naming_a_scheme_the_draft_adds_passes_with_the_option() {
     let scheme_lines = |out: &Outcome| -> Vec<String> {
         out.stderr
             .iter()
-            .filter(|l| l.contains("color scheme"))
+            .filter(|l| l.contains("The color scheme"))
             .cloned()
             .collect()
     };
@@ -255,7 +255,7 @@ fn under_a_configdir_the_color_schemes_are_the_configuration_directory_s() {
     let scheme_lines = |out: &Outcome| -> Vec<String> {
         out.stderr
             .iter()
-            .filter(|l| l.contains("color scheme"))
+            .filter(|l| l.contains("The color scheme"))
             .cloned()
             .collect()
     };
@@ -274,7 +274,7 @@ fn under_a_configdir_the_color_schemes_are_the_configuration_directory_s() {
     assert!(
         !scheme_lines(&out)
             .iter()
-            .any(|l| l.contains("does not exist")),
+            .any(|l| l.contains("does not exist. No built-in color scheme")),
         "{:#?}",
         out.stderr
     );
@@ -363,7 +363,7 @@ fn with_active_counts_a_resource_the_draft_activates_as_active() {
     let inactive = |out: &Outcome| {
         out.stderr
             .iter()
-            .any(|l| l.starts_with(&named) && l.contains("not active"))
+            .any(|l| l.starts_with(&named) && l.contains("The color scheme is not active"))
     };
     let out = outcome_on(&["--no-devices", &configdir, f.as_str()], &host);
     assert!(inactive(&out), "{:#?}", out.stderr);
