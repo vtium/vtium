@@ -275,7 +275,7 @@ const SHADER_CURVATURE_DESC: &str = concat!(
 const SHADER_CURVATURE_STRONG_DESC: &str = concat!(
     "The curvature shader at 0.1 each way, with the corners darkened by 0.6, on the GPU path alone and judged against its own golden as shader-curvature. ",
     card!(),
-    " Correct: shader-curvature bent about three times as far: black wedges about 20 pixels wide at the left and right corners and 10 at the top and bottom, the rows and columns plainly bowed, and the corners at 40 per cent of their brightness; the middle of the card stays unbent and its letters smooth."
+    " Correct: shader-curvature bent about three times as far: black wedges about 20 pixels wide at the left and right corners and 10 at the top and bottom, the rows and columns plainly bowed, and the corners at 40 per cent of their brightness; the middle of the card stays unbent and its letters smooth. The pointer is drawn into the picture before the bend, as on a display whose look holds a filter, so it bends and moves with the word green, and its tip stays on the g where shader-plain shows it (ADR-1304 D7)."
 );
 
 const SHADER_GLOW_DESC: &str = concat!(
