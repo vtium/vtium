@@ -124,18 +124,9 @@ fn a_shape_draws_its_own_picture_under_pointer_char() {
     let image = Arrow::upright_shape(Shape::Crosshair, 16);
     let got = whole(&s, Shape::Crosshair, Some(tip), config);
     assert!(got.pixels() == over(&without, &image, tip));
+    // the default shape keeps the glyph
     let mut r = Renderer::new(unifont(), 48, 32, config);
-    r.set_pointer_shape(Shape::Crosshair);
-    r.draw(
-        &s.frame(Age::NEVER),
-        &mut Canvas::new(48, 32, 0),
-        0,
-        &state(&s, None),
-    );
-    assert_eq!(r.pointer_at(tip), Some((21, 14)));
-    // the default shape keeps the glyph, on the cell's corner
     r.set_pointer_shape(Shape::Default);
-    assert_eq!(r.pointer_at(tip), Some((16, 0)));
     assert_ne!(r.arrow(), &Arrow::new(16, Orientation::Normal));
 }
 

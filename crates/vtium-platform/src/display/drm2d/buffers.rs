@@ -1,7 +1,7 @@
 //! Where a display's buffers come from. A buffer source makes each buffer
 //! a display shows, with the framebuffer over it, and frees both. The rest
-//! of drm2d (its modesets, flips, waits, DPMS, dark connectors, hotplug and
-//! cursor plane) sees a buffer only as that framebuffer and what a frame
+//! of drm2d (its modesets, flips, waits, DPMS, dark connectors and hotplug)
+//! sees a buffer only as that framebuffer and what a frame
 //! is drawn into. drm2d's own source is [`Dumbs`], which makes dumb
 //! buffers, mapped into memory, for the CPU path to draw into.
 //!
@@ -10,9 +10,6 @@
 //! makes through libgbm, which the display lends as a dma-buf, so the
 //! head's GL context draws each frame straight into the buffer the display
 //! shows (`Drm2d::set_gpu_buffers`).
-//!
-//! The cursor plane's image is a dumb buffer whatever the source, and
-//! drm2d makes it itself.
 //!
 //! References:
 //! - ADR-1401 D2, "The GPU path keeps no shadow either": the display's GBM

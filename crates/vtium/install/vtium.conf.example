@@ -363,8 +363,8 @@
 ## mouse (head restarts): Use mice, touchpads and touchscreens.
 ## natural-scrolling: Reverse the mouse wheel.
 #
-## soft-cursor: Draw the mouse pointer in software on every display, never
-## with the display's hardware cursor.
+## soft-cursor: This key has no effect: vtium draws the mouse pointer into the
+## picture on every display.
 #
 ## pointer-char: Show the mouse pointer as this character, drawn with the
 ## console's font.

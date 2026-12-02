@@ -7,8 +7,7 @@
 //! thread composes it straight into that buffer, writing only
 //! ([`Job::compose`]); and the loop gives the token back to the display,
 //! which presents the buffer with the frame's damage ([`View::present`]).
-//! The display's device, its buffers, its cursor plane and its flips stay
-//! with the loop, and no view keeps a copy of its display's frame.
+//! The display's device, its buffers and its flips stay with the loop, and no view keeps a copy of its display's frame.
 //!
 //! The view is on the drawing side of the seam between the terminal and
 //! the drawing. It draws from the [`Present`] the console's session gives
@@ -30,14 +29,13 @@ use std::time::Instant;
 use vtium_font::{Font, Missing, SpritePolicy};
 use vtium_platform::display::{DisplayId, Rect as DisplayRect, SwapError, Swapped, Token};
 use vtium_render::{
-    Arrow, Config as RenderConfig, Depth, DrawState, Mapped, Orientation, Rect as RenderRect,
-    RenderTimer, Renderer, Stats,
+    Config as RenderConfig, Depth, DrawState, Mapped, Orientation, Rect as RenderRect, RenderTimer,
+    Renderer, Stats,
 };
 use vtium_term::Age;
 
 use crate::font::DisplayFace;
 use crate::head::DrawHook;
-use crate::pointer::Pointer;
 use crate::pointer_file::Store as PointerFile;
 use crate::sync::{Draw, Wait};
 use crate::term::{Present, Snapshot};
@@ -101,8 +99,6 @@ pub struct Job {
     snapshot: Arc<Snapshot>,
     since: Age,
     state: DrawState,
-    /// The pointer's tip, wherever it is drawn.
-    tip: Option<(u32, u32)>,
     hook: Option<DrawHook>,
     overlay: Overlay,
     orientation: Orientation,
@@ -203,7 +199,6 @@ impl Job {
                 overlay: &self.overlay,
                 orientation: self.orientation,
                 whole: self.whole,
-                tip: self.tip,
                 echo: self.echo,
             });
         }
@@ -357,7 +352,6 @@ impl Job {
         };
         #[cfg(not(feature = "scroll-pan"))]
         let panned = window.is_some();
-        let at = self.tip.and_then(|t| drawing.renderer.pointer_at(t));
         Composed {
             key: self.key,
             generation: self.generation,
@@ -367,8 +361,6 @@ impl Job {
             overlaid,
             panned,
             stats,
-            at,
-            tip: self.tip,
             failed_gpu,
             refused_gpu,
             back_on_gpu: false,
@@ -414,7 +406,6 @@ impl Job {
             overlay,
             orientation,
             whole,
-            tip,
             echo,
         } = job;
         let (most_cols, most_rows) = drawing.renderer.grid_size();
@@ -457,8 +448,6 @@ impl Job {
             overlaid: Vec::new(),
             panned: false,
             stats: Stats::default(),
-            at: None,
-            tip,
             failed_gpu: None,
             refused_gpu: None,
             back_on_gpu: false,
@@ -490,7 +479,6 @@ impl Job {
             Some(OnGpuFrame::Unimported(why)) => composed.unimported = Some(why),
             None => {}
         }
-        composed.at = tip.and_then(|t| composed.drawing.renderer.pointer_at(t));
         composed
     }
 }
@@ -511,7 +499,6 @@ struct Straight<'f, 's> {
     overlay: &'f Overlay,
     orientation: Orientation,
     whole: bool,
-    tip: Option<(u32, u32)>,
     echo: Option<Instant>,
 }
 
@@ -584,9 +571,6 @@ pub struct Composed {
     /// the next frame whole.
     #[cfg(feature = "gpu")]
     dropped: bool,
-    /// Where the display's cursor plane shows the pointer's tip.
-    at: Option<(i32, i32)>,
-    tip: Option<(u32, u32)>,
     /// When the oldest key whose echo this frame carries was sent.
     echo: Option<Instant>,
     /// The display's pipeline dropped the chain of spatial filters it was
@@ -626,7 +610,7 @@ pub enum Prepared {
 /// [`View::send_kept`] with a frame the display kept.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Presented {
-    /// A frame or a cursor change was queued.
+    /// A frame was queued.
     pub queued: bool,
     /// The time the frames queued took to compose: the frame, with the
     /// frame kept from a busy swap that it was drawn over.
@@ -766,16 +750,13 @@ pub struct View {
     /// The height the display's font was asked for.
     pub height: u32,
     pub orientation: vtium_render::Orientation,
-    /// Who draws the pointer: the display's cursor plane or the renderer.
-    pub pointer: Pointer,
     /// The console's pointer file store: the pictures the pointer draws in
     /// place of vtium's own, and where it asks for its cell height.
     pointer_file: PointerFile,
-    /// The drawing's font cell, the rows line spacing adds to it, arrow,
-    /// depth and font policy, read while the render thread holds it.
+    /// The drawing's font cell, the rows line spacing adds to it, depth
+    /// and font policy, read while the render thread holds it.
     cell: vtium_font::Cell,
     band: vtium_font::spacing::Band,
-    arrow: Arrow,
     depth: Depth,
     policy: (SpritePolicy, Missing),
     /// The glyphs to forget, and those that arrived, while the drawing
@@ -843,7 +824,6 @@ impl View {
             orientation: config.orientation,
             cell: renderer.font().cell(),
             band: renderer.font().face().band(),
-            arrow: renderer.arrow().clone(),
             depth: renderer.depth(),
             policy: (renderer.font().policy(), renderer.font().missing()),
             drawing: None,
@@ -882,7 +862,6 @@ impl View {
             timer_line: None,
             size,
             refresh: refresh(refresh_mhz),
-            pointer: Pointer::default(),
             pointer_file,
             forgotten: Vec::new(),
             arrived: Vec::new(),
@@ -935,7 +914,6 @@ impl View {
     fn install(&mut self, renderer: Renderer<DisplayFace>) {
         self.cell = renderer.font().cell();
         self.band = renderer.font().face().band();
-        self.arrow = renderer.arrow().clone();
         self.depth = renderer.depth();
         self.policy = (renderer.font().policy(), renderer.font().missing());
         self.drawing = Some(Box::new(Drawing {
@@ -971,7 +949,6 @@ impl View {
         self.orientation = config.orientation;
         self.since = Age::NEVER;
         self.lost = true;
-        self.pointer.reset();
     }
 
     /// The display's new size, which a modeset set in place on the same
@@ -1048,15 +1025,10 @@ impl View {
         }
     }
 
-    /// The pointer's arrow, as the renderer draws it.
     /// Draws the pointer from the pointer file `store` from now on, as a
     /// reload that changes the head's pointer theme or its size gives it.
     pub(crate) fn set_pointer_file(&mut self, store: PointerFile) {
         self.pointer_file = store;
-    }
-
-    pub fn arrow(&self) -> &Arrow {
-        &self.arrow
     }
 
     pub fn depth(&self) -> Depth {
@@ -1166,20 +1138,6 @@ impl View {
         self.set_colors(None);
         self.set_spatial(vtium_render::gpu::Spatial::None);
         Some(format!("{start}{missed}"))
-    }
-
-    /// Whether the display draws a chain of the head's spatial filters on
-    /// the GPU path: the head's vtlook gave it one, and its pipeline did
-    /// not drop it. The pointer then goes into the frame, so the chain
-    /// reaches it ([`Pointer::follow`]).
-    ///
-    /// References:
-    /// - ADR-1304 D7: a look holding any filter takes the arrow off the cursor plane, a spatial filter's look included.
-    fn draws_chain(&self) -> bool {
-        #[cfg(all(feature = "filters", feature = "gpu"))]
-        return !self.spatial_dropped && *self.spatial != vtium_render::gpu::Spatial::None;
-        #[cfg(not(all(feature = "filters", feature = "gpu")))]
-        false
     }
 
     /// Whether the display draws a chain that holds a filter which reads
@@ -1460,9 +1418,12 @@ impl View {
     /// The prepare step: takes a frame of `present` for the render thread,
     /// with the token of the display's buffer it is drawn into, unless a
     /// hold keeps the last frame, the display takes no frame now or a frame
-    /// is composing. The pointer goes on the display's cursor plane where
-    /// it has one. The head's frames share the present's snapshot, taken
-    /// at the first that needs it.
+    /// is composing. The renderer draws the pointer into the frame, before
+    /// the vtlook's filters run, on every display. The head's frames share
+    /// the present's snapshot, taken at the first that needs it.
+    ///
+    /// References:
+    /// - ADR-1304 D7: the arrow is in the frame on every display, and no cursor plane is set up.
     pub fn prepare(
         &mut self,
         key: &(PathBuf, DisplayId),
@@ -1498,24 +1459,12 @@ impl View {
             self.pending = true;
             return Prepared::Nothing;
         }
-        let tip = state.pointer;
         #[cfg(feature = "filters")]
         self.hand_colors(video);
-        let chain = self.draws_chain();
         if let Some(drawing) = self.drawing.as_mut() {
-            let shape = present.pointer();
-            self.pointer.follow(
-                &mut drawing.renderer,
-                &mut self.arrow,
-                shape,
-                &self.pointer_file,
-                chain,
-            );
+            crate::pointer::follow(&mut drawing.renderer, present.pointer(), &self.pointer_file);
         }
-        let state = DrawState {
-            pointer: self.pointer.before_draw(video, self.id, &self.arrow, tip),
-            ..*state
-        };
+        let state = *state;
         let Some(drawing) = self.drawing.take() else {
             video.give_back(token);
             return Prepared::Nothing;
@@ -1570,7 +1519,6 @@ impl View {
             snapshot,
             since,
             state,
-            tip,
             hook: hook.cloned(),
             overlay: self.overlay.clone(),
             orientation: self.orientation,
@@ -1686,8 +1634,7 @@ impl View {
     /// the buffer the frame was drawn into. A frame composed with a drawing
     /// the view no longer uses goes back unshown, and so does one that
     /// comes back after the VT was let go (`awake` false), which the
-    /// display drops. The cursor plane follows the pointer, and a frame
-    /// that changed nothing is still presented when the plane did.
+    /// display drops.
     pub fn present(
         &mut self,
         composed: Composed,
@@ -1707,8 +1654,6 @@ impl View {
             overlaid,
             panned,
             stats,
-            at,
-            tip,
             echo,
             ..
         } = composed;
@@ -1765,7 +1710,6 @@ impl View {
         }
         #[cfg(not(feature = "scroll-pan"))]
         let _ = panned;
-        self.pointer.after_draw(video, self.id, tip, at);
         // The frame is drawn over any frame the display kept, and goes out
         // in its place.
         let cost = Cost {
@@ -1776,7 +1720,7 @@ impl View {
         }
         .with(self.kept.take());
         let queued = match video.swap(token, &damage) {
-            Ok(Swapped::Frame | Swapped::Cursor) => true,
+            Ok(Swapped::Frame) => true,
             Ok(Swapped::Nothing) => false,
             // The display keeps the frame and sends it when the flip ends:
             // nothing composes it again.
@@ -1800,8 +1744,6 @@ impl View {
         if queued {
             present.echoed(cost.echo, clock);
         }
-        // the display gave the plane up: the renderer draws the pointer
-        self.pending |= self.pointer.after_swap(video, self.id);
         // A frame kept is counted when it goes out.
         if self.kept.is_none()
             && let Some(timer) = &mut self.timer
@@ -1837,8 +1779,7 @@ impl View {
     /// kept, and so does one while a newer frame is composing, which is
     /// drawn over it and carries it. A commit that sends nothing leaves a
     /// draw pending, so the swap of that draw sends whatever the display
-    /// still holds and no frame is lost. The cursor plane follows the
-    /// commit as it follows a swap. A kept frame that carries a key's echo
+    /// still holds and no frame is lost. A kept frame that carries a key's echo
     /// presents the echo when the commit sends it, which `present` records.
     pub fn send_kept(&mut self, present: &mut Present<'_>, video: &mut dyn Video) -> Presented {
         if self.lost {
@@ -1851,7 +1792,7 @@ impl View {
             return Presented::default();
         }
         let queued = match video.commit(self.id) {
-            Ok(Swapped::Frame | Swapped::Cursor) => true,
+            Ok(Swapped::Frame) => true,
             // The display still waits, as for the vblank after a commit the
             // card refused as busy.
             Err(SwapError::Busy) => return Presented::default(),
@@ -1867,7 +1808,6 @@ impl View {
             let clock = present.clock();
             present.echoed(cost.echo, &*clock);
         }
-        self.pending |= self.pointer.after_swap(video, self.id);
         if let Some(timer) = &mut self.timer {
             timer.frame(cost.cpu, queued, cost.damage_px, cost.misses);
         }

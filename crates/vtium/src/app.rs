@@ -587,6 +587,9 @@ pub struct App {
     /// `oneshot`: a console's exit ends that console, and a head ends once
     /// every one of its consoles has.
     oneshot: bool,
+    /// vtium logged that `soft-cursor`, which a vtium.conf read since the
+    /// start set, has no effect ([`crate::pointer::tell_soft_cursor`]).
+    soft_cursor_told: bool,
     /// The `mode` lines, for each DRM device opened.
     modes: Vec<ModeSpec>,
     /// `use-original-mode`, off when a mode is set.
@@ -700,6 +703,7 @@ impl App {
         let _ = crate::head::images::program(&config);
         App {
             oneshot: config.switch(&keys::ONESHOT),
+            soft_cursor_told: crate::pointer::tell_soft_cursor(&config, false),
             clipboard_write: config.switch(&keys::CLIPBOARD_WRITE),
             program_blank: config.switch(&keys::PROGRAM_BLANK),
             bell: config.switch(&keys::BELL),

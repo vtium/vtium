@@ -514,23 +514,32 @@ fn a_reload_of_kernel_messages_changes_who_shows_them() {
     assert_eq!(shown(&app), ["shown"]);
 }
 
-// `soft-cursor` reaches the pointer of every display at once, and a
-// reload that leaves it as it is changes no display's pointer.
+// `soft-cursor` no longer chooses anything: vtium still accepts it, and
+// logs once for each run that it has no effect, whether the first
+// vtium.conf or a reload sets it. A reload that sets it again, or sets it
+// off and on, logs nothing more.
 #[test]
-fn a_reload_of_soft_cursor_reaches_every_display() {
+fn soft_cursor_is_logged_once_as_having_no_effect() {
+    let line = (
+        log::Level::Info,
+        "soft-cursor has no effect: vtium always draws the mouse pointer into the picture"
+            .to_owned(),
+    );
     let dir = Scratch::new("reload-soft");
+    crate::pointer::said();
     let (_lp, mut app) = seat(&dir, "no-soft-cursor\n");
-    let soft = |app: &App| -> Vec<bool> {
-        app.heads
-            .iter()
-            .flat_map(|h| h.views.values())
-            .map(|v| v.pointer.soft())
-            .collect()
-    };
-    assert_eq!(soft(&app), [false]);
+    assert_eq!(crate::pointer::said(), [], "off, it says nothing");
     conf(&dir, "soft-cursor\n");
     assert_eq!(app.reload(), Ok(Vec::new()), "no key waits");
-    assert_eq!(soft(&app), [true]);
+    assert_eq!(crate::pointer::said(), std::slice::from_ref(&line));
+    for text in ["no-soft-cursor\n", "soft-cursor\n"] {
+        conf(&dir, text);
+        assert_eq!(app.reload(), Ok(Vec::new()));
+    }
+    assert_eq!(crate::pointer::said(), [], "once for the run");
+    let other = Scratch::new("reload-soft-start");
+    let (_lp, _app) = seat(&other, "soft-cursor\n");
+    assert_eq!(crate::pointer::said(), [line], "set at the start");
 }
 
 // A key of the class that applies at once which a running vtium cannot

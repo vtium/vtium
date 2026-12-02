@@ -180,8 +180,6 @@ pub(crate) struct State {
     /// The calls on buffers and framebuffers, in order, failed ones
     /// included.
     pub(crate) buffer_calls: Vec<BufferCall>,
-    /// The cursor plane's side the card reports; 0 reports 256.
-    pub(crate) cursor_side: u64,
     /// The card's directory in sysfs, a stand-in one; none by default.
     pub(crate) sysfs: Option<std::path::PathBuf>,
     /// CRTCs no commit may drive, as past a bandwidth limit: a commit

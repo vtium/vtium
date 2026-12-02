@@ -122,7 +122,6 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                                 was.0
                             );
                         }
-                        o.cursor_set = None;
                         if lit {
                             moved.push(o.id);
                         } else {

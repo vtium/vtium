@@ -191,7 +191,7 @@ impl App {
             return;
         };
         let font = head.font_at(face, &self.config);
-        let mut view = View::new(
+        let view = View::new(
             id,
             font,
             size,
@@ -203,9 +203,6 @@ impl App {
             self.measure(),
             pointers,
         );
-        if self.config.switch(&keys::SOFT_CURSOR) {
-            view.pointer = crate::pointer::Pointer::software();
-        }
         let key = (node.to_owned(), id);
         // taken before the display joins, so the layout logs the lines of
         // the displays it moves, and the new display's line follows below

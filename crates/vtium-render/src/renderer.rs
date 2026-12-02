@@ -266,10 +266,8 @@ pub struct DrawState {
     /// The palette's default background, around the grid.
     pub background: Rgb,
     /// The pointer's tip in the grid's pixels, unturned, for the renderer
-    /// to draw the arrow at: set only on a display without a cursor plane
-    /// (fbdev, legacy drm2d, a plane that refused the arrow), which the
-    /// display tells its owner. `None` when the pointer is hidden or the
-    /// display's cursor plane shows it.
+    /// to draw the arrow at, into the frame before any filter, as vtium
+    /// does on every display. `None` when the pointer is hidden.
     pub pointer: Option<(u32, u32)>,
 }
 
@@ -938,7 +936,7 @@ impl<F: Face> Renderer<F> {
     }
 
     /// The pointer's arrow at this renderer's cell size and orientation,
-    /// for a display's cursor plane.
+    /// as the renderer draws it into the frame.
     pub fn arrow(&self) -> &Arrow {
         &self.arrow
     }
@@ -997,22 +995,6 @@ impl<F: Face> Renderer<F> {
     /// [`Renderer::set_pointer_shape`] names another.
     pub fn pointer_shape(&self) -> vtium_term::PointerShape {
         self.shape
-    }
-
-    /// Where on the display the arrow's hotspot goes for the pointer's tip
-    /// at `x`, `y` in the grid's pixels: the grid's pixel kept inside the
-    /// grid, turned and placed as the last frame placed the grid. `None`
-    /// before the first frame, or with no grid.
-    pub fn pointer_at(&self, (x, y): (u32, u32)) -> Option<(i32, i32)> {
-        let g = self.grid?;
-        #[cfg(feature = "scroll-pan")]
-        let g = self.layout.screen_of(&g);
-        let (px, py) = self.pointer_pixel(&g, (x, y))?;
-        let a = self.layout.area(&g, px, py, 1, 1);
-        Some((
-            i32::try_from(a.x).unwrap_or(i32::MAX),
-            i32::try_from(a.y).unwrap_or(i32::MAX),
-        ))
     }
 
     /// The display rectangle of the cell at `col`, `row` in a grid of

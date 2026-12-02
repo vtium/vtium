@@ -402,7 +402,7 @@ fn an_age_past_the_history_draws_the_buffer_whole() {
     }
 }
 
-// The pointer drawn in software, on a display without a cursor plane,
+// The pointer, which the renderer draws into the frame on every display,
 // damages the cells its arrow covers only when it appears, moves or hides;
 // a cell under it that changes damages itself alone. An idle frame with the
 // pointer shown draws nothing.
