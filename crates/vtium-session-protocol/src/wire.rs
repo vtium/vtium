@@ -185,13 +185,9 @@ impl<'a> In<'a> {
         }
     }
 
-    /// Nothing, once every byte is read: a byte left over refuses the
-    /// whole as `field`.
-    pub(crate) fn done(self, field: &'static str) -> Result<(), Refusal> {
-        match self.at == self.bytes.len() {
-            true => Ok(()),
-            false => Err(Refusal::Field(field)),
-        }
+    /// How many bytes the reader has taken.
+    pub(crate) fn taken(&self) -> usize {
+        self.at
     }
 
     /// The value, once every byte past the fields is checked to be zero.

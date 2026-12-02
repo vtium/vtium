@@ -353,7 +353,7 @@ impl Row {
 
     /// Appends the row's record to `bytes`, as [`Row::encode`] gives it,
     /// or appends nothing and gives false where that gives `None`.
-    pub(crate) fn encode_into(&self, bytes: &mut Vec<u8>) -> bool {
+    pub fn encode_into(&self, bytes: &mut Vec<u8>) -> bool {
         let cells = self.cells.len();
         let order = self.order.as_ref();
         let entries = order.map_or(0, |o| o.visual.len());

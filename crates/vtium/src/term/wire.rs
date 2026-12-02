@@ -17,6 +17,13 @@
 //! exactly the rows that changed since the frame before. A new encoder
 //! names every row.
 //!
+//! The encoder keeps the record it wrote for each row of the screen. A row
+//! whose line only moved since the last frame, as a scroll moves every
+//! line, is written again from the record kept for that line, with no
+//! second conversion. The moves that the screen's damage records, of the
+//! whole screen and of a range of its rows, say where each line went, and
+//! which rows still changed once the lines moved.
+//!
 //! References:
 //! - ADR-1400 D4, "The third slice's design": the screen's memory file, written with the changed rows, and one fixed-size message for each frame.
 //! - ADR-1400 D4, the note of 2026-12-02 on a row, the palette and the placements: each row keeps vtium-term's layout of a line, and the code on each side converts between the two.
@@ -26,7 +33,8 @@ use std::os::fd::{AsFd, BorrowedFd};
 
 use vtium_session_protocol as protocol;
 use vtium_term::{
-    Age, Attrs, Color, Content, LineParts, LineSize, Script, Style, Terminal, UnderlineStyle, Width,
+    Age, Attrs, Color, Content, LineId, LineParts, LineSize, Script, Style, Terminal,
+    UnderlineStyle, Width,
 };
 
 pub use protocol::{Frame, Layout};
@@ -81,6 +89,22 @@ pub struct Encoder {
     /// The row each line is converted into before it is written, kept
     /// from row to row for the room its tables have.
     row: protocol::Row,
+    /// The record written for each row of the screen at the last frame.
+    held: Vec<Held>,
+    /// How many lines the encoder converted into rows, for the tests.
+    #[cfg(test)]
+    pub(crate) converted: usize,
+}
+
+/// The record a frame wrote for one row of the screen, and what it was
+/// written from.
+#[derive(Default)]
+struct Held {
+    /// The line it holds, or `None` when the record is not one to write
+    /// again.
+    line: Option<LineId>,
+    selection: std::ops::Range<usize>,
+    record: Vec<u8>,
 }
 
 /// Why a frame does not fit the screen file: the protocol's bound that
@@ -108,6 +132,9 @@ impl Encoder {
             #[cfg(feature = "scroll-pan")]
             above: 0,
             row: protocol::Row::default(),
+            held: (0..layout.rows).map(|_| Held::default()).collect(),
+            #[cfg(test)]
+            converted: 0,
         })
     }
 
@@ -176,9 +203,11 @@ impl Encoder {
             .map_or(first, |r| r.saturating_add(1));
         #[cfg(feature = "bidi")]
         let orders = frame.order().to_parts();
+        // each kept record goes with its line to the row the line moved to
+        follow(&mut self.held, frame.moves());
         let row = &mut self.row;
         let mut span = self.writer.span(n16(first, "row")?);
-        for r in first..end {
+        for (r, held) in self.held.iter_mut().enumerate().take(end).skip(first) {
             let line = frame.line(r).ok_or_else(|| unfit("row"))?;
             #[cfg(feature = "bidi")]
             let order = orders.get(r).and_then(Option::as_ref).map(order_to);
@@ -186,8 +215,28 @@ impl Encoder {
             let order: Option<io::Result<protocol::RowOrder>> = None;
             let order = order.transpose()?;
             let selection = frame.selection().get(r).cloned().unwrap_or(0..0);
-            row_to(row, &line.to_parts(), order, selection)?;
-            span.push(row)?;
+            // a line that only moved, with the same selection, writes the
+            // record kept for it; a row drawn in another order is written
+            // whole, since its order names the rows of its paragraph
+            let kept = held.line == Some(line.id())
+                && held.selection == selection
+                && order.is_none()
+                && !frame.row_changed_after_moves(r);
+            if !kept {
+                held.line = order.is_none().then(|| line.id());
+                held.selection = selection.clone();
+                row_to(row, &line.to_parts(), order, selection)?;
+                #[cfg(test)]
+                {
+                    self.converted = self.converted.saturating_add(1);
+                }
+                held.record.clear();
+                if !row.encode_into(&mut held.record) {
+                    held.line = None;
+                    return Err(unfit("row"));
+                }
+            }
+            span.push_record(&held.record)?;
         }
         let bytes = span.finish()?;
         // the rows above the screen, all of them, since vtium-term keeps
@@ -281,6 +330,43 @@ impl Encoder {
         self.palette = Some(wire_palette);
         self.since = terminal.screen_mut().checkpoint();
         Ok(message)
+    }
+}
+
+/// Moves each kept record in `held` with its line, by each of `moves` in
+/// turn, the moves of rows since the last frame: a move of `n` rows up
+/// inside a range makes the record of row `r + n` row `r`'s, and one down
+/// counts `n` negative. A row that a move brought in new keeps no record,
+/// and nor does any row when the record of moves cannot say where the
+/// lines went.
+fn follow(held: &mut [Held], moves: Option<vtium_term::Moves<'_>>) {
+    let forget = |held: &mut [Held]| {
+        for h in held {
+            h.line = None;
+        }
+    };
+    let Some(moves) = moves else {
+        forget(held);
+        return;
+    };
+    for m in moves {
+        let Some(range) = held.get_mut(m.rows()) else {
+            forget(held);
+            return;
+        };
+        let (height, by) = (range.len(), m.n.unsigned_abs());
+        let new = match m.n {
+            _ if by >= height => 0..height,
+            n if n > 0 => {
+                range.rotate_left(by);
+                height.saturating_sub(by)..height
+            }
+            _ => {
+                range.rotate_right(by);
+                0..by
+            }
+        };
+        forget(range.get_mut(new).unwrap_or_default());
     }
 }
 

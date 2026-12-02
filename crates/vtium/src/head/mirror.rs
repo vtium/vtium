@@ -10,6 +10,12 @@
 //! vtium-term's checked constructor. Only once every part of the frame
 //! passed does it take any of them, so a frame it refuses changes nothing.
 //!
+//! The mirror keeps the record each row's line was built from. A record
+//! that a frame sends again, byte for byte, as a scroll sends each line
+//! that only moved, is the same checked line, so the mirror takes that
+//! line again and checks none of it twice. Every other record is checked
+//! whole, and the records must take exactly the bytes the frame names.
+//!
 //! The mirror keeps damage ages of its own, which mark each row a frame
 //! sent and everything when the palette, reverse video or the overlay
 //! row changed. A display draws from the [`Snapshot`] the mirror builds,
@@ -114,6 +120,9 @@ pub struct Mirror {
     #[cfg(feature = "bidi")]
     order: vtium_term::Order,
     damage: Damage,
+    /// The record each row's line was built from, or none for a row no
+    /// frame sent yet.
+    records: Vec<Vec<u8>>,
     palette: Palette,
     cursor: Cursor,
     reverse: bool,
@@ -131,6 +140,9 @@ pub struct Mirror {
     asked: usize,
     /// The id the next line built takes.
     next_line: u64,
+    /// How many rows the mirror built a line from, for the tests.
+    #[cfg(test)]
+    pub(crate) built: usize,
 }
 
 impl Mirror {
@@ -147,6 +159,7 @@ impl Mirror {
             #[cfg(feature = "bidi")]
             order: vtium_term::Order::default(),
             damage: Damage::new(cols, rows),
+            records: vec![Vec::new(); rows],
             palette: Palette::default(),
             cursor: Cursor::default(),
             reverse: false,
@@ -162,6 +175,8 @@ impl Mirror {
             #[cfg(feature = "scroll-pan")]
             asked: 0,
             next_line: 0,
+            #[cfg(test)]
+            built: 0,
         };
         mirror.lines = (0..rows).map(|_| mirror.blank()).collect();
         mirror
@@ -225,21 +240,52 @@ impl Mirror {
         if !frame.fits(&layout) {
             return Err(Refused::Field("rows"));
         }
-        // the rows the frame sent, each a checked line
-        let rows = file.rows(frame)?;
-        let mut lines = Vec::with_capacity(rows.len());
+        // the rows the frame sent, each a checked line: one built from a
+        // record the mirror already holds is that record's line again, and
+        // any other is built from its record once the record is checked
+        let copy = file.copy_rows(frame)?;
+        let span = usize::from(frame.first)..usize::from(frame.end);
+        let mut lines = Vec::with_capacity(span.len());
+        let mut records = Vec::with_capacity(span.len());
         #[cfg(feature = "bidi")]
         let mut orders = self.orders.clone();
         let mut selection = self.selection.clone();
-        for (row, r) in rows.into_iter().zip(usize::from(frame.first)..) {
-            #[cfg(feature = "bidi")]
-            if let Some(slot) = orders.get_mut(r) {
-                *slot = row.order.as_ref().map(order_from);
-            }
-            if let Some(slot) = selection.get_mut(r) {
-                *slot = range(&row.selection);
-            }
-            lines.push(self.line(row)?);
+        let mut held = Held::default();
+        let mut at = 0usize;
+        for r in span {
+            let rest = copy.get(at..).unwrap_or_default();
+            let len = match held.find(&self.records, rest, r) {
+                Some(k) => {
+                    #[cfg(feature = "bidi")]
+                    if let (Some(slot), Some(order)) = (orders.get_mut(r), self.orders.get(k)) {
+                        slot.clone_from(order);
+                    }
+                    if let (Some(slot), Some(s)) = (selection.get_mut(r), self.selection.get(k)) {
+                        slot.clone_from(s);
+                    }
+                    let line = self.lines.get(k).ok_or(Refused::Field("rows"))?;
+                    lines.push(line.clone());
+                    self.records.get(k).map_or(0, Vec::len)
+                }
+                None => {
+                    let (row, len) = file.read_row(rest)?;
+                    #[cfg(feature = "bidi")]
+                    if let Some(slot) = orders.get_mut(r) {
+                        *slot = row.order.as_ref().map(order_from);
+                    }
+                    if let Some(slot) = selection.get_mut(r) {
+                        *slot = range(&row.selection);
+                    }
+                    lines.push(self.line(row)?);
+                    len
+                }
+            };
+            records.push(at..at.saturating_add(len));
+            at = at.saturating_add(len);
+        }
+        // the records take exactly the bytes the frame names
+        if at != copy.len() {
+            return Err(Refused::Protocol(protocol::Refusal::Field("row bytes")));
         }
         #[cfg(feature = "bidi")]
         let order = vtium_term::Order::from_parts(orders.clone(), usize::from(layout.cols))?;
@@ -281,9 +327,13 @@ impl Mirror {
         let cursor = cursor_from(&frame.cursor);
         // every part passed: the frame is taken whole
         let first = usize::from(frame.first);
-        for (line, r) in lines.into_iter().zip(first..) {
+        for ((line, bytes), r) in lines.into_iter().zip(records).zip(first..) {
             if let Some(slot) = self.lines.get_mut(r) {
                 *slot = line;
+            }
+            if let Some(slot) = self.records.get_mut(r) {
+                slot.clear();
+                slot.extend_from_slice(copy.get(bytes).unwrap_or_default());
             }
         }
         self.damage.mark_rows(first..usize::from(frame.end));
@@ -388,6 +438,10 @@ impl Mirror {
             return Err(Refused::Field("order"));
         }
         let parts = parts_from(row)?;
+        #[cfg(test)]
+        {
+            self.built = self.built.saturating_add(1);
+        }
         let id = self.line_id();
         Ok(Line::from_parts(id, parts)?)
     }
@@ -429,6 +483,71 @@ impl Mirror {
             #[cfg(feature = "bidi")]
             order: above.order.clone(),
         }
+    }
+}
+
+/// How the mirror finds, for each record a frame sends, a row whose line
+/// it built from the same bytes: the same bytes make the same checked
+/// line, so that line needs no second check. Within one frame it tries
+/// first the row the last match suggests, as a scroll moves every row by
+/// the same count, then the row itself, then the first rows whose records
+/// start with the same bytes. It compares a record with at most
+/// [`TRIES`] held records, so a session process that sends records which
+/// start alike costs the compositor at most that many times the bytes of
+/// its frame.
+#[derive(Default)]
+struct Held {
+    /// The row the next record most likely held, one past the last match.
+    next: Option<usize>,
+    /// Each held record's first bytes, hashed, and its row, sorted; made
+    /// the first time the two guesses miss.
+    index: Option<Vec<(u64, usize)>>,
+}
+
+/// The bytes a held record's key covers: the row's header and the first
+/// of its cells.
+const KEY_BYTES: usize = 64;
+
+/// The most held records one record is compared with: the two guesses
+/// and two of those whose first bytes are the same.
+const TRIES: usize = 4;
+
+fn key(bytes: &[u8]) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    bytes.get(..KEY_BYTES)?.hash(&mut h);
+    Some(h.finish())
+}
+
+impl Held {
+    /// The row of `records` whose record `rest` starts with, for the
+    /// record of row `r`.
+    fn find(&mut self, records: &[Vec<u8>], rest: &[u8], r: usize) -> Option<usize> {
+        let starts = |k: usize| {
+            records
+                .get(k)
+                .is_some_and(|h| !h.is_empty() && rest.starts_with(h))
+        };
+        let guess = self.next.filter(|&k| starts(k));
+        let found = guess.or_else(|| starts(r).then_some(r)).or_else(|| {
+            let wanted = key(rest)?;
+            let index = self.index.get_or_insert_with(|| {
+                let mut index: Vec<_> = (0..records.len())
+                    .filter_map(|k| Some((key(records.get(k)?)?, k)))
+                    .collect();
+                index.sort_unstable();
+                index
+            });
+            let from = index.partition_point(|(h, _)| *h < wanted);
+            let same = index.get(from..).unwrap_or_default();
+            same.iter()
+                .take_while(|(h, _)| *h == wanted)
+                .take(TRIES.saturating_sub(2))
+                .map(|&(_, k)| k)
+                .find(|&k| starts(k))
+        });
+        self.next = found.map(|k| k.saturating_add(1));
+        found
     }
 }
 

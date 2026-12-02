@@ -2500,6 +2500,61 @@ fn a_frame_crosses_the_screen_file() {
     assert_eq!(file.rows(&f), Err(Refusal::Field("row's cells")));
 }
 
+// A record the session process kept from an earlier frame is written
+// again as it is, and reads back as the row it was encoded from; a
+// record longer than a slot, or past the area's rows, is not written.
+#[test]
+fn a_kept_record_is_written_again_as_it_is() {
+    let layout = Layout {
+        cols: COLS,
+        rows: 5,
+    };
+    let mut writer = ScreenWriter::new(layout).unwrap();
+    let file = ScreenFile::open(rustix::io::dup(&writer).unwrap(), layout).unwrap();
+    let mut kept = Vec::new();
+    assert!(row().encode_into(&mut kept));
+    assert_eq!(kept, row_bytes());
+    let mut span = writer.span(3);
+    span.push_record(&kept).unwrap();
+    span.push(&row()).unwrap();
+    let refused = |r: std::io::Result<()>| r.unwrap_err().kind();
+    assert_eq!(
+        refused(span.push_record(&kept)),
+        std::io::ErrorKind::InvalidInput
+    );
+    let bytes = span.finish().unwrap();
+    let f = Frame {
+        first: 3,
+        end: 5,
+        bytes,
+        ..Frame::default()
+    };
+    assert_eq!(file.rows(&f).unwrap(), vec![row(), row()]);
+    // the largest record fits its slot, and one byte more does not
+    let mut largest = Vec::new();
+    assert!(largest_row(COLS).encode_into(&mut largest));
+    assert!(writer.span(0).push_record(&largest).is_ok());
+    largest.push(0);
+    assert_eq!(
+        refused(writer.span(0).push_record(&largest)),
+        std::io::ErrorKind::InvalidInput
+    );
+    let mut span = writer.span_above(ABOVE_MAX - 1);
+    span.push_record(&kept).unwrap();
+    assert_eq!(
+        refused(span.push_record(&kept)),
+        std::io::ErrorKind::InvalidInput
+    );
+    // a row that does not fit is not encoded
+    let wider = Row {
+        cells: vec![Cell::default(); usize::from(COLUMNS_MAX) + 1],
+        ..Row::default()
+    };
+    let mut none = Vec::new();
+    assert!(!wider.encode_into(&mut none));
+    assert!(none.is_empty());
+}
+
 #[test]
 fn a_frame_copies_only_the_bytes_its_rows_use() {
     let layout = Layout {
@@ -2668,7 +2723,7 @@ fn the_rows_above_their_placements_and_the_labels_cross_the_screen_file() {
     };
     assert_eq!(
         file.rows_above(&over),
-        Err(Refusal::Field("rows above's bytes"))
+        Err(Refusal::Field("rows above changed"))
     );
     // the area's last slot holds the largest record, and the area ends
     // where the screen's rows start
