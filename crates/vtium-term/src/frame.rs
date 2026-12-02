@@ -23,7 +23,7 @@
 use core::ops::Range;
 
 use crate::cell::{Cell, StyleIndex, Width};
-use crate::damage::{Age, Damage};
+use crate::damage::{Age, Damage, Moves};
 #[cfg(all(feature = "bidi", feature = "rows-beyond"))]
 use crate::line::LineFlags;
 use crate::line::{Glyph, Line, LineSize, LinkId};
@@ -558,6 +558,62 @@ impl<'a> Frame<'a> {
             return self.damage.changed(row, col, self.since);
         }
         self.damage.changed_in_place(row, col, self.since)
+    }
+
+    /// Every move of rows since this display's age, oldest first: the
+    /// moves of the whole main screen that [`scrolled`](Self::scrolled)
+    /// counts, and the moves of a range of rows that leave the rows
+    /// outside it in place, as a scroll inside the top and bottom margins,
+    /// a scroll on the alternate screen, IL and DL make. A display that
+    /// kept what it drew can apply each move in turn, then redraw only the
+    /// rows and cells that
+    /// [`row_changed_after_moves`](Self::row_changed_after_moves) and
+    /// [`changed_after_moves`](Self::changed_after_moves) mark. `None`
+    /// when the record cannot say, as [`Damage::moves`] lists; the display
+    /// then redraws what [`row_changed`](Self::row_changed) and
+    /// [`FrameCell::changed`] mark.
+    ///
+    /// References:
+    /// - ADR-1310 D2, "Moves of a range of rows": the moves the frame
+    ///   hands on beside the count.
+    pub fn moves(&self) -> Option<Moves<'a>> {
+        self.damage.moves(self.since)
+    }
+
+    /// Whether any cell of `row` still differs for this display once it
+    /// applied every one of [`moves`](Self::moves) to its picture. While
+    /// the record cannot say, it is [`row_changed`](Self::row_changed).
+    pub fn row_changed_after_moves(&self, row: usize) -> bool {
+        if self.moves().is_none() {
+            return self.row_changed(row);
+        }
+        // A reordered row reads as its paragraph does in place, which
+        // holds every change after the moves and more.
+        #[cfg(feature = "bidi")]
+        if self.order.row(row).is_some() {
+            return self.paragraph_in_place.get(row).copied().unwrap_or(true);
+        }
+        self.damage.row_changed_after_moves(row, self.since)
+    }
+
+    /// Whether the cell drawn at `row`, column `col` from the left still
+    /// differs for this display once it applied every one of
+    /// [`moves`](Self::moves) to its picture. While the record cannot
+    /// say, it is the cell's [`FrameCell::changed`].
+    pub fn changed_after_moves(&self, row: usize, col: usize) -> bool {
+        if self.moves().is_none() {
+            #[cfg(feature = "bidi")]
+            if self.order.row(row).is_some() {
+                return self.paragraph_changed.get(row).copied().unwrap_or(true);
+            }
+            return self.damage.changed(row, self.logical(row, col), self.since);
+        }
+        #[cfg(feature = "bidi")]
+        if self.order.row(row).is_some() {
+            return self.paragraph_in_place.get(row).copied().unwrap_or(true);
+        }
+        let col = self.logical(row, col);
+        self.damage.changed_after_moves(row, col, self.since)
     }
 
     /// The share of each sized run that crosses `row`, ordered by column:

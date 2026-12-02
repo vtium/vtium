@@ -910,9 +910,11 @@ impl Screen {
         if let Some(region) = self.active_mut().get_mut(rows.clone()) {
             region.rotate_right(n);
         }
+        // The damage moves with the lines before anything marks the rows
+        // in their new places.
+        self.mark_range_moved(rows, n, false);
         self.images_scrolled(took);
         self.unwrap_shifted(y);
-        self.mark_rows(rows);
         #[cfg(feature = "bidi")]
         for rows in into {
             self.mark_rows(rows);
@@ -948,9 +950,11 @@ impl Screen {
         if let Some(region) = self.active_mut().get_mut(rows.clone()) {
             region.rotate_left(n);
         }
+        // The damage moves with the lines before anything marks the rows
+        // in their new places.
+        self.mark_range_moved(rows, n, true);
         self.images_scrolled(took);
         self.unwrap_shifted(y);
-        self.mark_rows(rows);
         #[cfg(feature = "bidi")]
         for rows in into {
             self.mark_rows(rows);
