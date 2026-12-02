@@ -12,8 +12,11 @@
 //! - ADR-1400 D4, "One process for each session": the two sides, and the one seam between them.
 
 use vtium_platform::pty::Pty;
+use vtium_term::GridRequest;
 
 use super::Term;
+use super::requests::{Answer, Kind, Request};
+use crate::blink::{Arm, Timer};
 
 /// A console's session: its terminal and, while its program runs, the
 /// pty that joins the terminal to the program.
@@ -89,5 +92,62 @@ impl Local {
                 pty.reply(&bytes);
             }
         }
+    }
+}
+
+/// What the session asks of the compositor, and the compositor's answers.
+impl Local {
+    /// Takes the session's request of `kind`, if it made one. The
+    /// compositor takes each kind at its own point of its turn, and a
+    /// request of a kind it does not take stays in the session. While the
+    /// console is hidden, `shown` false, a kind that
+    /// [`Kind::waits_until_shown`] gives nothing and stays too, and a font
+    /// or a grid request that stays keeps the program's output back.
+    pub fn request(&mut self, kind: Kind, shown: bool) -> Option<Request> {
+        if !shown && kind.waits_until_shown() {
+            return None;
+        }
+        let terminal = &mut self.term.terminal;
+        match kind {
+            Kind::Bell => terminal.take_bell().then_some(Request::Bell),
+            Kind::Clipboard => terminal.take_clipboard_write().map(Request::Clipboard),
+            Kind::Font => terminal.take_font_switch().map(Request::Font),
+            Kind::Grid => terminal.take_grid_request().map(Request::Grid),
+            Kind::Display => terminal.take_display_request().map(Request::Display),
+            Kind::Blank => terminal.take_blank_request().map(Request::Blank),
+        }
+    }
+
+    /// Takes the compositor's `answer`.
+    pub fn answer(&mut self, answer: Answer<'_>) {
+        let terminal = &mut self.term.terminal;
+        match answer {
+            Answer::HoldReplies => terminal.hold_replies(),
+            Answer::SendHeldReplies => self.send_held_replies(),
+            Answer::Trial { name, points } => {
+                terminal.set_font_trial(name, points);
+            }
+            Answer::NoTrial => terminal.clear_font_trial(),
+            Answer::GridWaits(request) => self.term.sizing = Some(request),
+            Answer::GridDone => self.term.sizing = None,
+        }
+    }
+
+    /// Whether the session holds its replies ([`Answer::HoldReplies`]).
+    pub fn replies_held(&self) -> bool {
+        self.term.terminal.replies_held()
+    }
+
+    /// The text area whose search waits ([`Answer::GridWaits`]).
+    pub fn grid_waits(&self) -> Option<GridRequest> {
+        self.term.sizing
+    }
+
+    /// The blink timers to arm when the terminal activates: the text's, and
+    /// the cursor's at the interval its program set.
+    pub(crate) fn blink_timers(&self) -> impl Iterator<Item = (Timer, Arm)> + use<> {
+        let terminal = &self.term.terminal;
+        let cursor = crate::blink::cursor_period(terminal);
+        self.term.blink.activate(cursor, terminal.cursor_blinks())
     }
 }

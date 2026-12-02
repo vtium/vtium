@@ -48,6 +48,7 @@ use crate::font;
 use crate::head::Head;
 use crate::helper;
 use crate::layout::{self, Zoom};
+use crate::term::requests::Answer;
 
 /// The grid, in columns and rows, that every display of `head` holds at
 /// the base height `at`, or `None` when no display holds a cell there.
@@ -185,7 +186,7 @@ impl App {
     /// its program's output, until [`App::resume_climbs`] ends the search.
     fn climb_waits(&mut self, h: usize, request: GridRequest) {
         if let Some(head) = self.heads.get_mut(h) {
-            head.console.session.term_mut().sizing = Some(request);
+            head.console.session.answer(Answer::GridWaits(request));
         }
     }
 
@@ -197,7 +198,7 @@ impl App {
     pub(super) fn drop_climb(&mut self, h: usize) {
         if let Some(head) = self.heads.get_mut(h) {
             head.zoom_waits = None;
-            head.console.session.term_mut().sizing = None;
+            head.console.session.answer(Answer::GridDone);
         }
     }
 
@@ -222,7 +223,7 @@ impl App {
             let Some(head) = self.heads.get(h) else {
                 continue;
             };
-            if let Some(request) = head.console.session.term().sizing {
+            if let Some(request) = head.console.session.grid_waits() {
                 self.request_grid(h, request);
             } else if let Some(dir) = head.zoom_waits {
                 self.zoom(h, dir);

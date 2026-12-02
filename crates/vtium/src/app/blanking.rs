@@ -22,10 +22,7 @@ impl App {
             head.set_visible(true);
             // The cursor's first phase lasts the interval its program set,
             // so a phase longer than 500 ms is not cut short.
-            let terminal = &head.console.session.term().terminal;
-            let cursor = crate::blink::cursor_period(terminal);
-            let blinks = terminal.cursor_blinks();
-            for (timer, arm) in head.console.session.term().blink.activate(cursor, blinks) {
+            for (timer, arm) in head.console.session.blink_timers() {
                 match timer {
                     Timer::Text => head.text_due = Some(after(now, arm.first)),
                     Timer::Cursor => {
