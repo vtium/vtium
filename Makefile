@@ -959,6 +959,19 @@ BOING_BENCH ?=
 boing-bench: ## Time a frame shaped like the demo's Boing on the GPU path on llvmpipe: a new opaque picture each frame over a grid of text (BOING_BENCH='gpu', 'cpu' or 'blank')
 	cargo run --release -p vtium-gpu --example boing_bench -- $(BOING_BENCH)
 
+# The GPU scroll benchmark (crates/vtium-gpu/examples/scroll_bench.rs): the
+# scroll benchmarks of draw-bench on the GPU path on Mesa's llvmpipe, at
+# 1024×768 and 1920×1080: the time a frame takes, the part of it inside the
+# GL, the renderer's own, and the draws and quads it sent. It is no gate.
+# GPU_SCROLL_BENCH='scroll region' picks benchmarks, and '--frames N' sets the
+# frames. LP_NUM_THREADS sets llvmpipe's drawing threads; 0, the default
+# here, draws on the calling thread.
+GPU_SCROLL_BENCH ?=
+LP_NUM_THREADS   ?= 0
+.PHONY: gpu-scroll-bench
+gpu-scroll-bench: ## Time the frame after a scroll, a scroll in margins or on the alternate screen, IL, DL, one row or every row rewritten, on the GPU path on llvmpipe at 1024×768 and 1920×1080 (GPU_SCROLL_BENCH='scroll region alternate il dl one-row every-row')
+	LP_NUM_THREADS=$(LP_NUM_THREADS) cargo run --release -p vtium-gpu --example scroll_bench -- $(GPU_SCROLL_BENCH)
+
 # Tier 1 and the capability probes, against the goldens and probes in
 # tools/conformance/.
 .PHONY: conformance
