@@ -376,7 +376,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     /// card removed this early in boot may have no udevd to report it
     /// (vtium/vtium#295). Each display is reported removed, a sleep under
     /// way reports [`Event::Asleep`], and every wait, retry and timer ends.
-    /// The displays' buffers, cursors and mode blobs go with no ioctl, as
+    /// The displays' buffers and mode blobs go with no ioctl, as
     /// the kernel frees them when the card's file closes, and drm2d sends
     /// the card nothing again ([`Drm2d::gone`]).
     pub(super) fn let_card_go(&mut self) {

@@ -10,8 +10,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use drm_ffi::{
-    DRM_CAP_CURSOR_HEIGHT, DRM_CAP_CURSOR_WIDTH, DRM_CAP_DUMB_BUFFER, DRM_CLIENT_CAP_ATOMIC,
-    DRM_CLIENT_CAP_CURSOR_PLANE_HOTSPOT, DRM_CLIENT_CAP_UNIVERSAL_PLANES, DRM_MODE_PAGE_FLIP_EVENT,
+    DRM_CAP_DUMB_BUFFER, DRM_CLIENT_CAP_ATOMIC, DRM_CLIENT_CAP_CURSOR_PLANE_HOTSPOT,
+    DRM_CLIENT_CAP_UNIVERSAL_PLANES, DRM_MODE_PAGE_FLIP_EVENT,
 };
 use rustix::io::Errno;
 
@@ -214,12 +214,6 @@ impl Kms for FakeCard {
         }
         match cap {
             DRM_CAP_DUMB_BUFFER => Ok(1),
-            DRM_CAP_CURSOR_WIDTH | DRM_CAP_CURSOR_HEIGHT => {
-                Ok(match self.state.borrow().cursor_side {
-                    0 => 256,
-                    side => side,
-                })
-            }
             _ => Err(err(Errno::INVAL)),
         }
     }

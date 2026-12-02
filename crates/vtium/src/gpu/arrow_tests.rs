@@ -1,14 +1,15 @@
 //! The mouse arrow under a spatial filter that moves pixels, on Mesa's
 //! llvmpipe: the packaged curvature shader at its strongest bend, over a
-//! grid of cells each in a color of its own. The pointer decides who
-//! draws the arrow as a display with a cursor plane decides it, and the
+//! grid of cells each in a color of its own. The renderer draws the arrow
+//! into the frame before the filter, as it does on every display, and the
 //! test reads the frame the GPU path presents. The cell the person sees
 //! under the arrow's hotspot is then the cell the hit test gives for the
-//! pointer's place, and a move of the arrow under the still look draws
-//! what a fresh frame with the arrow at its new place draws.
+//! pointer's place, wherever on the screen the pointer is, and a move of
+//! the arrow under the still look draws what a fresh frame with the arrow
+//! at its new place draws.
 //!
 //! References:
-//! - ADR-1304 D7: a look holding any filter, a spatial one included, draws the arrow into the frame, off the cursor plane.
+//! - ADR-1304 D7: the arrow is in the frame on every display, before every filter, so its pixels pass through the whole filter stack.
 //! - ADR-1303 D5: a step that bends the picture bends the pointer with the cell it selects, and a step that reads other pixels makes every present whole.
 
 #![expect(
@@ -19,22 +20,18 @@
     reason = "a test fails by panicking"
 )]
 
-use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
 use vtium_font::{Font, Unifont};
-use vtium_platform::display::DisplayId;
 use vtium_render::filter::Fixed;
 use vtium_render::gpu::{Chain, Config, DrawTarget, Gl, Param, Piece, Pipeline, Size, Spatial};
-use vtium_render::{Arrow, Config as RenderConfig, DrawState, Renderer};
+use vtium_render::{Config as RenderConfig, DrawState, Renderer};
 use vtium_settings::vtlook::{PACKAGE_SHADERS, SHADER_SUFFIX, Value, read_shader};
 use vtium_term::{Age, Terminal};
 
 use super::{PlatformGl, platform};
 use crate::head::pointer::cell_at;
-use crate::pointer::{Plane, Pointer};
-use crate::pointer_file::Store;
 
 /// The display: 20 cells of unifont at 32 pixels across and 6 down,
 /// with no border.
@@ -114,29 +111,6 @@ fn llvmpipe() -> platform::Context {
             "{e}. The GPU path's tests draw on Mesa's llvmpipe through EGL: install \
              libegl1, libegl-mesa0 and libgl1-mesa-dri (Debian, Ubuntu) or mesa (Arch)"
         ),
-    }
-}
-
-/// A cursor plane that takes any arrow.
-#[derive(Default)]
-struct Takes {
-    arrow: Option<Arrow>,
-}
-
-impl Plane for Takes {
-    fn set_up(&mut self, _: DisplayId, arrow: &Arrow) -> io::Result<()> {
-        self.arrow = Some(arrow.clone());
-        Ok(())
-    }
-    fn show(&mut self, _: DisplayId, _: (i32, i32)) -> io::Result<()> {
-        Ok(())
-    }
-    fn hide(&mut self, _: DisplayId) {}
-    fn holds(&self, _: DisplayId) -> bool {
-        self.arrow.is_some()
-    }
-    fn display_name(&self, _: DisplayId) -> String {
-        "DP-1".to_owned()
     }
 }
 
@@ -240,54 +214,76 @@ fn hotspot(with: &[u8], bare: &[u8]) -> (u32, u32) {
         .unwrap_or_else(|| panic!("the frame shows no arrow"))
 }
 
+impl Display {
+    /// The cell the hit test gives for the pointer's tip at `tip`, in the
+    /// grid's pixels, and the cell the person sees under the arrow's
+    /// hotspot in the frame drawn with the pointer there, beside `bare`,
+    /// the frame with no pointer.
+    fn acted_and_seen(
+        &mut self,
+        term: &Terminal,
+        bare: &[u8],
+        tip: (u32, u32),
+    ) -> ((usize, usize), (usize, usize)) {
+        let grid = self.renderer.grid_size();
+        let cell = self.renderer.cell_rect(grid, 0, 0).unwrap();
+        let acted = cell_at(tip, (cell.width, cell.height), grid);
+        let with = self.draw(term, Age::NEVER, 0, Some(tip));
+        (acted, seen(bare, hotspot(&with, bare)))
+    }
+}
+
 // Under curvature, the cell the person sees under the arrow's hotspot is
-// the cell the hit test gives for the pointer's place. The pointer
-// decides who draws the arrow as a display with a cursor plane decides,
-// told that the display's pipeline draws a chain: the look takes the
-// arrow into the frame, where the bend moves it with the cell under its
-// tip. On the cursor plane, the arrow would show at the grid's pixel
-// unbent, over the cell the bend moved there, which is another.
+// the cell the hit test gives for the pointer's place: the renderer draws
+// the arrow into the frame before the filter, so the bend moves it with
+// the cell under its tip. An arrow that skipped the filter would show at
+// the grid's pixel unbent, over the cell the bend moved there, which is
+// another.
 #[test]
 fn the_cell_seen_under_the_arrow_is_the_cell_the_pointer_acts_on_under_curvature() {
     let term = cells();
-    let spatial = curvature();
-    let mut display = Display::new(&spatial);
-    let (mut pointer, mut plane) = (Pointer::default(), Takes::default());
-    let mut arrow = display.renderer.arrow().clone();
-    let shape = display.renderer.pointer_shape();
-    let chain = *display.pipeline.spatial() != Spatial::None;
-    pointer.follow(
-        &mut display.renderer,
-        &mut arrow,
-        shape,
-        &Store::default(),
-        chain,
-    );
-    let drawn = pointer.before_draw(&mut plane, DisplayId(1), &arrow, Some(TIP));
+    let mut display = Display::new(&curvature());
     let bare = display.draw(&term, Age::NEVER, 0, None);
-    let grid = display.renderer.grid_size();
-    let cell = display.renderer.cell_rect(grid, 0, 0).unwrap();
-    let acted = cell_at(TIP, (cell.width, cell.height), grid);
-    let at = display.renderer.pointer_at(TIP).unwrap();
-    let at = (u32::try_from(at.0).unwrap(), u32::try_from(at.1).unwrap());
-    let under = match drawn {
-        Some(tip) => {
-            let with = display.draw(&term, Age::NEVER, 0, Some(tip));
-            let spot = hotspot(&with, &bare);
-            assert_ne!(spot, at, "the bend moves the arrow");
-            seen(&bare, spot)
-        }
-        // the plane shows the hotspot on the display's pixel `at`
-        None => seen(&bare, at),
-    };
+    let (acted, under) = display.acted_and_seen(&term, &bare, TIP);
     assert_eq!(under, acted, "seen under the arrow, and acted on");
     // the premises: the tip is in cell 1 of row 0, and at the tip's own
     // pixel the bend shows another cell
     assert_eq!(acted, (1, 0));
     assert_ne!(
-        seen(&bare, at),
+        seen(&bare, TIP),
         acted,
         "the bend moves no cell past the tip"
+    );
+    display.free();
+}
+
+// The arrow's drawn tip stays on the cell it selects wherever the pointer
+// is, under the strongest bend the packaged curvature allows: in every
+// cell, from the corners and edges of the screen, where the bend moves
+// the picture farthest, to the middle, where it moves it least. At the
+// places where an arrow skipping the filter would point at another cell,
+// the arrow drawn into the frame still points at the cell it selects.
+#[test]
+fn under_curvature_the_arrow_points_at_the_cell_it_selects_across_the_screen() {
+    let term = cells();
+    let mut display = Display::new(&curvature());
+    let bare = display.draw(&term, Age::NEVER, 0, None);
+    // a tip in each cell, 4 pixels from its left edge and 6 from its top,
+    // so the arrow's outline around the tip stays in the cell; the bottom
+    // row is left out, since the arrow, a cell tall, would pass the grid
+    let places = (0..5).flat_map(|row| (0..20).map(move |col| (col * 16 + 4, row * 32 + 6)));
+    let mut bent = 0;
+    for tip in places {
+        let (acted, under) = display.acted_and_seen(&term, &bare, tip);
+        assert_eq!(
+            under, acted,
+            "at {tip:?}: seen under the arrow, and acted on"
+        );
+        bent += usize::from(seen(&bare, tip) != acted);
+    }
+    assert!(
+        bent >= 4,
+        "the bend moves another cell under {bent} of the places"
     );
     display.free();
 }

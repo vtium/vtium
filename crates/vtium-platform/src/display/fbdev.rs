@@ -292,11 +292,6 @@ impl<F: Framebuffer> Fbdev<F> {
         (id == DISPLAY && self.online).then(|| Density::of(self.size, self.mm))
     }
 
-    /// fbdev has no cursor plane: the compositor draws the pointer.
-    pub fn hardware_cursor(&self, _: DisplayId) -> bool {
-        false
-    }
-
     /// The display's levels: 2 where the device's visual is
     /// `FB_VISUAL_MONO01` or `FB_VISUAL_MONO10`, `None` for true color.
     pub fn levels(&self, id: DisplayId) -> Option<u8> {

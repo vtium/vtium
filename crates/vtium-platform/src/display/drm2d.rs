@@ -12,7 +12,7 @@
 //! display is busy until that event arrives. A
 //! device with atomic modesetting commits through atomic requests,
 //! carrying the frame's damage as `FB_DAMAGE_CLIPS` where the primary plane
-//! takes them and the hardware cursor on the cursor plane; any other
+//! takes them, with the display's cursor plane kept off; any other
 //! device, a device with universal planes and no atomic commits among
 //! them, uses the legacy calls and presents whole frames.
 //!
@@ -27,7 +27,6 @@
 mod atomic;
 mod back;
 mod buffers;
-mod cursor;
 mod dark;
 mod events;
 mod frames;
@@ -37,7 +36,6 @@ mod matching;
 mod modeset;
 mod output;
 
-pub use output::CURSOR_MAX;
 mod power;
 mod scan;
 mod source;
@@ -227,7 +225,6 @@ pub struct Drm2d<K: Kms, S: Source<K> = Dumbs> {
     levels: Option<u8>,
     /// No universal planes or no atomic commits: the legacy calls.
     legacy: bool,
-    hotspot: bool,
     master: Master,
     /// The seat gave the card its displays: woken and not put to sleep
     /// since, though waking may have failed.
@@ -331,9 +328,11 @@ impl<K: Kms> Drm2d<K> {
         if legacy {
             log::info!("the card has no universal planes or no atomic commits: legacy modesetting");
         }
-        let hotspot = card
-            .set_client_cap(DRM_CLIENT_CAP_CURSOR_PLANE_HOTSPOT, true)
-            .is_ok();
+        // A virtual card's driver shows its cursor planes only to a client
+        // that takes this capability, so vtium takes it to see those planes
+        // and keep them off, as it keeps every cursor plane off. vtium never
+        // shows anything on a cursor plane.
+        let _ = card.set_client_cap(DRM_CLIENT_CAP_CURSOR_PLANE_HOTSPOT, true);
         let dumb = card
             .cap(DRM_CAP_DUMB_BUFFER)
             .inspect_err(|e| log::warn!("cannot read the card's dumb buffer capability: {e}"))
@@ -358,7 +357,6 @@ impl<K: Kms> Drm2d<K> {
             retired: RefCell::new(Vec::new()),
             levels,
             legacy,
-            hotspot,
             master,
             foreground: false,
             awake: false,
@@ -473,7 +471,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     }
 
     /// Parks the display `id`: drm2d sets its connector off and turns off
-    /// the CRTC it leaves, frees its buffers, its cursor and its mode, and
+    /// the CRTC it leaves, frees its buffers and its mode, and
     /// reports it removed. The display then stays dark, as one the policy
     /// left dark at a scan: [`Self::dark`] lists it, a scan keeps it dark,
     /// and [`Self::release_dark`] lets the next scan ask the policy of it
@@ -677,23 +675,13 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         self.output(id).is_some_and(|o| o.flipping)
     }
 
-    /// Whether a swap with no new damage has something to send: a moved
-    /// cursor, or a frame whose swap failed.
+    /// Whether a swap with no new damage has something to send: a frame
+    /// whose swap failed.
     pub fn need_commit(&self, id: DisplayId) -> bool {
         self.awake
-            && self.output(id).is_some_and(|o| {
-                o.online
-                    && o.dpms_on()
-                    && ((o.fresh && !o.lent()) || (!self.legacy && o.cursor_changed()))
-            })
-    }
-
-    /// Whether the pointer is on the display's cursor plane, set up by
-    /// [`Drm2d::setup_cursor`], so the compositor draws none. False on a
-    /// display without a cursor plane, as with the legacy calls, or whose
-    /// plane refused the image.
-    pub fn hardware_cursor(&self, id: DisplayId) -> bool {
-        self.output(id).is_some_and(|o| o.cursor.is_some())
+            && self
+                .output(id)
+                .is_some_and(|o| o.online && o.dpms_on() && o.fresh && !o.lent())
     }
 
     /// The levels of the display, 2 for a 1-bit panel and 4 or 16 for a
@@ -765,23 +753,6 @@ fn same_monitor(was: &Identity, now: &Identity) -> bool {
         (None, None) => was.edid.is_some() && was.edid == now.edid,
         _ => false,
     }
-}
-
-/// Takes display `o`'s pointer image off the card: its framebuffer, whose
-/// removal takes the cursor plane off its CRTC in the kernel
-/// (`atomic_remove_fb`), and its dumb buffer. The cursor plane is recorded
-/// hidden, and the owner draws the pointer itself
-/// ([`Drm2d::hardware_cursor`]).
-fn drop_cursor<K: Kms, M>(card: &K, o: &mut Output<M>) {
-    if let Some(c) = o.cursor.take()
-        && !card.removed()
-    {
-        for (dumb, fb) in std::iter::once((c.dumb, c.fb)).chain(c.spare) {
-            let _ = card.rm_fb(fb);
-            let _ = card.destroy_dumb(dumb.handle);
-        }
-    }
-    o.cursor_set = None;
 }
 
 /// How a modeset failed: the card refused it, as an atomic modeset's

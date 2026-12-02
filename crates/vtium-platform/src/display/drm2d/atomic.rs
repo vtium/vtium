@@ -358,7 +358,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                         staged.push((made, blob));
                         // The modeset shows each display's window at the
                         // buffer's start.
-                        o.prepare(&mut req, fb, (0, 0), blob, None, self.hotspot)
+                        o.prepare(&mut req, fb, (0, 0), blob, None)
                     }
                     Err(e) => {
                         self.release(made.unwrap_or_default());
@@ -443,7 +443,6 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 o.online = true;
                 o.returning = false;
                 o.start_flip();
-                o.cursor_committed();
                 o.modeset_flip = true;
                 o.modeset_flip_no = Some(o.flips);
                 o.damage.set_whole();

@@ -6,8 +6,8 @@
 //! needs to draw into it. The token goes to the render thread with the
 //! frame and comes back with the frame's damage, and the loop gives it
 //! back to the display at the swap. The display keeps its device, its
-//! buffers, its modesets, its flips and its cursor plane; only the right
-//! to draw into one buffer travels.
+//! buffers, its modesets and its flips; only the right to draw into one
+//! buffer travels.
 //!
 //! On the CPU path the token carries the buffer's memory: a dumb buffer's
 //! mapping, the framebuffer's mapping, or the XRGB8888 copy fbdev converts

@@ -41,7 +41,7 @@ A vtlook holds at most one `[requires]` section, and at most 32 sections in all.
 
 ## Color filters
 
-A color filter changes each pixel's color using that color alone. vtium merges a vtlook's color filters into one color table, applying them in the order of their sections. Each pixel then costs one lookup in the table, however many filters the vtlook holds. The table reaches everything on the display: the text, the border, the mouse pointer and vtium's own notices. While a head's vtlook holds a filter, vtium draws the mouse pointer into the picture instead of on the display's cursor plane, so the filters change the pointer too.
+A color filter changes each pixel's color using that color alone. vtium merges a vtlook's color filters into one color table, applying them in the order of their sections. Each pixel then costs one lookup in the table, however many filters the vtlook holds. The table reaches everything on the display: the text, the border, the mouse pointer and vtium's own notices. vtium draws the mouse pointer into the picture on every display, so the filters change the pointer too.
 
 | Filter | Parameters, with their defaults | What it does |
 |---|---|---|

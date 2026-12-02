@@ -125,8 +125,8 @@ VARIANTS = {
         "frits": ["default8x16.vtfrit"],
     },
     # 2d-potato-min also runs the pointer case ("pointer"): after the VT
-    # switch it moves the pointer with QMP and reads the display's cursor
-    # plane from the guest (t3_pointer). Then its check key-echo types keys
+    # switch it moves the pointer with QMP and reads the arrow from the
+    # screen and the planes from the guest (t3_pointer). Then its check key-echo types keys
     # into a program that echoes them, and records vtium's key-to-present
     # time (t3_keyecho), which vtium logs at debug level, so the variant's
     # configuration turns debug logging on ("conf_extra").
@@ -660,8 +660,7 @@ VARIANTS["sandbox-off-640x480"] = {
 # judges nothing, and no golden judges it. It switches no VT, and runs only
 # when named, by tools/tier3/showcase.sh. A scene that asks for the mouse
 # pointer (t3_pointer.pointed) gets it moved onto the cell it names, and its
-# capture shows the pointer as the cursor plane does: the agent reads where
-# the plane is ("agent"), and QEMU's VNC server gives its image ("cursor").
+# capture shows the arrow, which vtium draws into the frame.
 VARIANTS["showcase-1920x1080"] = {
     "device": "virtio-vga,xres=1920,yres=1080,edid=on",
     "display": "none",
@@ -677,8 +676,6 @@ VARIANTS["showcase-1920x1080"] = {
     "showcase": True,
     "verdict": "capture",
     "vt_switch": False,
-    "agent": True,
-    "cursor": True,
 }
 
 # The head file (ADR-1401) on the guest's real KMS device and systemd
@@ -1138,7 +1135,7 @@ def build_disc(variant, work, impl):
     (guest/looks) in looks if it draws them, a `removed-frits` file that
     names the shipped frits its guest removes if it removes any, a
     `pointer` file if it
-    reads the cursor plane, the showcase's fonts in showcase-fonts and its
+    reads the DRM state for the pointer case, the showcase's fonts in showcase-fonts and its
     pictures and palettes in screens/showcase (t3_showcase) if it draws the
     showcase, a `no-udev` file if it runs without a udev daemon, the
     grub.cfg that picks the busybox boot if it boots busybox init, a
@@ -1477,7 +1474,7 @@ def run_variant(variant, timing, impl, log):
               extra=v.get("qemu", ()),
               heads=t3_devices.heads(v.get("outputs", []) + ([v["second"]] if "second" in v
                                                               else [])),
-              agent=v.get("agent", False), cursor=v.get("cursor", False))
+              agent=v.get("agent", False))
     caps, errors, notes, error, installed = {}, {}, {}, None, None
     try:
         line = wait_install(vm)
@@ -1736,69 +1733,31 @@ def display_size(variant):
     return int(m.group(1)), int(m.group(2))
 
 
-def cursor_plane(vm, display, timeout=30):
-    """The guest's cursor plane, {"id", "name", "crtc", "fb", "pos"}, from
-    the DRM state the agent prints (t3_pointer.cursor_plane), once it shows
-    the pointer: the pointer shows after the console has taken the mouse's
-    motion and committed a frame. Raises when it does not show within
-    `timeout` seconds."""
-    deadline = time.time() + timeout
-    while True:
-        answer = vm.ask("planes")
-        state = "\n".join(answer)
-        at = t3_pointer.cursor_plane(state, display)
-        if at is not None:
-            return at
-        if time.time() > deadline:
-            raise RuntimeError("no cursor plane showed the pointer within %d s: %s"
-                               % (timeout, answer[0] if len(answer) == 1 else
-                                  "the guest's DRM state shows only the primary plane"))
-        time.sleep(0.2)
-
-
 def capture_pointed(variant, vm, name, path, last, aimed, log):
     """Capture showcase screen `name` into `path` with the mouse pointer on
     the cell it asked for, `aimed` (t3_pointer.pointed). The pointer moves
-    there with QMP. Once QEMU has the cursor's image and the guest's cursor
-    plane shows the pointer, the screen is captured as capture_screen
-    captures it. QEMU's screendump leaves the cursor plane out, so the
-    image is laid over the capture where the guest's DRM state says the
-    plane is, the same framebuffer at the same place before and after the
-    capture. QEMU's VNC server sends the image when the guest defines the
-    cursor, which it does as the pointer shows from hidden, so the
-    connection opens before the move. Returns the capture without the
-    pointer, which the next screen must differ from, and why the case fails,
-    or None. A case that fails before its capture is captured as the screen
-    shows."""
+    there with QMP, and the screen is captured as capture_screen captures
+    it once the arrow, which vtium draws into the frame, shows in its box.
+    Returns the capture, which the next screen must differ from, and why the
+    case fails, or None. A case that fails before its capture is captured
+    as the screen shows."""
     target, cell = aimed
     display = display_size(variant)
-    img = last
-    try:
-        with t3_qemu.VncCursor(vm.vnc_path) as vnc:
-            vm.cmd("input-send-event",
-                   events=t3_pointer.move_events(*t3_pointer.aim(target, display, cell)))
-            cursor = vnc.read()
-            before = cursor_plane(vm, display)
-            img, why = capture_screen(vm, name, path, last)
-            if why:
-                return img, why
-            after = cursor_plane(vm, display)
-    except RuntimeError as e:
-        # The case keeps a capture of what the screen shows, so the report
-        # has a picture beside the reason.
-        if not os.path.exists(path):
-            img = vm.screendump(path)
-        return img, str(e)
-    if after != before:
-        return img, ("the cursor plane changed from %s to %s while the screen was captured"
-                     % (before, after))
-    w, h, x, y = before["pos"]
-    if (w, h) != cursor[:2]:
-        return img, ("the cursor plane is %dx%d, and the cursor QEMU's VNC server sent "
-                     "is %dx%d" % (w, h, cursor[0], cursor[1]))
-    t3_qemu.write_ppm(path, t3_pointer.compose(img, cursor, (x, y)))
-    log("%s: the pointer on cell %s, the cursor plane's %dx%d image at %d,%d"
-        % (name, target, w, h, x, y))
+    at = t3_pointer.corner(t3_pointer.aim(target, display, cell), display, cell)
+    vm.cmd("input-send-event",
+           events=t3_pointer.move_events(*t3_pointer.aim(target, display, cell)))
+    deadline = time.time() + 30
+    while True:
+        img = vm.screendump(path)
+        if t3_pointer.arrow_pixels(img, at, cell[1]):
+            break
+        if time.time() > deadline:
+            return img, "the arrow did not show in its box at %s within 30 s" % (at,)
+        time.sleep(0.2)
+    img, why = capture_screen(vm, name, path, last)
+    if why:
+        return img, why
+    log("%s: the pointer on cell %s, the arrow's box at %d,%d" % (name, target, at[0], at[1]))
     return img, None
 
 
@@ -2144,10 +2103,10 @@ def check_login(line):
 
 def check_pointer(variant, vm, work, caps, errors, log):
     """The pointer case (t3_pointer): the pointer moved to each of
-    t3_pointer.MOVES with QMP, the guest's DRM state read after each move and
-    once the pointer hid, each reading judged. The capture, the screen the
-    last reading printed, is kept only when every reading passed; `errors`
-    gets the first reason otherwise."""
+    t3_pointer.MOVES with QMP, the screen and the guest's DRM state read
+    after each move and once the pointer hid, each reading judged. The
+    capture, the screen the last reading read, is kept only when every
+    reading passed; `errors` gets the first reason otherwise."""
     case = t3_pointer.CASE
     display = display_size(variant)
     cell = console_cell(vm.serial)
@@ -2155,19 +2114,20 @@ def check_pointer(variant, vm, work, caps, errors, log):
     try:
         if cell is None:
             raise RuntimeError("the console logged no cell size")
-        for n, at in enumerate(t3_pointer.MOVES):
+        smooth = t3_pointer.variant_smooth(VARIANTS[variant])
+        seen = []
+        for at in t3_pointer.MOVES:
             vm.cmd("input-send-event", events=t3_pointer.move_events(*at))
-            if n == 0:
-                vm.wait_serial(t3_pointer.PLANE_LINE, timeout=30)
-            want = t3_pointer.corner(at, display, cell, smooth=t3_pointer.variant_smooth(VARIANTS[variant]))
-            why = read_plane(vm, display, want, log)
+            want = t3_pointer.corner(at, display, cell, smooth=smooth)
+            why = read_pointer(vm, path, display, cell, want, seen, log)
             if why:
                 raise RuntimeError("after the move to %s: %s" % (at, why))
+            seen.append(want)
         # The pointer hides HIDE_S after its last move; read until it has.
         deadline = time.time() + t3_pointer.HIDE_S + t3_pointer.HIDE_SLACK_S
         why = "not read"
         while why and time.time() < deadline:
-            why = read_plane(vm, display, None, log)
+            why = read_pointer(vm, path, display, cell, None, seen, log)
         if why:
             raise RuntimeError("once the pointer hid: %s" % why)
         wait_stable(vm, path)
@@ -2177,9 +2137,12 @@ def check_pointer(variant, vm, work, caps, errors, log):
         log("%s: %s" % (case, e))
 
 
-def read_plane(vm, display, want, log):
-    """Has the guest print its DRM state (screens/pointer.sh) and judges it
-    against `want` (t3_pointer.judge): the reason it failed, or None."""
+def read_pointer(vm, path, display, cell, want, seen, log):
+    """Has the guest print its DRM state (screens/pointer.sh), captures the
+    screen into `path`, and judges both against `want` and `seen`
+    (t3_pointer.judge): the reason it failed, or None. The arrow drawn for
+    a move may reach the screen after the guest's script ends, so a reading
+    that finds no arrow captures again, for up to 10 s."""
     with open(vm.events, errors="replace") as f:
         since = len(f.read())
     vm.type("t3 pointer\n")
@@ -2195,8 +2158,14 @@ def read_plane(vm, display, want, log):
     state, why = t3_pointer.dump(text, since)
     if why:
         return why
-    why = t3_pointer.judge(state, display, want)
-    log("cursor plane, want %s: %s" % (want, why or "as wanted"))
+    deadline = time.time() + 10
+    while True:
+        img = vm.screendump(path)
+        why = t3_pointer.judge(state, img, display, cell[1], want, seen)
+        if not why or want is None or time.time() > deadline:
+            break
+        time.sleep(0.2)
+    log("pointer, want %s: %s" % (want, why or "as wanted"))
     return why
 
 
