@@ -11,6 +11,7 @@ use crate::font::Chosen;
 use crate::head::Head;
 use crate::head::view::View;
 use crate::helper::{self, Answer, Helper};
+use crate::term::requests;
 
 use super::fonts::draw_height;
 use super::{App, physical_memory};
@@ -371,12 +372,14 @@ impl App {
             let held = self
                 .heads
                 .get(h)
-                .is_some_and(|head| head.console.session.term().terminal.replies_held());
+                .is_some_and(|head| head.console.session.replies_held());
             if !held || self.waits_for_cell(h) {
                 continue;
             }
             if let Some(head) = self.heads.get_mut(h) {
-                head.console.session.send_held_replies();
+                head.console
+                    .session
+                    .answer(requests::Answer::SendHeldReplies);
             }
         }
     }

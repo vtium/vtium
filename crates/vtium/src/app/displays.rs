@@ -15,6 +15,7 @@ use crate::head::view::View;
 use crate::head::{Head, place_display};
 use crate::layout;
 use crate::painter::Painter;
+use crate::term::requests::Answer;
 use crate::video::Video;
 
 use super::App;
@@ -305,7 +306,7 @@ impl App {
             && self.waits_for_cell(h)
             && let Some(head) = self.heads.get_mut(h)
         {
-            head.console.session.term_mut().terminal.hold_replies();
+            head.console.session.answer(Answer::HoldReplies);
         }
         let App {
             heads,

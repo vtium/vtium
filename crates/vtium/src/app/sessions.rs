@@ -13,6 +13,7 @@ use crate::config::keys;
 use crate::head::Head;
 use crate::head::session::{self, AfterExit};
 use crate::respawn;
+use crate::term::requests::{Kind, Request};
 
 use super::devices::depth;
 use super::{App, Exit, in_scope, no_scope};
@@ -376,10 +377,12 @@ impl App {
     }
 
     /// What head `h`'s programs asked this turn: each console's OSC 52
-    /// selection and BEL; the shown console's OSC 50 font and blank sequences,
-    /// which a hidden console's wait for it to be shown, since the font
-    /// and the displays are the head's; and their exits. Returns whether
-    /// any of its consoles sent BEL, which [`App::turn`] rings.
+    /// selection and BEL; the shown console's OSC 50 font, XTWINOPS 8 grid
+    /// and blank sequences, which a hidden console's wait for it to be
+    /// shown, since the font, the grid and the displays are the head's;
+    /// every console's setBackground and setForeground; and their exits.
+    /// Returns whether any of its consoles sent BEL, which [`App::turn`]
+    /// rings.
     pub(super) fn session_turn(&mut self, h: usize, now: Instant) -> bool {
         let Some(head) = self.heads.get_mut(h) else {
             return false;
@@ -387,28 +390,30 @@ impl App {
         // The console has no system clipboard: a selection OSC 52 set is
         // held for a paste, or dropped under `no-clipboard-write`.
         // Any console's BEL rings the VT under `bell`, a hidden console's as
-        // well as the shown one's.
+        // well as the shown one's. The terminal takes OSC 50 only under
+        // `allow-font-ops`.
         let mut bell = false;
+        let mut font = None;
+        let shown = head.console.id;
         for console in head.consoles_mut() {
-            if let Some(selection) = console.session.term_mut().terminal.take_clipboard_write()
+            let session = &mut console.session;
+            if let Some(Request::Clipboard(selection)) = session.request(Kind::Clipboard, true)
                 && self.clipboard_write
             {
                 self.selection = Some(selection);
             }
-            bell |= console.session.term_mut().terminal.take_bell();
+            bell |= session.request(Kind::Bell, true).is_some();
+            if let Some(Request::Font(request)) = session.request(Kind::Font, console.id == shown) {
+                font = Some(request);
+            }
         }
-        // The terminal takes OSC 50 only under `allow-font-ops`.
-        if let Some(request) = head.console.session.term_mut().terminal.take_font_switch() {
+        if let Some(request) = font {
             self.font_request(h, request, now);
         }
         // A live trial that vtium-config did not end ends by itself.
         self.end_trial_due(h, now, false);
         // And XTWINOPS 8 only under `allow-window-ops`.
-        let grid = self
-            .heads
-            .get_mut(h)
-            .and_then(|head| head.console.session.term_mut().terminal.take_grid_request());
-        if let Some(request) = grid {
+        if let Some(Request::Grid(request)) = self.shown_request(h, Kind::Grid) {
             self.request_grid(h, request);
         }
         // setBackground and setForeground under `allow-display-ops`, from
@@ -417,18 +422,17 @@ impl App {
         // After the exit, whose respawn's RIS returns the blank to
         // `dpms-timeout` for the next session.
         self.child_exited(h, now);
-        let request = self.heads.get_mut(h).and_then(|head| {
-            head.console
-                .session
-                .term_mut()
-                .terminal
-                .take_blank_request()
-        });
-        if let Some(request) = request
+        if let Some(Request::Blank(request)) = self.shown_request(h, Kind::Blank)
             && self.program_blank
         {
             self.blank_request(request, now);
         }
         bell
+    }
+
+    /// The request of `kind` that head `h`'s shown console made, if any.
+    fn shown_request(&mut self, h: usize, kind: Kind) -> Option<Request> {
+        let head = self.heads.get_mut(h)?;
+        head.console.session.request(kind, true)
     }
 }
