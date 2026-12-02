@@ -13,6 +13,7 @@
 
 use crate::draw::Screen;
 use bidi::BIDI_CASES;
+use clock::CLOCK_CASES;
 use font_sets::{FONT_SET_CASES, MERGED_CASES};
 use grid::GRID_CASES;
 use images::{OUTLINE_PICTURE_CASES, PICTURE_CASES};
@@ -28,6 +29,7 @@ use small::SMALL_CASES;
 use text::{MORE_TEXT_CASES, TEXT_CASES};
 
 mod bidi;
+mod clock;
 mod font_sets;
 mod grid;
 mod images;
@@ -77,12 +79,54 @@ pub enum Judge {
     /// `largest` pixels a side, so the upright frame is drawn in tiles
     /// that overlap by twice the chain's reach.
     OneTile { largest: u32 },
+    /// Frames drawn on the frame clock at the ticks `Clock` gives, each
+    /// stacked below the one before into one picture. The picture is
+    /// judged twice: against its own golden, `goldens/<name>.ppm`, which
+    /// stays provisional until the maintainer reviews it, and against tier
+    /// 2's own Rust version of the shader's formula, run through the same
+    /// ticks and inputs, within the sidecar `gpu/<name>.tol`.
+    Clock(&'static Clock),
+}
+
+/// The frames of a screen drawn on the frame clock: the shader its
+/// display draws, at its declared defaults, and the tick of each frame.
+/// The screen's second part, `Screen::next`, is fed before the frame that
+/// says so, and the frames after it show it too.
+///
+/// References:
+/// - ADR-1305, Verification, "Tier 2": a shader that reads the time drawn at fixed ticks, and one that reads its previous frame through a fixed sequence of frames, with no clock at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Clock {
+    /// The packaged shader the display draws, by its filter's name.
+    pub shader: &'static str,
+    /// Each frame's tick, in the order they are drawn. A frame's delta is
+    /// the time since the frame before, 0 on the first, as the clock
+    /// gives it.
+    pub ticks: &'static [ClockTick],
+}
+
+/// One frame's tick on the frame clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClockTick {
+    /// Nanoseconds since the clock started: `vtTime` before the hour's
+    /// wrap.
+    pub nanos: u64,
+    /// `vtFrame`.
+    pub frame: u32,
+    /// Whether the screen's second part is fed before this frame.
+    pub next: bool,
 }
 
 impl Judge {
     /// Whether the screen has a golden of its own.
     pub fn by_golden(self) -> bool {
-        self == Judge::Golden
+        matches!(self, Judge::Golden | Judge::Clock(_))
+    }
+
+    /// Whether the screen has a sidecar of its own in `gpu/`, for a
+    /// judgement against a picture the run draws.
+    pub fn by_sidecar(self) -> bool {
+        !matches!(self, Judge::Golden)
     }
 
     /// How the report and the lists' check name it.
@@ -91,18 +135,55 @@ impl Judge {
             Judge::Reference => "against its Rust reference",
             Judge::Golden => "against its golden",
             Judge::OneTile { .. } => "against its drawing in one tile",
+            Judge::Clock(_) => "against its golden and against its Rust reference",
         }
     }
 }
 
 /// The screens only the GPU path draws, in the order the report lists
-/// them, after every screen's GPU case.
-pub const GPU_ONLY: &[GpuOnly] = GPU_ONLY_CASES;
+/// them, after every screen's GPU case: the shaders' screens, then the
+/// frame clock's.
+pub const GPU_ONLY: &[GpuOnly] =
+    &join_only::<{ GPU_ONLY_CASES.len() + CLOCK_CASES.len() }>(GPU_ONLY_CASES, CLOCK_CASES);
+
+/// `a` followed by `b`, `N` in all.
+const fn join_only<const N: usize>(a: &[GpuOnly], b: &[GpuOnly]) -> [GpuOnly; N] {
+    assert!(N == a.len() + b.len(), "every case once");
+    let mut all = [a[0]; N];
+    let mut i = 0;
+    while i < a.len() {
+        all[i] = a[i];
+        i += 1;
+    }
+    i = 0;
+    while i < b.len() {
+        all[a.len() + i] = b[i];
+        i += 1;
+    }
+    all
+}
 
 /// A [`GpuOnly`] screen's case in the report: its name, with `@gpu`
 /// after it, as each screen's case on the GPU path is named.
 pub fn gpu_only_name(screen: &str) -> String {
     format!("{screen}@gpu")
+}
+
+/// The case of a [`Judge::Clock`] screen judged against tier 2's Rust
+/// version of its shader's formula: its name, with `@gpu-formula` after
+/// it.
+pub fn formula_name(screen: &str) -> String {
+    format!("{screen}@gpu-formula")
+}
+
+/// Every case of the report that `case` gives: its `@gpu` case, and for
+/// a screen drawn on the frame clock its `@gpu-formula` case after it.
+pub fn gpu_only_names(case: &GpuOnly) -> Vec<String> {
+    let mut names = vec![gpu_only_name(case.screen.name)];
+    if let Judge::Clock(_) = case.judge {
+        names.push(formula_name(case.screen.name));
+    }
+    names
 }
 
 /// Every case, in the order the report lists them: the screens below,

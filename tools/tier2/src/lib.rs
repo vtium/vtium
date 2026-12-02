@@ -16,9 +16,12 @@
 //! [`pointers`] makes the pointer pictures of the pointer file screens,
 //! from vtium's own `pointers.svg` and from a pinned cursor file.
 //! With the `gpu` feature, `gpu` draws the screens on the GPU path and
-//! judges them against the CPU path's drawing.
+//! judges them against the CPU path's drawing. [`reference`] holds tier
+//! 2's own Rust versions of the shaders only the GPU path draws, and
+//! [`clock`] what the screens drawn on the frame clock should show.
 
 pub mod bands;
+pub mod clock;
 pub mod colorset;
 pub mod compare;
 pub mod draw;

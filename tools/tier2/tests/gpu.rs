@@ -61,7 +61,7 @@ fn every_screen_the_gpu_path_draws_has_its_own_exact_sidecar() {
         // has a sidecar too, which tests/shaders.rs holds to its judge
         if GPU_ONLY
             .iter()
-            .any(|c| c.screen.name == name && !c.judge.by_golden())
+            .any(|c| c.screen.name == name && c.judge.by_sidecar())
         {
             continue;
         }
