@@ -15,8 +15,8 @@ mod common;
 
 use common::{Rng, SEQUENCES, TEXT};
 use vtium_term::{
-    Attrs, Color, CursorShape, Glyph, Move, Palette, Rgb, Screen, Style, Terminal, UnderlineStyle,
-    Width, WidthMethod,
+    Attrs, Color, CursorShape, Glyph, LineId, Move, Palette, Rgb, Screen, Style, Terminal,
+    UnderlineStyle, Width, WidthMethod,
 };
 
 /// One cell as a display draws it.
@@ -541,22 +541,154 @@ fn a_line_feed_moves_the_ages_with_the_rows() {
     assert!(drawn.iter().flatten().all(|&(_, changed)| changed));
 }
 
-// A reverse index on the top row moves the view down a row, and SU and SD
-// with the margins at the screen's edges count as a line feed and a
-// reverse index do.
+// SU with the margins at the screen's edges moves every row up and puts
+// the lines that leave the top into the scrollback, so the count holds it,
+// as it holds a line feed on the bottom row.
 #[test]
-fn a_reverse_index_on_the_top_row_counts_down() {
+fn su_with_the_whole_screen_as_margins_counts_up() {
     let mut t = Terminal::new(6, 4, 10);
     t.input(b"one\r\ntwo\r\nsix\r\nten");
     let seen = t.screen_mut().checkpoint();
-    t.input(b"\x1b[1;1H\x1bM");
-    assert_eq!(record(&t, seen), (Some(-1), rows_of(0..1, 6)));
-    let seen = t.screen_mut().checkpoint();
-    t.input(b"\x1b[2T");
-    assert_eq!(record(&t, seen), (Some(-2), rows_of(0..2, 6)));
-    let seen = t.screen_mut().checkpoint();
     t.input(b"\x1b[3S");
     assert_eq!(record(&t, seen), (Some(3), rows_of(1..4, 6)));
+}
+
+// A reverse index on the top row and SD with the margins at the screen's
+// edges move every row down, but take no line out of the scrollback, so
+// the rows above the screen stay where they are. The record holds each as
+// a move of the range of every row, and the count stays: `X`, written on
+// the third row after the display drew, is changed one row lower, and the
+// rows that came in at the top are changed whole.
+//
+// References:
+// - ADR-1310 D2, "A scroll record in every build": the note on a reverse
+//   index on the top row.
+#[test]
+fn a_reverse_index_on_the_top_row_is_a_move_of_a_range() {
+    let mut t = Terminal::new(6, 4, 10);
+    t.input(b"one\r\ntwo\r\nsix\r\nten");
+    let seen = t.screen_mut().checkpoint();
+    t.input(b"\x1b[3;2HX\x1b[1;1H\x1bM");
+    assert_eq!(record(&t, seen).0, Some(0), "RI");
+    let mut want = rows_of(0..1, 6);
+    want.push((3, 1));
+    assert_eq!(
+        moves_record(&t, seen),
+        (Some(vec![range(0, 3, -1)]), want),
+        "RI"
+    );
+    let seen = t.screen_mut().checkpoint();
+    t.input(b"\x1b[2T");
+    assert_eq!(record(&t, seen).0, Some(0), "SD");
+    assert_eq!(
+        moves_record(&t, seen),
+        (Some(vec![range(0, 3, -2)]), rows_of(0..2, 6)),
+        "SD"
+    );
+}
+
+/// The ids of the `above` newest lines of the scrollback, oldest first,
+/// then of the screen's lines: the rows a display with `above` rows of
+/// history over the screen holds.
+fn held_ids(t: &Terminal, above: usize) -> Vec<LineId> {
+    let screen = t.screen();
+    let history: Vec<LineId> = screen.scrollback().map(|l| l.id()).collect();
+    let first = history.len().saturating_sub(above);
+    let mut ids = history.get(first..).unwrap_or_default().to_vec();
+    ids.extend(screen.lines().iter().map(|l| l.id()));
+    ids
+}
+
+/// The rows of a picture of `held` after the moves in turn: a counted
+/// move shifts every row, the rows of history above the screen with the
+/// screen's, as a display moves its window over the history; a move of a
+/// range shifts only the screen's rows from its top to its bottom, below
+/// `above` rows of history. `None` is a row that came in with a move.
+fn moved_ids(held: &[LineId], above: usize, moves: &[Move]) -> Vec<Option<LineId>> {
+    let mut rows: Vec<Option<LineId>> = held.iter().copied().map(Some).collect();
+    for m in moves {
+        let slice = if m.counted {
+            &mut rows[..]
+        } else {
+            &mut rows[above + m.top..=above + m.bottom]
+        };
+        let n = m.n.unsigned_abs().min(slice.len());
+        let len = slice.len();
+        if m.n > 0 {
+            slice.rotate_left(n);
+            slice[len - n..].fill(None);
+        } else {
+            slice.rotate_right(n);
+            slice[..n].fill(None);
+        }
+    }
+    rows
+}
+
+// A line feed on the bottom row and a reverse index on the top row in one
+// frame put one line into the scrollback and move the screen's rows back
+// down. A display that moves its window over the history by the count
+// then holds that line just above the screen, where the scrollback holds
+// it, and every row of the screen that does not hold its old line is
+// marked. Applying every move the record holds, in turn, shows the same.
+// Had the reverse index taken one from the count, the count would be 0,
+// and the display would keep the scrollback's older line above the screen.
+//
+// References:
+// - ADR-1310 D2, "A scroll record in every build": the note on a reverse
+//   index on the top row.
+// - ADR-1310 D10: the spare lines above the grid show the bottom of the
+//   scrollback's newest line.
+#[test]
+fn a_line_feed_and_a_reverse_index_in_one_frame_leave_no_stale_line() {
+    const ABOVE: usize = 2;
+    let mut t = Terminal::new(6, 4, 10);
+    t.screen_mut().set_scrollback_max(10);
+    t.input(b"1\r\n2\r\n3\r\n4\r\n5\r\n6");
+    let seen = t.screen_mut().checkpoint();
+    let before = held_ids(&t, ABOVE);
+    t.input(b"\n\x1b[1;1H\x1bM");
+    let after = held_ids(&t, ABOVE);
+    let history: Vec<Option<LineId>> = after[..ABOVE].iter().copied().map(Some).collect();
+    let palette = palette();
+    let frame = t.screen().frame(&palette, seen);
+    // the window moves over the history by the count
+    let by = frame.scrolled().expect("the log holds the count");
+    let shifted: Vec<Option<LineId>> = (0..before.len())
+        .map(|i| {
+            let from = isize::try_from(i).ok()?.checked_add(by)?;
+            before.get(usize::try_from(from).ok()?).copied()
+        })
+        .collect();
+    assert_eq!(shifted[..ABOVE], history[..], "the history by the count");
+    assert_eq!(by, 1);
+    for r in 0..4 {
+        let same = shifted[ABOVE + r] == Some(after[ABOVE + r]);
+        assert!(
+            same || frame.row_changed_in_place(r),
+            "row {r} by the count"
+        );
+    }
+    // every move the record holds, applied in turn
+    let moves: Vec<Move> = frame.moves().expect("the log holds the moves").collect();
+    let applied = moved_ids(&before, ABOVE, &moves);
+    assert_eq!(applied[..ABOVE], history[..], "the history after the moves");
+    let whole = Move {
+        top: 0,
+        bottom: 3,
+        n: 1,
+        counted: true,
+    };
+    assert_eq!(moves, [whole, range(0, 3, -1)]);
+    for r in 0..4 {
+        let same = applied[ABOVE + r] == Some(after[ABOVE + r]);
+        assert!(
+            same || frame.row_changed_after_moves(r),
+            "row {r} after the moves"
+        );
+    }
+    let marked: Vec<bool> = (0..4).map(|r| frame.row_changed_after_moves(r)).collect();
+    assert_eq!(marked, [true, false, false, false]);
 }
 
 // Two displays that drew at different ages read the count each since its
