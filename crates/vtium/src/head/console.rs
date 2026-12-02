@@ -35,6 +35,14 @@ pub struct Console {
     /// the request out (ADR-1100 D7).
     #[cfg(feature = "images")]
     pub(crate) pictures: crate::head::images::Pictures,
+    /// The compositor's side of its session process, once its session runs
+    /// in one: the socket, the mirror of its screen and its pictures.
+    /// `None` while the console's terminal runs in this process.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "One process for each session".
+    #[cfg(feature = "session-processes")]
+    pub(crate) remote: Option<crate::head::remote::Remote>,
 }
 
 /// How a console fits its head's displays: its grid, the base font height
@@ -67,6 +75,8 @@ impl Console {
             fit,
             #[cfg(feature = "images")]
             pictures: crate::head::images::Pictures::default(),
+            #[cfg(feature = "session-processes")]
+            remote: None,
         }
     }
 

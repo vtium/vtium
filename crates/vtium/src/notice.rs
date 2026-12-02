@@ -278,6 +278,34 @@ pub fn link_copied(uri: &str) -> String {
     format!("Copied: {uri}")
 }
 
+/// The notice when a picture that a console's program sent holds more
+/// than 512 MiB of pixels, the most a console's session process may pass
+/// the process that draws, which then does not show it.
+pub const PICTURE_TOO_LARGE: &str = "A picture was not shown: it holds more than 512 MiB of pixels, the most vtium shows of one picture.";
+
+/// The notice when a picture would take a console's pictures past
+/// `image-storage-limit`, so the process that draws does not keep it.
+pub const PICTURE_OVER_BUDGET: &str = "A picture was not shown: this console's pictures would use more memory than image-storage-limit allows.";
+
+/// The notice when vtium's process for a console passed a picture in a
+/// form the process that draws does not take, such as a memory file that
+/// can still change, so the picture is not shown.
+pub const PICTURE_REFUSED: &str = "A picture was not shown: vtium's process for this console passed it in a form vtium does not accept.";
+
+/// The notice when the selected text a copy asked for holds more than
+/// 16 MiB, so nothing was copied.
+pub const COPY_TOO_LARGE: &str = "Nothing was copied: the selection holds more than 16 MiB of text, the most vtium copies at once.";
+
+/// The notice when vtium's process for a console answered a copy in a
+/// form the process that draws does not take, such as text that is not
+/// UTF-8 or a link's address past the bound of one, so nothing was copied.
+pub const COPY_REFUSED: &str = "Nothing was copied: vtium's process for this console passed the text in a form vtium does not accept.";
+
+/// The notice when a paste holds more than 16 MiB, the most a paste
+/// passes to a console's session process, so nothing was pasted.
+pub const PASTE_TOO_LARGE: &str =
+    "Nothing was pasted: the text holds more than 16 MiB, the most vtium pastes at once.";
+
 /// What `vtium blank` and `vtium wake` print: their usage, the errors in
 /// their words, and what became of the request.
 pub mod blank {

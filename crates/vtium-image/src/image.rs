@@ -59,6 +59,17 @@ pub struct PlaceholderRun {
 pub struct ImageKey(pub(crate) u64);
 
 impl ImageKey {
+    /// The key `key`, for a frame's placement that no store made: the
+    /// compositor's copy of a picture that a session process sent, which
+    /// the compositor numbers itself and never numbers twice for one
+    /// console.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "One process for each session": each picture's pixels cross to the compositor.
+    pub const fn new(key: u64) -> Self {
+        Self(key)
+    }
+
     pub const fn get(self) -> u64 {
         self.0
     }
@@ -69,6 +80,12 @@ impl ImageKey {
 pub struct PlacementKey(pub(crate) u64);
 
 impl PlacementKey {
+    /// The key `key`, for a frame's placement that no store made, as
+    /// [`ImageKey::new`] says.
+    pub const fn new(key: u64) -> Self {
+        Self(key)
+    }
+
     pub const fn get(self) -> u64 {
         self.0
     }

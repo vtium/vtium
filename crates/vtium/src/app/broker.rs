@@ -798,6 +798,42 @@ impl App {
         }
     }
 
+    /// The root process started `console`'s session process again, with
+    /// `end`, this process's end of the new process's socket. A console
+    /// whose session the compositor reads through its session process
+    /// takes the new socket: its mirror empties, and the new process is
+    /// sent the console's settings, size, focus and whether it shows.
+    /// Otherwise the end is held, as for a session process this process
+    /// does not read yet.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "When the drawer dies": a new session process starts on the same master, with an empty screen.
+    #[cfg(feature = "session-processes")]
+    fn session_process_again(&mut self, console: ConsoleRef, end: Option<OwnedFd>) {
+        let remote = self
+            .heads
+            .iter_mut()
+            .find(|h| h.name() == console.head.as_str())
+            .and_then(|h| h.console_mut(console.console))
+            .and_then(|c| c.remote.as_mut());
+        match (remote, end) {
+            (Some(remote), Some(end)) => match vtium_session_protocol::Link::passed(end) {
+                Ok(link) => remote.restart(link),
+                Err(e) => log::warn!(
+                    target: "broker",
+                    "head {} console {}: vtium cannot use the socket of the console's new session process: {e}",
+                    console.head.as_str(),
+                    console.console
+                ),
+            },
+            (_, end) => {
+                if let Some(root) = &self.root_helpers {
+                    root.session_process(console, end);
+                }
+            }
+        }
+    }
+
     /// Acts on one order from the root process.
     fn broker_order(&mut self, order: Order, fd: Option<OwnedFd>) {
         match order {
@@ -862,11 +898,7 @@ impl App {
             Order::SessionProcess {
                 console,
                 started: Ok(()),
-            } => {
-                if let Some(root) = &self.root_helpers {
-                    root.session_process(console, fd);
-                }
-            }
+            } => self.session_process_again(console, fd),
             #[cfg(feature = "session-processes")]
             Order::SessionProcessEnd { console, status } => {
                 log::warn!(target: "broker", "head {} console {}: the session process ended for good: {status:?}", console.head.as_str(), console.console);
@@ -1863,6 +1895,65 @@ mod tests {
             ]
         );
         drop((app, lp, broker));
+    }
+
+    /// A console whose session the compositor reads through its session
+    /// process takes the socket of the process the root process started
+    /// again: the new process is sent the console's grid, and the mirror
+    /// shows an empty screen.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "When the drawer dies": a new session process starts on the same master, with an empty screen.
+    #[cfg(feature = "session-processes")]
+    #[test]
+    fn a_session_process_started_again_takes_the_console_s_state() {
+        use vtium_session_protocol::{Link as SessionLink, ToSession};
+        let (broker, theirs) = Link::pair().unwrap();
+        let seen = stand_in(broker, vec![]);
+        let (lp, mut app) = seat_with(&[], None, no_fonts());
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        app.add_video(
+            PathBuf::from("/dev/mem0"),
+            Box::new(Still::new(&[(1, "A")])),
+        );
+        app.start();
+        shown(&mut app);
+        let (old, _old_session) = SessionLink::pair().unwrap();
+        let mut remote = crate::head::remote::Remote::new(old);
+        remote.input(crate::term::Input::Size {
+            cell: (8, 16),
+            display: (80, 64),
+        });
+        remote.input(crate::term::Input::Resize { cols: 10, rows: 4 });
+        let head = app.heads.first_mut().unwrap();
+        let id = head.console.id;
+        head.console.remote = Some(remote);
+        let (new, session) = SessionLink::pair().unwrap();
+        let end = new.as_fd().try_clone_to_owned().unwrap();
+        drop(new);
+        app.broker_order(
+            Order::SessionProcess {
+                console: console_ref("console", id).unwrap(),
+                started: Ok(()),
+            },
+            Some(end),
+        );
+        let mut told = Vec::new();
+        while let vtium_session_protocol::Got::Message(m) = session.next_to_session().unwrap() {
+            told.push(m.unwrap().0);
+        }
+        assert!(
+            told.contains(&ToSession::Size(vtium_session_protocol::Grid {
+                cols: 10,
+                rows: 4,
+                cell_width: 8,
+                cell_height: 16,
+            })),
+            "the new process gets the console's grid: {told:?}"
+        );
+        drop((app, lp));
+        seen.join().unwrap();
     }
 
     #[test]

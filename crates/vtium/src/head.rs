@@ -19,6 +19,8 @@ pub(crate) mod look;
 pub mod mirror;
 mod overlays;
 pub(crate) mod pointer;
+#[cfg(feature = "session-processes")]
+pub mod remote;
 pub(crate) mod route;
 pub(crate) mod session;
 mod start;
