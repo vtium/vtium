@@ -61,6 +61,9 @@ pub enum Request {
     /// sends one for each such head just before [`Request::Reloaded`],
     /// whose [`Reloaded::Applied`] counts them.
     SessionsEnd { head: Head },
+    /// Start the session process of a console whose session is open; the
+    /// broker answers [`Order::SessionProcess`].
+    StartSessionProcess { console: ConsoleRef },
 }
 
 /// What the broker tells the drawer. The four kinds that answer with a
@@ -119,6 +122,19 @@ pub enum Order {
     /// comes with the order, which the broker read and found to apply, and
     /// answer [`Request::Reloaded`].
     Reload(ConfFile),
+    /// The drawer's end of the socket to a console's session process, or
+    /// why the broker did not start one. The broker sends one in answer to
+    /// [`Request::StartSessionProcess`], and one more each time it starts
+    /// the session process again after it died, with the end of the new
+    /// process's socket.
+    SessionProcess {
+        console: ConsoleRef,
+        started: Result<(), Errno>,
+    },
+    /// A console's session process died and the broker no longer starts
+    /// it again: it died too soon after its start too many times running,
+    /// or its next start failed. `status` is its last exit.
+    SessionProcessEnd { console: ConsoleRef, status: Status },
 }
 
 impl Order {
@@ -126,7 +142,9 @@ impl Order {
     pub fn carries_descriptor(&self) -> bool {
         match self {
             Order::Device { opened, .. } | Order::Pty { opened, .. } => opened.is_ok(),
-            Order::Helper { started, .. } => started.is_ok(),
+            Order::Helper { started, .. } | Order::SessionProcess { started, .. } => {
+                started.is_ok()
+            }
             Order::Kmsg | Order::Font(_) | Order::Reload(_) => true,
             _ => false,
         }
@@ -151,6 +169,7 @@ const POWER: u16 = 13;
 const READY: u16 = 14;
 const RELOADED: u16 = 15;
 const SESSIONS_END: u16 = 16;
+const START_SESSION_PROCESS: u16 = 17;
 
 const DEVICE: u16 = 0x101;
 const MASTER: u16 = 0x102;
@@ -168,6 +187,8 @@ const FONT: u16 = 0x10d;
 const KEPT: u16 = 0x10e;
 const KEPT_END: u16 = 0x10f;
 const RELOAD: u16 = 0x110;
+const SESSION_PROCESS: u16 = 0x111;
+const SESSION_PROCESS_END: u16 = 0x112;
 
 impl Request {
     /// The request's bytes.
@@ -272,6 +293,9 @@ impl Request {
                 o.text(head.as_str(), NAME_MAX);
                 o
             }
+            Request::StartSessionProcess { console } => {
+                console_only(START_SESSION_PROCESS, console)
+            }
         };
         out.bytes
     }
@@ -375,6 +399,9 @@ impl Request {
             SESSIONS_END => Request::SessionsEnd {
                 head: Head::new(r.text(NAME_MAX, "head")?).ok_or(Refusal::Field("head"))?,
             },
+            START_SESSION_PROCESS => Request::StartSessionProcess {
+                console: r.console()?,
+            },
             other => return Err(Refusal::Kind(other)),
         };
         r.end(request)
@@ -406,6 +433,10 @@ impl Request {
             },
             START_HELPER => Order::Helper {
                 helper: r.id("helper").ok()?,
+                started: refused,
+            },
+            START_SESSION_PROCESS => Order::SessionProcess {
+                console: r.console().ok()?,
                 started: refused,
             },
             _ => return None,
@@ -472,6 +503,18 @@ impl Order {
             Order::Reload(conf) => {
                 let mut o = Out::new(RELOAD);
                 o.u32(conf.bytes);
+                o
+            }
+            Order::SessionProcess { console, started } => {
+                let mut o = Out::new(SESSION_PROCESS);
+                o.console(console);
+                o.outcome(*started);
+                o
+            }
+            Order::SessionProcessEnd { console, status } => {
+                let mut o = Out::new(SESSION_PROCESS_END);
+                o.console(console);
+                o.status(*status);
                 o
             }
         };
@@ -541,6 +584,14 @@ impl Order {
             RELOAD => match r.u32("conf bytes")? {
                 bytes @ 0..=CONF_BYTES_MAX => Order::Reload(ConfFile { bytes }),
                 _ => return Err(Refusal::Field("conf bytes")),
+            },
+            SESSION_PROCESS => Order::SessionProcess {
+                console: r.console()?,
+                started: r.outcome()?,
+            },
+            SESSION_PROCESS_END => Order::SessionProcessEnd {
+                console: r.console()?,
+                status: r.status()?,
             },
             other => return Err(Refusal::Kind(other)),
         };
