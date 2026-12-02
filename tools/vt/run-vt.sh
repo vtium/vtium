@@ -9,7 +9,7 @@
 # docs/vt-review.md.
 #
 #   sudo tools/vt/run-vt.sh --bin=PATH [--helper=PATH] [--image=PATH] [--dry-run] [--label=TEXT] [--features=TEXT]
-#        [--render-path=gpu|cpu] [--look=NAME] [--pages=LIST] [--passes=DIR] [--debug=DIR] [--login |
+#        [--render-path=gpu|cpu] [--look=NAME] [--pages=LIST] [--passes=DIR] [--shots=DIR] [--debug=DIR] [--login |
 #        --guide=FILE [--steps=LIST] | --shell [--transcript=FILE]] [--config=FILE] [N] [-- vtium-option...]
 #
 # --bin names the vtium binary, which runs as root: a regular file owned by
@@ -32,6 +32,11 @@
 # page numbers or file names of tools/vt/sections without .sh, separated by
 # spaces. The list reaches accept.sh as ACCEPT_ONLY, one word of its own, never
 # as shell code, and accept.sh refuses a name that matches no page.
+# --shots=DIR names the directory of a capture server's FIFOs, which vt.sh
+# makes and serves as the user (tools/vt/shot.sh --serve). It reaches the
+# acceptance pass as ACCEPT_SHOTS, one word of its own, and the pass asks
+# the server for a PNG of each page's screen. The run itself opens nothing
+# in DIR.
 # --login runs vtium's login prompt (/bin/login, through PAM) in place of the
 # acceptance pass, so the session is a logind session. The first logout ends the run; so
 # do Ctrl-C, a vtium crash and vtium ending on its own, the last two as
@@ -125,6 +130,7 @@ render_path=
 look=
 pages=
 passes=
+shots=
 extra=()
 login=
 guide=
@@ -145,6 +151,7 @@ while [ $# -gt 0 ]; do
 	--look=*) look=${1#*=} ;;
 	--pages=*) pages=${1#*=} ;;
 	--passes=*) passes=${1#*=} ;;
+	--shots=*) shots=${1#*=}; [ -n "$shots" ] || die "--shots needs the directory of the capture server's FIFOs" ;;
 	--login) login=1 ;;
 	--guide=*) guide=${1#*=}; [ -n "$guide" ] || die "--guide needs the guide's path: --guide=tools/vt/checks/NAME.guide" ;;
 	--steps=*) steps=${1#*=} ;;
@@ -317,6 +324,9 @@ esac
 # all, is refused because it would garble the lines the run prints.
 [[ -z $passes || ( $passes == /* && $passes != *[[:cntrl:]]* && ${#passes} -le 4000 ) ]] ||
 	die "--passes takes an absolute path without control characters, not '$passes'"
+[[ -z $shots || ( $shots == /* && $shots != *[[:cntrl:]]* && ${#shots} -le 4000 ) ]] ||
+	die "--shots takes an absolute path without control characters, not '$shots'"
+[ -z "$shots" ] || [ -z "$login$guide$shell" ] || die "--shots goes with the acceptance pass"
 [ -z "$login" ] || [ -z "$guide" ] || die "--guide runs the guided checks, with no login"
 [ -z "$shell" ] || [ -z "$login$guide" ] || die "--shell runs your shell, with no login and no guide"
 [ -z "$transcript" ] || [ -n "$shell" ] || die "--transcript goes with --shell"
@@ -930,6 +940,7 @@ accept=(ACCEPT_LABEL="vtium $label" ACCEPT_VT="$vt" ACCEPT_BINARY="$bin" ACCEPT_
 [ -z "$render_path" ] || accept+=(ACCEPT_RENDER_PATH="$render_path")
 [ -z "$look" ] || accept+=(ACCEPT_LOOK="$look")
 [ -z "$pages" ] || accept+=(ACCEPT_ONLY="$pages")
+[ -z "$shots" ] || accept+=(ACCEPT_SHOTS="$shots")
 # The pages that blink text name the style vtium draws it in (blink.inc): from
 # the config this run gives vtium, the copy --configdir names, and from the
 # blink options given to vtium, the last of each winning as it does in vtium.

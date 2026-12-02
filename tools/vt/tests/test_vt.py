@@ -2693,6 +2693,31 @@ class Make(Case):
         self.assertNotIn("hwaccel", p.stdout)
 
 
+    def test_vt_accept_shots_serves_the_pass_a_capture_of_each_page(self):
+        # SHOTS=1 reaches vt.sh, which names the capture server's FIFOs to
+        # run-vt.sh as --shots and serves them with shot.sh --serve; the pass
+        # gets the directory as ACCEPT_SHOTS.
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "PAGES=10", "SHOTS=1")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        shots = re.search(r" --shots=(\S+\.shots) ", p.stdout)
+        self.assertTrue(shots, p.stdout)
+        self.assertIn(f" ACCEPT_SHOTS={shots.group(1)} ", p.stdout)
+        self.assertIn(f"/tools/vt/shot.sh --serve={shots.group(1)} --under={self.s.passes}", p.stdout)
+        # unnamed, the pass takes no shots
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_MINSPEC={self.s.bin}", "PAGES=10")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn("shots", p.stdout.lower())
+
+    def test_shots_go_with_the_acceptance_pass_alone(self):
+        for env, why in (({"VTIUM_VT_SHOTS": "yes"}, "VTIUM_VT_SHOTS=yes: 1 or nothing"),
+                         ({"VTIUM_VT_SHOTS": "1", "VTIUM_VT_SESSION": "shell"}, "SHOTS goes with make vt-accept")):
+            with self.subTest(env=env):
+                self.refused(self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="10", **env), why)
+        for args, why in ((("--shots=relative",), "--shots takes an absolute path"),
+                          (("--shots=/tmp/x", "--login"), "--shots goes with the acceptance pass")):
+            with self.subTest(args=args):
+                self.refused(self.run_vt(*args, "--dry-run", "8"), why)
+
     def test_vt_accept_runs_the_pass_with_the_vtlook_look_names(self):
         # LOOK=crt reaches vt.sh, which checks the vtlook with the binary's
         # check-config on the pass's path, then run-vt.sh as --look and the

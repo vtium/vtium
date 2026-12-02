@@ -23,6 +23,7 @@ import struct
 import subprocess
 import tempfile
 import termios
+import threading
 import time
 import unicodedata
 import unittest
@@ -821,6 +822,77 @@ RECORD = """# vtium acceptance pass {id}
 
 - 10-sgr: colors
 """
+
+
+class Shots(Case):
+    """The walk asks a capture server (shot.sh --serve) for each page's screen."""
+
+    def serve(self, replies):
+        """A stand-in server on new FIFOs: answers each request with the next of
+        REPLIES, in which {path} is the path asked for. Returns the FIFOs'
+        directory and the list the paths asked for go into."""
+        fifos = os.path.join(self.tmp, "fifos")
+        os.mkdir(fifos, 0o700)
+        for n in ("request", "reply"):
+            os.mkfifo(os.path.join(fifos, n), 0o600)
+        asked = []
+        # Plain descriptors, which a cleanup closes while the thread still
+        # waits on one, as a buffered file's lock would not let it.
+        req = os.open(os.path.join(fifos, "request"), os.O_RDWR)
+        rep = os.open(os.path.join(fifos, "reply"), os.O_RDWR)
+        self.addCleanup(os.close, req)
+        self.addCleanup(os.close, rep)
+
+        def run():
+            got = b""
+            for r in replies:
+                while b"\n" not in got:
+                    more = os.read(req, 4096)
+                    if not more:
+                        return
+                    got += more
+                line, got = got.split(b"\n", 1)
+                path = line.decode()
+                asked.append(path)
+                os.write(rep, (r.format(path=path) + "\n").encode())
+        threading.Thread(target=run, daemon=True).start()
+        return fifos, asked
+
+    def test_each_page_is_shot_beside_the_record_and_a_failure_is_recorded(self):
+        fifos, asked = self.serve(["ok 64x48 card1 {path}", "failed: no card that kmsgrab opens"])
+        d = self.walk(self.env(ACCEPT_SHOTS=fifos, ACCEPT_ONLY="10 20"))
+        d.wait_for(b"press a key to start the pass")
+        d.send(b" ")
+        d.wait_for(b"page one")
+        d.wait_for(ASK)
+        d.send(b"y")
+        d.wait_for(b"page two")
+        d.wait_for(ASK + b" (no shot)")
+        d.send(b"n")
+        d.wait_for(b"q exit")
+        d.send(b"q")
+        self.assertEqual(d.finish(), 0)
+        path, text = self.record()
+        shots = path[:-len(".md")]
+        self.assertEqual(asked, [os.path.join(shots, "10-one.png"), os.path.join(shots, "20-two.png")])
+        self.assertTrue(os.path.isdir(shots))
+        self.assertEqual(os.stat(shots).st_mode & 0o777, 0o700)
+        self.assertIn(f"\n- shots: {shots}, a PNG of each page's screen as the walk drew it (tools/vt/shot.sh); "
+                      "20-two not saved: no card that kmsgrab opens\n", text)
+        self.assertEqual([r[:2] for r in self.rows(text)], [("10-one", "yes"), ("20-two", "no")])
+
+    def test_without_shots_no_shot_is_asked_and_the_record_says_nothing(self):
+        d = self.walk(self.env(ACCEPT_ONLY="10"))
+        d.wait_for(b"press a key to start the pass")
+        d.send(b" ")
+        d.wait_for(ASK)
+        d.send(b"y")
+        d.wait_for(b"q exit")
+        d.send(b"q")
+        self.assertEqual(d.finish(), 0)
+        path, text = self.record()
+        self.assertNotIn("- shots:", text)
+        self.assertFalse(os.path.exists(path[:-len(".md")]))
 
 
 class Feedback(Case):

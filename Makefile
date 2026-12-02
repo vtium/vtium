@@ -1000,9 +1000,10 @@ conformance-issues: ## Check ADR-1000's issue column and the capability list aga
 .PHONY: test-tools
 # shellcheck gates at warning: its info notes differ between versions, and
 # the scripts' `A && B || die` is deliberate.
-test-tools: ## Test the VT review tools, the locale mode scripts with the real vtium-config, the tier 3 harness, the gallery tool, the tier 1 pictures tool's selection, naming, manifest and match check and its live path's parity with the pictures in a pty, the fuzz runner, the gate runner, the feature check's plan and the minspec size report, the fork-refs check, the prose check, the docs' claims check, the sysroot fetch, the stage check, the vendor archive's manifest and the release files' check, the font files' staging and check, the vtium-fonts package's list of active fonts and its table, and the Cullet Mono build's checks, the shader timing harness on llvmpipe without a VT, sudo, logind, a VM or nightly (shellcheck when installed), the scroll timing tool's ways and its frame loop on a counted display without a KMS device, the set writer without its deflate, the review tools of vtium-config's TUI with the design notes book's chapter 1 drawn again and compared with the book, the key table's crates built as a package names HWACCEL and DISPLAY_BUFFERS, that the console leaves the deflate out, and that make gates runs AGENTS.md's gate line
+test-tools: ## Test the VT review tools and the screen capture with stand-ins for ffmpeg and DRM, the locale mode scripts with the real vtium-config, the tier 3 harness, the gallery tool, the tier 1 pictures tool's selection, naming, manifest and match check and its live path's parity with the pictures in a pty, the fuzz runner, the gate runner, the feature check's plan and the minspec size report, the fork-refs check, the prose check, the docs' claims check, the sysroot fetch, the stage check, the vendor archive's manifest and the release files' check, the font files' staging and check, the vtium-fonts package's list of active fonts and its table, and the Cullet Mono build's checks, the shader timing harness on llvmpipe without a VT, sudo, logind, a VM or nightly (shellcheck when installed), the scroll timing tool's ways and its frame loop on a counted display without a KMS device, the set writer without its deflate, the review tools of vtium-config's TUI with the design notes book's chapter 1 drawn again and compared with the book, the key table's crates built as a package names HWACCEL and DISPLAY_BUFFERS, that the console leaves the deflate out, and that make gates runs AGENTS.md's gate line
 	python3 -I tools/vt/tests/test_vt.py
 	python3 -I tools/vt/tests/test_accept.py
+	python3 -I -B tools/vt/tests/test_shot.py
 	python3 -I tools/vt/tests/test_typepad.py
 	python3 -I -B tools/vt/tests/test_vim_vt510.py
 	cargo build -q -p vtium-config --bin vtium-config
@@ -1079,13 +1080,16 @@ $(VT_GOALS): export VTIUM_VT_CONF =
 # DEMO_ARGS and CONF say.
 $(VT_GOALS): export VTIUM_VT_RENDER_PATH =
 $(VT_GOALS): export VTIUM_VT_LOOK =
+# SHOTS is make vt-accept's.
+$(VT_GOALS): export VTIUM_VT_SHOTS =
 
 .PHONY: vt-accept
 vt-accept: export VTIUM_VT_SESSION = accept
 vt-accept: export VTIUM_VT_RENDER_PATH = $(value RENDER_PATH)
 vt-accept: export VTIUM_VT_LOOK = $(value LOOK)
 vt-accept: export VTIUM_VT_PAGES = $(value PAGES)
-vt-accept: $(vt_build) $(vt_helper_build) $(vt_image_build) ## Run the acceptance pass on the development VT or a free VT, with pictures and bidi unless FEATURES is named, on the CPU path or the GPU path, every page answered and the pass recorded, then print the pass; LOOK runs it with that vtlook, which the record names; PAGES walks only those pages, and the record says the pass is not a full pass (RENDER_PATH=cpu|gpu, LOOK=crt, PAGES='51 56-glyph-fit', VT=N, FEATURES='...', DEMO_ARGS='...', DRY_RUN=1, VT_DEBUG=1)
+vt-accept: export VTIUM_VT_SHOTS = $(value SHOTS)
+vt-accept: $(vt_build) $(vt_helper_build) $(vt_image_build) ## Run the acceptance pass on the development VT or a free VT, with pictures and bidi unless FEATURES is named, on the CPU path or the GPU path, every page answered and the pass recorded, then print the pass; LOOK runs it with that vtlook, which the record names; PAGES walks only those pages, and the record says the pass is not a full pass; SHOTS=1 saves a PNG of each page's screen beside the record (RENDER_PATH=cpu|gpu, LOOK=crt, PAGES='51 56-glyph-fit', SHOTS=1, VT=N, FEATURES='...', DEMO_ARGS='...', DRY_RUN=1, VT_DEBUG=1)
 	tools/vt/vt.sh
 
 .PHONY: vt-login
@@ -1113,6 +1117,23 @@ vt-check: export VTIUM_VT_STEPS = $(value GUIDE_STEPS)
 vt-check: export VTIUM_VT_CONF = $(value CONF)
 vt-check: $(vt_build) $(vt_helper_build) $(vt_image_build) ## Run a guide's checks on the development VT or a free VT, with the image helper when FEATURES has images and CONF in place of the review's vtium.conf when named; the operator answers (GUIDE=NAME, GUIDE_STEPS='2 3', CONF=PATH, FEATURES='...', VT_DEBUG=1)
 	tools/vt/vt.sh
+
+# What the display shows now, as a PNG at its own size (tools/vt/shot.sh):
+# OUT names the file, CARD a DRM card in place of the first whose kmsgrab
+# opens, and PLAIN=1 takes the plain download without trying VAAPI. They
+# reach the script through the environment, never as recipe text. ffmpeg runs
+# through sudo, which asks for a password in this terminal.
+ifneq ($(filter vt-shot,$(MAKECMDGOALS)),)
+ifeq ($(OUT),)
+$(error vt-shot: OUT=FILE names the PNG it writes)
+endif
+endif
+.PHONY: vt-shot
+vt-shot: export VTIUM_SHOT_OUT = $(value OUT)
+vt-shot: export VTIUM_SHOT_CARD = $(value CARD)
+vt-shot: export VTIUM_SHOT_PLAIN = $(value PLAIN)
+vt-shot: ## Capture what the display shows now as a PNG at its own size, with ffmpeg's kmsgrab through sudo, detiled through VAAPI when it is there; fails on a blank frame (OUT=FILE, CARD=/dev/dri/cardN, PLAIN=1)
+	tools/vt/shot.sh --out="$$VTIUM_SHOT_OUT" $${VTIUM_SHOT_CARD:+--card="$$VTIUM_SHOT_CARD"} $${VTIUM_SHOT_PLAIN:+--plain}
 
 # A development build of vtium as the console of one VT, across reboots,
 # under names of its own, vtium-dev@ and /usr/local/bin/vtium-dev, beside the
