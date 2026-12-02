@@ -1,0 +1,45 @@
+// roll.vtshader: a faint bright bar rolling down the screen, as on a CRT
+// whose refresh beat against the room's lights.
+//
+// Part of vtium, under the MIT license.
+//
+// The shader reads the time, so its header holds `#pragma vtium time`.
+// That line gives the code three names: vtTime, the seconds since the
+// head's clock started, vtTimeDelta, the seconds since the frame before,
+// and vtFrame, the count of frames the display has shown. A shader that
+// uses them without the line does not compile. The line also makes vtium
+// redraw each display that shows the shader at every refresh, which costs
+// GPU time and power. look-clock in vtium.conf caps or stops those
+// redraws, and the screen blank of dpms-timeout stops them.
+//
+// vtTime starts again at 0 when the clock starts, after a VT switch or a
+// blank, and wraps back to 0 every hour. A period that divides 3600
+// seconds, such as the default 8, keeps the bar moving smoothly through
+// the wrap; any other period makes it jump once an hour.
+//
+// The bar's place is a share of the picture's height, so it crosses a
+// display of any size in the same time. The picture is upright, before
+// vtium turns it onto a rotated display, so the bar rolls down the text
+// either way.
+#pragma vtium shader 1
+#pragma vtium help "A faint bright bar that rolls down the screen."
+#pragma vtium license MIT
+#pragma vtium reach 0
+#pragma vtium reads 1
+#pragma vtium time
+#pragma vtium param period number 2 60 8 "Seconds for the bar to cross the screen."
+#pragma vtium param height number 0.02 0.5 0.1 "The bar's height, as a share of the screen."
+#pragma vtium param strength number 0 0.5 0.06 "How much the bar brightens."
+
+vec4 apply(vec2 at) {
+    vec4 c = SPATIAL_IN(at);
+    // The bar's middle, from 0 at the top to 1 at the bottom.
+    float bar = fract(vtTime / period);
+    // The distance from the bar's middle, measured around the screen, so
+    // the bar leaves the bottom as it enters at the top. The light falls
+    // off smoothly to nothing half the bar's height away.
+    float d = abs(at.y / SPATIAL_SIZE.y - bar);
+    d = min(d, 1.0 - d);
+    float lift = strength * (1.0 - smoothstep(0.0, 0.5 * height, d));
+    return vec4(min(c.rgb + lift, 1.0), c.a);
+}

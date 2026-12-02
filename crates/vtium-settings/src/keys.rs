@@ -1879,7 +1879,7 @@ pub const LOOK_CLOCK: Key = Key {
     what: "How often an animated vtlook redraws each display.\n\n\
            `refresh` redraws at the display's refresh rate, a number caps the frames a second, and `off` shows a still picture.\n\n\
            [docs] A vtlook animates when one of its filters reads the time or its own previous frame, such as a bar that rolls down the screen. Each frame waits for the one before it to reach the screen, and a number at or above the refresh rate works as `refresh`. vtium redraws on this clock only while the head draws with the GPU, its VT is shown, and the displays are not blanked. Each frame costs GPU time and power, and a laptop's panel cannot enter its self-refresh mode. `off` and the screen blank (`dpms-timeout`) save that power.\n\n\
-           [docs] A head's value wins over the top level's. No shader that vtium ships reads the time yet, so only a shader added to `/etc/vtium/shaders` animates.",
+           [docs] A head's value wins over the top level's. Of the vtlooks vtium ships, only `crt-afterglow` animates, through its afterglow. The shader `roll` animates any vtlook that names it.",
 };
 
 /// The words `look-min-fps` takes beside a number of frames a second.

@@ -1314,7 +1314,7 @@ How often an animated vtlook redraws each display.
 .IP
 A vtlook animates when one of its filters reads the time or its own previous frame, such as a bar that rolls down the screen. Each frame waits for the one before it to reach the screen, and a number at or above the refresh rate works as \fBrefresh\fR. vtium redraws on this clock only while the head draws with the GPU, its VT is shown, and the displays are not blanked. Each frame costs GPU time and power, and a laptop's panel cannot enter its self-refresh mode. \fBoff\fR and the screen blank (\fBdpms\-timeout\fR) save that power.
 .IP
-A head's value wins over the top level's. No shader that vtium ships reads the time yet, so only a shader added to \fB/etc/vtium/shaders\fR animates.
+A head's value wins over the top level's. Of the vtlooks vtium ships, only \fBcrt\-afterglow\fR animates, through its afterglow. The shader \fBroll\fR animates any vtlook that names it.
 .IP
 It takes a number in fps, \fBrefresh\fR, or \fBoff\fR: 1 to 1000; vtium clamps a number outside that range. Default: \fBrefresh\fR.
 .IP

@@ -4321,8 +4321,8 @@ PALETTES = ["catppuccin-frappe", "catppuccin-latte", "catppuccin-macchiato", "ca
             "gruvbox-dark", "gruvbox-light", "ink", "kiln", "sunny", "tokyo-night", "tokyo-night-day",
             "tokyo-night-moon", "tokyo-night-storm"]
 PALETTE_LICENSES = ["catppuccin-LICENSE", "dracula-LICENSE", "gruvbox-LICENSE", "tokyo-night-LICENSE"]
-LOOKS = ["amber", "crt", "deuteranopia", "dim", "green", "high-contrast", "night", "protanopia", "sharpen",
-         "tritanopia", "white"]
+LOOKS = ["amber", "crt", "crt-afterglow", "deuteranopia", "dim", "green", "high-contrast", "night", "protanopia",
+         "sharpen", "tritanopia", "white"]
 
 
 class Package(Case):

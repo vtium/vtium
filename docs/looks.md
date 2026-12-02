@@ -108,7 +108,7 @@ The table holds 33 steps in each of red, green and blue, and vtium blends betwee
 
 ## Spatial filters
 
-A spatial filter reads the pixels around each pixel, as scanlines or sharpening do. Each one is a shader file, `NAME.vtshader`, which vtium looks for first in `/etc/vtium/shaders` and then in `/usr/share/vtium/shaders`. vtium reads a shader only while it is active, as [Active resources](concepts/resources.md) describes, and a fresh install activates the five shaders vtium ships. A vtlook names a filter in a `[spatial FILTER]` section. vtium checks the section's values against the parameters that the shader file's header declares. It runs the filters in the order of their sections, before it turns the picture for a rotated display.
+A spatial filter reads the pixels around each pixel, as scanlines or sharpening do. Each one is a shader file, `NAME.vtshader`, which vtium looks for first in `/etc/vtium/shaders` and then in `/usr/share/vtium/shaders`. vtium reads a shader only while it is active, as [Active resources](concepts/resources.md) describes, and a fresh install activates the seven shaders vtium ships. A vtlook names a filter in a `[spatial FILTER]` section. vtium checks the section's values against the parameters that the shader file's header declares. It runs the filters in the order of their sections, before it turns the picture for a rotated display.
 
 vtium has two drawing paths. The GPU path draws every spatial filter. The CPU path draws only `scanlines` and `mask`, because each reads only the pixel it writes, and only from the shader files vtium ships. A head on the CPU path draws the vtlook's color filters and those two, and leaves the other spatial filters out. vtium logs that once for the head:
 
@@ -123,6 +123,8 @@ vtlook crt (/usr/share/vtium/looks/crt.vtlook): the CPU path does not draw the s
 | `mask` | `kind`, `grille`, `grille-lite`, `slot` or `shadow`, default `grille`; `strength`, 0 to 1, default 0.3; `size`, 1 to 4, default 1 | Multiplies the picture by a CRT's phosphor pattern. | both paths |
 | `curvature` | `horizontal`, 0 to 0.1, default 0.031; `vertical`, 0 to 0.1, default 0.042; `vignette`, 0 to 1, default 0.25 | Bends the picture as a CRT's glass did, and darkens its corners. | the GPU path |
 | `glow` | `strength`, 0 to 1, default 0.3; `radius`, 1 to 16, default 4; `threshold`, 0 to 1, default 0.5 | Spreads light from bright pixels onto their neighbors, as a CRT's phosphor glowed. | the GPU path |
+| `afterglow` | `decay`, 0 to 0.95, default 0.6 | Keeps each lit pixel glowing for a few frames after it goes dark, as a CRT's phosphor did. Each frame keeps `decay` of the light. See [Animated vtlooks](#animated-vtlooks). | the GPU path |
+| `roll` | `period`, 2 to 60, default 8; `height`, 0.02 to 0.5, default 0.1; `strength`, 0 to 0.5, default 0.06 | Rolls a faint bright bar down the screen once every `period` seconds. The bar covers `height` of the screen and brightens it by up to `strength`. See [Animated vtlooks](#animated-vtlooks). | the GPU path |
 
 This vtlook tints the screen amber and adds scanlines, and both paths draw all of it:
 
@@ -229,7 +231,7 @@ vtium samples the file's table at the 33 steps of its own color table. A 3D tabl
 
 ## Preset vtlooks
 
-vtium comes with eleven vtlooks in `/usr/share/vtium/looks`. You can name one in a look section as it is, or copy one and change it:
+vtium comes with twelve vtlooks in `/usr/share/vtium/looks`. You can name one in a look section as it is, or copy one and change it:
 
 | Preset | What it does |
 |---|---|
@@ -240,12 +242,52 @@ vtium comes with eleven vtlooks in `/usr/share/vtium/looks`. You can name one in
 | `deuteranopia` | Corrects the colors for a viewer with deuteranopia, who sees little green light. |
 | `tritanopia` | Corrects the colors for a viewer with tritanopia, who sees little blue light. |
 | `crt` | Draws the screen as a CRT monitor: scanlines, curvature, glow and an aperture grille mask, each at its defaults. A head on the CPU path draws the scanlines and the mask, and leaves out the curvature and the glow. |
+| `crt-afterglow` | Draws the screen as `crt` does, with the phosphor's afterglow after the scanlines. It is the one animated preset, so the GPU path redraws it at every refresh. See [Animated vtlooks](#animated-vtlooks). |
 | `night` | Warms the screen like a night light: `levels` with a white of 255,180,110. |
 | `high-contrast` | Pushes dark colors toward black and light colors toward white, with a contrast of 1.5. |
 | `dim` | Darkens the screen with `levels` and a white of 160,160,160, then lifts the middle tones with a gamma of 1.2 so dark text stays readable. |
 | `sharpen` | Sharpens edges by 0.5. It requires the GPU path, so a head on the CPU path draws the built-in vtlook instead. |
 
 Each phosphor preset leaves its `floor` at 0. To change a preset, copy it to `/etc/vtium/looks` under the same name and edit the copy. vtium then reads your copy instead of the preset. If your copy has an error, vtium reports it and the head draws the built-in vtlook, not the preset. Remove the copy and vtium reads the preset again.
+
+## Animated vtlooks
+
+Two of the shaders vtium ships change over time. `roll` reads the time and moves a faint bright bar down the screen. `afterglow` reads the frame it drew before, so a lit pixel fades out over a few frames. A vtlook that names either one is animated, and `crt-afterglow` is the one animated preset.
+
+A shader file says in its header what it reads. The line `#pragma vtium time` gives the shader the time, and `#pragma vtium feedback` gives it its own previous frame. A vtlook can hold only one shader that reads its previous frame.
+
+On the GPU path, vtium redraws each display that shows an animated vtlook at every refresh, even while nothing on the screen changes. Each redraw costs GPU time and power, and a laptop's panel cannot enter its self-refresh mode. Two keys of vtium.conf limit that:
+
+- `look-clock` sets how often the display redraws. `refresh` redraws at the display's refresh rate, a number caps the frames a second, and `off` shows a still picture.
+- `dpms-timeout` turns the displays off after a time with no input, and vtium stops redrawing them until they wake.
+
+vtium also stops redrawing while you switch to another VT, and the animation starts again from the beginning when you return. The CPU path draws neither shader, so it never redraws on its own. See [Configuration keys](config.md) for both keys.
+
+An afterglow keeps the frame before in two more textures the size of the display, about 16 MiB at 1920×1080. The fade counts frames, so under a `look-clock` cap it lasts longer.
+
+This vtlook adds a slow rolling bar to an amber phosphor:
+
+```vtlook
+# /etc/vtium/looks/amber-roll.vtlook: an amber phosphor with a rolling bar.
+version = 1
+
+[spatial roll]
+period = 12
+strength = 0.1
+
+[color tint]
+color = 255,176,0
+```
+
+The time a shader reads goes back to 0 every hour. A period that divides an hour, such as 12 seconds, keeps the bar moving smoothly through that moment.
+
+`vtium check-config` notes each animated vtlook when the heads draw on the GPU path:
+
+```text
+vtlook crt-afterglow is animated: the filter afterglow draws an afterglow from the frame before, which vtium keeps in two textures the size of each display. A display that shows it on the GPU path redraws at each refresh, which costs power. look-clock caps or stops the redraws, and dpms-timeout stops them while the displays are blank.
+```
+
+vtium-config's Effects tab marks the animated vtlooks and shaders. Its picture of an animated vtlook shows the first frame, and the console shows the motion.
 
 ## Display requirements
 

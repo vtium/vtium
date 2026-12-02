@@ -1,0 +1,39 @@
+// afterglow.vtshader: lit pixels fade out over a few frames, as a CRT's
+// phosphor kept glowing after the beam had passed.
+//
+// Part of vtium, under the MIT license.
+//
+// The shader reads its own output from the previous frame, so its header
+// holds `#pragma vtium feedback`. That line gives the code SPATIAL_PREV(),
+// which returns what this shader wrote at the same pixel one frame ago. It
+// takes no place, so a shader cannot read the previous frame anywhere
+// else. A shader that uses it without the line does not compile, and a
+// vtlook may hold at most one shader with the line.
+//
+// The line makes vtium redraw each display that shows the shader at every
+// refresh, which costs GPU time and power, and keep the shader's last
+// frame in two more textures the size of the display. A number for
+// look-clock in vtium.conf caps the redraws. look-clock = off stops them
+// and frees the two textures, and then SPATIAL_PREV() returns this frame's
+// own pixel, so the afterglow draws nothing. The screen blank of
+// dpms-timeout stops the redraws and frees the textures too.
+//
+// The fade counts frames, not seconds: at 60 frames a second the default
+// decay of 0.6 leaves a twentieth of the light after six frames, a tenth
+// of a second. The previous frame keeps 8 bits a channel, so a fade that
+// only multiplies can stop a few levels above black; the shader takes off
+// one level each frame as well, which carries it down to black.
+#pragma vtium shader 1
+#pragma vtium help "Lit pixels fade out slowly, as a phosphor's afterglow."
+#pragma vtium license MIT
+#pragma vtium reach 0
+#pragma vtium reads 1
+#pragma vtium feedback
+#pragma vtium param decay number 0 0.95 0.6 "How much of the last frame's light remains each frame."
+
+vec4 apply(vec2 at) {
+    vec4 c = SPATIAL_IN(at);
+    vec4 prev = SPATIAL_PREV();
+    vec3 faded = max(prev.rgb * decay - 1.0 / 255.0, 0.0);
+    return vec4(max(c.rgb, faded), c.a);
+}
