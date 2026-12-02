@@ -1,13 +1,14 @@
 //! The screens of whole font sets: scripts that need shaping, in the
 //! scripts font set at the showcase's size; ligatures on and off; block
 //! and box characters drawn from a font in place of vtium's sprites; a
-//! screen for each script's shipped font set; and fonts merged behind
-//! another, a symbol font behind a text font and outline fonts behind a
-//! bitmap font.
+//! proportional text font in a cell as wide as its zero; a screen for
+//! each script's shipped font set; and fonts merged behind another, a
+//! symbol font behind a text font and outline fonts behind a bitmap font.
 //!
 //! References:
 //! - ADR-1200 D1: the font set, a frit.
 //! - ADR-1308 D8: ligatures.
+//! - ADR-1311 D1: a proportional text font's cell and its overhang.
 
 use super::Case;
 use super::ink::AT_16_AND_32;
@@ -47,6 +48,9 @@ pub(super) const FONT_SET_CASES: &[Case] = &[
             BLOCK_FILL_IOSEVKA_DESC,
             InkFonts::BlocksFromFont { scripts: true },
         ),
+    },
+    Case {
+        screen: PROPORTIONAL_SCREEN,
     },
     Case {
         screen: shipped(0, "frit-arabic", FRIT_ARABIC_DESC, FRIT_ARABIC, 5),
@@ -254,6 +258,33 @@ const fn block_fill(name: &'static str, desc: &'static str, fonts: InkFonts) -> 
 const BLOCK_FILL_DEJAVU_DESC: &str = "Box lines and block elements drawn from DejaVu Sans Mono at 12, 16 and 24 pixels. The font maps all of them, and the test font set's `glyph-source-box=font` and `glyph-source-block=font` lines have the font draw them in place of vtium's sprites. The screen stacks full blocks three rows high beside `Égjy`, upper and lower half blocks, and boxes of light, heavy and double lines. Then come blocks, shades and lines in yellow on blue, eighths, rounded corners and diagonals. DejaVu Sans Mono draws its full block taller than its line, 20 units above its ascent and 29 below its descent. The helper maps the full block's ink onto the cell, and every box line and block element with it, and cuts their ink at the cell. Correct: at every size the stacked full blocks form one solid rectangle with no line between rows and no spill into the `Égjy` rows; each half block fills exactly its half; each line meets the next cell's line with no gap, across and down; the blue shows only around the yellow glyphs, never as a line between two blocks or two lines that meet.";
 
 const BLOCK_FILL_IOSEVKA_DESC: &str = "The block-fill-dejavu screen drawn from Iosevka Term, in the scripts screens' font set with the same two `glyph-source` lines, at 12, 16 and 24 pixels. Iosevka Term draws its full block exactly from its descent to its ascent, so the size rule, which spans those with the cell's height less half a pixel, left the block short of the cell. Correct: the same as block-fill-dejavu, in Iosevka Term's narrower cells: solid stacked blocks, halves that fill their halves, and lines that meet from cell to cell.";
+
+/// The `proportional` screen's text, 32 by 4 cells: W, i, m and the zero
+/// mixed in words and in runs of each, the same in bold, and wide and
+/// narrow letters on cells of their own backgrounds, with the cursor
+/// hidden.
+const PROPORTIONAL: &[u8] = concat!(
+    "\x1b[?25l",
+    "Wim 0 WiWi mmm 000 iii WWW Mx\r\n",
+    "Swimming 100 km in 2024, Willow\r\n",
+    "\x1b[1mBold WMW 0 im Willow\x1b[0m\r\n",
+    "\x1b[44mW\x1b[0mi\x1b[41mW\x1b[0m \x1b[42mi\x1b[0mW\x1b[42mi\x1b[0m ",
+    "\x1b[44mm\x1b[43m0\x1b[44mm\x1b[0m",
+)
+.as_bytes();
+
+/// The `proportional` screen: [`PROPORTIONAL`] in Noto Sans CJK SC alone
+/// ([`InkFonts::Proportional`]), drawn at 16 and 32 pixels.
+const PROPORTIONAL_SCREEN: Screen = Screen {
+    font: FontKind::Ink {
+        takes: &AT_16_AND_32,
+        spacing: None,
+        fonts: InkFonts::Proportional,
+    },
+    ..Screen::new("proportional", PROPORTIONAL_DESC, PROPORTIONAL, 32, 4)
+};
+
+const PROPORTIONAL_DESC: &str = "A proportional text font as a font set's only source: Noto Sans CJK SC, whose Latin letters and digits each advance by a width of their own, drawn at 16 and 32 pixels, 32 by 4 cells each. The font does not mark itself fixed-pitch and its printable ASCII advances by many widths, so the font helper takes the cell as wide as its digit zero's advance at each height, rounded, not as wide as its W (ADR-1311 D1). The first row mixes W, i, m and the zero in words and in runs of each; the second is a sentence with digits; the third is bold; the fourth puts W, i, m and the zero on cells of their own backgrounds, blue, red, green and yellow, beside cells of the default background. Correct: every letter keeps its own size and shape, centred on its advance in its cell, nothing squeezed or drawn smaller; the zeros and the other digits each fill about their own cell; i stands narrow in the middle of its cell, with space on both sides; W and m are wider than the cell and their ink reaches past both edges into the cells beside them, drawn over those cells' backgrounds, and in the runs WWW and mmm the letters overlap one another; bold capitals overlap more; on the fourth row each colored cell's background fills exactly its own cell, and a W's ink reaches over its neighbours' backgrounds, where the cell's own glyph lies on top of the ink it receives (ADR-1302 D7); the words read as words, in about the font's own spacing.";
 
 /// The ligatures screens' text: operators that Iosevka Term draws as its
 /// ligatures, runs it does not join, and an arrow in two colors, with the
