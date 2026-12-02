@@ -33,6 +33,8 @@ mod local;
 mod pictures;
 mod pointer;
 mod present;
+#[cfg(feature = "session-processes")]
+mod process;
 pub mod requests;
 mod settings;
 mod snapshot;

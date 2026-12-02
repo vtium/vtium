@@ -12,11 +12,13 @@
 //! process sent before the drawing process held the socket's other end.
 //!
 //! It then makes the console's screen file for the pty's grid and sends
-//! it, `Screen` first, and makes a new one for each grid the drawing
-//! process sets. A closed socket ends it. It holds the pty master and does
-//! not read it yet: the drawing process still keeps every console's
-//! terminal in its own process, until it becomes the compositor that
-//! reads each console's screen from its session process.
+//! it, `Screen` first, and runs its loop ([`serve`]): from the
+//! compositor's first settings record on, it runs the console's terminal
+//! on the pty, writes each frame into the screen file, and sends the
+//! frames and the program's requests. A closed socket ends it. Until the
+//! first settings record it holds the pty master and reads nothing from
+//! it, so a drawing process that still keeps every console's terminal
+//! itself, and sends no record, never shares the pty with it.
 //!
 //! References:
 //! - ADR-1400 D4, "One process for each session": the session process's
@@ -28,13 +30,13 @@
 //!   landlock, then seccomp.
 
 use std::ffi::OsString;
-use std::os::fd::{AsFd, OwnedFd};
+use std::os::fd::OwnedFd;
 
-use vtium_session_protocol::{
-    COLUMNS_MAX, FromSession, Got, Layout, Link, ROWS_MAX, ScreenWriter, ToSession,
-};
+use vtium_session_protocol::{Got, Link, ToSession};
 
 use crate::broker::session_processes::SESSION;
+
+mod serve;
 
 /// When this process runs as a session process, which [`SESSION`] first
 /// on its command line says, runs it and gives its exit status. Any other
@@ -65,7 +67,7 @@ pub fn run() -> Result<(), String> {
         .and_then(|fd| Link::passed(fd).map_err(|_| "descriptor 3 is not its socket"))?;
     confine()?;
     let master = first_pty(&link)?;
-    serve(&link, &master)
+    serve::serve(link, master, crate::clock())
 }
 
 /// Confines the process: its landlock domain, then its seccomp filter.
@@ -149,10 +151,16 @@ mod seccomp {
     /// descriptors, memory files and their seals, the waits on its socket,
     /// the memory calls of the Rust allocator, `fstat`, closing, exiting,
     /// signal masks and handlers, random bytes, the clocks, and the futex
-    /// and scheduling calls of the standard library. `mmap` and `mprotect`
-    /// are allowed without `PROT_EXEC`, and `ioctl` only to read the pty's
-    /// size. Opening a file, making or connecting a socket, signalling a
-    /// process, starting a program, tracing and mounting are left out.
+    /// and scheduling calls of the standard library. Its loop adds the
+    /// calls of calloop's poller: an epoll instance, which watches the
+    /// socket and the pty and ends its wait at the session's next timer,
+    /// and an eventfd, which wakes the poller. The poller would end its
+    /// wait with a timerfd, and with none it bounds the epoll wait
+    /// itself, so the timerfd's calls stay out. `mmap`
+    /// and `mprotect` are allowed without `PROT_EXEC`, and `ioctl` only to
+    /// read and set the pty's size. Opening a file, making or connecting a
+    /// socket, signalling a process, starting a program, tracing and
+    /// mounting are left out.
     const ALLOWED: &[libc::c_long] = &[
         libc::SYS_read,
         libc::SYS_write,
@@ -191,6 +199,10 @@ mod seccomp {
         libc::SYS_sched_yield,
         libc::SYS_clock_gettime,
         libc::SYS_clock_nanosleep,
+        libc::SYS_epoll_create1,
+        libc::SYS_epoll_ctl,
+        libc::SYS_epoll_pwait,
+        libc::SYS_eventfd2,
     ];
 
     /// The filter's program.
@@ -210,15 +222,16 @@ mod seccomp {
             ALLOWED.iter().map(|&call| (call, Vec::new())).collect();
         rules.insert(libc::SYS_mmap, vec![no_exec(2)?]);
         rules.insert(libc::SYS_mprotect, vec![no_exec(2)?]);
-        let winsize = SeccompCondition::new(
-            1,
-            SeccompCmpArgLen::Dword,
-            SeccompCmpOp::Eq,
-            libc::TIOCGWINSZ,
-        )
-        .and_then(|c| SeccompRule::new(vec![c]))
-        .map_err(|e| fail(&e))?;
-        rules.insert(libc::SYS_ioctl, vec![winsize]);
+        // the pty's size: read at the start, set at each grid
+        let ioctl = |request: u64| {
+            SeccompCondition::new(1, SeccompCmpArgLen::Dword, SeccompCmpOp::Eq, request)
+                .and_then(|c| SeccompRule::new(vec![c]))
+                .map_err(|e| fail(&e))
+        };
+        rules.insert(
+            libc::SYS_ioctl,
+            vec![ioctl(libc::TIOCGWINSZ)?, ioctl(libc::TIOCSWINSZ)?],
+        );
         let filter = SeccompFilter::new(
             rules,
             SeccompAction::Errno(libc::ENOSYS as u32),
@@ -249,47 +262,6 @@ fn first_pty(link: &Link) -> Result<OwnedFd, String> {
     }
 }
 
-/// Sends the screen file for the pty's grid, and one for each grid the
-/// drawing process sets, until the socket closes.
-fn serve(link: &Link, master: &OwnedFd) -> Result<(), String> {
-    let size = vtium_platform::pty::size(master.as_fd())
-        .map_err(|e| format!("it cannot read its pty's size: {e}"))?;
-    // The newest screen file, which the process writes each frame into
-    // once it keeps the console's terminal.
-    let mut _screen = send_screen(link, size.cols, size.rows)?;
-    loop {
-        wait(link)?;
-        match link.next_to_session() {
-            Ok(Got::Closed) => return Ok(()),
-            Ok(Got::Nothing) => {}
-            Ok(Got::Message(Ok((ToSession::Size(grid), _)))) => {
-                _screen = send_screen(link, grid.cols, grid.rows)?;
-            }
-            Ok(Got::Message(Ok((message, _)))) => {
-                log::debug!(target: "session", "vtium's session process does not act on {message:?} yet");
-            }
-            Ok(Got::Message(Err(refused))) => {
-                log::debug!(target: "session", "vtium's session process refuses a message: {}", refused.why);
-            }
-            Err(e) => return Err(format!("it cannot read its socket: {e}")),
-        }
-    }
-}
-
-/// Makes the screen file for a grid of `cols` by `rows`, held to the
-/// protocol's bounds, and sends it.
-fn send_screen(link: &Link, cols: u16, rows: u16) -> Result<ScreenWriter, String> {
-    let layout = Layout {
-        cols: cols.clamp(1, COLUMNS_MAX),
-        rows: rows.clamp(1, ROWS_MAX),
-    };
-    let screen =
-        ScreenWriter::new(layout).map_err(|e| format!("it cannot make its screen file: {e}"))?;
-    link.send_from_session(&FromSession::Screen { layout }, Some(screen.as_fd()))
-        .map_err(|e| format!("it cannot send its screen file: {e}"))?;
-    Ok(screen)
-}
-
 /// Waits until the socket has a message or closes.
 fn wait(link: &Link) -> Result<(), String> {
     let mut fds = [rustix::event::PollFd::new(
@@ -310,9 +282,11 @@ fn wait(link: &Link) -> Result<(), String> {
     reason = "a test fails by panicking"
 )]
 pub(crate) mod tests {
+    use std::os::fd::AsFd;
     use std::process::Command;
 
     use rustix::net::{AddressFamily, SocketAddrUnix, SocketType};
+    use vtium_session_protocol::{Layout, ScreenWriter};
 
     use super::*;
 
@@ -429,15 +403,33 @@ pub(crate) mod tests {
     }
 
     /// The probe under a session process's filter: it makes and seals a
-    /// memory file, and every call outside the filter answers `ENOSYS`.
+    /// memory file, makes its loop, reads and sets its pty's size, and
+    /// every call outside the filter answers `ENOSYS`, another `ioctl` on
+    /// the pty among them.
     #[test]
     #[ignore = "a probe that the filter's test starts"]
     fn probe_filter() {
         if std::env::var_os(STAND_IN).is_none() {
             return;
         }
+        let master =
+            rustix::pty::openpt(rustix::pty::OpenptFlags::RDWR | rustix::pty::OpenptFlags::NOCTTY)
+                .unwrap();
         filter().unwrap();
         let screen = ScreenWriter::new(Layout { cols: 80, rows: 24 });
+        let event_loop = vtium_platform::calloop::EventLoop::<()>::try_new().map(drop);
+        let size = vtium_platform::pty::Size {
+            cols: 80,
+            rows: 24,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let resize = vtium_platform::pty::set_size(master.as_fd(), size)
+            .and_then(|()| vtium_platform::pty::size(master.as_fd()))
+            .map(|got| got == size);
+        let termios = rustix::termios::tcgetattr(&master)
+            .map(drop)
+            .map_err(|e| e.raw_os_error());
         let socket = rustix::net::socket(AddressFamily::UNIX, SocketType::STREAM, None)
             .map(drop)
             .map_err(|e| e.raw_os_error());
@@ -446,18 +438,34 @@ pub(crate) mod tests {
         let open = rustix::fs::open("/", rustix::fs::OFlags::RDONLY, rustix::fs::Mode::empty())
             .map(drop)
             .map_err(|e| e.raw_os_error());
+        let openat = rustix::fs::openat(
+            rustix::fs::CWD,
+            "/",
+            rustix::fs::OFlags::RDONLY,
+            rustix::fs::Mode::empty(),
+        )
+        .map(drop)
+        .map_err(|e| e.raw_os_error());
         eprintln!(
-            "screen {:?} socket {socket:?} signal {signal:?} open {open:?}",
+            "screen {:?} loop {event_loop:?} resize {resize:?} termios {termios:?} socket {socket:?} signal {signal:?} open {open:?} openat {openat:?}",
             screen.as_ref().map(|_| ())
         );
         let enosys = Err(libc::ENOSYS);
-        let ok = screen.is_ok() && socket == enosys && signal == enosys && open == enosys;
+        let ok = screen.is_ok()
+            && event_loop.is_ok()
+            && matches!(resize, Ok(true))
+            && termios == enosys
+            && socket == enosys
+            && signal == enosys
+            && open == enosys
+            && openat == enosys;
         std::process::exit(i32::from(!ok));
     }
 
     // ADR-1400 D4, "One process for each session": a session process's
-    // seccomp filter lets it make its screen file and refuses opening a
-    // file, making a socket and signalling, with ENOSYS.
+    // seccomp filter lets it make its screen file, run its loop and set
+    // its pty's size, and refuses opening a file, making a socket,
+    // signalling and any other ioctl, with ENOSYS.
     #[test]
     fn a_session_processs_filter_allows_its_screen_and_refuses_the_rest() {
         let (code, err) = child("session_process::tests::probe_filter", "1");
