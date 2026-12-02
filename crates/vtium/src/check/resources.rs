@@ -72,9 +72,10 @@ pub(super) type FloorNote<'a> = dyn Fn(&vtium_settings::vtlook::Vtlook) -> Optio
 /// file. The second list is notes: for each vtlook that reads, one note
 /// for each planned filter it names, which vtium reads and does nothing
 /// with yet, and, when the heads draw on the CPU path, one note for each
-/// spatial filter that path does not draw. Where `shading` reaches the
-/// machine's GPU, one more note for each vtlook gives its frame rate
-/// measured there.
+/// spatial filter that path does not draw. On the GPU path, one note
+/// for each animated vtlook, whose shaders read the time or their
+/// previous frame. Where `shading` reaches the machine's GPU, one more
+/// note for each vtlook gives its frame rate measured there.
 ///
 /// References:
 /// - ADR-1304 D4: vtium refuses a file named default.vtlook, and its note of 2026-11-19 gives the two folders and the administrator's file winning on a name.
@@ -85,6 +86,7 @@ pub(super) type FloorNote<'a> = dyn Fn(&vtium_settings::vtlook::Vtlook) -> Optio
 /// - ADR-1304 D3, its note of 2026-11-28: a planned filter reads, so check-config notes it and never counts it as an error.
 /// - ADR-1304 D3: check-config warns of the spatial filters a head on the CPU path skips, when `hwaccel` is off or the build has no `gpu`; the skip is the path's design and not an error.
 /// - ADR-1304 D15: the shader folders, the administrator's first, under the trust rule and the batch.
+/// - ADR-1305 D2: check-config marks a vtlook whose shaders read the time or their previous frame as animated, and names its afterglow.
 #[cfg(feature = "filters")]
 pub(super) fn vtlook_findings(
     top: Option<(&str, String)>,
@@ -118,7 +120,9 @@ pub(super) fn vtlook_findings(
             Ok(look) => match vtlook::table_with(&look, &cubes) {
                 Ok(_) => {
                     notes.extend(vtlook::planned_notes(&look));
-                    if !shading.gpu {
+                    if shading.gpu {
+                        notes.extend(animated(&look));
+                    } else {
                         notes.extend(cpu_skips(&look, shading.folders.last().copied()));
                     }
                     #[cfg(feature = "gpu")]
@@ -174,6 +178,40 @@ pub(super) fn vtlook_findings(
         );
     }
     (out, notes)
+}
+
+/// The note check-config gives for `look` when the heads draw on the GPU
+/// path and one of its shaders reads the time or its previous frame: the
+/// vtlook is animated, so each display that shows it redraws at every
+/// refresh. The note names each such filter and what it reads, an
+/// afterglow for a filter that reads its previous frame. `None` for a
+/// still vtlook. The CPU path draws no such shader, so it gets no note.
+///
+/// References:
+/// - ADR-1305 D2: a shader declares that it reads the time or its previous frame, and check-config marks a vtlook that holds one as animated and names its afterglow.
+/// - ADR-1305 D3 and D4: a display draws on the clock only on the GPU path, at its refresh rate, and `look-clock` and the screen blank stop it.
+#[cfg(feature = "filters")]
+fn animated(look: &vtium_settings::vtlook::Vtlook) -> Option<String> {
+    use super::words;
+    let mut reads: Vec<String> = Vec::new();
+    for filter in &look.spatial {
+        let Some(shader) = &filter.shader else {
+            continue;
+        };
+        if shader.time {
+            reads.push(words::reads_time(filter.declaration.name));
+        }
+        if shader.feedback {
+            reads.push(words::reads_frame_before(filter.declaration.name));
+        }
+    }
+    let last = reads.pop()?;
+    let reads = if reads.is_empty() {
+        last
+    } else {
+        format!("{}, and {last}", reads.join(", ")) // not on screen: joins the words' clauses
+    };
+    Some(words::animated(&look.name, &reads))
 }
 
 /// The notes check-config gives for `look` when the heads draw on the CPU
