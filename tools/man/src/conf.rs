@@ -33,7 +33,7 @@ pub fn page(stamp: &Stamp) -> String {
 fn kind(k: &Key) -> String {
     match k.kind {
         Kind::Switch => "a switch, on or off".to_owned(),
-        Kind::Number { unit, word, .. } => format!("a number in {unit}{}", or(word)),
+        Kind::Number { unit, words, .. } => format!("a number in {unit}{}", or(words)),
         Kind::Text => "text".to_owned(),
         Kind::Path => "an absolute path".to_owned(),
         Kind::Paths => "absolute paths, separated by `:`".to_owned(),
@@ -52,9 +52,14 @@ fn kind(k: &Key) -> String {
     }
 }
 
-/// A number key's word, after the number.
-fn or(word: Option<&str>) -> String {
-    word.map(|w| format!(", or `{w}`")).unwrap_or_default()
+/// A number key's words, after the number: ", or `auto`" for one, and
+/// ", `refresh`, or `off`" for more.
+fn or(words: &[&str]) -> String {
+    match words {
+        [] => String::new(),
+        [one] => format!(", or `{one}`"),
+        [rest @ .., last] => format!(", `{}`, or `{last}`", rest.join("`, `")),
+    }
 }
 
 /// The values a key takes, or `None` where the kind says it all.
