@@ -358,6 +358,18 @@ impl Egl {
         waited.map(|status| status != egl::TIMEOUT_EXPIRED)
     }
 
+    /// Whether the GPU has passed `sync`, asked without waiting and
+    /// without flushing the current context's commands; the fence is
+    /// kept. For the test of a context's finish.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub(super) fn passed(&self, sync: egl::Sync) -> Result<bool, egl::Error> {
+        // SAFETY: `sync` is a fence this display made, not yet destroyed:
+        // the context keeps each fence until its wait.
+        #[expect(unsafe_code, reason = "eglClientWaitSync on a fence of this display")]
+        let waited = unsafe { self.api.client_wait_sync(self.display, sync, 0, 0) };
+        waited.map(|status| status != egl::TIMEOUT_EXPIRED)
+    }
+
     /// Destroys `sync`, a fence this display made, waited on or not. EGL
     /// defers the destruction of a fence not yet signalled.
     pub(super) fn destroy_sync(&self, sync: egl::Sync) {

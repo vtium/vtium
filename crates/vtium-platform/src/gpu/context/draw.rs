@@ -293,6 +293,25 @@ impl Context {
         Ok(self.last_fence)
     }
 
+    /// Waits until the GPU has done every command sent before it, with
+    /// `glFinish`, on every driver. The frame-rate floor's run times each
+    /// frame on the CPU's clock between a finish before it and a finish
+    /// after it, so the time holds all the work the GPU did for the frame.
+    /// GL's timer queries would be cheaper, but a driver can report them
+    /// short.
+    ///
+    /// References:
+    /// - ADR-1304 D16: the run of 8 frames is timed with `glFinish` around each frame on every driver, never with timer queries.
+    pub fn finish(&mut self) -> Result<(), Error> {
+        self.current()?;
+        // SAFETY: a GL call on the current context.
+        #[expect(unsafe_code, reason = "glFinish")]
+        unsafe {
+            self.gl.finish();
+        }
+        Ok(())
+    }
+
     /// Waits until the GPU has done every command before the fence
     /// `fence` that [`Context::submit`] gave, and forgets it. Refused,
     /// reaching no EGL, for a name no submit gave or a wait already took.
@@ -343,6 +362,27 @@ impl Context {
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn pending_fences(&self) -> usize {
         self.fences.len()
+    }
+
+    // Whether the GPU has passed the fence `fence` that a submit gave,
+    // asked without waiting and without sending the context's queued
+    // commands, and kept for its wait: for the test that a finish returns
+    // only once the GPU has done the work sent before it. A fence that
+    // `glFinish` already finished has passed.
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn passed(&self, fence: u32) -> Result<bool, Error> {
+        let sync = self
+            .fences
+            .get(&fence)
+            .ok_or_else(|| misuse(format!("no fence {fence} waits")))?;
+        match sync {
+            Some(sync) => self
+                .egl
+                .passed(*sync)
+                .map_err(|e| egl_error("eglClientWaitSync", e)),
+            None => Ok(true),
+        }
     }
 
     // The count of EGL fences made and not destroyed, which outlives the
