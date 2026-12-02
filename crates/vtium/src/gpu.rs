@@ -10,6 +10,8 @@
 //! References:
 //! - ADR-1303 D7: the safe `Gl` trait, and the adapter over vtium-platform's GL type.
 
+#[cfg(all(test, feature = "filters"))]
+mod arrow_tests;
 mod flap;
 pub mod head;
 #[cfg(all(test, feature = "filters"))]

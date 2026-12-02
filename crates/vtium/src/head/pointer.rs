@@ -25,6 +25,30 @@ use super::Head;
 /// The lines of scrollback a wheel event scrolls.
 const WHEEL_LINES: usize = 3;
 
+/// The hit test: the cell of a grid `grid` cells across and down, each
+/// `cell` pixels, under the grid's pixel `at`, or the grid's nearest cell
+/// when `at` is in the strip a display leaves past the grid.
+///
+/// The pointer's place is in the grid's pixels, which are the upright
+/// frame's before any filter runs, and the arrow is drawn there. A spatial
+/// filter that moves pixels, as curvature does, moves the arrow's tip
+/// with the cell under it, so the cell the person sees under the tip is
+/// this one, and the test reads no map of the warp. A display whose look
+/// holds no filter shows the arrow on its cursor plane, with nothing to
+/// warp.
+///
+/// References:
+/// - ADR-1303 D5: a step that bends the picture bends the pointer with the cell it selects.
+/// - ADR-1304 D7: a look holding any filter draws the arrow into the frame, so every filter reaches it.
+pub(crate) fn cell_at(at: (u32, u32), cell: (u32, u32), grid: (usize, usize)) -> (usize, usize) {
+    let one = |p: u32, size: u32, cells: usize| {
+        usize::try_from(p.checked_div(size).unwrap_or(0))
+            .unwrap_or(0)
+            .min(cells.saturating_sub(1))
+    };
+    (one(at.0, cell.0, grid.0), one(at.1, cell.1, grid.1))
+}
+
 /// The pointer, in the grid's pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Pointer {
@@ -176,17 +200,9 @@ impl Head {
 
     /// The cell under the pointer, or the grid's nearest when the pointer
     /// is in the strip a display leaves past the grid, so a click there
-    /// still selects.
+    /// still selects ([`cell_at`]).
     fn pointer_cell(&self) -> (usize, usize) {
-        let cell = |p: u32, size: u32, cells: usize| {
-            usize::try_from(p.checked_div(size).unwrap_or(0))
-                .unwrap_or(0)
-                .min(cells.saturating_sub(1))
-        };
-        (
-            cell(self.pointer.x, self.cell.0, self.grid.0),
-            cell(self.pointer.y, self.cell.1, self.grid.1),
-        )
+        cell_at((self.pointer.x, self.pointer.y), self.cell, self.grid)
     }
 
     /// Tells the shown console's screen which cell the pointer is over,

@@ -33,11 +33,16 @@
 //! the arrow on its plane: an arrow made from the failed set would have no
 //! font to size it by, and the pointer would show nowhere.
 //!
-//! While the head's vtlook holds a color filter, the renderer draws the
-//! pointer into the frame on every display, so that the look's colors
+//! While a display draws any filter of the head's vtlook, a color filter
+//! or a spatial one on either path, the renderer draws the pointer into
+//! the frame before the filters run, so that the look's colors and effects
 //! reach the arrow as they reach the cells, and the cursor plane is hidden.
-//! When the head goes back to the built-in vtlook, the next draw offers
-//! the arrow to the plane again.
+//! A filter that moves pixels, as curvature does, then moves the arrow
+//! with the cell under its tip, so the cell the person sees under the
+//! arrow is the cell the pointer acts on, and the hit test, which reads
+//! the pointer's place in the grid, needs no map of the warp. When the
+//! display goes back to the built-in vtlook, the next draw offers the
+//! arrow to the plane again.
 //!
 //! A program can ask for another shape with OSC 22, such as a hand over a
 //! link or an I-beam over text. Before each draw, [`Pointer::follow`] hands
@@ -47,6 +52,7 @@
 //!
 //! References:
 //! - ADR-1304 D7: the arrow is in the filter pass whenever a look holds a filter, and back on the plane with the built-in vtlook.
+//! - ADR-1303 D5: a step that bends the picture bends the pointer with the cell it selects.
 
 use std::io;
 
@@ -97,9 +103,10 @@ pub struct Pointer {
     /// `route` and keeps this, so that the same decision made again is
     /// logged at debug level.
     logged: Option<Route>,
-    /// The renderer looks each pixel up in the vtlook's color table, so
-    /// it draws the pointer too ([`Renderer::colors`]).
-    colored: bool,
+    /// The display draws a filter of the vtlook, color or spatial, so the
+    /// renderer draws the pointer too, before the filters run
+    /// ([`Pointer::follow`]).
+    filtered: bool,
 }
 
 impl Pointer {
@@ -110,7 +117,7 @@ impl Pointer {
             route: Route::Unset,
             soft: true,
             logged: None,
-            colored: false,
+            filtered: false,
         }
     }
 
@@ -145,26 +152,40 @@ impl Pointer {
     /// renderer's image that the cursor plane takes, the same. A new shape
     /// goes to the plane at this draw, through [`Pointer::reset`].
     ///
-    /// A renderer that starts or stops coloring its pixels with a vtlook's
-    /// color table changes who draws the pointer, so that too goes to the
-    /// plane, or off it, at this draw.
+    /// A display that starts or stops drawing a filter of the head's
+    /// vtlook changes who draws the pointer, so that too goes to the
+    /// plane, or off it, at this draw. The filters are the renderer's
+    /// color table and its spatial filters on the CPU path, and `chain`,
+    /// whether the display's pipeline draws a chain of spatial filters on
+    /// the GPU path.
     ///
     /// It also hands the renderer the pointer file's pictures in `file`,
     /// the console's store, when they changed since, so that a picture the
     /// font helper drew replaces vtium's own from this draw on. And it asks
     /// through `file` for an SVG pointer file to be drawn at the renderer's
     /// cell height.
+    ///
+    /// References:
+    /// - ADR-1304 D7: a look holding any filter, color or spatial, takes the arrow off the cursor plane into the frame.
+    #[cfg_attr(
+        not(feature = "filters"),
+        expect(unused_variables, reason = "no filter without the feature")
+    )]
     pub fn follow<F: Face>(
         &mut self,
         renderer: &mut Renderer<F>,
         arrow: &mut Arrow,
         shape: PointerShape,
         file: &crate::pointer_file::Store,
+        chain: bool,
     ) {
         #[cfg(feature = "filters")]
-        if renderer.colors() != self.colored {
-            self.colored = renderer.colors();
-            self.reset();
+        {
+            let filtered = chain || renderer.colors() || !renderer.spatial_cpu().is_empty();
+            if filtered != self.filtered {
+                self.filtered = filtered;
+                self.reset();
+            }
         }
         file.want(renderer.pointer_cell_height());
         let pictures = file.current();
@@ -216,14 +237,14 @@ impl Pointer {
                 format_args!("draws it in software: soft-cursor"),
             );
         }
-        if self.route == Route::Unset && tip.is_some() && self.colored {
+        if self.route == Route::Unset && tip.is_some() && self.filtered {
             // the plane may show the arrow from before the look took hold
             plane.hide(id);
             self.take(
                 &*plane,
                 id,
                 Route::Software,
-                format_args!("draws it in software: the vtlook's color filters color it"),
+                format_args!("draws it in software: the vtlook's filters reach it"),
             );
         }
         if self.route == Route::Unset && tip.is_some() {
@@ -575,24 +596,24 @@ mod tests {
         let mut arrow = r.arrow().clone();
         let shape = r.pointer_shape();
         let tip = Some((5, 6));
-        p.follow(&mut r, &mut arrow, shape, &store);
+        p.follow(&mut r, &mut arrow, shape, &store, false);
         assert_eq!(p.before_draw(&mut plane, ID, &arrow, tip), None);
         assert_eq!(p.route(), Route::Hardware);
         // the plane shows the arrow somewhere when the look takes hold
         plane.shown = Some((5, 6));
         let table = vtium_render::filter::Table::build(&[]).unwrap();
         r.set_color_table(Some(&table)).unwrap();
-        p.follow(&mut r, &mut arrow, shape, &store);
+        p.follow(&mut r, &mut arrow, shape, &store, false);
         assert_eq!(p.before_draw(&mut plane, ID, &arrow, tip), tip);
         after(&mut p, &mut plane, &r, tip);
         assert_eq!((p.route(), plane.shown), (Route::Software, None));
         // the next draws keep it in the frame, and offer the plane nothing
         let set_ups = plane.set_ups;
-        p.follow(&mut r, &mut arrow, shape, &store);
+        p.follow(&mut r, &mut arrow, shape, &store, false);
         assert_eq!(p.before_draw(&mut plane, ID, &arrow, tip), tip);
         assert_eq!(plane.set_ups, set_ups);
         r.set_color_table(None).unwrap();
-        p.follow(&mut r, &mut arrow, shape, &store);
+        p.follow(&mut r, &mut arrow, shape, &store, false);
         assert_eq!(p.before_draw(&mut plane, ID, &arrow, tip), None);
         assert_eq!((p.route(), plane.set_ups), (Route::Hardware, set_ups + 1));
     }
@@ -769,18 +790,36 @@ mod tests {
         let mut arrow = r.arrow().clone();
         p.before_draw(&mut plane, ID, &arrow, Some((5, 6)));
         assert_eq!(plane.arrow, Some(Arrow::new(16, Orientation::Normal)));
-        p.follow(&mut r, &mut arrow, PointerShape::Pointer, &Store::default());
+        p.follow(
+            &mut r,
+            &mut arrow,
+            PointerShape::Pointer,
+            &Store::default(),
+            false,
+        );
         let hand = Arrow::shape(PointerShape::Pointer, 16, Orientation::Normal);
         assert_eq!((r.pointer_shape(), &arrow), (PointerShape::Pointer, &hand));
         assert_eq!(p.route(), Route::Unset);
         assert_eq!(p.before_draw(&mut plane, ID, &arrow, Some((5, 6))), None);
         assert_eq!((plane.arrow.as_ref(), plane.set_ups), (Some(&hand), 2));
-        p.follow(&mut r, &mut arrow, PointerShape::Pointer, &Store::default());
+        p.follow(
+            &mut r,
+            &mut arrow,
+            PointerShape::Pointer,
+            &Store::default(),
+            false,
+        );
         assert_eq!(p.route(), Route::Hardware);
         p.before_draw(&mut plane, ID, &arrow, Some((5, 6)));
         assert_eq!(plane.set_ups, 2);
         // back to the default shape, the arrow
-        p.follow(&mut r, &mut arrow, PointerShape::Default, &Store::default());
+        p.follow(
+            &mut r,
+            &mut arrow,
+            PointerShape::Default,
+            &Store::default(),
+            false,
+        );
         assert_eq!(arrow, Arrow::new(16, Orientation::Normal));
         assert_eq!(p.route(), Route::Unset);
     }
@@ -796,7 +835,13 @@ mod tests {
         p.before_draw(&mut plane, ID, &arrow, Some((5, 6)));
         after(&mut p, &mut plane, &r, Some((5, 6)));
         assert!(plane.shown.is_some());
-        p.follow(&mut r, &mut arrow, PointerShape::Wait, &Store::default());
+        p.follow(
+            &mut r,
+            &mut arrow,
+            PointerShape::Wait,
+            &Store::default(),
+            false,
+        );
         plane.refuse.push(io::ErrorKind::Unsupported.into());
         assert_eq!(
             p.before_draw(&mut plane, ID, &arrow, Some((5, 6))),
@@ -814,7 +859,13 @@ mod tests {
     fn a_new_shape_on_a_turned_display_is_turned() {
         let mut r = renderer(Orientation::Right);
         let (mut p, mut arrow) = (Pointer::default(), r.arrow().clone());
-        p.follow(&mut r, &mut arrow, PointerShape::Text, &Store::default());
+        p.follow(
+            &mut r,
+            &mut arrow,
+            PointerShape::Text,
+            &Store::default(),
+            false,
+        );
         assert_eq!(
             arrow,
             Arrow::shape(PointerShape::Text, 16, Orientation::Right)
