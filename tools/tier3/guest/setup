@@ -122,6 +122,11 @@ fi
 if [ -d "$disc"/deferred-frits ]; then
     install -Dm644 -t /etc/vtium/fonts "$disc"/deferred-frits/*.vtfrit
 fi
+# A variant that draws tier 3's own vtlooks (guest/looks, t3_clock.py)
+# installs them where vtium reads a vtlook that vtium.conf names.
+if [ -d "$disc"/looks ]; then
+    install -Dm644 -t /etc/vtium/looks "$disc"/looks/*.vtlook
+fi
 if [ -f "$disc"/helper-held ]; then
     printf '#!/bin/sh\nexec /usr/bin/sleep 3600\n' > /usr/bin/vtium-font-helper
     chmod 755 /usr/bin/vtium-font-helper

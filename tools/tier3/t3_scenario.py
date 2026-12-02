@@ -12,6 +12,7 @@ import t3_apply
 import t3_batch
 import t3_bench
 import t3_builtin
+import t3_clock
 import t3_devices
 import t3_fonts
 import t3_handover
@@ -256,6 +257,26 @@ VARIANTS = {
         "verdict": "capture",
     },
 }
+
+# The frame clock (ADR-1305) on the GPU path, gl-1280x800's machine and
+# configuration on a console built with filters too, which draws tier 3's
+# vtlooks (guest/looks, "looks"). It logs in under the built-in vtlook and
+# switches no VT in the scenario. Then its checks (t3_clock.CHECKS) draw an
+# idle screen and have the agent change the vtlook, look-clock and
+# dpms-timeout through vtium reload. They read the render timer's flips
+# under off, whose capture of t3-roll-afterglow its golden judges, under
+# refresh, while the displays are blank and while tty3 is shown, and
+# measure a clock frame's CPU time. The second runs the same machine with
+# one vCPU and measures the cost alone (ADR-1305 D4's note of 2026-12-01).
+# Both run only when named.
+CLOCK = dict(VARIANTS["gl-1280x800"],
+             tree_features=["filters", "gpu", "images", "scroll-pan", "split"],
+             looks=True, screens=[], vt_switch=False, agent=True,
+             checks=[t3_clock.OFF, t3_clock.REFRESH, t3_clock.BLANK, t3_clock.SWITCH,
+                     t3_clock.COST])
+VARIANTS["gl-1280x800-clock"] = CLOCK
+VARIANTS["gl-1280x800-clock-1cpu"] = dict(CLOCK, cpus=1, checks=[t3_clock.COST])
+CLOCK_VARIANTS = ["gl-1280x800-clock", "gl-1280x800-clock-1cpu"]
 
 # A variant judged by another's captures of the same run, case by case and
 # byte for byte, in place of goldens: the GPU path's console by the CPU
@@ -1106,7 +1127,8 @@ def build_disc(variant, work, impl):
     frits it builds, the frits it installs to be generated at run time, the
     fonts of tier 3's text font set that the guest image lacks in text-fonts
     if it draws from that set (TEXT_FONTS), a
-    `helper-held` file if its helper never answers, a `pointer` file if it
+    `helper-held` file if its helper never answers, tier 3's vtlooks
+    (guest/looks) in looks if it draws them, a `pointer` file if it
     reads the cursor plane, the showcase's fonts in showcase-fonts and its
     pictures and palettes in screens/showcase (t3_showcase) if it draws the
     showcase, a `no-udev` file if it runs without a udev daemon, the
@@ -1183,6 +1205,8 @@ def build_disc(variant, work, impl):
         for frit in VARIANTS[variant]["deferred_frits"]:
             shutil.copy(os.path.join(GUEST, "frits", frit),
                         os.path.join(disc, "deferred-frits"))
+    if VARIANTS[variant].get("looks"):
+        shutil.copytree(os.path.join(GUEST, "looks"), os.path.join(disc, "looks"))
     if VARIANTS[variant].get("helper") == "held":
         open(os.path.join(disc, "helper-held"), "w").close()
     if VARIANTS[variant].get("pointer"):
@@ -1528,6 +1552,10 @@ def run_variant(variant, timing, impl, log):
             "bench": bench_figures(vm, caps, conf, v.get("images", True)),
             "rss_kb": rss, "resident": resident(rss, screens_of(variant)),
             "startup_ms": console_startup_ms(vm.serial)}
+    # the frame clock's cost, once its check saved the figures (t3_clock)
+    clock = t3_clock.saved_figures(work)
+    if clock is not None:
+        meta["bench"][t3_clock.COST] = clock
     if "heads" in v:
         with open(t3_heads.head_file(v)) as f:
             meta["head_file"] = {"path": v["heads"], "policy": v["policy"],
@@ -2067,7 +2095,8 @@ CHECK_RUNS = {"udev-examples": check_udev_examples,
               **t3_apply.CHECK_RUNS,
               **t3_keyecho.CHECK_RUNS,
               **t3_heads.CHECK_RUNS,
-              **t3_images.CHECK_RUNS}
+              **t3_images.CHECK_RUNS,
+              **t3_clock.CHECK_RUNS}
 
 
 def log_in(vm, tmp, prompt, log):

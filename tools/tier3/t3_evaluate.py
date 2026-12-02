@@ -8,6 +8,7 @@ import subprocess
 import t3_apply
 import t3_bench
 import t3_builtin
+import t3_clock
 import t3_fonts
 import t3_devices
 import t3_handover
@@ -280,6 +281,7 @@ CHECKS = {
     **t3_handover.CHECKS,
     **t3_split.CHECKS,
     **t3_sessions.CHECKS,
+    **t3_clock.CHECKS,
     **t3_apply.CHECKS,
     **t3_keyecho.CHECKS,
     **t3_seat.CAPTIONS,
@@ -294,7 +296,7 @@ CHECKS = {
 NO_GOLDEN = {"vt-switch", "sync-clock", *t3_power.CHECKS, *t3_pointer.CHECKS, *t3_devices.CHECKS,
              *t3_images.CHECKS, *t3_seat.CHECKS, *t3_handover.CHECKS, *t3_keyecho.CHECKS,
              *t3_heads.CHECKS, *t3_fonts.CHECKS, *t3_apply.CHECKS, *t3_split.CHECKS,
-             *t3_sessions.CHECKS}
+             *t3_sessions.CHECKS, *(set(t3_clock.CHECKS) - {t3_clock.OFF})}
 
 PROVISIONAL_FILE = os.path.join(HERE, "provisional.tsv")
 
