@@ -281,6 +281,16 @@ FEATURES :=
 # gpu to the default features and refuses FEATURES named without it. A
 # binary named with VTIUM_BIN is run as it is, and vtium shows a notice
 # when it lacks the GPU path that --hwaccel asks for.
+#
+# LOOK names a vtlook the pass runs with (make vt-accept RENDER_PATH=gpu
+# LOOK=crt): run-vt.sh writes vtlook = LOOK into the pass's vtium.conf, so
+# every head draws that look, and the pass's record names it. On the CPU
+# path vtium draws the look's color filters, and scanlines and mask from the
+# package's shader files, and skips its other spatial filters (ADR-1304
+# D3). Before sudo, vt.sh checks with vtium check-config that vtium can draw
+# the look. LOOK is named on make's command line, as RENDER_PATH is, and
+# needs filters in FEATURES. Unnamed, the pass runs with the review's
+# vtium.conf as it is.
 comma := ,
 ifneq ($(filter vt-accept,$(MAKECMDGOALS)),)
 ifneq ($(origin RENDER_PATH),command line)
@@ -292,15 +302,28 @@ endif
 ifneq ($(word 2,$(RENDER_PATH)),)
 $(error vt-accept: RENDER_PATH is gpu or cpu, not '$(RENDER_PATH)')
 endif
+ifneq ($(origin LOOK),command line)
+LOOK :=
+endif
+ifneq ($(word 2,$(LOOK)),)
+$(error vt-accept: LOOK names one vtlook, not '$(LOOK)')
+endif
 ifneq ($(origin FEATURES),command line)
 ifeq ($(filter $(VTIUM_MINSPEC),$(VTIUM_BIN)),)
 FEATURES := $(if $(shell grep -qaF -- '$(VT_IMAGES_MARKER)' '$(VTIUM_BIN)' 2>/dev/null && echo images),images)
 else
 FEATURES := images bidi filters scroll-pan split smooth-scroll$(if $(filter gpu,$(RENDER_PATH)), gpu)
 endif
-else ifeq ($(RENDER_PATH),gpu)
+else
+ifeq ($(RENDER_PATH),gpu)
 ifeq ($(filter gpu,$(subst $(comma), ,$(FEATURES))),)
 $(error vt-accept: RENDER_PATH=gpu needs the GPU path in the console: name gpu in FEATURES, or leave FEATURES out)
+endif
+endif
+ifneq ($(strip $(LOOK)),)
+ifeq ($(filter filters,$(subst $(comma), ,$(FEATURES))),)
+$(error vt-accept: LOOK needs the frame filters in the console: name filters in FEATURES, or leave FEATURES out)
+endif
 endif
 endif
 endif
@@ -1033,14 +1056,17 @@ $(VT_GOALS): export VTIUM_VT_GUIDE =
 $(VT_GOALS): export VTIUM_VT_STEPS =
 # CONF is make vt-login's, make vt-shell's and make vt-check's.
 $(VT_GOALS): export VTIUM_VT_CONF =
-# RENDER_PATH is make vt-accept's; the others run vtium as DEMO_ARGS says.
+# RENDER_PATH and LOOK are make vt-accept's; the others run vtium as
+# DEMO_ARGS and CONF say.
 $(VT_GOALS): export VTIUM_VT_RENDER_PATH =
+$(VT_GOALS): export VTIUM_VT_LOOK =
 
 .PHONY: vt-accept
 vt-accept: export VTIUM_VT_SESSION = accept
 vt-accept: export VTIUM_VT_RENDER_PATH = $(value RENDER_PATH)
+vt-accept: export VTIUM_VT_LOOK = $(value LOOK)
 vt-accept: export VTIUM_VT_PAGES = $(value PAGES)
-vt-accept: $(vt_build) $(vt_helper_build) $(vt_image_build) ## Run the acceptance pass on the development VT or a free VT, with pictures and bidi unless FEATURES is named, on the CPU path or the GPU path, every page answered and the pass recorded, then print the pass; PAGES walks only those pages, and the record says the pass is not a full pass (RENDER_PATH=cpu|gpu, PAGES='51 56-glyph-fit', VT=N, FEATURES='...', DEMO_ARGS='...', DRY_RUN=1, VT_DEBUG=1)
+vt-accept: $(vt_build) $(vt_helper_build) $(vt_image_build) ## Run the acceptance pass on the development VT or a free VT, with pictures and bidi unless FEATURES is named, on the CPU path or the GPU path, every page answered and the pass recorded, then print the pass; LOOK runs it with that vtlook, which the record names; PAGES walks only those pages, and the record says the pass is not a full pass (RENDER_PATH=cpu|gpu, LOOK=crt, PAGES='51 56-glyph-fit', VT=N, FEATURES='...', DEMO_ARGS='...', DRY_RUN=1, VT_DEBUG=1)
 	tools/vt/vt.sh
 
 .PHONY: vt-login

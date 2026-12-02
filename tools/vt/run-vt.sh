@@ -9,7 +9,7 @@
 # docs/vt-review.md.
 #
 #   sudo tools/vt/run-vt.sh --bin=PATH [--helper=PATH] [--image=PATH] [--dry-run] [--label=TEXT] [--features=TEXT]
-#        [--render-path=gpu|cpu] [--pages=LIST] [--passes=DIR] [--debug=DIR] [--login |
+#        [--render-path=gpu|cpu] [--look=NAME] [--pages=LIST] [--passes=DIR] [--debug=DIR] [--login |
 #        --guide=FILE [--steps=LIST] | --shell [--transcript=FILE]] [--config=FILE] [N] [-- vtium-option...]
 #
 # --bin names the vtium binary, which runs as root: a regular file owned by
@@ -24,6 +24,10 @@
 # --render-path chooses the path the acceptance pass judges: gpu runs vtium
 # with --hwaccel and cpu with --no-hwaccel, the pass's record names it, and
 # the vtium options after -- then name neither.
+# --look=NAME runs the acceptance pass with the vtlook NAME: the run writes
+# the line vtlook = NAME into its copy of the review's vtium.conf, above the
+# file's own lines, and the pass's record names the vtlook. A name is 1 to
+# 64 letters, digits and ._+-, as vtium takes it.
 # --pages="51 56-glyph-fit" makes the acceptance pass walk only those pages:
 # page numbers or file names of tools/vt/sections without .sh, separated by
 # spaces. The list reaches accept.sh as ACCEPT_ONLY, one word of its own, never
@@ -118,6 +122,7 @@ image=
 label=
 features=
 render_path=
+look=
 pages=
 passes=
 extra=()
@@ -137,6 +142,7 @@ while [ $# -gt 0 ]; do
 	--label=*) label=${1#*=} ;;
 	--features=*) features=${1#*=} ;;
 	--render-path=*) render_path=${1#*=} ;;
+	--look=*) look=${1#*=} ;;
 	--pages=*) pages=${1#*=} ;;
 	--passes=*) passes=${1#*=} ;;
 	--login) login=1 ;;
@@ -297,6 +303,11 @@ gpu | cpu)
 	;;
 *) die "--render-path takes gpu or cpu, not '$render_path'" ;;
 esac
+# The vtlook, which reaches the session as one word of its own and vtium's
+# configuration as one line.
+[[ -z $look || $look =~ ^[A-Za-z0-9._+-]{1,64}$ ]] ||
+	die "--look takes a vtlook's name, 1 to 64 letters, digits and ._+-, not '$look'"
+[ -z "$look" ] || [ -z "$login$guide$shell" ] || die "--look goes with the acceptance pass"
 # The pages, like the path below, reach the session as one word of their own.
 [[ -z $pages || ( $pages =~ ^[A-Za-z0-9-]+( [A-Za-z0-9-]+)*$ && ${#pages} -le 4000 ) ]] ||
 	die "--pages takes page names of letters, digits and dashes separated by spaces, not '$pages'"
@@ -578,6 +589,18 @@ else
 			config_copy=$read_dir/staged.conf
 		fi
 	fi
+fi
+# With --look, the run writes the vtlook into the staged copy, above the
+# lines before it, so it is a key of the file's top level, and vtium draws
+# every head with it (ADR-1304 D5). The review's own file names no vtlook.
+if [ -n "$look" ]; then
+	{
+		printf '%s\n' "# The vtlook make vt-accept LOOK= names, which run-vt.sh writes into the run's configuration."
+		printf 'vtlook = %s\n' "$look"
+		cat -- "$config_copy"
+	} >"$read_dir/look.conf" || die "cannot write the run's configuration with the vtlook $look"
+	config_copy=$read_dir/look.conf
+	echo "run-vt: vtium draws the vtlook $look: the run writes vtlook = $look into its configuration"
 fi
 # vtium names itself TERM=xterm-vtium; the run compiles that entry from the
 # checkout, as the package does, for the sessions it starts itself.
@@ -875,7 +898,7 @@ term_note=
 "
 cat <<EOF
 
-vtium $label on VT $vt${login:+, with a login prompt}${guide:+, with guided checks}${shell:+, with $users_shell}$config_note
+vtium $label on VT $vt${look:+, with the vtlook $look}${login:+, with a login prompt}${guide:+, with guided checks}${shell:+, with $users_shell}$config_note
   1. switch with Ctrl-Alt-F$vt
   2. $what
   $last. $after;
@@ -905,6 +928,7 @@ terminfo=(TERMINFO="$stage/terminfo")
 accept=(ACCEPT_LABEL="vtium $label" ACCEPT_VT="$vt" ACCEPT_BINARY="$bin" ACCEPT_FEATURES="${features:-none}")
 [ -z "$passes" ] || accept+=(ACCEPT_DIR="$passes")
 [ -z "$render_path" ] || accept+=(ACCEPT_RENDER_PATH="$render_path")
+[ -z "$look" ] || accept+=(ACCEPT_LOOK="$look")
 [ -z "$pages" ] || accept+=(ACCEPT_ONLY="$pages")
 # The pages that blink text name the style vtium draws it in (blink.inc): from
 # the config this run gives vtium, the copy --configdir names, and from the
