@@ -52,11 +52,6 @@
 #
 ## font-ligatures: Draw a programming font's ligatures, such as `->` and `!=`,
 ## across the character cells of their characters.
-##
-## Each character keeps its own cell. A ligature splits into its separate
-## characters while the cursor is on one of them, while a selection covers
-## only part of it, or when its characters differ in color or style. Bitmap
-## fonts and the built-in fonts show no ligatures.
 
 #font-name=
 #font-frits=/etc/vtium/fonts
@@ -189,10 +184,6 @@
 ## size even at the smallest font size, the grid gets as many rows and columns
 ## as they hold there. A number left out keeps that side as it is, and 0 fills
 ## the display on that side.
-##
-## The grid is exact, but a display may draw it in larger character cells than
-## that font size gives, to fill more of the screen. A program that asks for
-## the cell size, as with `CSI 16 t`, is told the cell of that font size.
 ##
 ## The size lasts until the session of the program that asked for it ends, or
 ## until you zoom. Then vtium returns to the size that `font-size` sets.
@@ -842,14 +833,27 @@
 
 # -- Frame filters (at once) -------------------------------------------------
 
-## The vtlook, a file of frame filters that change the picture before the
-## display shows it, such as an amber tint.
+## vtlook: The vtlook, a file of frame filters that change the picture before
+## the display shows it, such as an amber tint.
 ##
 ## The value names `NAME.vtlook` in `/etc/vtium/looks` or a preset such as
 ## `amber`. A look's own `vtlook` wins over this one. Unset or `default` is
 ## the built-in vtlook, which changes no pixel.
+#
+## look-clock: How often an animated vtlook redraws each display.
+##
+## `refresh` redraws at the display's refresh rate, a number caps the frames a
+## second, and `off` shows a still picture.
+#
+## look-min-fps: The lowest frame rate a vtlook must reach on a display, or
+## the display draws the built-in vtlook.
+##
+## `refresh` is the display's refresh rate, a number is frames a second, and
+## `any` sets no floor.
 
 #vtlook=
+#look-clock=refresh
+#look-min-fps=refresh
 
 # -- Frame timer (head restarts) ---------------------------------------------
 

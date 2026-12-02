@@ -1307,6 +1307,36 @@ Set it in the top level, or on vtium's command line with \fB\-\-vtlook=VALUE\fR.
 .IP
 A reload applies a change at once, and the sessions keep running.
 .TP
+\fBlook-clock\fR
+How often an animated vtlook redraws each display.
+.IP
+\fBrefresh\fR redraws at the display's refresh rate, a number caps the frames a second, and \fBoff\fR shows a still picture.
+.IP
+A vtlook animates when one of its filters reads the time or its own previous frame, such as a bar that rolls down the screen. Each frame waits for the one before it to reach the screen, and a number at or above the refresh rate works as \fBrefresh\fR. vtium redraws on this clock only while the head draws with the GPU, its VT is shown, and the displays are not blanked. Each frame costs GPU time and power, and a laptop's panel cannot enter its self-refresh mode. \fBoff\fR and the screen blank (\fBdpms\-timeout\fR) save that power.
+.IP
+A head's value wins over the top level's. vtium does not animate a vtlook yet, so this key changes nothing on screen.
+.IP
+It takes a number in fps, \fBrefresh\fR, or \fBoff\fR: 1 to 1000; vtium clamps a number outside that range. Default: \fBrefresh\fR.
+.IP
+Set it in the top level or a \fB[head NAME]\fR section, or on vtium's command line with \fB\-\-look\-clock=VALUE\fR.
+.IP
+A reload applies a change at once, and the sessions keep running.
+.TP
+\fBlook-min-fps\fR
+The lowest frame rate a vtlook must reach on a display, or the display draws the built-in vtlook.
+.IP
+\fBrefresh\fR is the display's refresh rate, a number is frames a second, and \fBany\fR sets no floor.
+.IP
+vtium measures the rate by drawing 8 frames of the vtlook off screen at the display's size, each time the vtlook loads or a display changes. A display that misses the floor draws the built-in vtlook, the head's other displays keep the vtlook, and vtium logs the rate it measured. The floor judges what the GPU can draw, not the rate that \fBlook\-clock\fR sets.
+.IP
+A vtlook's own \fBmin\-fps\fR can raise the floor but never lower it. A head's value wins over the top level's. vtium does not measure the rate yet, so every vtlook meets the floor.
+.IP
+It takes a number in fps, \fBany\fR, or \fBrefresh\fR: 1 to 1000; vtium clamps a number outside that range. Default: \fBrefresh\fR.
+.IP
+Set it in the top level or a \fB[head NAME]\fR section, or on vtium's command line with \fB\-\-look\-min\-fps=VALUE\fR.
+.IP
+A reload applies a change at once, and the sessions keep running.
+.TP
 \fBrender-timer\fR
 Measure each display's frame times once a second, and write the figures to the log, show them on screen, or both.
 .IP
