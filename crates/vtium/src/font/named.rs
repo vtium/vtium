@@ -61,10 +61,19 @@ pub fn wanted(config: &Config, vconsole_conf: &str, cmdline: &str) -> Option<Wan
 /// built-in font.
 pub fn frit_named(sources: &Sources, wanted: &Wanted) -> Result<FritText, String> {
     if wanted.came == Came::Default {
-        let gate = gate();
-        return default_frit(sources, DEFAULT_SETS, &|path| {
-            path.is_file() && gate.holds(path)
-        });
+        return match DEFAULT_SETS {
+            // one set, as in the minspec build, draws as the last set does
+            // in default_frit; this arm leaves the fallback out of that
+            // build's binary, which is held to a size budget
+            [set] => match frit(&sources.frits, set) {
+                Some(path) => FritText::read(&path, &sources.frits, &sources.trust),
+                None => Err(crate::words::default_set_missing(set)),
+            },
+            sets => {
+                let gate = gate();
+                default_frit(sources, sets, &|path| path.is_file() && gate.holds(path))
+            }
+        };
     }
     if let Some(path) = frit(&sources.frits, &wanted.name) {
         return FritText::read(&path, &sources.frits, &sources.trust);
