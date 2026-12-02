@@ -1,7 +1,8 @@
 //! The field types that the messages and rows carry: colors and styles,
 //! the cursor, a console's grid, a key, a pointer event, a blank request,
-//! and what a memory file of text holds. Each type writes and reads its
-//! own bytes, and the reader checks the range of every field.
+//! what a memory file of text holds, and what a session's requests and
+//! the compositor's answers name. Each type writes and reads its own
+//! bytes, and the reader checks the range of every field.
 //!
 //! References:
 //! - ADR-1400 D4, "One process for each session": what crosses each way.
@@ -9,7 +10,8 @@
 use crate::wire::{In, Out};
 use crate::{
     BLANK_MINUTES_MAX, BUTTON_MAX, CELL_MAX, CLIPBOARD_BYTES_MAX, COLUMNS_MAX, COPY_BYTES_MAX,
-    FONT_NAME_BYTES_MAX, ROWS_MAX, Refusal,
+    FONT_NAME_BYTES_MAX, IMAGE_BUDGET_MAX, LABEL_BYTES_MAX, PICTURE_BYTES_MAX, PICTURE_SIDE_MAX,
+    ROWS_MAX, Refusal, TRIAL_POINTS_MAX,
 };
 
 /// A direct color.
@@ -385,8 +387,9 @@ impl Blank {
 pub enum TextKind {
     /// The text one OSC 52 puts in the clipboard.
     Clipboard,
-    /// The font one OSC 50 asks for, by name.
-    Font,
+    /// The font one OSC 50 asks for, by name, and what the request does
+    /// to vtium-config's live trial: `None` for a plain request.
+    Font(Option<FontTrial>),
     /// The answer to [`crate::ToSession::Copy`] with this id.
     Copied(u32),
 }
@@ -398,29 +401,99 @@ impl TextKind {
     pub fn bytes_max(self) -> u32 {
         match self {
             TextKind::Clipboard => CLIPBOARD_BYTES_MAX,
-            TextKind::Font => FONT_NAME_BYTES_MAX,
+            TextKind::Font(_) => FONT_NAME_BYTES_MAX,
             TextKind::Copied(_) => COPY_BYTES_MAX,
         }
     }
 
+    /// Nine bytes: the kind, the copy's id, and the font request's trial.
     pub(crate) fn write(self, o: &mut Out) {
-        let (tag, id) = match self {
-            TextKind::Clipboard => (1, 0),
-            TextKind::Font => (2, 0),
-            TextKind::Copied(id) => (3, id),
+        let (tag, id, trial) = match self {
+            TextKind::Clipboard => (1, 0, None),
+            TextKind::Font(trial) => (2, 0, trial),
+            TextKind::Copied(id) => (3, id, None),
         };
         o.u8(tag);
         o.u32(id);
+        FontTrial::write(trial, o);
     }
 
     pub(crate) fn read(r: &mut In<'_>) -> Result<TextKind, Refusal> {
-        match (r.u8("text kind")?, r.u32("copy id")?) {
-            (1, 0) => Ok(TextKind::Clipboard),
-            (2, 0) => Ok(TextKind::Font),
-            (3, id @ 1..) => Ok(TextKind::Copied(id)),
-            (1..=3, _) => Err(Refusal::Field("copy id")),
-            _ => Err(Refusal::Field("text kind")),
+        let kind = match (r.u8("text kind")?, r.u32("copy id")?) {
+            (1, 0) => TextKind::Clipboard,
+            (2, 0) => TextKind::Font(None),
+            (3, id @ 1..) => TextKind::Copied(id),
+            (1..=3, _) => return Err(Refusal::Field("copy id")),
+            _ => return Err(Refusal::Field("text kind")),
+        };
+        match (kind, FontTrial::read(r)?) {
+            (TextKind::Font(_), trial) => Ok(TextKind::Font(trial)),
+            (kind, None) => Ok(kind),
+            (_, Some(_)) => Err(Refusal::Field("font trial")),
         }
+    }
+}
+
+/// What an OSC 50 request of vtium-config's live trial does to the trial,
+/// as vtium-term's `FontTrial` says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FontTrial {
+    /// `trial:SIZE:NAME`: starts a trial of the font at `points`, `None`
+    /// for the size in use and `Some(0)` for the automatic size, 0 to
+    /// [`TRIAL_POINTS_MAX`].
+    Start { points: Option<u32> },
+    /// `keep:NAME`: ends the trial, and the font and the size stay.
+    Keep,
+    /// `back:NAME`: ends the trial and puts back the font and the size
+    /// from before it.
+    Back,
+}
+
+impl FontTrial {
+    /// Four bytes: 0 for no trial, 1 to 3 for start, keep and back, then
+    /// a start's size as [`write_points`] writes it.
+    fn write(trial: Option<FontTrial>, o: &mut Out) {
+        let (tag, points) = match trial {
+            None => (0, None),
+            Some(FontTrial::Start { points }) => (1, points),
+            Some(FontTrial::Keep) => (2, None),
+            Some(FontTrial::Back) => (3, None),
+        };
+        o.u8(tag);
+        write_points(points, o);
+    }
+
+    fn read(r: &mut In<'_>) -> Result<Option<FontTrial>, Refusal> {
+        let tag = r.u8("font trial")?;
+        let points = read_points(r, "trial size")?;
+        match (tag, points) {
+            (0, None) => Ok(None),
+            (1, points) => Ok(Some(FontTrial::Start { points })),
+            (2, None) => Ok(Some(FontTrial::Keep)),
+            (3, None) => Ok(Some(FontTrial::Back)),
+            (0 | 2 | 3, Some(_)) => Err(Refusal::Field("trial size")),
+            _ => Err(Refusal::Field("font trial")),
+        }
+    }
+}
+
+/// Writes a font's size in three bytes: whether it is set, then the
+/// points as a `u16`. A size past [`TRIAL_POINTS_MAX`] writes a value the
+/// reader refuses.
+pub(crate) fn write_points(points: Option<u32>, o: &mut Out) {
+    o.bool(points.is_some());
+    o.u16(points.map_or(0, |p| u16::try_from(p).unwrap_or(u16::MAX)));
+}
+
+/// A font's size as [`write_points`] writes it: 0 to [`TRIAL_POINTS_MAX`]
+/// points, and zero bytes when it is not set.
+pub(crate) fn read_points(r: &mut In<'_>, field: &'static str) -> Result<Option<u32>, Refusal> {
+    let set = r.bool(field)?;
+    let points = u32::from(r.u16(field)?);
+    match set {
+        true if points <= TRIAL_POINTS_MAX => Ok(Some(points)),
+        false if points == 0 => Ok(None),
+        _ => Err(Refusal::Field(field)),
     }
 }
 
@@ -451,5 +524,406 @@ impl CopyWhat {
             (2, n) => Ok(CopyWhat::Link(n)),
             _ => Err(Refusal::Field("copy target")),
         }
+    }
+}
+
+/// The pointer's shape, which a program sets with OSC 22, as vtium-term's
+/// `PointerShape` names the shapes. A frame carries it in one byte, from
+/// 0 for the default arrow to 9.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PointerShape {
+    #[default]
+    Default,
+    Text,
+    Pointer,
+    Crosshair,
+    Wait,
+    Progress,
+    NotAllowed,
+    Move,
+    EwResize,
+    NsResize,
+}
+
+impl PointerShape {
+    /// Every shape, in the order of its byte.
+    pub const ALL: [PointerShape; 10] = [
+        PointerShape::Default,
+        PointerShape::Text,
+        PointerShape::Pointer,
+        PointerShape::Crosshair,
+        PointerShape::Wait,
+        PointerShape::Progress,
+        PointerShape::NotAllowed,
+        PointerShape::Move,
+        PointerShape::EwResize,
+        PointerShape::NsResize,
+    ];
+
+    pub(crate) fn write(self, o: &mut Out) {
+        let at = Self::ALL.iter().position(|&s| s == self).unwrap_or(0);
+        o.u8(u8::try_from(at).unwrap_or(0));
+    }
+
+    pub(crate) fn read(r: &mut In<'_>) -> Result<PointerShape, Refusal> {
+        Self::ALL
+            .get(usize::from(r.u8("pointer shape")?))
+            .copied()
+            .ok_or(Refusal::Field("pointer shape"))
+    }
+}
+
+/// Which pointer events a program asked to be reported, as vtium-term's
+/// `MouseTracking` says: modes 9, 1000, 1002 and 1003, one at a time. A
+/// frame carries it in one byte, from 0 for none to 4.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MouseTracking {
+    #[default]
+    Off,
+    /// Mode 9: presses.
+    X10,
+    /// Mode 1000: presses and releases.
+    Normal,
+    /// Mode 1002: presses, releases and motion with a button held.
+    Button,
+    /// Mode 1003: every event, motion included.
+    Any,
+}
+
+impl MouseTracking {
+    const ALL: [MouseTracking; 5] = [
+        MouseTracking::Off,
+        MouseTracking::X10,
+        MouseTracking::Normal,
+        MouseTracking::Button,
+        MouseTracking::Any,
+    ];
+
+    pub(crate) fn write(self, o: &mut Out) {
+        let at = Self::ALL.iter().position(|&m| m == self).unwrap_or(0);
+        o.u8(u8::try_from(at).unwrap_or(0));
+    }
+
+    pub(crate) fn read(r: &mut In<'_>) -> Result<MouseTracking, Refusal> {
+        Self::ALL
+            .get(usize::from(r.u8("mouse tracking")?))
+            .copied()
+            .ok_or(Refusal::Field("mouse tracking"))
+    }
+}
+
+/// One side of the text area that XTWINOPS 8 asks for, as vtium-term's
+/// `Extent` says. A side takes three bytes: 0 to keep it, 1 for the
+/// display's length, or 2 and a count of cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Extent {
+    /// The parameter was omitted: the side keeps its length.
+    Keep,
+    /// The parameter was 0: the side takes the display's length.
+    Display,
+    /// That many character cells: 1 to [`COLUMNS_MAX`] columns, or 1 to
+    /// [`ROWS_MAX`] rows. The session process asks for at most those, as
+    /// no grid holds more.
+    Cells(u16),
+}
+
+impl Extent {
+    pub(crate) fn write(self, o: &mut Out) {
+        let (tag, cells) = match self {
+            Extent::Keep => (0, 0),
+            Extent::Display => (1, 0),
+            Extent::Cells(n) => (2, n),
+        };
+        o.u8(tag);
+        o.u16(cells);
+    }
+
+    pub(crate) fn read(r: &mut In<'_>, max: u16, field: &'static str) -> Result<Extent, Refusal> {
+        match (r.u8(field)?, r.u16(field)?) {
+            (0, 0) => Ok(Extent::Keep),
+            (1, 0) => Ok(Extent::Display),
+            (2, n) if (1..=max).contains(&n) => Ok(Extent::Cells(n)),
+            _ => Err(Refusal::Field(field)),
+        }
+    }
+}
+
+/// setBackground or setForeground, as vtium-term's `DisplayRequest` says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DisplayRequest {
+    /// setBackground: the program hands the display to a graphical
+    /// program.
+    Background,
+    /// setForeground: the program takes the display back.
+    Foreground,
+}
+
+impl DisplayRequest {
+    pub(crate) fn write(self, o: &mut Out) {
+        o.u8(match self {
+            DisplayRequest::Background => 1,
+            DisplayRequest::Foreground => 2,
+        });
+    }
+
+    pub(crate) fn read(r: &mut In<'_>) -> Result<DisplayRequest, Refusal> {
+        match r.u8("display request")? {
+            1 => Ok(DisplayRequest::Background),
+            2 => Ok(DisplayRequest::Foreground),
+            _ => Err(Refusal::Field("display request")),
+        }
+    }
+}
+
+/// A request after which a session's terminal takes none of its
+/// program's output until the compositor answers that it carried it out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Asked {
+    /// OSC 50's font, so a query that follows names the new set.
+    Font,
+    /// XTWINOPS 8's grid, so a size report that follows answers the new
+    /// size.
+    Grid,
+    /// setBackground or setForeground, so the seat takes each in order.
+    Display,
+}
+
+impl Asked {
+    pub(crate) fn write(self, o: &mut Out) {
+        o.u8(match self {
+            Asked::Font => 1,
+            Asked::Grid => 2,
+            Asked::Display => 3,
+        });
+    }
+
+    pub(crate) fn read(r: &mut In<'_>) -> Result<Asked, Refusal> {
+        match r.u8("request answered")? {
+            1 => Ok(Asked::Font),
+            2 => Ok(Asked::Grid),
+            3 => Ok(Asked::Display),
+            _ => Err(Refusal::Field("request answered")),
+        }
+    }
+}
+
+/// When a palette that changed reaches the colors a running program
+/// draws in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recolor {
+    /// At once, as at a reload: each color the program set itself stays.
+    Now,
+    /// At the program's next color reset or the next session, as when a
+    /// login changes the head's palette.
+    Later,
+}
+
+impl Recolor {
+    pub(crate) fn write(self, o: &mut Out) {
+        o.u8(match self {
+            Recolor::Now => 1,
+            Recolor::Later => 2,
+        });
+    }
+
+    pub(crate) fn read(r: &mut In<'_>) -> Result<Recolor, Refusal> {
+        match r.u8("recolor")? {
+            1 => Ok(Recolor::Now),
+            2 => Ok(Recolor::Later),
+            _ => Err(Refusal::Field("recolor")),
+        }
+    }
+}
+
+/// The letters typed so far toward a label of link hints: 0 to
+/// [`LABEL_BYTES_MAX`] lowercase letters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Letters {
+    len: u8,
+    bytes: [u8; LABEL_BYTES_MAX],
+}
+
+impl Letters {
+    /// The letters of `typed`, or `None` when it holds more than
+    /// [`LABEL_BYTES_MAX`] or a byte that is not a lowercase letter.
+    pub fn new(typed: &str) -> Option<Letters> {
+        let given = typed.as_bytes();
+        if !given.iter().all(u8::is_ascii_lowercase) {
+            return None;
+        }
+        // more letters than the array holds find no room
+        let mut bytes = [0; LABEL_BYTES_MAX];
+        bytes.get_mut(..given.len())?.copy_from_slice(given);
+        Some(Letters {
+            len: u8::try_from(given.len()).ok()?,
+            bytes,
+        })
+    }
+
+    /// The letters.
+    pub fn as_str(&self) -> &str {
+        let letters = self.bytes.get(..usize::from(self.len)).unwrap_or_default();
+        std::str::from_utf8(letters).unwrap_or_default()
+    }
+}
+
+/// A step of the link hints, which the session process's screen labels
+/// and places.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HintStep {
+    /// Labels each link in the view.
+    Start,
+    /// Shows only the labels that begin with the letters typed so far.
+    Show(Letters),
+    /// Takes every label away.
+    End,
+}
+
+impl HintStep {
+    /// Ten bytes: the step, from 1 to 3, the count of letters, and
+    /// [`LABEL_BYTES_MAX`] bytes of letters, zero past the count.
+    pub(crate) fn write(self, o: &mut Out) {
+        let (tag, letters) = match self {
+            HintStep::Start => (1, Letters::default()),
+            HintStep::Show(letters) => (2, letters),
+            HintStep::End => (3, Letters::default()),
+        };
+        o.u8(tag);
+        o.u8(letters.len);
+        o.put(&letters.bytes);
+    }
+
+    pub(crate) fn read(r: &mut In<'_>) -> Result<HintStep, Refusal> {
+        let tag = r.u8("hint step")?;
+        let len = usize::from(r.u8("typed letters")?);
+        let bytes = r.take(LABEL_BYTES_MAX, "typed letters")?;
+        let (typed, past) = bytes
+            .split_at_checked(len)
+            .ok_or(Refusal::Field("typed letters"))?;
+        if past.iter().any(|&b| b != 0) {
+            return Err(Refusal::Padding);
+        }
+        let letters = std::str::from_utf8(typed)
+            .ok()
+            .and_then(Letters::new)
+            .ok_or(Refusal::Field("typed letters"))?;
+        match (tag, letters.len) {
+            (1, 0) => Ok(HintStep::Start),
+            (2, _) => Ok(HintStep::Show(letters)),
+            (3, 0) => Ok(HintStep::End),
+            (1 | 3, _) => Err(Refusal::Field("typed letters")),
+            _ => Err(Refusal::Field("hint step")),
+        }
+    }
+}
+
+/// What the head's displays allow a console's pictures: the budget, the
+/// protocols they can draw, and the cell pictures are placed in. The
+/// session process turns iTerm2's inline images on itself, since only it
+/// knows whether its image helper can start, so their switch does not
+/// cross.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Offer {
+    /// The budget in bytes, 0 to [`IMAGE_BUDGET_MAX`]. vtium-term offers
+    /// no protocol while it is 0.
+    pub limit: u64,
+    pub sixel: bool,
+    pub kitty: bool,
+    /// 1 to [`CELL_MAX`] pixels.
+    pub cell_width: u32,
+    /// 1 to [`CELL_MAX`] pixels.
+    pub cell_height: u32,
+}
+
+impl Offer {
+    pub(crate) fn write(&self, o: &mut Out) {
+        o.u64(self.limit);
+        o.bool(self.sixel);
+        o.bool(self.kitty);
+        o.u32(self.cell_width);
+        o.u32(self.cell_height);
+    }
+
+    pub(crate) fn read(r: &mut In<'_>) -> Result<Offer, Refusal> {
+        Ok(Offer {
+            limit: r.u64_in(0, IMAGE_BUDGET_MAX, "picture budget")?,
+            sixel: r.bool("sixel")?,
+            kitty: r.bool("kitty")?,
+            cell_width: r.u32_in(1, CELL_MAX, "cell width")?,
+            cell_height: r.u32_in(1, CELL_MAX, "cell height")?,
+        })
+    }
+}
+
+/// The login picture, whose pixels come in a sealed memory file, four
+/// bytes a pixel, premultiplied ARGB. The session process places it in
+/// its store as a host event before its program starts, at the lowest
+/// depth, and for a banner moves the cursor to the row below it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoginPicture {
+    /// 1 to [`PICTURE_SIDE_MAX`] pixels, and at most
+    /// [`PICTURE_BYTES_MAX`] bytes with `height`.
+    pub width: u32,
+    /// 1 to [`PICTURE_SIDE_MAX`] pixels.
+    pub height: u32,
+    /// Every pixel is opaque.
+    pub opaque: bool,
+    /// The cell of the box's top left: below [`COLUMNS_MAX`].
+    pub col: u16,
+    /// Below [`ROWS_MAX`].
+    pub row: u16,
+    /// The box in cells, 0 to [`COLUMNS_MAX`]: both 0 for the picture at
+    /// its pixel size, both given for the picture fitted in the box.
+    pub cols: u16,
+    /// 0 to [`ROWS_MAX`].
+    pub rows: u16,
+    /// For a banner, the row the login prompt starts on, below
+    /// [`ROWS_MAX`]; `None` for a background.
+    pub prompt_row: Option<u16>,
+}
+
+impl LoginPicture {
+    /// The bytes of its pixels, which its memory file holds.
+    pub fn bytes(&self) -> u64 {
+        u64::from(self.width)
+            .saturating_mul(u64::from(self.height))
+            .saturating_mul(4)
+    }
+
+    pub(crate) fn write(&self, o: &mut Out) {
+        o.u32(self.width);
+        o.u32(self.height);
+        o.bool(self.opaque);
+        o.u16(self.col);
+        o.u16(self.row);
+        o.u16(self.cols);
+        o.u16(self.rows);
+        o.bool(self.prompt_row.is_some());
+        o.u16(self.prompt_row.unwrap_or(0));
+    }
+
+    pub(crate) fn read(r: &mut In<'_>) -> Result<LoginPicture, Refusal> {
+        let picture = LoginPicture {
+            width: r.u32_in(1, PICTURE_SIDE_MAX, "picture width")?,
+            height: r.u32_in(1, PICTURE_SIDE_MAX, "picture height")?,
+            opaque: r.bool("opaque")?,
+            col: r.u16_in(0, COLUMNS_MAX - 1, "picture column")?,
+            row: r.u16_in(0, ROWS_MAX - 1, "picture row")?,
+            cols: r.u16_in(0, COLUMNS_MAX, "picture columns")?,
+            rows: r.u16_in(0, ROWS_MAX, "picture rows")?,
+            prompt_row: {
+                let banner = r.bool("prompt row")?;
+                let row = r.u16_in(0, ROWS_MAX - 1, "prompt row")?;
+                match banner {
+                    true => Some(row),
+                    false if row == 0 => None,
+                    false => return Err(Refusal::Field("prompt row")),
+                }
+            },
+        };
+        if picture.bytes() > PICTURE_BYTES_MAX {
+            return Err(Refusal::Field("picture size"));
+        }
+        Ok(picture)
     }
 }

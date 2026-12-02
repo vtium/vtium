@@ -32,7 +32,7 @@ use std::os::fd::AsFd;
 use common::{Rng, grammar_stream};
 use vtium_session_protocol as wire;
 use vtium_term as term;
-use wire::{Extras, Layout, ScreenFile, ScreenWriter};
+use wire::{Layout, ScreenFile, ScreenWriter};
 
 /// The conformance corpus: its list of cases and their streams.
 const CORPUS: &str = concat!(
@@ -472,31 +472,21 @@ fn cross(t: &term::Terminal, what: &str, seen: &mut Seen) {
         above_rows.push((*line, row_order, row));
     }
     let n = n16(above.len());
-    writer
-        .write_extras(&Extras {
-            above: n,
-            above_changed: 0..n,
-            above_placements: 0,
-            hints: 0,
-        })
-        .unwrap();
 
     let file = ScreenFile::open(writer.as_fd().try_clone_to_owned().unwrap(), layout).unwrap();
     let message = wire::Frame {
         first: 0,
         end: n16(rows),
-        cursor: wire::Cursor::default(),
-        reverse: false,
-        palette: false,
-        placements: 0,
-        hovered: None,
+        above: n,
+        above_first: 0,
+        above_end: n,
+        ..wire::Frame::default()
     };
     let read = file
         .rows(&message)
         .unwrap_or_else(|e| panic!("{what}: the screen's rows refused: {e}"));
-    let extras = file.extras().unwrap();
     let read_above = file
-        .rows_above(&extras)
+        .rows_above(&message)
         .unwrap_or_else(|e| panic!("{what}: the rows above refused: {e}"));
 
     let all = screen_rows.iter().zip(read).map(|(w, r)| (w, r, "row"));

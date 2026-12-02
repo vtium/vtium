@@ -23,6 +23,16 @@ fn frame() -> Frame {
         palette: true,
         placements: 2,
         hovered: Some(9),
+        pointer: PointerShape::NsResize,
+        tracking: MouseTracking::Any,
+        captures_shift: true,
+        alternate: true,
+        answered: u64::MAX,
+        above: 3,
+        above_first: 1,
+        above_end: 3,
+        above_placements: 2,
+        hints: 2,
     }
 }
 
@@ -73,14 +83,17 @@ fn from_session_all() -> Vec<FromSession> {
             bytes: CLIPBOARD_BYTES_MAX,
         },
         FromSession::Text {
-            kind: TextKind::Font,
+            kind: TextKind::Font(None),
             bytes: 0,
         },
         FromSession::Text {
             kind: TextKind::Copied(3),
             bytes: COPY_BYTES_MAX,
         },
-        FromSession::Resize { cols: 0, rows: 50 },
+        FromSession::Resize {
+            cols: Extent::Keep,
+            rows: Extent::Cells(50),
+        },
         FromSession::Blank(Blank {
             timeout: Some(Some(BLANK_MINUTES_MAX)),
             wake: true,
@@ -93,7 +106,79 @@ fn from_session_all() -> Vec<FromSession> {
             timeout: None,
             wake: true,
         }),
+        FromSession::Text {
+            kind: TextKind::Font(Some(FontTrial::Start {
+                points: Some(TRIAL_POINTS_MAX),
+            })),
+            bytes: FONT_NAME_BYTES_MAX,
+        },
+        FromSession::Text {
+            kind: TextKind::Font(Some(FontTrial::Start { points: None })),
+            bytes: 1,
+        },
+        FromSession::Text {
+            kind: TextKind::Font(Some(FontTrial::Keep)),
+            bytes: 1,
+        },
+        FromSession::Text {
+            kind: TextKind::Font(Some(FontTrial::Back)),
+            bytes: 1,
+        },
+        FromSession::Resize {
+            cols: Extent::Cells(COLUMNS_MAX),
+            rows: Extent::Display,
+        },
+        FromSession::Display(DisplayRequest::Background),
+        FromSession::Display(DisplayRequest::Foreground),
+        FromSession::ImageHelper,
     ]
+}
+
+fn settings() -> Settings {
+    Settings {
+        scrollback_cap: 100_000,
+        scrollback_lines: 1000,
+        scrollback_bytes: 5 << 20,
+        scrollback_bytes_set: true,
+        backspace_delete: true,
+        blink: true,
+        blink_text: BlinkText::Full,
+        font_ops: true,
+        window_ops: false,
+        display_ops: true,
+        text_direction: TextDirection::Auto,
+        cluster_width: ClusterWidth::Single,
+        sync_timeout_ms: 200,
+        graphic_width: 10_000,
+        graphic_height: 9_000,
+        registers: 1024,
+        private_registers: true,
+        palette: palette(),
+        term: "xterm-vtium".into(),
+    }
+}
+
+fn offer() -> Offer {
+    Offer {
+        limit: IMAGE_BUDGET_MAX,
+        sixel: true,
+        kitty: false,
+        cell_width: CELL_MAX,
+        cell_height: 1,
+    }
+}
+
+fn login_picture() -> LoginPicture {
+    LoginPicture {
+        width: 640,
+        height: 480,
+        opaque: true,
+        col: 2,
+        row: 1,
+        cols: 20,
+        rows: 10,
+        prompt_row: Some(11),
+    }
 }
 
 fn to_session_all() -> Vec<ToSession> {
@@ -123,6 +208,49 @@ fn to_session_all() -> Vec<ToSession> {
             what: CopyWhat::Link(u16::MAX),
         },
         ToSession::Pty,
+        ToSession::Settings {
+            bytes: Settings::BYTES_MAX as u32,
+            recolor: Recolor::Now,
+        },
+        ToSession::Settings {
+            bytes: Settings::FIXED_BYTES as u32,
+            recolor: Recolor::Later,
+        },
+        ToSession::Drawn { owed: true },
+        ToSession::Reach { above: ROWS_MAX },
+        ToSession::Hints(HintStep::Start),
+        ToSession::Hints(HintStep::Show(Letters::new("abcdefgh").unwrap())),
+        ToSession::Hints(HintStep::Show(Letters::new("").unwrap())),
+        ToSession::Hints(HintStep::End),
+        ToSession::HoldReplies(true),
+        ToSession::HoldReplies(false),
+        ToSession::Answered(Asked::Font),
+        ToSession::Answered(Asked::Grid),
+        ToSession::Answered(Asked::Display),
+        ToSession::FontName {
+            bytes: FONT_NAME_BYTES_MAX,
+        },
+        ToSession::FontName { bytes: 0 },
+        ToSession::Trial {
+            bytes: 7,
+            points: Some(TRIAL_POINTS_MAX),
+        },
+        ToSession::Trial {
+            bytes: 7,
+            points: None,
+        },
+        ToSession::Trial {
+            bytes: 0,
+            points: None,
+        },
+        ToSession::Offer(offer()),
+        ToSession::ImageHelper { started: true },
+        ToSession::ImageHelper { started: false },
+        ToSession::LoginPicture(login_picture()),
+        ToSession::LoginPicture(LoginPicture {
+            prompt_row: None,
+            ..login_picture()
+        }),
     ]
 }
 
@@ -246,6 +374,45 @@ fn every_field_a_session_process_sends_is_bounded() {
     bound(d, f, 22, &le16(4096), &le16(4097), "placements");
     bound(d, f, 24, &[1], &[2], "hovered link");
     bound(d, f, 25, &le16(0), &le16(1), "hovered link");
+    // the ten shapes of OSC 22, and the four modes of mouse tracking
+    bound(d, f, 27, &[9], &[10], "pointer shape");
+    bound(d, f, 28, &[4], &[5], "mouse tracking");
+    bound(d, f, 29, &[1], &[2], "captures shift");
+    bound(d, f, 30, &[1], &[2], "alternate screen");
+    // the answered keys take any count, which the compositor checks
+    // against the keys it sent
+    let all_keys = patch(f, 31, &u64::MAX.to_le_bytes());
+    assert!(FromSession::decode(&all_keys).is_ok());
+    bound(
+        d,
+        f,
+        39,
+        &le16(ABOVE_MAX),
+        &le16(ABOVE_MAX + 1),
+        "rows above",
+    );
+    // the changed rows above lie inside the rows above, in order
+    let three = patch(patch(f, 39, &le16(3)), 41, &le16(2));
+    bound(d, three, 43, &le16(3), &le16(4), "rows above changed");
+    bound(d, three, 43, &le16(2), &le16(1), "rows above changed");
+    let to_three = patch(three, 43, &le16(3));
+    bound(d, to_three, 41, &le16(3), &le16(4), "rows above changed");
+    bound(
+        d,
+        f,
+        45,
+        &le16(PLACEMENTS_MAX),
+        &le16(PLACEMENTS_MAX + 1),
+        "placements above",
+    );
+    bound(
+        d,
+        f,
+        47,
+        &le16(HINTS_MAX),
+        &le16(HINTS_MAX + 1),
+        "link hints",
+    );
 
     let p = FromSession::Picture {
         id: 1,
@@ -303,19 +470,59 @@ fn every_field_a_session_process_sends_is_bounded() {
         } else {
             patch(kind, 5, &le32(0))
         };
-        bound(d, kind, 9, &le32(max), &le32(max + 1), "text bytes");
+        bound(d, kind, 13, &le32(max), &le32(max + 1), "text bytes");
     }
+    // only a font request names a trial, and only a start names a size
+    bound(d, t, 9, &[0], &[1], "font trial");
+    bound(d, copied, 9, &[0], &[1], "font trial");
+    let font = patch(t, 4, &[2]);
+    bound(d, font, 9, &[3], &[4], "font trial");
+    bound(d, font, 10, &[0], &[1], "trial size");
+    let keep = patch(font, 9, &[2]);
+    bound(d, keep, 10, &[0], &[1], "trial size");
+    let start = patch(font, 9, &[1]);
+    bound(d, start, 10, &[1], &[2], "trial size");
+    bound(d, start, 11, &le16(0), &le16(1), "trial size");
+    let sized = patch(start, 10, &[1]);
+    bound(
+        d,
+        sized,
+        11,
+        &le16(TRIAL_POINTS_MAX as u16),
+        &le16(TRIAL_POINTS_MAX as u16 + 1),
+        "trial size",
+    );
 
-    let rz = FromSession::Resize { cols: 0, rows: 0 }.encode();
+    let rz = FromSession::Resize {
+        cols: Extent::Cells(1),
+        rows: Extent::Cells(1),
+    }
+    .encode();
     bound(
         d,
         rz,
-        4,
+        5,
         &le16(COLUMNS_MAX),
         &le16(COLUMNS_MAX + 1),
         "columns",
     );
-    bound(d, rz, 6, &le16(ROWS_MAX), &le16(ROWS_MAX + 1), "rows");
+    bound(d, rz, 5, &le16(1), &le16(0), "columns");
+    bound(d, rz, 8, &le16(ROWS_MAX), &le16(ROWS_MAX + 1), "rows");
+    bound(d, rz, 8, &le16(1), &le16(0), "rows");
+    bound(d, rz, 4, &[2], &[3], "columns");
+    bound(d, rz, 7, &[2], &[3], "rows");
+    // a side kept or of the display's length names no cells
+    let kept = FromSession::Resize {
+        cols: Extent::Keep,
+        rows: Extent::Display,
+    }
+    .encode();
+    bound(d, kept, 5, &le16(0), &le16(1), "columns");
+    bound(d, kept, 8, &le16(0), &le16(1), "rows");
+
+    let disp = FromSession::Display(DisplayRequest::Background).encode();
+    bound(d, disp, 4, &[2], &[3], "display request");
+    bound(d, disp, 4, &[1], &[0], "display request");
 
     let b = FromSession::Blank(Blank {
         timeout: Some(Some(0)),
@@ -436,6 +643,380 @@ fn every_field_the_compositor_sends_is_bounded() {
     bound(d, c, 4, &le32(1), &le32(0), "copy id");
     bound(d, c, 8, &[2], &[3], "copy target");
     bound(d, c, 9, &le16(0), &le16(1), "link number");
+
+    // the settings record takes its fixed bytes and at most 4095 of TERM
+    let st = ToSession::Settings {
+        bytes: Settings::FIXED_BYTES as u32,
+        recolor: Recolor::Now,
+    }
+    .encode();
+    let (fixed, most) = (Settings::FIXED_BYTES as u32, Settings::BYTES_MAX as u32);
+    assert_eq!(most, fixed + 4095);
+    bound(d, st, 4, &le32(fixed), &le32(fixed - 1), "settings bytes");
+    bound(d, st, 4, &le32(most), &le32(most + 1), "settings bytes");
+    bound(d, st, 8, &[2], &[3], "recolor");
+    bound(d, st, 8, &[1], &[0], "recolor");
+
+    let drawn = ToSession::Drawn { owed: false }.encode();
+    bound(d, drawn, 4, &[1], &[2], "owed");
+
+    let reach = ToSession::Reach { above: 0 }.encode();
+    bound(
+        d,
+        reach,
+        4,
+        &le16(ROWS_MAX),
+        &le16(ROWS_MAX + 1),
+        "rows above",
+    );
+
+    let start = ToSession::Hints(HintStep::Start).encode();
+    bound(d, start, 4, &[3], &[4], "hint step");
+    bound(d, start, 4, &[1], &[0], "hint step");
+    // a start and an end carry no letters
+    bound(d, start, 5, &[0], &[1], "typed letters");
+    let end = ToSession::Hints(HintStep::End).encode();
+    bound(d, end, 5, &[0], &[1], "typed letters");
+    for step in [start, end] {
+        assert_eq!(
+            ToSession::decode(&patch(step, 5, &[1, b'a'])),
+            Err(Refusal::Field("typed letters"))
+        );
+    }
+    let show = ToSession::Hints(HintStep::Show(Letters::new("ab").unwrap())).encode();
+    // up to 8 letters, each a lowercase letter
+    let eight = patch(show, 8, b"cdefgh");
+    bound(d, eight, 5, &[8], &[9], "typed letters");
+    bound(d, show, 6, b"z", b"A", "typed letters");
+    bound(d, show, 7, b"b", &[0], "typed letters");
+    assert_eq!(
+        ToSession::decode(&patch(show, 8, b"c")),
+        Err(Refusal::Padding),
+        "a letter past the count"
+    );
+
+    let hold = ToSession::HoldReplies(false).encode();
+    bound(d, hold, 4, &[1], &[2], "hold replies");
+
+    let ans = ToSession::Answered(Asked::Font).encode();
+    bound(d, ans, 4, &[3], &[4], "request answered");
+    bound(d, ans, 4, &[1], &[0], "request answered");
+
+    let name = ToSession::FontName { bytes: 0 }.encode();
+    bound(
+        d,
+        name,
+        4,
+        &le32(FONT_NAME_BYTES_MAX),
+        &le32(FONT_NAME_BYTES_MAX + 1),
+        "font name bytes",
+    );
+
+    let trial = ToSession::Trial {
+        bytes: 1,
+        points: None,
+    }
+    .encode();
+    bound(
+        d,
+        trial,
+        4,
+        &le32(FONT_NAME_BYTES_MAX),
+        &le32(FONT_NAME_BYTES_MAX + 1),
+        "font name bytes",
+    );
+    bound(d, trial, 8, &[1], &[2], "trial size");
+    bound(d, trial, 9, &le16(0), &le16(1), "trial size");
+    let sized = patch(trial, 8, &[1]);
+    bound(
+        d,
+        sized,
+        9,
+        &le16(TRIAL_POINTS_MAX as u16),
+        &le16(TRIAL_POINTS_MAX as u16 + 1),
+        "trial size",
+    );
+    // no trial runs, so it has no size
+    let none = patch(trial, 4, &le32(0));
+    bound(d, none, 8, &[0], &[1], "trial size");
+
+    let off = ToSession::Offer(offer()).encode();
+    bound(
+        d,
+        off,
+        4,
+        &IMAGE_BUDGET_MAX.to_le_bytes(),
+        &(IMAGE_BUDGET_MAX + 1).to_le_bytes(),
+        "picture budget",
+    );
+    bound(d, off, 12, &[1], &[2], "sixel");
+    bound(d, off, 13, &[1], &[2], "kitty");
+    bound(
+        d,
+        off,
+        14,
+        &le32(CELL_MAX),
+        &le32(CELL_MAX + 1),
+        "cell width",
+    );
+    bound(d, off, 14, &le32(1), &le32(0), "cell width");
+    bound(
+        d,
+        off,
+        18,
+        &le32(CELL_MAX),
+        &le32(CELL_MAX + 1),
+        "cell height",
+    );
+    bound(d, off, 18, &le32(1), &le32(0), "cell height");
+
+    let helper = ToSession::ImageHelper { started: false }.encode();
+    bound(d, helper, 4, &[1], &[2], "image helper started");
+
+    let login = ToSession::LoginPicture(login_picture()).encode();
+    bound(
+        d,
+        login,
+        4,
+        &le32(PICTURE_SIDE_MAX),
+        &le32(PICTURE_SIDE_MAX + 1),
+        "picture width",
+    );
+    bound(d, login, 4, &le32(1), &le32(0), "picture width");
+    bound(
+        d,
+        login,
+        8,
+        &le32(PICTURE_SIDE_MAX),
+        &le32(PICTURE_SIDE_MAX + 1),
+        "picture height",
+    );
+    bound(d, login, 8, &le32(1), &le32(0), "picture height");
+    // 16384 × 8192 pixels are exactly 512 MiB; one more row passes it
+    let wide = patch(login, 4, &le32(16384));
+    bound(d, wide, 8, &le32(8192), &le32(8193), "picture size");
+    bound(d, login, 12, &[1], &[2], "opaque");
+    bound(
+        d,
+        login,
+        13,
+        &le16(COLUMNS_MAX - 1),
+        &le16(COLUMNS_MAX),
+        "picture column",
+    );
+    bound(
+        d,
+        login,
+        15,
+        &le16(ROWS_MAX - 1),
+        &le16(ROWS_MAX),
+        "picture row",
+    );
+    bound(
+        d,
+        login,
+        17,
+        &le16(COLUMNS_MAX),
+        &le16(COLUMNS_MAX + 1),
+        "picture columns",
+    );
+    bound(
+        d,
+        login,
+        19,
+        &le16(ROWS_MAX),
+        &le16(ROWS_MAX + 1),
+        "picture rows",
+    );
+    bound(d, login, 21, &[1], &[2], "prompt row");
+    bound(
+        d,
+        login,
+        22,
+        &le16(ROWS_MAX - 1),
+        &le16(ROWS_MAX),
+        "prompt row",
+    );
+    let background = patch(login, 21, &[0, 0, 0]);
+    bound(d, background, 22, &le16(0), &le16(1), "prompt row");
+}
+
+#[test]
+fn each_message_carries_exactly_the_descriptors_its_kind_names() {
+    let carries = |m: ToSession| m.carries_descriptor();
+    assert!(carries(ToSession::Settings {
+        bytes: Settings::FIXED_BYTES as u32,
+        recolor: Recolor::Now,
+    }));
+    assert!(carries(ToSession::LoginPicture(login_picture())));
+    assert!(carries(ToSession::ImageHelper { started: true }));
+    assert!(!carries(ToSession::ImageHelper { started: false }));
+    assert!(carries(ToSession::FontName { bytes: 1 }));
+    assert!(!carries(ToSession::FontName { bytes: 0 }));
+    assert!(carries(ToSession::Trial {
+        bytes: 1,
+        points: None
+    }));
+    assert!(!carries(ToSession::Trial {
+        bytes: 0,
+        points: None
+    }));
+    for m in [
+        ToSession::Drawn { owed: true },
+        ToSession::Reach { above: 1 },
+        ToSession::Hints(HintStep::Start),
+        ToSession::HoldReplies(true),
+        ToSession::Answered(Asked::Grid),
+        ToSession::Offer(offer()),
+    ] {
+        assert!(!carries(m), "{m:?}");
+    }
+    for m in [
+        FromSession::Display(DisplayRequest::Foreground),
+        FromSession::ImageHelper,
+        FromSession::Frame(frame()),
+    ] {
+        assert!(!m.carries_descriptor(), "{m:?}");
+    }
+}
+
+#[test]
+fn typed_letters_hold_only_up_to_eight_lowercase_letters() {
+    assert_eq!(Letters::new("").unwrap().as_str(), "");
+    assert_eq!(Letters::new("abcdefgh").unwrap().as_str(), "abcdefgh");
+    assert_eq!(Letters::new("abcdefghi"), None);
+    assert_eq!(Letters::new("aB"), None);
+    assert_eq!(Letters::new("a1"), None);
+    assert_eq!(Letters::new("é"), None);
+}
+
+#[test]
+fn the_settings_record_reads_back_and_each_field_is_bounded() {
+    let bytes = settings().encode();
+    assert_eq!(bytes.len(), Settings::FIXED_BYTES + "xterm-vtium".len());
+    assert_eq!(Settings::FIXED_BYTES, 1096);
+    assert_eq!(Settings::decode(&bytes), Ok(settings()));
+    let ok = |s: Settings| assert_eq!(Settings::decode(&s.encode()), Ok(s.clone()), "{s:?}");
+    let bad = |s: Settings, field| {
+        assert_eq!(
+            Settings::decode(&s.encode()),
+            Err(Refusal::Field(field)),
+            "{s:?}"
+        );
+    };
+    let s = settings();
+    ok(Settings {
+        scrollback_lines: 100_000,
+        scrollback_bytes: 1 << 30,
+        sync_timeout_ms: 10_000,
+        graphic_width: PICTURE_SIDE_MAX,
+        graphic_height: 1,
+        registers: 65_535,
+        term: "t".repeat(4095),
+        ..s.clone()
+    });
+    ok(Settings {
+        scrollback_cap: 0,
+        scrollback_lines: 0,
+        scrollback_bytes: 0,
+        registers: 2,
+        term: String::new(),
+        ..s.clone()
+    });
+    bad(
+        Settings {
+            scrollback_cap: 100_001,
+            ..s.clone()
+        },
+        "scrollback cap",
+    );
+    // the lines sb-size asks for lie within the cap
+    bad(
+        Settings {
+            scrollback_cap: 10,
+            scrollback_lines: 11,
+            ..s.clone()
+        },
+        "scrollback lines",
+    );
+    bad(
+        Settings {
+            scrollback_bytes: (1 << 30) + 1,
+            ..s.clone()
+        },
+        "scrollback bytes",
+    );
+    bad(
+        Settings {
+            sync_timeout_ms: 10_001,
+            ..s.clone()
+        },
+        "sync-timeout",
+    );
+    for (w, h) in [(0, 1), (1, 0), (PICTURE_SIDE_MAX + 1, 1), (1, 65_536)] {
+        bad(
+            Settings {
+                graphic_width: w,
+                graphic_height: h,
+                ..s.clone()
+            },
+            "max-graphic-size",
+        );
+    }
+    for registers in [1, 65_536] {
+        bad(
+            Settings {
+                registers,
+                ..s.clone()
+            },
+            "num-color-registers",
+        );
+    }
+    // TERM past 4095 bytes
+    let long = Settings {
+        term: "t".repeat(4096),
+        ..s.clone()
+    };
+    assert_eq!(
+        Settings::decode(&long.encode()),
+        Err(Refusal::Size(Settings::BYTES_MAX + 1))
+    );
+
+    // each switch, choice and byte, by hand
+    let set = |at: usize, with: &[u8]| {
+        let mut b = bytes.clone();
+        b[at..at + with.len()].copy_from_slice(with);
+        Settings::decode(&b)
+    };
+    for (at, field) in [
+        (12, "scrollback bytes set"),
+        (13, "backspace-delete"),
+        (14, "blink"),
+        (16, "allow-font-ops"),
+        (17, "allow-window-ops"),
+        (18, "allow-display-ops"),
+        (21, "private-color-registers"),
+    ] {
+        assert!(set(at, &[1]).is_ok(), "{field}");
+        assert_eq!(set(at, &[2]), Err(Refusal::Field(field)));
+    }
+    for (at, last, field) in [
+        (15, 3, "blink-text"),
+        (19, 3, "text-direction"),
+        (20, 2, "cluster-width"),
+    ] {
+        assert!(set(at, &[last]).is_ok(), "{field}");
+        assert_eq!(set(at, &[last + 1]), Err(Refusal::Field(field)));
+        assert_eq!(set(at, &[0]), Err(Refusal::Field(field)));
+    }
+    assert_eq!(set(38, &[1]), Err(Refusal::Padding));
+    // the palette is checked as the screen file's is
+    assert_eq!(set(40 + 3, &[1]), Err(Refusal::Field("palette")));
+    // TERM's length is the record's, and TERM is UTF-8
+    assert_eq!(set(36, &[12, 0]), Err(Refusal::Field("TERM")));
+    assert_eq!(set(36, &[10, 0]), Err(Refusal::Field("TERM")));
+    assert_eq!(set(1096, &[0xff]), Err(Refusal::Field("TERM")));
+    assert_eq!(Settings::decode(&bytes[..1095]), Err(Refusal::Size(1095)));
 }
 
 #[test]
@@ -451,6 +1032,13 @@ fn a_frame_and_a_pointer_event_fit_their_grid() {
     let mut f = frame();
     f.cursor.row = 6;
     assert!(!f.fits(&layout));
+    // a frame answers no more keys than the compositor sent
+    let f = Frame {
+        answered: 5,
+        ..frame()
+    };
+    assert!(f.answers(5));
+    assert!(!f.answers(4));
 
     let grid = Grid {
         cols: 5,
@@ -1185,16 +1773,7 @@ fn a_rows_order_flags_and_paragraph_are_checked() {
     row_refused(&set(bytes, 24, &le16(1)), "order's paragraph");
 }
 
-// --- the frame's extras and the labels of link hints ---------------------
-
-fn extras() -> Extras {
-    Extras {
-        above: 3,
-        above_changed: 1..3,
-        above_placements: 2,
-        hints: 2,
-    }
-}
+// --- the labels of link hints ---------------------------------------------
 
 fn hint() -> Hint {
     Hint {
@@ -1207,80 +1786,6 @@ fn hint() -> Hint {
 }
 
 const HINT_LAYOUT: Layout = Layout { cols: 6, rows: 5 };
-
-#[test]
-fn the_extras_read_back_and_each_field_is_bounded() {
-    let bytes = extras().encode();
-    assert_eq!(bytes.len(), Extras::BYTES);
-    assert_eq!(Extras::decode(&bytes), Ok(extras()));
-    let ok = |e: Extras| assert_eq!(Extras::decode(&e.encode()), Ok(e.clone()), "{e:?}");
-    let bad = |e: Extras, field| {
-        assert_eq!(
-            Extras::decode(&e.encode()),
-            Err(Refusal::Field(field)),
-            "{e:?}"
-        );
-    };
-    let e = extras();
-    ok(Extras {
-        above: ABOVE_MAX,
-        above_changed: 0..ABOVE_MAX,
-        ..e.clone()
-    });
-    bad(
-        Extras {
-            above: ABOVE_MAX + 1,
-            above_changed: 0..0,
-            ..e.clone()
-        },
-        "rows above",
-    );
-    // the changed rows lie inside the rows above, in order
-    bad(
-        Extras {
-            above_changed: 1..4,
-            ..e.clone()
-        },
-        "rows above changed",
-    );
-    bad(
-        Extras {
-            above_changed: 4..4,
-            ..e.clone()
-        },
-        "rows above changed",
-    );
-    // a span that ends before it starts
-    let mut backwards = e.encode();
-    backwards[2..6].copy_from_slice(&[2, 0, 1, 0]);
-    assert_eq!(
-        Extras::decode(&backwards),
-        Err(Refusal::Field("rows above changed"))
-    );
-    ok(Extras {
-        above_placements: PLACEMENTS_MAX,
-        hints: HINTS_MAX,
-        ..e.clone()
-    });
-    bad(
-        Extras {
-            above_placements: PLACEMENTS_MAX + 1,
-            ..e.clone()
-        },
-        "placements above",
-    );
-    bad(
-        Extras {
-            hints: HINTS_MAX + 1,
-            ..e.clone()
-        },
-        "link hints",
-    );
-    let mut padded = e.encode();
-    padded[11] = 1;
-    assert_eq!(Extras::decode(&padded), Err(Refusal::Padding));
-    assert_eq!(Extras::decode(&bytes[..11]), Err(Refusal::Size(11)));
-}
 
 #[test]
 fn a_label_reads_back_and_each_field_is_bounded() {
@@ -1715,8 +2220,6 @@ fn the_rows_above_their_placements_and_the_labels_cross_the_screen_file() {
     };
     let writer = ScreenWriter::new(layout).unwrap();
     let file = ScreenFile::open(rustix::io::dup(&writer).unwrap(), layout).unwrap();
-    // a new file holds no rows above and no labels
-    assert_eq!(file.extras().unwrap(), Extras::default());
     let blank = Row {
         cells: vec![Cell::default(); usize::from(COLS)],
         ..Row::default()
@@ -1747,27 +2250,27 @@ fn the_rows_above_their_placements_and_the_labels_cross_the_screen_file() {
     assert_eq!(writer.write_placements_above(&[placement(); 2]).unwrap(), 2);
     let labels = [hint(), Hint { col: 0, ..hint() }];
     assert_eq!(writer.write_hints(&labels).unwrap(), 2);
-    writer.write_extras(&extras()).unwrap();
 
-    let e = file.extras().unwrap();
-    assert_eq!(e, extras());
+    // the frame names what of the rows above and the tables to read
+    let e = frame();
     // only the changed rows above are read
     assert_eq!(
         file.rows_above(&e).unwrap(),
         vec![above.clone(), blank.clone()]
     );
-    let all = Extras {
-        above_changed: 0..3,
-        ..e.clone()
+    let all = Frame {
+        above_first: 0,
+        ..e
     };
     assert_eq!(
         file.rows_above(&all).unwrap(),
         vec![blank.clone(), above.clone(), blank.clone()]
     );
-    let whole = Extras {
+    let whole = Frame {
         above: ABOVE_MAX,
-        above_changed: ABOVE_MAX - 1..ABOVE_MAX,
-        ..e.clone()
+        above_first: ABOVE_MAX - 1,
+        above_end: ABOVE_MAX,
+        ..e
     };
     assert_eq!(file.rows_above(&whole).unwrap(), vec![above.clone()]);
     // writing the rows above leaves the screen's first row as it was
@@ -1787,42 +2290,54 @@ fn the_rows_above_their_placements_and_the_labels_cross_the_screen_file() {
     );
     assert_eq!(file.hints(&e).unwrap(), labels.to_vec());
 
-    // extras made by hand that name more than the file holds read nothing
-    let past = Extras {
-        above_changed: 2..4,
-        ..e.clone()
+    // a frame made by hand that names more than the file holds reads
+    // nothing
+    let past = Frame {
+        above_first: 2,
+        above_end: 4,
+        ..e
     };
     assert_eq!(
         file.rows_above(&past),
         Err(Refusal::Field("rows above changed"))
     );
-    let past = Extras {
+    let backwards = Frame {
+        above_first: 3,
+        above_end: 2,
+        ..e
+    };
+    assert_eq!(
+        file.rows_above(&backwards),
+        Err(Refusal::Field("rows above changed"))
+    );
+    let past = Frame {
         above: ABOVE_MAX + 1,
-        above_changed: 0..1,
-        ..e.clone()
+        above_first: 0,
+        above_end: 1,
+        ..e
     };
     assert_eq!(
         file.rows_above(&past),
         Err(Refusal::Field("rows above changed"))
     );
-    let past = Extras {
+    let past = Frame {
         above_placements: PLACEMENTS_MAX + 1,
-        ..e.clone()
+        ..e
     };
     assert_eq!(
         file.placements_above(&past, pictures),
         Err(Refusal::Field("placements above"))
     );
-    let past = Extras {
+    let past = Frame {
         hints: HINTS_MAX + 1,
-        ..e.clone()
+        ..e
     };
     assert_eq!(file.hints(&past), Err(Refusal::Field("link hints")));
     // the tables hold 4096 labels, and a writer given more writes only those
     assert_eq!(writer.write_hints(&vec![hint(); 4097]).unwrap(), 4096);
-    let full = Extras {
+    let full = Frame {
         hints: HINTS_MAX,
-        ..e.clone()
+        ..e
     };
     assert_eq!(file.hints(&full).unwrap().len(), 4096);
     assert_eq!(
@@ -1833,14 +2348,6 @@ fn the_rows_above_their_placements_and_the_labels_cross_the_screen_file() {
     // a label outside the file's grid is refused
     writer.write_hints(&[Hint { row: 5, ..hint() }]).unwrap();
     assert_eq!(file.hints(&e), Err(Refusal::Field("hint's row")));
-    // extras the session process spoiled in the file are refused
-    writer
-        .write_extras(&Extras {
-            hints: HINTS_MAX + 1,
-            ..Extras::default()
-        })
-        .unwrap();
-    assert_eq!(file.extras(), Err(Refusal::Field("link hints")));
 }
 
 #[test]
@@ -1866,10 +2373,10 @@ fn an_orders_paragraph_lies_among_the_screens_rows() {
     assert_eq!(file.rows(&f), Err(Refusal::Field("order's paragraph")));
     // a row above the screen is held to the same rows
     writer.write_row_above(0, &to(5)).unwrap();
-    let e = Extras {
+    let e = Frame {
         above: 1,
-        above_changed: 0..1,
-        ..Extras::default()
+        above_end: 1,
+        ..Frame::default()
     };
     assert_eq!(
         file.rows_above(&e),
@@ -1884,9 +2391,9 @@ fn file_row_at(layout: Layout, row: u16) -> u64 {
 }
 
 fn file_above_at(layout: Layout, row: u16) -> usize {
-    // the palette, two tables of 4096 placements, the extras, a table of
-    // 4096 labels, then the rows above
-    let above_at = Palette::BYTES + 2 * 4096 * Placement::BYTES + 12 + 4096 * 16;
+    // the palette, two tables of 4096 placements, a table of 4096 labels,
+    // then the rows above
+    let above_at = Palette::BYTES + 2 * 4096 * Placement::BYTES + 4096 * 16;
     above_at + usize::from(row) * Row::slot_bytes(layout.cols)
 }
 
@@ -1978,6 +2485,26 @@ fn a_message_crosses_the_socket_with_exactly_its_descriptors() {
         }
         other => panic!("{other:?}"),
     }
+
+    // the terminal's settings cross as a sealed record
+    let record = settings().encode();
+    let given = ToSession::Settings {
+        bytes: record.len() as u32,
+        recolor: Recolor::Later,
+    };
+    let file = write_sealed("settings", &record).unwrap();
+    compositor
+        .send_to_session(&given, Some(file.as_fd()))
+        .unwrap();
+    match session.next_to_session().unwrap() {
+        Got::Message(Ok((m @ ToSession::Settings { bytes, .. }, Some(fd)))) => {
+            assert_eq!(m, given);
+            let read = read_sealed(&fd, u64::from(bytes)).unwrap();
+            assert_eq!(Settings::decode(&read), Ok(settings()));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(compositor.send_to_session(&given, None).is_err());
 }
 
 #[test]
@@ -2026,8 +2553,8 @@ fn a_passed_descriptor_must_be_a_seqpacket_socket() {
 // --- the fuzz target's seeds ---------------------------------------------
 
 /// Every seed of the fuzz target `session`, by its file's name: one of
-/// each message's layout, a row, a placement, the palette, the extras and
-/// a label.
+/// each message's layout, a row, a placement, the palette, a label and
+/// the terminal's settings.
 fn seeds() -> Vec<(String, Vec<u8>)> {
     let mut seeds = Vec::new();
     for (i, m) in from_session_all().iter().enumerate() {
@@ -2039,8 +2566,8 @@ fn seeds() -> Vec<(String, Vec<u8>)> {
     seeds.push(("row".into(), row_bytes()));
     seeds.push(("placement".into(), placement().encode()));
     seeds.push(("palette".into(), palette().encode()));
-    seeds.push(("extras".into(), extras().encode()));
     seeds.push(("hint".into(), hint().encode()));
+    seeds.push(("settings".into(), settings().encode()));
     seeds
 }
 
@@ -2062,8 +2589,8 @@ fn the_fuzz_seeds_are_the_accepted_messages() {
             || Row::decode(&bytes, COLS).is_ok()
             || Placement::decode(&bytes, pictures).is_ok()
             || Palette::decode(&bytes).is_ok()
-            || Extras::decode(&bytes).is_ok()
-            || Hint::decode(&bytes, &HINT_LAYOUT).is_ok();
+            || Hint::decode(&bytes, &HINT_LAYOUT).is_ok()
+            || Settings::decode(&bytes).is_ok();
         assert!(accepted, "{name}");
         names.push(name);
     }
