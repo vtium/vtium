@@ -5,6 +5,7 @@
 //! through the same chain, so the picture shows what the console draws.
 //!
 //! References:
+//! - ADR-1305 D2: a shader's `#pragma vtium time` and `#pragma vtium feedback` lines declare what it reads, and only a shader that declares the time gets its names.
 //! - ADR-1304 D3: the reach is worked out for each display, when vtium sets that display's pipeline up, and the caps of 25 reads a pass and 256 pixels of reach.
 //! - ADR-1304 D6: a chain past a cap at the size of one of the head's displays is an error of the checking stage.
 //! - ADR-1304 D11, its note of 2026-11-30: the Effects tab previews a vtlook's spatial filters through the console's GPU pipeline.
@@ -19,7 +20,9 @@ use crate::words;
 
 /// The chain of spatial filters that `look` draws with on a display whose
 /// upright frame is `width` by `height` pixels: each filter's shader, with
-/// the values the vtlook sets and its reach worked out at that size.
+/// the values the vtlook sets, its reach worked out at that size, and
+/// whether its header declares that it reads the time or its previous
+/// frame.
 /// `Spatial::None` for a vtlook with no spatial filter. A filter vtium
 /// declares with no shader file, such as `crt`, has no piece, so the frame
 /// leaves it out.
@@ -79,7 +82,9 @@ pub fn chain(look: &vtlook::Vtlook, width: u32, height: u32) -> Result<Spatial, 
             shader.reads,
             params,
         )
-        .map_err(|e| fails(Some(filter.line), part, e.to_string()))?;
+        .map_err(|e| fails(Some(filter.line), part, e.to_string()))?
+        .with_time(shader.time)
+        .with_feedback(shader.feedback);
         pieces.push(piece);
     }
     if pieces.is_empty() {
