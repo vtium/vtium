@@ -936,13 +936,18 @@ bench: ## Time vtium-term's write benchmarks: ms a frame and a MiB, median with 
 
 # vtium-render's drawing benchmark (crates/vtium-render/examples/
 # draw_bench.rs): the CPU time the renderer takes to redraw a whole screen of
-# text into memory, with font-ligatures off and on. It is no gate.
-# DRAW_BENCH='text spaced' picks benchmarks, and BENCH_REPS sets the
-# repetitions.
+# text into memory, with font-ligatures off and on, and to draw the frame
+# after a scroll or a write at 1024×768 and 1920×1080, in the redraw way, the
+# copy and the pan. It is no gate. DRAW_BENCH='text scroll' picks benchmarks,
+# 'scrolls' picks every scroll benchmark, and BENCH_REPS sets the repetitions.
+# DRAW_BENCH_FEATURES sets vtium-render's features; without scroll-pan, the
+# build the minspec console uses, the scroll benchmarks draw the redraw way
+# alone.
 DRAW_BENCH ?=
+DRAW_BENCH_FEATURES ?= bidi,scroll-pan
 .PHONY: draw-bench
-draw-bench: ## Time a full CPU redraw of a 240×67 screen of text, with font-ligatures off and on, and of underlined text, upright and turned (DRAW_BENCH='text equals arrows spaced underlined')
-	cargo run --release -p vtium-render --features bidi --example draw_bench -- --reps $(BENCH_REPS) $(DRAW_BENCH)
+draw-bench: ## Time a full CPU redraw of a 240×67 screen of text, and the frame after a scroll, a scroll in margins or on the alternate screen, IL, DL, one row or every row rewritten, at 1024×768 and 1920×1080 in the redraw way, the copy and the pan (DRAW_BENCH='text spaced underlined crt scrolls')
+	cargo run --release -p vtium-render --features $(DRAW_BENCH_FEATURES) --example draw_bench -- --reps $(BENCH_REPS) $(DRAW_BENCH)
 
 # The Boing benchmark (crates/vtium-gpu/examples/boing_bench.rs): the time a
 # frame shaped like the browser demo's Boing takes on the GPU path on Mesa's
