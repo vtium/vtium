@@ -1009,6 +1009,7 @@ test-tools: ## Test the VT review tools, the locale mode scripts with the real v
 	python3 -I -B tools/vt/tests/test_locale.py
 	python3 -I -B tools/tier3/test_t3img.py
 	python3 -I -B tools/tier3/test_t3.py
+	python3 -I -B tools/ci-local/test_run.py
 	python3 -I -B tools/gallery/tests/test_gallery.py
 	python3 -I -B tools/fuzz/test_run.py
 	python3 -I -B tools/gates/test_run.py

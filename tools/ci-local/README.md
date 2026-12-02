@@ -5,8 +5,11 @@
 ```sh
 make ci-local                                   # both builds, as CI runs them
 make ci-local BUILDS=default                    # one build
-make ci-local TEST_ARGS='-p vtium-clipboard'    # one crate, passed on to cargo nextest and cargo test
+make ci-local TEST_ARGS='-p vtium-clipboard'    # one crate, in place of --workspace
+tools/ci-local/run --dry-run -p vtium-clipboard # prints the commands and runs nothing
 ```
+
+`TEST_ARGS` goes to both cargo commands in place of `--workspace`, so `-p CRATE` runs that crate's tests alone. With `--exclude`, write `--workspace` in `TEST_ARGS` too, because cargo takes `--exclude` only beside it. `python3 -I -B tools/ci-local/test_run.py` checks the commands that `--dry-run` prints.
 
 The last line of the output says `passed`, or names each failed test after the test binary that holds it, for each build. The full output of each build goes to a log in the cache, and the script prints its path.
 

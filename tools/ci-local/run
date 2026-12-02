@@ -4,14 +4,18 @@
 # Usage:
 #
 #     make ci-local [BUILDS='all-features default'] [TEST_ARGS='-p CRATE ...']
-#     tools/ci-local/run [--builds 'all-features default'] [CARGO ARGS...]
+#     tools/ci-local/run [--builds 'all-features default'] [--dry-run] [CARGO ARGS...]
 #
 # CI's check jobs run on GitHub's ubuntu-latest runner, Ubuntu 24.04, where
 # /bin/sh is dash and bash, coreutils and the other tools are older than this
 # machine's. A test can pass here and fail there. This script runs the
 # workspace's tests as CI's check jobs do, with --all-features and without:
 # `cargo nextest run --workspace --no-fail-fast`, then the doctests with
-# `cargo test --doc --workspace`, since nextest runs no doctests. They run
+# `cargo test --doc --workspace`, since nextest runs no doctests. CARGO ARGS,
+# which make ci-local takes as TEST_ARGS, go to both commands in place of
+# --workspace, so `-p CRATE` runs the tests of that crate alone; with
+# --exclude, name --workspace in them too. --dry-run prints the two commands
+# of each build and runs nothing. They run
 # inside a container built from Ubuntu 24.04 with the packages, the Rust
 # toolchain and the cargo-nextest version CI installs (Containerfile, beside
 # this script). Both commands run to the end, so one failing test binary
@@ -39,16 +43,48 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 builds='all-features default'
-if [[ ${1-} == --builds ]]; then
-    builds=$2
-    shift 2
-fi
+dry=
+while (($#)); do
+    case $1 in
+        --builds) builds=$2; shift 2 ;;
+        --dry-run) dry=1; shift ;;
+        *) break ;;
+    esac
+done
 for b in $builds; do
     case $b in
         all-features | default) ;;
         *) echo "ci-local: $b is not a build. The builds are all-features and default." >&2; exit 2 ;;
     esac
 done
+
+# Sets args to the arguments of both cargo commands for the build $1: the
+# whole workspace, or in its place the arguments given to this script, and
+# the build's own flag.
+args_of() {
+    local b=$1
+    shift
+    args=()
+    (($#)) || args=(--workspace)
+    [[ $b != all-features ]] || args+=(--all-features)
+    args+=("$@")
+}
+# The two commands each build runs, each followed by the arguments args_of
+# sets.
+nextest_run=(cargo nextest run --no-fail-fast)
+doc_run=(cargo test --doc)
+
+if [[ -n $dry ]]; then
+    for b in $builds; do
+        args_of "$b" "$@"
+        printf '%s:' "$b"
+        printf ' %q' "${nextest_run[@]}" "${args[@]}"
+        printf '\n%s:' "$b"
+        printf ' %q' "${doc_run[@]}" "${args[@]}"
+        printf '\n'
+    done
+    exit 0
+fi
 
 if command -v podman >/dev/null; then
     rt=podman
@@ -114,7 +150,7 @@ src=/home/runner/work/vtium/vtium
 # step then drops to the runner user, copies the files into the container's
 # own layer, keeping their times so that cargo reuses what it built before,
 # and runs the tests there as CI's steps do, with bash -e.
-step='tar -C /src --null -T /home/runner/files -cf - | tar -C "$PWD" -xf - && { s=0; cargo nextest run --workspace --no-fail-fast "$@" || s=1; cargo test --doc --workspace "$@" || s=1; exit $s; }'
+step='tar -C /src --null -T /home/runner/files -cf - | tar -C "$PWD" -xf - && { s=0; '"${nextest_run[*]}"' "$@" || s=1; '"${doc_run[*]}"' "$@" || s=1; exit $s; }'
 entry='for n in $(seq 0 63); do mknod -m 620 /dev/tty$n c 4 $n 2>/dev/null || true; done
 mkdir -p "/run/user/$1" && chown "$1:$2" "/run/user/$1" && chmod 700 "/run/user/$1"
 export XDG_RUNTIME_DIR="/run/user/$1"
@@ -123,10 +159,9 @@ exec setpriv --reuid="$1" --regid="$2" --init-groups --inh-caps=-all --bounding-
 failed=()
 start=$SECONDS
 for b in $builds; do
-    flags=()
-    [[ $b == all-features ]] && flags=(--all-features)
+    args_of "$b" "$@"
     log=$logs/$b.log
-    echo "ci-local: cargo nextest run --workspace ${flags[*]} --no-fail-fast $*, then the doctests (Ubuntu 24.04, Rust $toolchain, cargo-nextest $nextest, $rt)"
+    echo "ci-local: ${nextest_run[*]} ${args[*]}, then the doctests (Ubuntu 24.04, Rust $toolchain, cargo-nextest $nextest, $rt)"
     t0=$SECONDS
     set +e
     # Docker and podman add a seccomp filter of their own to each process,
@@ -137,7 +172,7 @@ for b in $builds; do
         -v "$root:/src:ro" -v "$list:/home/runner/files:ro" \
         -v "$cache/registry:/home/runner/.cargo/registry" -v "$cache/git:/home/runner/.cargo/git" \
         -v "$target:$src/target" -w "$src" "$image" \
-        bash -c "$entry" entry "$uid" "$gid" "$step" bash "${flags[@]}" "$@" 2>&1 | tee "$log"
+        bash -c "$entry" entry "$uid" "$gid" "$step" bash "${args[@]}" 2>&1 | tee "$log"
     status=${PIPESTATUS[0]}
     set -e
     echo "ci-local: $b took $(((SECONDS - t0) / 60))m$(((SECONDS - t0) % 60))s and exited $status; its log is $log"
