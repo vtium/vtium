@@ -10,19 +10,19 @@ Run the build from the repository root:
 make cullet-mono
 ```
 
-The build needs:
+The build runs [FontForge](https://fontforge.org/), the font editor that runs the patcher, in a pinned container image when docker or podman works on the machine, and on the machine itself otherwise. See [Where FontForge runs](#where-fontforge-runs) for details. The build needs:
 
-- [FontForge](https://fontforge.org/), the font editor that runs the patcher. The pins below were made with FontForge 20251009.
-- Python 3, which unpacks the two source archives.
 - curl, and the network the first time. The build fetches the sources into `$XDG_CACHE_HOME/vtium/cullet-mono` and uses that copy from then on.
+- Either docker or podman, which builds the image once and runs FontForge in it,
+- or, on the host, FontForge 20251009, which made the pins below, and Python 3, which unpacks the two source archives.
 
-The build takes about 25 seconds. It writes into `target/cullet-mono/`, or `$CARGO_TARGET_DIR/cullet-mono/` when that is set:
+The build takes about 25 seconds, once the image is there. It writes into `target/cullet-mono/`, or `$CARGO_TARGET_DIR/cullet-mono/` when that is set:
 
 | File | What it holds |
 |---|---|
 | `CulletMono-Regular.ttf`, `CulletMono-Bold.ttf` | the two faces |
 | `notices/` | `NOTICES.txt` and the license texts it names, copied from `notices/` here |
-| `build.tsv` | the FontForge and patcher versions, the date written into each face, and each face's size, character count and SHA-256 |
+| `build.tsv` | the FontForge and patcher versions, where FontForge ran (`host`, or the runtime and the image's tag), the date written into each face, and each face's size, character count and SHA-256 |
 | `logs/` | the patcher's output for each face |
 | `.cullet-mono-build` | a marker that says the build writes this folder |
 
@@ -30,7 +30,33 @@ Each build first deletes what an earlier build wrote there. It refuses a folder 
 
 When a check fails, the build leaves the faces and `build.tsv` in the folder's `work/` subfolder, and it copies no notices. So a failed build never leaves faces that look finished.
 
-`make cullet-mono` is not a gate, because it needs FontForge and the network.
+`make cullet-mono` is not a gate, because it needs FontForge or a container runtime, and the network.
+
+## Where FontForge runs
+
+FontForge writes other bytes when its own build, its Python or its C library differs. So the faces match `pins.tsv` only when they come from the FontForge that made the pins, Arch Linux's FontForge 20251009-5. A machine's own FontForge moves with its distribution. On 2026-12-01 Arch's woff2 1.0.3 dropped `libwoff2enc.so.1.0.2`, which FontForge 20251009-5 links, so FontForge cannot start on an updated Arch machine. A pinned image keeps the build the same on every machine.
+
+`make cullet-mono` chooses where FontForge runs:
+
+- When `docker` or `podman` is on `PATH` and `docker info` or `podman info` succeeds, FontForge runs in the image. The build tries docker first.
+- Otherwise FontForge runs on the host, as before. A package build, such as makepkg or CI's Arch container, has no container runtime, so it takes this path.
+- `make cullet-mono CULLET_MONO_RUN=host` or `CULLET_MONO_RUN=container` forces one. `container` fails when no runtime answers.
+
+The tool takes the same choice as `--run auto|host|container`.
+
+**The image.** [`Containerfile`](Containerfile) starts from Arch Linux's image, pinned by digest, and installs FontForge and Python from the [Arch Linux Archive](https://archive.archlinux.org/) as it was on 2026-11-20. That day's repositories hold FontForge 20251009-5, woff2 1.0.2-7, Python 3.14.10 and glibc 2.44, so the image holds the same packages whenever it is built. The build builds the image the first time and tags it `localhost/vtium-cullet-mono:arch-2026.11.20-fontforge-20251009-5`, which names its pins, and reuses it from then on. The first build downloads about 250 MB of packages from the archive, which is slow: on 2026-12-02 it took about 15 minutes. The image takes 1.3 GB. `src/recipe.rs` names the same digest and date, and the tool's tests check that `Containerfile` does too. A change to the image's pins changes the tag, so the next build builds the new image.
+
+**How FontForge runs there.** Each run of FontForge or Python is a container of its own, removed when it ends. It runs as the invoking user's uid and gid, so every file it writes belongs to that user. Under podman, which runs containers without root, `--userns=keep-id` keeps those ids on the files. It runs with no network, no capabilities, no new privileges, and a read-only root with an empty `/tmp`. It mounts two folders at their own paths. The output folder, which holds the work folder, is mounted read and write. The source cache is mounted read-only, because the host fetches the sources and the container only unpacks them. The container gets the build's variables, listed below, apart from `PATH`, which stays the image's own. Nothing else of the machine reaches the container: no home folder, and no socket of the runtime.
+
+**Nerd Fonts' image.** Nerd Fonts publishes the patcher in an image, [`nerdfonts/patcher`](https://hub.docker.com/r/nerdfonts/patcher), whose 4.27.3 release (digest `sha256:5afde49c2b29eb5628bcae0b5e814acc32d39335631228d6532455f9dbe02d3a`) holds FontForge 20251009 built from commit 3a960a4 with Python 3.14.7. Its faces hold the same tables as the pinned faces, byte for byte, but lay out four of them in another order, so their SHA-256s differ. The image is built on Alpine Linux, whose C library is musl. FontForge sorts the tables it writes with `qsort`, and gives the `BDF `, `EBDT`, `EBLC` and `PfEd` tables the same rank. Here glibc's `qsort` keeps those four in the order it gets them, which is their tags' order, and musl's `qsort` does not. So the build uses an Arch image, whose FontForge is the one that made the pins.
+
+**On GitHub.** GitHub's hosted Ubuntu runners have docker, which the runner's user may use without root, and no podman. A workflow step that runs `make cullet-mono` there takes the container path, and needs only Rust and curl on the runner:
+
+```yaml
+- run: make cullet-mono
+```
+
+The image build reaches the archive each time a runner has no copy of the image. A workflow can keep `target/cullet-mono` in its cache, keyed by `pins.tsv`, `Containerfile` and `src/`, as `schedule.yml` does for its faces.
 
 ## After the patcher
 
@@ -76,7 +102,7 @@ Two builds from the same sources with the same FontForge give the same bytes. Fo
 - The patcher is a Python program. The build sets `PYTHONHASHSEED=0`, so that the order of any set of strings it walks is the same in every run.
 - FontForge runs your own Python scripts and plugins, and reads your preferences. The build starts FontForge with `-skippyfile` and `-skippyplug`, in an environment that holds only `PATH`, the C locale and the variables above. Its home folder lies inside the work folder, so nothing in your own setup reaches the build.
 
-Another version of FontForge may give other bytes. The build then fails on the SHA-256 check, and the message names the FontForge version that `pins.tsv` was made with. To move to a new FontForge or a new source, change `pins.tsv` in a commit of its own that lists each value that moved.
+Another version of FontForge may give other bytes, and so may the same version built against another C library. The build then fails on the SHA-256 check, and the message names the FontForge version that `pins.tsv` was made with. To move to a new FontForge or a new source, change `pins.tsv` in a commit of its own that lists each value that moved. Move the image's pins in `Containerfile` and `src/recipe.rs` in the same commit.
 
 ## pins.tsv
 
@@ -99,9 +125,11 @@ Another version of FontForge may give other bytes. The build then fails on the S
 | Path | What it is |
 |---|---|
 | `pins.tsv` | the pinned sources and the expected faces |
+| `Containerfile` | the pinned image that runs FontForge and Python |
 | `notices/` | the notices and license texts that go beside the faces |
 | `src/recipe.rs` | the patcher's options, the faces' names, and what the checks expect |
 | `src/build.rs` | fetching, unpacking, patching and recording the build |
+| `src/container.rs` | choosing the host or the image, building the image, and the command that runs a program in it |
 | `src/finish.rs` | the description and the bitmap strikes' family, written after the patcher |
 | `src/check.rs` | the checks on each face |
 | `src/sfnt.rs` | reads the font file's table directory, `name` table and `cmap` table, and writes the file again with tables replaced |

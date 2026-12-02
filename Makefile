@@ -1246,13 +1246,18 @@ specimens-fonts: ## Fetch the outline profiles' pinned fonts into the cache, che
 
 # Cullet Mono, vtium's outline Terminus with Nerd Fonts' icons, built from
 # the sources that tools/cullet-mono/pins.tsv pins. Not a gate: it needs
-# FontForge, Python and, once, the network, which fetches the sources into
-# $XDG_CACHE_HOME/vtium/cullet-mono. The build fails unless each face has
-# the SHA-256 that pins.tsv pins. cullet-mono-check checks the faces that
-# cullet-mono built, without building them again.
+# the network once, which fetches the sources into
+# $XDG_CACHE_HOME/vtium/cullet-mono. FontForge runs in the pinned image of
+# tools/cullet-mono/Containerfile when docker or podman answers, and on the
+# host otherwise, which then needs FontForge 20251009 and Python.
+# CULLET_MONO_RUN=host or CULLET_MONO_RUN=container chooses one. The build
+# fails unless each face has the SHA-256 that pins.tsv pins.
+# cullet-mono-check checks the faces that cullet-mono built, without
+# building them again.
 #
 # References:
 # - ADR-1204 D2: the sources, the name and the icon sets.
+# - ADR-1204 D2's note of 2026-12-02, later: the pinned container.
 CULLET_MONO_TARGET = $(or $(CARGO_TARGET_DIR),target)/cullet-mono-tool
 CULLET_MONO := $(call build-dir,$(CULLET_MONO_TARGET)) cargo run --release --manifest-path tools/cullet-mono/Cargo.toml --target-dir $(CULLET_MONO_TARGET) --
 CULLET_MONO_OUT := $(or $(CARGO_TARGET_DIR),target)/cullet-mono
@@ -1264,8 +1269,8 @@ font-files-check: ## Check the font files make install stages, in target/font-fi
 	$(FONT_FILES_TOOL) check $(FONT_FILES) $(CULLET_MONO_OUT)
 
 .PHONY: cullet-mono cullet-mono-check
-cullet-mono: ## Build Cullet Mono from its pinned sources into target/cullet-mono, and check each face against its pinned SHA-256 (needs FontForge, Python and the network once)
-	$(CULLET_MONO) build --out $(CULLET_MONO_OUT)
+cullet-mono: ## Build Cullet Mono from its pinned sources into target/cullet-mono, and check each face against its pinned SHA-256: FontForge runs in a pinned image when docker or podman answers, and on the host otherwise, CULLET_MONO_RUN=host|container to choose (needs the network once)
+	$(CULLET_MONO) build --out $(CULLET_MONO_OUT) $(if $(CULLET_MONO_RUN),--run $(CULLET_MONO_RUN))
 
 cullet-mono-check: ## Check the Cullet Mono faces in target/cullet-mono against pins.tsv, without building them again
 	$(CULLET_MONO) check $(CULLET_MONO_OUT)
