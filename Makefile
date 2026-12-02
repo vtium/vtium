@@ -329,7 +329,7 @@ endif
 endif
 
 .PHONY: minspec
-minspec: ## Build the minspec binary for INSTALL_TARGET (default x86_64-unknown-linux-gnu) against its glibc 2.36 sysroot, target/INSTALL_TARGET/minspec/vtium, with FEATURES='...', HWACCEL=on|off and DISPLAY_BUFFERS=1|2|3 when named (needs clang)
+minspec: ## Build the minspec binary for INSTALL_TARGET (default x86_64-unknown-linux-gnu) against its glibc 2.36 sysroot, target/INSTALL_TARGET/minspec/vtium, with FEATURES='...', HWACCEL=on|off, DISPLAY_BUFFERS=1|2|3 and DEFAULT_FONT=cullet-mono|terminus when named (needs clang)
 	tools/arm/sysroot fetch $(INSTALL_ARCH)
 	$(build_settings)VTIUM_REVISION=$(or $(shell git describe --always --dirty 2>/dev/null),unknown) cargo rustc --profile minspec $(REMAP_PATHS) -p vtium --bin vtium --target $(INSTALL_TARGET) $(if $(strip $(FEATURES)),--features '$(strip $(FEATURES))') -- $(RELR_LINK) $(ICF_LINK)
 	$(call check-relr,$(VTIUM_MINSPEC))
@@ -616,7 +616,8 @@ endif
 # file vtium-split.conf in PREFIX/lib/sysusers.d, which makes the accounts of
 # the privilege split (ADR-1400 D4).
 # HWACCEL and DISPLAY_BUFFERS set the defaults of hwaccel and
-# display-buffers that both builds read from the key table (ADR-1500 D8).
+# display-buffers that both builds read from the key table (ADR-1500 D8),
+# and DEFAULT_FONT the font sets the console draws when no font is named.
 # make install-terminfo stages vtium's terminfo entry, compiled under its
 # name xterm-vtium and its alias vtium, with LICENSE and COPYING, for the
 # package that holds the terminfo entry alone. Neither target stages a file
@@ -647,25 +648,31 @@ CARGO_BUILD_FLAGS :=
 package_folders = VTIUM_PACKAGE_FONTS=$(PREFIX)/share/vtium/fonts VTIUM_PACKAGE_PALETTES=$(PREFIX)/share/vtium/palettes VTIUM_PACKAGE_LOOKS=$(PREFIX)/share/vtium/looks VTIUM_PACKAGE_SHADERS=$(PREFIX)/share/vtium/shaders VTIUM_PACKAGE_POINTERS=$(PREFIX)/share/vtium/pointers.svg
 UNITDIR := $(PREFIX)/lib/systemd/system
 TERMINFO_SRC := $(VTIUM_INSTALL)/xterm-vtium.ti
-# The build settings a package names for two defaults (ADR-1500 D8):
-# HWACCEL, on or off, and DISPLAY_BUFFERS, 1, 2 or 3. Each target that
-# builds the console or a helper hands each setting named to its builds as
-# VTIUM_HWACCEL and VTIUM_DISPLAY_BUFFERS. Those targets are make
+# The build settings a package names for three defaults (ADR-1500 D8):
+# HWACCEL, on or off, DISPLAY_BUFFERS, 1, 2 or 3, and DEFAULT_FONT,
+# cullet-mono or terminus. Each target that builds the console or a helper
+# hands each setting named to its builds as VTIUM_HWACCEL,
+# VTIUM_DISPLAY_BUFFERS and VTIUM_DEFAULT_FONT. Those targets are make
 # install-build, make minspec, make vt-dev-console, make config-release
 # and make image-release. The review targets, make vt-install, make
 # install-tree and the tier 3 runs build through them, so their builds
-# take the settings too. The key table makes each setting the key's
-# default. Unnamed, the key table's own defaults stand.
+# take the settings too. The key table makes each of the first two the
+# key's default. DEFAULT_FONT chooses the font sets the console draws when
+# no font is named: cullet-mono, then terminus where it cannot use
+# cullet-mono, or terminus alone. Unnamed, the key table's own defaults
+# stand, and the console draws cullet-mono first in a build with features
+# and terminus alone in the minspec build, so that cargo build --profile
+# minspec gives terminus too (ADR-1204 D2).
 #
 # make reads a setting named on its command line, and one exported in the
-# shell. An exported HWACCEL or DISPLAY_BUFFERS therefore reaches tier 3's
-# install tree as well. make checks each value for every target that
-# builds.
+# shell. An exported HWACCEL, DISPLAY_BUFFERS or DEFAULT_FONT therefore
+# reaches tier 3's install tree as well. make checks each value for every
+# target that builds.
 #
 # A review target or make vt-install given a binary with VTIUM_BIN builds
-# no console. It refuses either setting named on make's command line,
+# no console. It refuses each of the settings named on make's command line,
 # because it could not give that setting to the binary.
-build_settings = $(if $(HWACCEL),VTIUM_HWACCEL=$(HWACCEL) )$(if $(DISPLAY_BUFFERS),VTIUM_DISPLAY_BUFFERS=$(DISPLAY_BUFFERS) )
+build_settings = $(if $(HWACCEL),VTIUM_HWACCEL=$(HWACCEL) )$(if $(DISPLAY_BUFFERS),VTIUM_DISPLAY_BUFFERS=$(DISPLAY_BUFFERS) )$(if $(DEFAULT_FONT),VTIUM_DEFAULT_FONT=$(DEFAULT_FONT) )
 SETTINGS_GOALS := install install-build install-tree minspec vt-dev-console config-release image-release $(VT_GOALS) vt-install tier3 tier3-minimal tier3-images tier3-nosystemd
 ifneq ($(filter $(SETTINGS_GOALS),$(MAKECMDGOALS)),)
 ifneq ($(and $(HWACCEL),$(filter-out on off,$(HWACCEL))$(word 2,$(HWACCEL))),)
@@ -674,14 +681,17 @@ endif
 ifneq ($(and $(DISPLAY_BUFFERS),$(filter-out 1 2 3,$(DISPLAY_BUFFERS))$(word 2,$(DISPLAY_BUFFERS))),)
 $(error DISPLAY_BUFFERS is 1, 2 or 3, not '$(DISPLAY_BUFFERS)')
 endif
+ifneq ($(and $(DEFAULT_FONT),$(filter-out cullet-mono terminus,$(DEFAULT_FONT))$(word 2,$(DEFAULT_FONT))),)
+$(error DEFAULT_FONT is cullet-mono or terminus, not '$(DEFAULT_FONT)')
+endif
 endif
 # The console a review target or make vt-install builds, or none when
 # VTIUM_BIN names one already built.
 vt_console_build := $(strip $(vt_build) $(if $(filter vt-install,$(MAKECMDGOALS)),$(filter $(VTIUM_DEV),$(VTIUM_BIN))))
 ifneq ($(filter $(VT_GOALS) vt-install,$(MAKECMDGOALS)),)
 ifeq ($(vt_console_build),)
-ifneq ($(strip $(filter command line,$(origin HWACCEL)) $(filter command line,$(origin DISPLAY_BUFFERS))),)
-$(error $(firstword $(filter $(VT_GOALS) vt-install,$(MAKECMDGOALS))): HWACCEL and DISPLAY_BUFFERS set the defaults a build bakes into the console, and VTIUM_BIN=$(VTIUM_BIN) is built already; leave them out, or leave VTIUM_BIN out so the console is built with them)
+ifneq ($(strip $(filter command line,$(origin HWACCEL)) $(filter command line,$(origin DISPLAY_BUFFERS)) $(filter command line,$(origin DEFAULT_FONT))),)
+$(error $(firstword $(filter $(VT_GOALS) vt-install,$(MAKECMDGOALS))): HWACCEL, DISPLAY_BUFFERS and DEFAULT_FONT set the defaults a build bakes into the console, and VTIUM_BIN=$(VTIUM_BIN) is built already; leave them out, or leave VTIUM_BIN out so the console is built with them)
 endif
 endif
 endif
@@ -714,7 +724,7 @@ endif
 endif
 
 .PHONY: install-build
-install-build: ## Build what make install stages, for PREFIX (default /usr/local), with FEATURES='...', HWACCEL=on|off, DISPLAY_BUFFERS=1|2|3 and CARGO_BUILD_FLAGS='...' when named
+install-build: ## Build what make install stages, for PREFIX (default /usr/local), with FEATURES='...', HWACCEL=on|off, DISPLAY_BUFFERS=1|2|3, DEFAULT_FONT=cullet-mono|terminus and CARGO_BUILD_FLAGS='...' when named
 	$(build_settings)$(package_folders) VTIUM_FONT_HELPER=$(PREFIX)/bin/vtium-font-helper VTIUM_CONFIG_TOOL=$(PREFIX)/bin/vtium-config $(if $(IMAGES),VTIUM_IMAGE=$(PREFIX)/bin/vtium-image) VTIUM_REVISION=$(or $(shell git describe --always --dirty 2>/dev/null),unknown) $(call build-dir,$(INSTALL_TARGET_DIR)) cargo rustc $(CARGO_BUILD_FLAGS) --profile minspec -p vtium --bin vtium --target-dir $(INSTALL_TARGET_DIR) $(if $(strip $(FEATURES)),--features '$(strip $(FEATURES))') -- $(RELR_LINK)
 	$(call check-relr,$(INSTALL_TARGET_DIR)/minspec/vtium)
 	grep -qaF '$(PREFIX)/bin/vtium-font-helper' $(INSTALL_TARGET_DIR)/minspec/vtium || { echo "$(INSTALL_TARGET_DIR)/minspec/vtium does not start its helper at $(PREFIX)/bin/vtium-font-helper" >&2; exit 1; }
@@ -1169,7 +1179,7 @@ $(VT_INSTALL_GOALS): export VTIUM_VT_DRY_RUN = $(value DRY_RUN)
 # VT_IMAGES_MARKER exactly when it is built with images, as vt-install reads
 # it.
 .PHONY: vt-dev-console
-vt-dev-console: ## Build the console make vt-install installs, target/vt-dev/x86_64-unknown-linux-gnu/minspec/vtium, with FEATURES='...', HWACCEL=on|off and DISPLAY_BUFFERS=1|2|3 when named (needs clang)
+vt-dev-console: ## Build the console make vt-install installs, target/vt-dev/x86_64-unknown-linux-gnu/minspec/vtium, with FEATURES='...', HWACCEL=on|off, DISPLAY_BUFFERS=1|2|3 and DEFAULT_FONT=cullet-mono|terminus when named (needs clang)
 	tools/arm/sysroot fetch amd64
 	$(build_settings)VTIUM_FONT_HELPER=$(VTIUM_DEV_HELPER) $(if $(IMAGES),VTIUM_IMAGE=$(VTIUM_DEV_IMAGE)) VTIUM_REVISION=$(or $(shell git describe --always --dirty 2>/dev/null),unknown) $(call build-dir,$(VTIUM_DEV_DIR)) cargo rustc --profile minspec $(REMAP_PATHS) -p vtium --bin vtium --target $(X86_TARGET) --target-dir $(VTIUM_DEV_DIR) $(if $(strip $(FEATURES)),--features '$(strip $(FEATURES))') -- $(RELR_LINK) $(ICF_LINK)
 	$(call check-relr,$(VTIUM_DEV))
@@ -1183,7 +1193,7 @@ else
 endif
 
 .PHONY: vt-install
-vt-install: $(vt_build) $(vt_dev_build) ## Install a development build as vtium-dev on VT N in place of its getty, started at every boot (VT=N, DRY_RUN=1, FEATURES='...', HWACCEL=on|off, DISPLAY_BUFFERS=1|2|3)
+vt-install: $(vt_build) $(vt_dev_build) ## Install a development build as vtium-dev on VT N in place of its getty, started at every boot (VT=N, DRY_RUN=1, FEATURES='...', HWACCEL=on|off, DISPLAY_BUFFERS=1|2|3, DEFAULT_FONT=cullet-mono|terminus)
 	@case "$$VTIUM_VT_DRY_RUN" in '') tools/vt/vt-install.sh install "$$VTIUM_VT_NR" ;; 1) tools/vt/vt-install.sh install --dry-run "$$VTIUM_VT_NR" ;; *) echo "DRY_RUN=$$VTIUM_VT_DRY_RUN: 1 or nothing" >&2; exit 1 ;; esac
 
 .PHONY: vt-uninstall
@@ -1573,8 +1583,8 @@ tier3: tier3-image ## Tier 3: build the install tree, then run the five default 
 	$(T3_RUN) --tree-target install-tree $(VARIANTS)
 
 .PHONY: tier3-minimal
-tier3-minimal: tier3-image ## Tier 3 on the minspec machine, 1 vCPU and 512 MB: unifont, a PSF font, the 320x240 and 640x480 displays, vtium with nothing installed, the default font sets at 16, 24 and 40 pixels, and vtium-config apply as root
-	$(T3_RUN) --tree-target install-tree $(or $(VARIANTS),2d-potato-min 2d-potato-min-psf 2d-320x240-psf8 2d-640x480-psf16 2d-640x480-frit 2d-640x480-frit-held default-font-16 default-font-24 default-font-40 cullet-mono-16 cullet-mono-24 cullet-mono-40 builtin-font apply-root)
+tier3-minimal: tier3-image ## Tier 3 on the minspec machine, 1 vCPU and 512 MB: unifont, a PSF font, the 320x240 and 640x480 displays, vtium with nothing installed, the default font sets at 16, 24 and 40 pixels and the fallback from cullet-mono to terminus, and vtium-config apply as root
+	$(T3_RUN) --tree-target install-tree $(or $(VARIANTS),2d-potato-min 2d-potato-min-psf 2d-320x240-psf8 2d-640x480-psf16 2d-640x480-frit 2d-640x480-frit-held default-font-16 default-font-24 default-font-40 cullet-mono-16 cullet-mono-24 cullet-mono-40 cullet-mono-removed-16 builtin-font apply-root)
 
 # vtium's pictures on tier 3: the tree's console built with images, and with
 # any other features FEATURES names, then the images variants, which draw
@@ -1686,7 +1696,7 @@ endef
 # the budget prints a warning, and make gates exits as the gates decided.
 # make tier3-minimal is the check that fails on that binary. The sub-make
 # gets make's command line through MAKEFLAGS, so the build names FEATURES,
-# HWACCEL, DISPLAY_BUFFERS, and CARGO_TARGET_DIR itself: make gates
+# HWACCEL, DISPLAY_BUFFERS, DEFAULT_FONT, and CARGO_TARGET_DIR itself: make gates
 # FEATURES=images still measures the minspec binary, in its own directory.
 # The report follows each run in which the gates ran, passed or failed. An
 # interrupted run and a usage error of tools/gates/run skip it.
@@ -1702,7 +1712,7 @@ GATES_SIZE_LOG = $(GATES_DIR)/logs/minspec-size.log
 # runs a recipe line that names $(MAKE) even under make -n, and make -n gates
 # must print the gates' line without running the gates.
 GATES_SIZE_BUILD = $(MAKE) --no-print-directory minspec $(call own-dirs,$(GATES_SIZE_DIR)) \
-	FEATURES= HWACCEL= DISPLAY_BUFFERS=
+	FEATURES= HWACCEL= DISPLAY_BUFFERS= DEFAULT_FONT=
 
 # The gates' debug builds keep only line tables, the file and line of each
 # instruction, in place of full debug information. A panic's backtrace

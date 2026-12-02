@@ -63,16 +63,20 @@ impl App {
     /// draws in the cell the head's look states, the built-in font as a
     /// frit does (ADR-1200 D7, ADR-1403 D5). With it comes the frit made
     /// on the fly, where no frit bears the name, which OSC 50 switches
-    /// back to by that name ([`font::by_name`]). With no font named, a head
-    /// on a small display, its views' sizes and `adding` among them, draws
-    /// the built-in font in place of the default set, but only at the
-    /// automatic height, where the head's rows are 8 pixels high. A
-    /// configured `font-size`, or a cell the head's look states, sets the
-    /// height itself, and the default set draws there.
+    /// back to by that name ([`font::by_name`]). With no font named, vtium
+    /// draws the first default set it can use, `cullet-mono` and then
+    /// `terminus`, or `terminus` alone in the minspec build
+    /// ([`font::frit_named`]). A head on a small display, its views' sizes
+    /// and `adding` among them, draws the built-in font in place of the
+    /// default sets, but only at the automatic height, where the head's
+    /// rows are 8 pixels high. A configured `font-size`, or a cell the
+    /// head's look states, sets the height itself, and the default sets
+    /// draw there.
     ///
     /// References:
-    /// - ADR-1204 D2: the default set, and the built-in font's 8×8 strike
-    ///   where the small-display rule picks 8-pixel rows.
+    /// - ADR-1204 D2: the default sets, the fallback from `cullet-mono` to
+    ///   `terminus`, and the built-in font's 8×8 strike where the
+    ///   small-display rule picks 8-pixel rows.
     fn configured_font(&self, h: usize, adding: Option<(u32, u32)>) -> (Chosen, Option<FritText>) {
         let Some(head) = self.heads.get(h) else {
             return (Chosen::BUILTINS, None);
@@ -102,7 +106,9 @@ impl App {
         }
         // The frit's cell is read as text before the first frame; its fonts
         // are the helper's to parse (#145).
-        let on_the_fly = font::frit(&s.frits, &wanted.name).is_none();
+        // the default sets are never made on the fly
+        let on_the_fly =
+            wanted.came != font::Came::Default && font::frit(&s.frits, &wanted.name).is_none();
         // a configured name that differs from a frit's only in case: the
         // journal names that frit, since names match case-sensitively
         if on_the_fly

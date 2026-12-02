@@ -1138,9 +1138,10 @@ fn system_batch(file: &Path, vconsole: &Path, cmdline: &Path, trust: &Trust) -> 
 }
 
 // With no batch file, the
-// batch is the list of a fresh install. It holds every font file the
-// default set terminus and its fallback layer name, and the console
-// font vconsole.conf names, so the default set draws with no setup. A
+// batch is the list of a fresh install. It holds every font file that the
+// default sets cullet-mono and terminus name themselves, and their
+// fallback layer, and the console font vconsole.conf names, so the
+// default sets draw with no setup. A
 // batch file that root wrote replaces the list.
 //
 // References:
@@ -1161,9 +1162,13 @@ fn with_no_batch_file_the_default_set_and_the_console_font_are_active() {
         [batch::Finding::Missing { path: file.clone() }]
     );
     let default_set = shipped_paths("console/terminus.vtfrit");
+    let outline_set = shipped_paths("console/cullet-mono.vtfrit");
     let fallback = shipped_paths("layers/unifont.vtlayer");
-    assert_eq!((default_set.len(), fallback.len()), (18, 1));
-    for path in default_set.iter().chain(&fallback) {
+    assert_eq!(
+        (default_set.len(), outline_set.len(), fallback.len()),
+        (18, 2, 1)
+    );
+    for path in default_set.iter().chain(&outline_set).chain(&fallback) {
         assert!(read.batch.holds(path), "{} is not active", path.display());
     }
     assert!(
@@ -1205,10 +1210,10 @@ fn the_font_named_is_the_configurations_then_vconsoles() {
     assert_eq!(
         wanted(&config(&[]), "", ""),
         Some(Wanted {
-            name: "terminus".into(),
+            name: DEFAULT_SETS[0].into(),
             came: Came::Default
         }),
-        "with no font named, the default set"
+        "with no font named, the first default set"
     );
     let path = "/usr/share/kbd/consolefonts/ter-v16n.psf.gz";
     let named = wanted(
@@ -1288,26 +1293,28 @@ fn a_name_no_frit_bears_is_a_one_source_frit() {
     );
 }
 
-/// With no font named, vtium draws the default set `terminus` from the
-/// catalog's console folder. Where no set of that name is installed,
-/// vtium makes no set on the fly for the name, as it does for a kbd
-/// font's name: the read is refused with a line that names the set,
-/// and vtium draws its built-in font.
+/// With no font named, vtium asks for the first default set and draws the
+/// first of the default sets installed in the catalog's console folder:
+/// `cullet-mono` and then `terminus`, or `terminus` alone in the minspec
+/// build. Where no default set is installed, vtium makes no set on the fly
+/// for the name, as it does for a kbd font's name: the read is refused
+/// with a line that names the last set, and vtium draws its built-in font.
 ///
 /// References:
-/// - ADR-1204 D2: the order in which vtium chooses a font, with
-///   `terminus` after vconsole's font and before the built-in font.
+/// - ADR-1204 D2: the order in which vtium chooses a font, with the
+///   default sets after vconsole's font and before the built-in font.
 #[test]
-fn with_no_font_named_vtium_draws_terminus_where_it_is_installed() {
+fn with_no_font_named_vtium_draws_the_first_default_set_installed() {
     let dir = Scratch::new("font-default");
     let default = wanted(&config(&[]), "", "").expect("the default set");
-    assert_eq!(default.name, DEFAULT_SET);
+    assert_eq!(default.name, DEFAULT_SETS[0]);
+    assert_eq!(default.came, Came::Default);
     let sources = Sources {
         frits: dir.to_path_buf(),
         trust: trust().below(&dir),
         ..Sources::default()
     };
-    let why = frit_named(&sources, &default).expect_err("no terminus is installed");
+    let why = frit_named(&sources, &default).expect_err("no default set is installed");
     assert_eq!(
         why,
         "No font is named, and the default font set terminus is not installed."
@@ -1317,6 +1324,117 @@ fn with_no_font_named_vtium_draws_terminus_where_it_is_installed() {
     std::fs::write(dir.join("console/terminus.vtfrit"), text).expect("the set");
     let frit = frit_named(&sources, &default).expect("terminus");
     assert_eq!((frit.name.as_str(), frit.text.as_str()), ("terminus", text));
+}
+
+/// The default sets a build compiles in. A build that names none with
+/// `VTIUM_DEFAULT_FONT` takes `cullet-mono` and then `terminus` when it
+/// adds a feature on top of minspec, and `terminus` alone in the minspec
+/// build, so that `cargo build --profile minspec` gives `terminus`. A
+/// build that names one takes it: `cullet-mono` still falls back to
+/// `terminus`. Any other name stops the build.
+///
+/// References:
+/// - ADR-1204 D2, amended 2026-12-02: `cullet-mono` is the default, and
+///   the minspec build keeps `terminus`.
+/// - ADR-1500 D8: a default the build compiles in.
+#[test]
+fn the_minspec_build_draws_terminus_and_every_other_build_cullet_mono_first() {
+    assert_eq!(default_sets(None, false), ["terminus"]);
+    assert_eq!(default_sets(None, true), ["cullet-mono", "terminus"]);
+    for on_top in [false, true] {
+        assert_eq!(default_sets(Some("terminus"), on_top), ["terminus"]);
+        assert_eq!(
+            default_sets(Some("cullet-mono"), on_top),
+            ["cullet-mono", "terminus"]
+        );
+    }
+    for name in ["", "unifont", "Cullet-Mono"] {
+        let refused = std::panic::catch_unwind(|| default_sets(Some(name), true));
+        assert!(refused.is_err(), "{name:?}");
+    }
+    // this build's own sets follow its setting and its features
+    let on_top = crate::video::FEATURES_ON_TOP.iter().any(|(_, on)| *on);
+    assert_eq!(
+        DEFAULT_SETS,
+        default_sets(option_env!("VTIUM_DEFAULT_FONT"), on_top)
+    );
+    assert_eq!(DEFAULT_SET, DEFAULT_SETS[0]);
+}
+
+/// With no font named, vtium moves from `cullet-mono` on to `terminus`
+/// when the `cullet-mono` set is not installed, when its file cannot be
+/// read, and when a font file of its own, one of Cullet Mono's faces, is
+/// missing or not active. A missing font of one of its layers does not
+/// move it on, since the set draws without it. The last set draws when
+/// its file reads, whatever its fonts.
+///
+/// References:
+/// - ADR-1204 D2, amended 2026-12-02: which failures move vtium on to
+///   `terminus`.
+/// - ADR-1204 D7: a set draws without the fonts it names that are missing.
+#[test]
+fn with_no_font_named_vtium_falls_back_from_cullet_mono_to_terminus() {
+    let dir = Scratch::new("font-default-fallback");
+    std::fs::create_dir_all(dir.join("console")).expect("the folder");
+    std::fs::create_dir_all(dir.join("layers")).expect("the layers' folder");
+    let sources = Sources {
+        frits: dir.to_path_buf(),
+        trust: trust().below(&dir),
+        ..Sources::default()
+    };
+    let sets = ["cullet-mono", "terminus"];
+    let regular = dir.join("CulletMono-Regular.ttf");
+    let bold = dir.join("CulletMono-Bold.ttf");
+    for face in [&regular, &bold] {
+        std::fs::write(face, b"a face").expect("the face");
+    }
+    let cullet = format!(
+        "source=outline:{}\nsource=outline:{}\nstyle=bold\nlayer=noto-emoji\nlayer=unifont\n",
+        regular.display(),
+        bold.display()
+    );
+    std::fs::write(dir.join("console/cullet-mono.vtfrit"), &cullet).expect("the set");
+    // the layer's font is nowhere, which moves nothing on
+    std::fs::write(
+        dir.join("layers/noto-emoji.vtlayer"),
+        "role=emoji\nsource=outline:/nonexistent/NotoColorEmoji.ttf\n",
+    )
+    .expect("the layer");
+    // terminus's own fonts are nowhere either, and it draws as the last set
+    std::fs::write(
+        dir.join("console/terminus.vtfrit"),
+        "source=bdf:/nonexistent/ter-u16n.bdf.gz\n",
+    )
+    .expect("the set");
+    let drawn = |active: &dyn Fn(&Path) -> bool| {
+        default_frit(&sources, &sets, active)
+            .expect("a default set")
+            .name
+    };
+    // a face is active when it is there and the list holds it, as the
+    // console's gate holds the list
+    let listed = |list: &[&PathBuf], p: &Path| p.is_file() && list.iter().any(|f| *f == p);
+    let both = |p: &Path| listed(&[&regular, &bold], p);
+    assert_eq!(drawn(&both), "cullet-mono");
+    // a face that is there but not an active font
+    assert_eq!(drawn(&|p: &Path| listed(&[&regular], p)), "terminus");
+    // a face that is missing
+    std::fs::remove_file(&bold).expect("the bold face");
+    assert_eq!(drawn(&both), "terminus");
+    std::fs::write(&bold, b"a face").expect("the face");
+    assert_eq!(drawn(&both), "cullet-mono");
+    // a set whose file cannot be read
+    std::fs::write(dir.join("console/cullet-mono.vtfrit"), b"source=\xff\n").expect("the set");
+    assert_eq!(drawn(&both), "terminus");
+    // a set that is not installed
+    std::fs::remove_file(dir.join("console/cullet-mono.vtfrit")).expect("the set");
+    assert_eq!(drawn(&both), "terminus");
+    // with neither, the error names the last set
+    std::fs::remove_file(dir.join("console/terminus.vtfrit")).expect("the set");
+    assert_eq!(
+        default_frit(&sources, &sets, &both),
+        Err("No font is named, and the default font set terminus is not installed.".to_owned())
+    );
 }
 
 /// A display where 16-pixel rows leave fewer than 80 columns by 25 rows

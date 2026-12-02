@@ -1,14 +1,18 @@
-//! The font vtium draws when no font is named: the default set `terminus`
-//! where it is installed, the built-in font on a small display at the
-//! automatic height, and the built-in font with one log line where no `terminus` set is installed.
-//! Each test boots the seat on the fake VT with one display in memory,
-//! with no vtium.conf, no vconsole font and no kernel command line.
+//! The font vtium draws when no font is named: the first default set it
+//! can use, `cullet-mono` and then `terminus`, or `terminus` alone in the
+//! minspec build, where it is installed; the built-in font on a small
+//! display at the automatic height; and the built-in font with one log
+//! line for each default set where none is installed. Each test boots the
+//! seat on the fake VT with one display in memory, with no vtium.conf, no
+//! vconsole font and no kernel command line. A test runs in each build,
+//! and expects that build's default sets, `vtium::font::DEFAULT_SETS`.
 //!
 //! References:
-//! - ADR-1204 D2: the order in which vtium chooses a font, with `terminus`
-//!   after vconsole's font and before the built-in font, and the built-in
-//!   font's 8×8 strike on a display where the small-display rule picks
-//!   8-pixel rows.
+//! - ADR-1204 D2: the order in which vtium chooses a font, with the
+//!   default sets after vconsole's font and before the built-in font, the
+//!   fallback from `cullet-mono` to `terminus`, and the built-in font's
+//!   8×8 strike on a display where the small-display rule picks 8-pixel
+//!   rows.
 
 #[path = "common/scratch.rs"]
 mod scratch;
@@ -23,7 +27,7 @@ use std::time::Instant;
 
 use vtium::app::App;
 use vtium::config;
-use vtium::font::Sources;
+use vtium::font::{DEFAULT_SETS, Sources};
 use vtium::video::Video;
 use vtium_platform::display::{DisplayId, Dpms, Event, Rect, SwapError, Swapped, Token};
 use vtium_platform::event_loop::Loop;
@@ -184,56 +188,122 @@ fn with_terminus(name: &str) -> Scratch {
     dir
 }
 
-/// The lines that name the default set.
+/// Adds to `dir` the catalog's `cullet-mono` set, which names Cullet
+/// Mono's two faces in `dir`'s `fonts` folder, and writes the faces named
+/// in `faces` there. The console's gate reads the list of a fresh install
+/// with that folder as the package's fonts, so a face that is there is
+/// active.
+fn with_cullet_mono(dir: &Scratch, faces: &[&str]) {
+    let fonts = dir.join("fonts");
+    std::fs::create_dir_all(&fonts).expect("the fonts' folder");
+    for face in faces {
+        std::fs::write(fonts.join(face), b"a face").expect("the face");
+    }
+    std::fs::write(
+        dir.join("console/cullet-mono.vtfrit"),
+        format!(
+            "source=outline:{0}/CulletMono-Regular.ttf\nsource=outline:{0}/CulletMono-Bold.ttf\nstyle=bold\nlayer=noto-emoji\n",
+            fonts.display()
+        ),
+    )
+    .expect("the set");
+    let trust = vtium::font::trust().below(dir);
+    let places = vtium_settings::batch::Places {
+        file: dir.join("batch.conf"),
+        vconsole_conf: PathBuf::from("/dev/null"),
+        cmdline: PathBuf::from("/dev/null"),
+        fonts,
+        ..vtium_settings::batch::Places::system()
+    };
+    vtium::font::load_batch(
+        &places,
+        &trust,
+        vtium_settings::cullet::Rule::new(trust.clone()),
+    );
+}
+
+/// The lines that name a default set.
 fn about_default(lines: &[String]) -> Vec<&String> {
-    lines.iter().filter(|l| l.contains("terminus")).collect()
+    lines
+        .iter()
+        .filter(|l| l.contains("default font set"))
+        .collect()
 }
 
 /// On a display of ordinary size, with no font named, vtium draws the
-/// default set `terminus` from the catalog's console folder.
+/// first default set from the catalog's console folder: `cullet-mono`,
+/// whose faces are there and active, or `terminus` in the minspec build.
 #[test]
-fn with_no_font_named_an_ordinary_display_draws_terminus() {
+fn with_no_font_named_an_ordinary_display_draws_the_first_default_set() {
     let dir = with_terminus("default-font-ordinary");
-    let (_lp, app, _) = boot(640, 480, &dir);
+    with_cullet_mono(&dir, &["CulletMono-Regular.ttf", "CulletMono-Bold.ttf"]);
+    let (_lp, app, lines) = boot(640, 480, &dir);
+    assert_eq!(app.font_name(), DEFAULT_SETS[0]);
+    assert_eq!(about_default(&lines), Vec::<&String>::new(), "{lines:?}");
+}
+
+/// With no font named, and a `cullet-mono` set whose bold face is
+/// missing, vtium logs one line that says so and draws `terminus`. The
+/// minspec build draws `terminus` and never tries `cullet-mono`.
+#[test]
+fn with_a_face_of_cullet_mono_missing_vtium_falls_back_to_terminus() {
+    let dir = with_terminus("default-font-fallback");
+    with_cullet_mono(&dir, &["CulletMono-Regular.ttf"]);
+    let (_lp, app, lines) = boot(640, 480, &dir);
     assert_eq!(app.font_name(), "terminus");
+    let expected: Vec<String> = DEFAULT_SETS
+        .contains(&"cullet-mono")
+        .then(|| {
+            format!(
+                "No font is named, and the default font set cullet-mono cannot be used: its font file {}/CulletMono-Bold.ttf is missing. vtium uses the font set terminus instead.",
+                dir.join("fonts").display()
+            )
+        })
+        .into_iter()
+        .collect();
+    assert_eq!(about_default(&lines), expected.iter().collect::<Vec<_>>());
 }
 
 /// On a display where the small-display rule picks 8-pixel rows, such as
 /// a 320×240 panel, vtium draws the built-in font's 8×8 strike, even with
-/// `terminus` installed.
+/// the default sets installed.
 #[test]
 fn with_no_font_named_a_small_display_draws_the_built_in_8x8_strike() {
     let dir = with_terminus("default-font-small");
+    with_cullet_mono(&dir, &["CulletMono-Regular.ttf", "CulletMono-Bold.ttf"]);
     let (_lp, app, lines) = boot(320, 240, &dir);
     assert_eq!(app.font_name(), "unscii-8");
     assert_eq!(about_default(&lines), Vec::<&String>::new(), "{lines:?}");
 }
 
-/// The built-in font's 8×8 strike stands in for `terminus` only at the
-/// automatic height. With `font-size=16` on the same 320×240 panel, the
-/// head draws 16-pixel rows, which `terminus` has a strike for, so vtium
-/// draws `terminus`.
+/// The built-in font's 8×8 strike stands in for the default sets only at
+/// the automatic height. With `font-size=16` on the same 320×240 panel,
+/// the head draws 16-pixel rows, so vtium draws the first default set.
 #[test]
-fn with_a_font_size_a_small_display_draws_terminus() {
+fn with_a_font_size_a_small_display_draws_the_first_default_set() {
     let dir = with_terminus("default-font-small-sized");
+    with_cullet_mono(&dir, &["CulletMono-Regular.ttf", "CulletMono-Bold.ttf"]);
     let (_lp, app, _) = boot_with(320, 240, &dir, &["--font-size=16"]);
-    assert_eq!(app.font_name(), "terminus");
+    assert_eq!(app.font_name(), DEFAULT_SETS[0]);
 }
 
-/// With no `terminus` set installed, vtium logs one line that says so and
-/// draws its built-in font.
+/// With no default set installed, vtium logs one line for each default set
+/// that says so, and draws its built-in font.
 #[test]
-fn with_no_terminus_installed_vtium_logs_one_line_and_draws_the_built_in_font() {
+fn with_no_default_set_installed_vtium_logs_why_and_draws_the_built_in_font() {
     let dir = Scratch::new("default-font-none");
     let (_lp, app, lines) = boot(640, 480, &dir);
     assert_eq!(app.font_name(), "unifont");
-    assert_eq!(
-        about_default(&lines),
-        [
-            "No font is named, and the default font set terminus is not installed. vtium draws its built-in font instead."
-        ],
-        "{lines:?}"
+    let mut expected: Vec<&str> = Vec::new();
+    if DEFAULT_SETS.contains(&"cullet-mono") {
+        expected.push(
+            "No font is named, and the default font set cullet-mono is not installed. vtium uses the font set terminus instead.",
+        );
+    }
+    expected.push(
+        "No font is named, and the default font set terminus is not installed. vtium draws its built-in font instead.",
     );
+    assert_eq!(about_default(&lines), expected, "{lines:?}");
 }
 
 /// The log lines this thread wrote since the last call.

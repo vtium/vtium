@@ -1,7 +1,8 @@
 //! Words the console shows that live in no catalog of their own yet: the
 //! notice of a console whose output waits for the font helper, the start's
 //! journal line for a font name that differs from a font set's only in
-//! case, and the journal's warnings about a display the GPU path draws
+//! case, the start's journal lines for a default font set vtium cannot
+//! use, and the journal's warnings about a display the GPU path draws
 //! into its own buffers. The rest of the console's notices are in
 //! [`crate::notice`].
 
@@ -21,6 +22,35 @@ pub fn font_set_in_other_case(name: &str, set: &str) -> String {
         "No font set is named {name:?}. {}",
         crate::check::words::other_case(set)
     )
+}
+
+/// Why vtium cannot use the default font set `set` when no font is named:
+/// no set of that name is installed.
+pub fn default_set_missing(set: &str) -> String {
+    format!("No font is named, and the default font set {set} is not installed.")
+}
+
+/// Why vtium cannot use the default font set `set` when no font is named:
+/// the set names the font file `path`, which is not there.
+pub fn default_set_file_missing(set: &str, path: &str) -> String {
+    format!(
+        "No font is named, and the default font set {set} cannot be used: its font file {path} is missing."
+    )
+}
+
+/// Why vtium cannot use the default font set `set` when no font is named:
+/// the set names the font file `path`, which the list of active fonts does
+/// not hold. `vtium config active` lists the active fonts.
+pub fn default_set_file_inactive(set: &str, path: &str) -> String {
+    format!(
+        "No font is named, and the default font set {set} cannot be used: its font file {path} is not an active font."
+    )
+}
+
+/// The start's journal line when vtium cannot use one default font set,
+/// for `why`, and tries the next one, `next`.
+pub fn default_set_next(why: &str, next: &str) -> String {
+    format!("{why} vtium uses the font set {next} instead.")
 }
 
 /// The journal's warning for display `display`, whose own buffers the GPU
