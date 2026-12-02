@@ -5,14 +5,12 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use vtium_platform::input::DeviceInput;
-use vtium_platform::pty::Pty;
 use vtium_platform::udev::DeviceEvent;
 use vtium_platform::vt::{Switch, VtEvent};
 
 use crate::blink::Timer;
 use crate::head::Head;
 use crate::helper::Helper;
-use crate::sync::Action;
 
 use super::drawing::render_timer_line;
 use super::{App, Exit, LEAVE_WAIT, Leaving, RELEASE_BOUND, after};
@@ -149,20 +147,14 @@ impl App {
         // removed after its events were drained.
         self.let_go_of_gone_cards();
         self.report(now);
-        for console in self.heads.iter_mut().flat_map(Head::consoles_mut) {
-            console.session.term_mut().coalesce.turn_end();
-            console.session.term_mut().changed = false;
-        }
         // A synchronized update's end stops the terminal only until the
         // displays take the finished frame. No display draws a hidden
         // console, nor any console while the VT is not shown or the
         // displays are blanked, so those take output again at once.
         for head in &mut self.heads {
-            if !self.awake {
-                head.console.session.term_mut().unshown = false;
-            }
+            head.console.session.turn_end(self.awake);
             for console in &mut head.hidden {
-                console.session.term_mut().unshown = false;
+                console.session.turn_end(false);
             }
         }
         let flipping = self.heads.iter().any(|head| {
@@ -198,12 +190,7 @@ impl App {
             }
             head.brief_turn(now);
             if let Some(due) = head.text_due.filter(|&d| d <= now) {
-                head.draw_now |= head
-                    .console
-                    .session
-                    .term_mut()
-                    .blink
-                    .fired(Timer::Text, awake);
+                head.draw_now |= head.console.session.blink_fired(Timer::Text, awake);
                 head.text_due = Some(after(due, crate::blink::TEXT_PERIOD));
             }
             // The cursor's interval can differ from the one its timer was
@@ -214,19 +201,12 @@ impl App {
             // stretches that phase. A shorter interval ends the phase
             // within the new interval. Each later phase lasts the new
             // interval.
-            let every = crate::blink::cursor_period(&head.console.session.term().terminal);
+            //
             // A program changes the cursor's style at any moment: a style
             // that blinks starts the timer from now, and a steady one
             // stops it with the cursor shown.
-            let blinks = head.console.session.term().terminal.cursor_blinks();
-            match (
-                head.console
-                    .session
-                    .term_mut()
-                    .blink
-                    .cursor_runs(blinks, awake),
-                head.cursor_due,
-            ) {
+            let (runs, every) = head.console.session.cursor_blink(awake);
+            match (runs, head.cursor_due) {
                 (true, None) => head.cursor_due = Some((after(now, every), every)),
                 (false, Some(_)) => {
                     head.cursor_due = None;
@@ -238,30 +218,18 @@ impl App {
                 if armed != every && due > now {
                     head.cursor_due = Some((due.min(after(now, every)), every));
                 } else if due <= now {
-                    head.draw_now |= head
-                        .console
-                        .session
-                        .term_mut()
-                        .blink
-                        .fired(Timer::Cursor, awake);
+                    head.draw_now |= head.console.session.blink_fired(Timer::Cursor, awake);
                     head.cursor_due = Some((after(due, every), every));
                 }
             }
-            let term = head.console.session.term_mut();
-            // SGR 6's timer runs while a shown cell carries it
-            if term.changed || head.draw_now {
-                term.blink
-                    .rapid_seen(crate::blink::rapid_on_screen(&term.terminal));
-            }
-            head.draw_now |= term.blink.rapid_turn(now, awake);
-            if term.sync.deadline().is_some_and(|d| d <= now) {
-                let action = term.sync.timer(&mut term.terminal, now, term.unparsed);
-                term.act(action);
-                if action == Action::Expired {
-                    for v in head.views.values_mut() {
-                        if let Some(t) = &mut v.timer {
-                            t.expired();
-                        }
+            // SGR 6's rapid blink and the time limit of a synchronized
+            // update are the session's own timers.
+            let tick = head.console.session.tick(now, awake, head.draw_now);
+            head.draw_now |= tick.draw;
+            if tick.expired {
+                for v in head.views.values_mut() {
+                    if let Some(t) = &mut v.timer {
+                        t.expired();
                     }
                 }
             }
@@ -342,13 +310,9 @@ impl App {
         let lit = self.awake && !self.blank.blanked();
         for head in &mut self.heads {
             let shown = lit && !head.views.is_empty();
-            let term = head.console.session.term_mut();
-            let frames = term.terminal.screen().images();
-            head.draw_now |= term.animation.turn(frames, now, shown);
+            head.draw_now |= head.console.session.animate(now, shown);
             for console in &mut head.hidden {
-                let term = console.session.term_mut();
-                term.animation
-                    .turn(term.terminal.screen().images(), now, false);
+                console.session.animate(now, false);
             }
         }
     }
@@ -439,8 +403,7 @@ impl App {
         for head in &self.heads {
             due.extend(head.text_due);
             due.extend(head.cursor_due.map(|(d, _)| d));
-            due.extend(head.console.session.term().blink.rapid_due());
-            due.extend(head.console.session.term().sync.deadline());
+            due.extend(head.console.session.due());
             due.extend(head.views.values().filter_map(|v| v.wait.due()));
             due.extend(head.figures.due);
             due.extend(head.hangup_due);
@@ -457,11 +420,6 @@ impl App {
             due.extend(head.trial.as_ref().map(super::trial::Trial::until));
             #[cfg(feature = "images")]
             due.extend(head.image_due());
-            #[cfg(feature = "images")]
-            {
-                let term = head.console.session.term();
-                due.extend(term.animation.due(term.terminal.screen().images()));
-            }
         }
         for frit in self.frits.values() {
             due.extend(frit.helper.as_ref().and_then(Helper::deadline));
@@ -495,10 +453,11 @@ impl App {
         // References:
         // - ADR-1401 D2, the note of 2026-11-17: the loop wakes at once for
         //   the rest of the read.
-        let owed =
-            self.heads.iter().flat_map(Head::consoles).any(|c| {
-                c.session.term().takes_input() && c.session.pty().is_some_and(Pty::feed_owed)
-            });
+        let owed = self
+            .heads
+            .iter()
+            .flat_map(Head::consoles)
+            .any(|c| c.session.feed_owed());
         if owed {
             return Some(Duration::ZERO);
         }

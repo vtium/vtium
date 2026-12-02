@@ -534,7 +534,7 @@ impl Head {
             };
             console.session.set_pty(None);
             // An exit read before the hang-up is the hung-up session's.
-            console.session.term_mut().exited = None;
+            let _ = console.session.take_exit();
             let next = console
                 .respawn
                 .as_mut()
@@ -735,28 +735,14 @@ impl Head {
         let Some(console) = self.console_mut(id) else {
             return after;
         };
-        // A text area request whose search waits for the font helper goes
-        // with the session that asked for it, so the next session's output
-        // is not held and the request is never carried out for it.
-        console.session.term_mut().sizing = None;
         // The session's request to the image helper goes with it, so the
         // reset below finds the terminal taking input.
         #[cfg(feature = "images")]
-        console.pictures.end_session(console.session.term_mut());
-        // So do an OSC 50 request and an XTWINOPS 8 request a hidden
-        // console still holds: each would change the font or the grid for
-        // the next session once it is shown, and hold that session's output
-        // meanwhile (ADR-1201 D11).
-        console.session.term_mut().terminal.take_font_request();
-        console.session.term_mut().terminal.take_grid_request();
-        if after == AfterExit::Restart {
-            // A new session starts from a hard reset (RIS), with nothing of
-            // the last session's output left.
-            let term = console.session.term_mut();
-            term.terminal.input(b"\x1bc");
-            term.terminal.take_replies();
-            term.unparsed = false;
-        } else {
+        console.pictures.end_session(&mut console.session);
+        // So do the session's requests for a text area, a font and a grid,
+        // and a new session starts from a hard reset.
+        console.session.end_session(after == AfterExit::Restart);
+        if after != AfterExit::Restart {
             console.ended = true;
             log::warn!(
                 "head {}: console {id}: its program ended under oneshot, and it does not start again",

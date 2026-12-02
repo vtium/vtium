@@ -35,7 +35,7 @@ use super::scroll::{Way, tall_for};
 use super::*;
 use crate::blink::Blink;
 use crate::sync::Sync;
-use crate::term::Clock;
+use crate::term::{Clock, Term};
 
 const ID: DisplayId = DisplayId(1);
 /// What a lent buffer holds before the frame, so that the pixels the frame
@@ -390,7 +390,12 @@ fn feed(term: &mut Term, bytes: &[u8]) {
 }
 
 fn draw(term: &mut Term, view: &mut View, video: &mut dyn Video) {
-    view.draw(term, video, &DrawState::default(), &Instant::now);
+    view.draw(
+        &mut term.present(),
+        video,
+        &DrawState::default(),
+        &Instant::now,
+    );
 }
 
 /// The way the view's renderer drew its last frame.
@@ -672,7 +677,7 @@ fn draw_through(term: &mut Term, view: &mut View, video: &mut Panning) {
     draw(term, view, video);
     if video.flips && (view.kept.is_some() || view.pending) {
         video.flip_done();
-        view.send_kept(term, video);
+        view.send_kept(&mut term.present(), video);
         if view.pending {
             draw(term, view, video);
         }
@@ -742,8 +747,7 @@ fn shows_refont(
             hear(&mut view, &mut video);
             let prepared = view.prepare(
                 &key,
-                &mut term,
-                &mut None,
+                &mut term.present(),
                 &mut video,
                 &DrawState::default(),
                 None,
@@ -752,7 +756,13 @@ fn shows_refont(
             video.arrive();
             if let Prepared::Job(job) = prepared {
                 let composed = job.compose(None);
-                view.present(composed, &mut term, &mut video, true, &Instant::now);
+                view.present(
+                    composed,
+                    &mut term.present(),
+                    &mut video,
+                    true,
+                    &Instant::now,
+                );
             }
         }
         draw_through(&mut term, &mut view, &mut video);
@@ -881,8 +891,7 @@ fn the_gpu_path_is_offered_no_frame_of_the_pan_or_the_copy() {
             feed(&mut term, b"\r\nnext");
             let Prepared::Job(job) = view.prepare(
                 &key,
-                &mut term,
-                &mut None,
+                &mut term.present(),
                 &mut video,
                 &DrawState::default(),
                 None,
@@ -891,7 +900,13 @@ fn the_gpu_path_is_offered_no_frame_of_the_pan_or_the_copy() {
                 panic!("a job");
             };
             let composed = job.compose(Some(&mut gpu));
-            view.present(composed, &mut term, &mut video, true, &Instant::now);
+            view.present(
+                composed,
+                &mut term.present(),
+                &mut video,
+                true,
+                &Instant::now,
+            );
         }
         assert_eq!(way(&view), Some(drawn));
         let set_ups = test.set_ups.lock().unwrap().len();
@@ -959,13 +974,12 @@ fn term_with_history() -> Term {
 /// app/drawing.rs runs it: the first view to prepare takes the snapshot
 /// that every view of the pass draws. Returns that snapshot.
 fn pass(term: &mut Term, views: &mut [(&mut View, &mut Panning)]) -> Arc<Snapshot> {
-    let mut snapshot = None;
+    let mut present = term.present();
     for (view, video) in views.iter_mut() {
         let key = (PathBuf::new(), view.id);
         let prepared = view.prepare(
             &key,
-            term,
-            &mut snapshot,
+            &mut present,
             *video,
             &DrawState::default(),
             None,
@@ -974,12 +988,10 @@ fn pass(term: &mut Term, views: &mut [(&mut View, &mut Panning)]) -> Arc<Snapsho
         let Prepared::Job(job) = prepared else {
             panic!("the view takes a frame");
         };
-        view.present(job.compose(None), term, *video, true, &Instant::now);
+        view.present(job.compose(None), &mut present, *video, true, &Instant::now);
     }
-    let Some((taken, _)) = snapshot else {
-        panic!("a view took the snapshot");
-    };
-    taken
+    // the snapshot the first view took
+    present.frame().0
 }
 
 /// How many rows above the screen `snapshot` holds.
@@ -1046,8 +1058,14 @@ fn a_taller_display_that_prepares_second_draws_again_with_its_rows() {
     assert!(!views[0].0.pending);
     let tall = &mut views[1];
     assert!(
-        tall.0
-            .draws(&term, &*tall.1, false, false, false, Instant::now()),
+        tall.0.draws(
+            &term.present(),
+            &*tall.1,
+            false,
+            false,
+            false,
+            Instant::now()
+        ),
         "nothing changed, and the tall display still draws"
     );
     let second = pass(&mut term, &mut views);

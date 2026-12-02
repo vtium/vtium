@@ -370,12 +370,12 @@ mod tests {
         let solarized = Palette::named("solarized").unwrap_or_default();
         let clock: crate::term::Clock = std::rc::Rc::new(std::time::Instant::now);
         for _ in 0..2 {
-            let mut term = crate::head::terminal(&top, (0, 0), 0, std::rc::Rc::clone(&clock));
-            let drawn = crate::head::look::palette_with(&look, &mut term, &mut |name| {
-                schemes.get(name, &folders, &gate, &mut |l| logged.push(l))
-            });
+            let term = crate::head::terminal(&top, (0, 0), 0, std::rc::Rc::clone(&clock));
+            let drawn =
+                crate::head::look::palette_with(&look, term.palette().clone(), &mut |name| {
+                    schemes.get(name, &folders, &gate, &mut |l| logged.push(l))
+                });
             assert_eq!(drawn, solarized);
-            assert_eq!(term.terminal.palette(), &solarized);
         }
         let [line] = logged.as_slice() else {
             panic!("{logged:?}");

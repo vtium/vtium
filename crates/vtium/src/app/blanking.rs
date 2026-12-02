@@ -50,7 +50,7 @@ impl App {
             head.set_visible(false);
             head.text_due = None;
             head.cursor_due = None;
-            head.console.session.term_mut().blink.rapid_stop();
+            head.console.session.stop_rapid();
         }
         self.timer_due = None;
     }

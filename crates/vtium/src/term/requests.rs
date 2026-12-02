@@ -82,6 +82,13 @@ pub enum Answer<'a> {
     Trial { name: &'a str, points: Option<u32> },
     /// No live trial runs.
     NoTrial,
+    /// The font the head draws the console in is `name`, which OSC 50's
+    /// query reports. A name that OSC 50 does not take, such as a font
+    /// file's path or a family, is reported as no name.
+    ///
+    /// References:
+    /// - ADR-1200 D5: the name OSC 50's query reports.
+    FontName(&'a str),
     /// The search for the text area that the program asked for waits for
     /// the font helper's answers. Until [`Answer::GridDone`], the session
     /// keeps the request and its terminal takes none of its program's

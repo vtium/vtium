@@ -3,6 +3,7 @@ use std::io;
 use std::path::PathBuf;
 #[cfg(feature = "images")]
 use std::process::ExitStatus;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -30,6 +31,7 @@ use super::*;
 use crate::blink::Blink;
 use crate::sync::Sync;
 use crate::term::Clock;
+use crate::term::Term;
 
 const ID: DisplayId = DisplayId(1);
 const SIZE: (u32, u32) = (36, 34);
@@ -408,7 +410,7 @@ fn draw(term: &mut Term, view: &mut View, video: &mut dyn Video, pointer: Option
         pointer,
         ..DrawState::default()
     };
-    view.draw(term, video, &state, &Instant::now);
+    view.draw(&mut term.present(), video, &state, &Instant::now);
 }
 
 /// A display with `n` buffers, taking turns at each swap: the buffer
@@ -794,7 +796,12 @@ fn a_views_drawing_holds_no_whole_frame() {
     let memory = Arc::new(Mutex::new(vec![0u8; 1920 * 1080 * 4]));
     let mut video = Large(memory, 0);
     term.terminal.input(b"a full screen");
-    assert!(view.draw(&mut term, &mut video, &DrawState::default(), &Instant::now));
+    assert!(view.draw(
+        &mut term.present(),
+        &mut video,
+        &DrawState::default(),
+        &Instant::now
+    ));
     // beyond the glyph cache the drawing holds only the row scratch
     let held = view.drawing.as_ref().unwrap().renderer.row_scratch_bytes();
     assert!(held < 1920 * 1080 * 4 / 16, "{held} bytes");
@@ -866,11 +873,9 @@ fn a_frame_of_an_older_renderer_gives_its_token_back() {
     let (mut term, mut view) = view();
     let mut video = Plane::new(false);
     let key = (PathBuf::new(), ID);
-    let mut snapshot = None;
     let Prepared::Job(job) = view.prepare(
         &key,
-        &mut term,
-        &mut snapshot,
+        &mut term.present(),
         &mut video,
         &DrawState::default(),
         None,
@@ -882,7 +887,7 @@ fn a_frame_of_an_older_renderer_gives_its_token_back() {
     view.rebuild(Font::new(face), 32, RenderConfig::default());
     let shown = view.present(
         job.compose(None),
-        &mut term,
+        &mut term.present(),
         &mut video,
         true,
         &Instant::now,
@@ -903,11 +908,9 @@ fn a_frame_of_a_view_replaced_is_not_shown() {
     let (mut term, mut old) = view();
     let mut video = Plane::new(false);
     let key = (PathBuf::new(), ID);
-    let mut snapshot = None;
     let Prepared::Job(job) = old.prepare(
         &key,
-        &mut term,
-        &mut snapshot,
+        &mut term.present(),
         &mut video,
         &DrawState::default(),
         None,
@@ -929,7 +932,7 @@ fn a_frame_of_a_view_replaced_is_not_shown() {
     let cell = new.cell();
     let shown = new.present(
         job.compose(None),
-        &mut term,
+        &mut term.present(),
         &mut video,
         true,
         &Instant::now,
@@ -950,11 +953,9 @@ fn a_job_refused_keeps_its_display_lost() {
     let mut video = Plane::new(false);
     assert!(view.lost, "a new view draws whole");
     let key = (PathBuf::new(), ID);
-    let mut snapshot = None;
     let Prepared::Job(job) = view.prepare(
         &key,
-        &mut term,
-        &mut snapshot,
+        &mut term.present(),
         &mut video,
         &DrawState::default(),
         None,
@@ -974,12 +975,10 @@ fn a_job_refused_gives_its_token_back() {
     let (mut term, mut view) = view();
     let mut video = Plane::new(false);
     let key = (PathBuf::new(), ID);
-    let mut snapshot = None;
     let state = DrawState::default();
     let Prepared::Job(job) = view.prepare(
         &key,
-        &mut term,
-        &mut snapshot,
+        &mut term.present(),
         &mut video,
         &state,
         None,
@@ -1029,12 +1028,10 @@ fn a_frame_back_once_asleep_is_not_shown() {
     let (mut term, mut view) = view();
     let mut video = Plane::new(false);
     let key = (PathBuf::new(), ID);
-    let mut snapshot = None;
     let state = DrawState::default();
     let Prepared::Job(job) = view.prepare(
         &key,
-        &mut term,
-        &mut snapshot,
+        &mut term.present(),
         &mut video,
         &state,
         None,
@@ -1045,7 +1042,7 @@ fn a_frame_back_once_asleep_is_not_shown() {
     video.sleep();
     let shown = view.present(
         job.compose(None),
-        &mut term,
+        &mut term.present(),
         &mut video,
         false,
         &Instant::now,
@@ -1066,12 +1063,10 @@ fn a_frame_that_changed_nothing_presents_nothing() {
     let mut video = Plane::new(false);
     draw(&mut term, &mut view, &mut video, None);
     let key = (PathBuf::new(), ID);
-    let mut snapshot = None;
     let state = DrawState::default();
     let Prepared::Job(job) = view.prepare(
         &key,
-        &mut term,
-        &mut snapshot,
+        &mut term.present(),
         &mut video,
         &state,
         None,
@@ -1081,7 +1076,7 @@ fn a_frame_that_changed_nothing_presents_nothing() {
     };
     let shown = view.present(
         job.compose(None),
-        &mut term,
+        &mut term.present(),
         &mut video,
         true,
         &Instant::now,
@@ -1296,12 +1291,19 @@ fn pass(term: &mut Term, view: &mut View, video: &mut dyn Video, parts: &[&[u8]]
     // composes, and a hold keeps the last frame.
     let frame_end = std::mem::take(&mut term.present);
     let holding = term.sync.holding(&term.terminal);
-    let draws = view.draws(term, &*video, now_all, frame_end, holding, clock());
+    let draws = view.draws(
+        &term.present(),
+        &*video,
+        now_all,
+        frame_end,
+        holding,
+        clock(),
+    );
     if !draws || (holding && !view.lost) {
-        view.send_kept(term, video);
+        view.send_kept(&mut term.present(), video);
     }
     if draws {
-        view.draw(term, video, &DrawState::default(), &*clock);
+        view.draw(&mut term.present(), video, &DrawState::default(), &*clock);
     }
     term.drawn(view.unshown);
     term.coalesce.turn_end();
@@ -1465,11 +1467,10 @@ fn a_paced_draw_that_met_a_frame_composing_waits_for_its_flip() {
     hand.at(16);
     video.flipping = false;
     // The pass at the flip's end hands B to the render thread.
-    assert!(view.draws(&term, &video, false, false, false, clock()));
+    assert!(view.draws(&term.present(), &video, false, false, false, clock()));
     let Prepared::Job(job) = view.prepare(
         &key,
-        &mut term,
-        &mut None,
+        &mut term.present(),
         &mut video,
         &DrawState::default(),
         None,
@@ -1481,11 +1482,10 @@ fn a_paced_draw_that_met_a_frame_composing_waits_for_its_flip() {
     // A flood turn while B composes: its paced draw waits for B.
     hand.at(18);
     assert_eq!(term.parse(&flood(b'c'), &mut |_| {}), flood(b'c').len());
-    if view.draws(&term, &video, false, false, false, clock()) {
+    if view.draws(&term.present(), &video, false, false, false, clock()) {
         let later = view.prepare(
             &key,
-            &mut term,
-            &mut None,
+            &mut term.present(),
             &mut video,
             &DrawState::default(),
             None,
@@ -1497,7 +1497,13 @@ fn a_paced_draw_that_met_a_frame_composing_waits_for_its_flip() {
     term.changed = false;
     // B comes back at 20, and its flip is in flight until 32.
     hand.at(20);
-    view.present(job.compose(None), &mut term, &mut video, true, &*clock);
+    view.present(
+        job.compose(None),
+        &mut term.present(),
+        &mut video,
+        true,
+        &*clock,
+    );
     assert_eq!((video.composed, video.sent), (2, 2));
     video.flipping = true;
     turn(&mut term, &mut view, &mut video, &[]);
@@ -1605,7 +1611,7 @@ fn a_short_write_no_key_caused_waits_for_the_flip() {
 /// display's flip event to the view.
 fn flip_ends(term: &Term, view: &mut View, video: &mut Flip) {
     video.flipping = false;
-    view.flipped(term);
+    view.flipped(term.keys());
 }
 
 // ADR-1401 D2: a key opens a window on each display, and every change
@@ -1738,7 +1744,7 @@ fn draw_at(term: &mut Term, view: &mut View, video: &mut dyn Video, pointer: (u3
         pointer: Some(pointer),
         ..DrawState::default()
     };
-    view.draw(term, video, &state, &*clock);
+    view.draw(&mut term.present(), video, &state, &*clock);
 }
 
 // A key's echo is timed from the moment vtium sends the key to the
@@ -1818,7 +1824,7 @@ fn an_echo_kept_from_a_busy_swap_is_timed_when_it_goes_out() {
     assert_eq!(echo_ms(&term), (0, None), "the display kept it");
     hand.at(20);
     video.flipping = false;
-    view.flipped(&term);
+    view.flipped(term.keys());
     turn(&mut term, &mut view, &mut video, &[]);
     assert_eq!(video.sent, 2, "the kept frame went out");
     assert_eq!(echo_ms(&term), (1, Some(10)), "from the key at 10 to 20");
@@ -1845,7 +1851,7 @@ fn a_frame_drawn_over_a_kept_echo_is_timed_from_its_key() {
     assert_eq!(video.composed, 2, "the second echo waits for a buffer");
     hand.at(20);
     video.flipping = false;
-    view.flipped(&term);
+    view.flipped(term.keys());
     turn(&mut term, &mut view, &mut video, &[]);
     assert_eq!(video.composed, 3, "one frame drawn over the kept one");
     assert_eq!(echo_ms(&term), (1, Some(10)), "from the first key, at 10");
@@ -1860,17 +1866,32 @@ fn each_display_times_the_echo_at_its_own_present() {
     let (_, mut second) = view();
     let (mut one, mut two) = (Flip::new(), Flip::new());
     turn(&mut term, &mut first, &mut one, &[b"A"]);
-    second.draw(&mut term, &mut two, &DrawState::default(), &Instant::now);
+    second.draw(
+        &mut term.present(),
+        &mut two,
+        &DrawState::default(),
+        &Instant::now,
+    );
     hand.at(10);
     term.key_sent();
     hand.at(12);
     assert_eq!(term.parse(b"b", &mut |_| {}), 1);
     hand.at(14);
     let clock = Rc::clone(&term.clock);
-    first.draw(&mut term, &mut one, &DrawState::default(), &*clock);
+    first.draw(
+        &mut term.present(),
+        &mut one,
+        &DrawState::default(),
+        &*clock,
+    );
     assert_eq!(echo_ms(&term), (1, Some(4)), "the first display at 14");
     hand.at(19);
-    second.draw(&mut term, &mut two, &DrawState::default(), &*clock);
+    second.draw(
+        &mut term.present(),
+        &mut two,
+        &DrawState::default(),
+        &*clock,
+    );
     assert_eq!(echo_ms(&term), (2, Some(9)), "the second display at 19");
     // Neither display times the same echo again.
     hand.at(25);
@@ -1898,7 +1919,12 @@ fn a_display_added_late_times_no_echo_from_an_old_key() {
     let (_, mut second) = view();
     let mut two = Flip::new();
     let clock = Rc::clone(&term.clock);
-    second.draw(&mut term, &mut two, &DrawState::default(), &*clock);
+    second.draw(
+        &mut term.present(),
+        &mut two,
+        &DrawState::default(),
+        &*clock,
+    );
     assert_eq!(two.sent, 1, "the new display's first frame went out");
     assert_eq!(echo_ms(&term), (1, Some(2)), "the first frame is no echo");
     // The new display times the next key's echo at its own present.
@@ -1907,7 +1933,12 @@ fn a_display_added_late_times_no_echo_from_an_old_key() {
     hand.at(5012);
     assert_eq!(term.parse(b"c", &mut |_| {}), 1);
     hand.at(5015);
-    second.draw(&mut term, &mut two, &DrawState::default(), &*clock);
+    second.draw(
+        &mut term.present(),
+        &mut two,
+        &DrawState::default(),
+        &*clock,
+    );
     assert_eq!(echo_ms(&term), (2, Some(5)), "from the key at 5010");
 }
 
@@ -2111,11 +2142,10 @@ fn a_hold_does_not_make_a_waiting_draw_compose_at_once() {
         // B goes to the render thread.
         hand.at(2);
         assert_eq!(term.parse(b"B", &mut |_| {}), 1);
-        assert!(view.draws(&term, &video, false, false, false, clock()));
+        assert!(view.draws(&term.present(), &video, false, false, false, clock()));
         let Prepared::Job(job) = view.prepare(
             &key,
-            &mut term,
-            &mut None,
+            &mut term.present(),
             &mut video,
             &DrawState::default(),
             None,
@@ -2144,7 +2174,13 @@ fn a_hold_does_not_make_a_waiting_draw_compose_at_once() {
         }
         // B comes back, and its flip is in flight.
         hand.at(8);
-        view.present(job.compose(None), &mut term, &mut video, true, &*clock);
+        view.present(
+            job.compose(None),
+            &mut term.present(),
+            &mut video,
+            true,
+            &*clock,
+        );
         assert_eq!((video.composed, video.sent), (2, 2), "blink {blink}");
         video.flipping = true;
         hand.at(10);
@@ -2668,10 +2704,10 @@ fn a_view_that_loses_its_picture_drops_the_kept_frame() {
     turn(&mut term, &mut view, &mut video, &[b"\x1b[1;2HB\x1b[2;1H"]);
     assert_eq!((video.composed, video.sent), (2, 1));
     view.show_another();
-    assert!(view.send_kept(&mut term, &mut video) == Presented::default());
+    assert!(view.send_kept(&mut term.present(), &mut video) == Presented::default());
     video.flipping = false;
     assert!(
-        view.send_kept(&mut term, &mut video) == Presented::default(),
+        view.send_kept(&mut term.present(), &mut video) == Presented::default(),
         "not sent"
     );
     assert_eq!(video.sent, 1);
@@ -2758,24 +2794,23 @@ fn a_kept_frame_waits_while_a_newer_frame_is_composing() {
     let c = b"\x1b[1;3HC\x1b[2;1H";
     assert_eq!(term.parse(c, &mut |_| {}), c.len());
     let key = (PathBuf::new(), ID);
-    let mut snapshot = None;
     let state = DrawState::default();
     let clock = &Instant::now;
-    let Prepared::Job(job) = view.prepare(
-        &key,
-        &mut term,
-        &mut snapshot,
-        &mut video,
-        &state,
-        None,
-        clock,
-    ) else {
+    let Prepared::Job(job) =
+        view.prepare(&key, &mut term.present(), &mut video, &state, None, clock)
+    else {
         panic!("a job for the render thread");
     };
     assert!(view.away());
-    let sent = view.send_kept(&mut term, &mut video);
+    let sent = view.send_kept(&mut term.present(), &mut video);
     assert_eq!((sent.queued, video.sent), (false, 1), "nothing sent");
-    let shown = view.present(job.compose(None), &mut term, &mut video, true, clock);
+    let shown = view.present(
+        job.compose(None),
+        &mut term.present(),
+        &mut video,
+        true,
+        clock,
+    );
     assert!(shown.queued);
     assert_eq!((video.composed, video.sent), (3, 2));
     assert_eq!(

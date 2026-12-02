@@ -1,7 +1,7 @@
 //! A console's session side as one value: its terminal and the pty its
-//! program runs on. The head keeps one for each console and reaches the
-//! terminal and the pty only through its accessors, so the two sides of
-//! the seam meet in one place.
+//! program runs on. The head keeps one for each console. The head and the
+//! loop reach the terminal only through the session's methods and the
+//! values that cross the seam, so the two sides meet in one place.
 //!
 //! In a vtium that runs as one process, the console holds this value
 //! itself. Once each session runs in a process of its own, the session
@@ -22,8 +22,8 @@ use crate::blink::{Arm, Timer};
 /// A console's session: its terminal and, while its program runs, the
 /// pty that joins the terminal to the program.
 pub struct Local {
-    term: Term,
-    pty: Option<Pty>,
+    pub(super) term: Term,
+    pub(super) pty: Option<Pty>,
     /// The settings record the session took last; `None` until its first.
     settings: Option<Settings>,
 }
@@ -38,12 +38,13 @@ impl Local {
         }
     }
 
-    /// The session's terminal.
+    /// The session's terminal, which the session's own modules and the
+    /// tests read. The head and the loop never reach it.
     pub fn term(&self) -> &Term {
         &self.term
     }
 
-    /// The session's terminal, to change.
+    /// The session's terminal, to change, as [`Local::term`].
     pub fn term_mut(&mut self) -> &mut Term {
         &mut self.term
     }
@@ -73,16 +74,6 @@ impl Local {
     /// Takes the pty out of the session, which then runs no program.
     pub(crate) fn take_pty(&mut self) -> Option<Pty> {
         self.pty.take()
-    }
-
-    /// Sends the terminal's replies to the program.
-    pub(crate) fn send_replies(&mut self) {
-        let bytes = self.term.terminal.take_replies();
-        if let Some(pty) = &mut self.pty
-            && !bytes.is_empty()
-        {
-            pty.write(&bytes);
-        }
     }
 
     /// Ends the terminal's hold of the replies and sends them to the
@@ -135,6 +126,11 @@ impl Local {
                 terminal.set_font_trial(name, points);
             }
             Answer::NoTrial => terminal.clear_font_trial(),
+            Answer::FontName(name) => {
+                if !terminal.set_font_name(name) {
+                    terminal.clear_font_name();
+                }
+            }
             Answer::GridWaits(request) => self.term.sizing = Some(request),
             Answer::GridDone => self.term.sizing = None,
         }

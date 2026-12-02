@@ -84,31 +84,29 @@
 //! - ADR-1304 D16: the frame-rate floor, the higher of the machine's and the vtlook's, the run of 8 frames when a look loads or a display changes, the fallback for one display, and its log line.
 
 use crate::config::{Config, keys};
-use crate::term::{Recolor, Term};
+use crate::term::Recolor;
 use vtium_settings::vtlook;
 use vtium_term::Palette;
 
 /// The configured palette of a head whose configuration is `config`: the
-/// palette its look names, else the top level's. `term` is the head's
-/// first console, made from the top level's configuration, so it holds
-/// the top level's palette, which takes the place of a palette file of
-/// the look's that fails or that no folder holds. `term` takes the
-/// head's palette as the one it is configured with.
-pub(crate) fn palette(config: &Config, term: &mut Term) -> Palette {
-    palette_with(config, term, &mut Config::palette_file)
+/// palette its look names, else the top level's. `top` is the palette of
+/// the head's first console, made from the top level's configuration, so
+/// it is the top level's palette, which takes the place of a palette file
+/// of the look's that fails or that no folder holds. The head's settings
+/// record then gives the console the palette as the one it is configured
+/// with.
+pub(crate) fn palette(config: &Config, top: Palette) -> Palette {
+    palette_with(config, top, &mut Config::palette_file)
 }
 
 /// [`palette`], with `file` giving a palette file's palette, or `None`
 /// for one that fails or that no folder holds.
 pub(crate) fn palette_with(
     config: &Config,
-    term: &mut Term,
+    top: Palette,
     file: &mut dyn FnMut(&str) -> Option<Palette>,
 ) -> Palette {
-    let top = term.terminal.palette().clone();
-    let palette = config.palette_with(|| top, file);
-    term.terminal.set_palette(palette.clone());
-    palette
+    config.palette_with(|| top, file)
 }
 
 impl super::Head {

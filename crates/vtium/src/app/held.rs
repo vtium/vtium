@@ -307,7 +307,7 @@ mod tests {
             let head = app.heads.first().unwrap_or_else(|| panic!("a head"));
             head.views
                 .values()
-                .all(|v| v.after_key(head.console.session.term()))
+                .all(|v| v.after_key(head.console.session.keys()))
         }
 
         // ADR-1005 D7: a key the encoder receives is held on the console

@@ -1,14 +1,12 @@
 //! What the compositor sends a session: its keys, the pointer, paste,
-//! focus, the view's scroll and the link hints, each as an [`Input`]
-//! value, and the request to copy, as a [`Copy`]. The compositor reads
+//! focus, whether the console is shown, its size, the reset key, the
+//! view's scroll and the link hints, each as an [`Input`] value, and the
+//! request to copy, as a [`Copy`]. The compositor reads
 //! the keymap, the chords and the pointer's place in pixels, and sends
 //! the session only what reaches its terminal. In a vtium that runs as
 //! one process, the console passes each value by a method call to its
 //! [`Local`]. Once each session runs in a process of its own, the same
 //! values cross the socket.
-//!
-//! Whether the console is shown and its size still reach the terminal
-//! from the head, and join these values as they cross the seam.
 //!
 //! References:
 //! - ADR-1400 D4, "One process for each session": what crosses from the compositor to a session.
@@ -35,6 +33,21 @@ pub enum Input<'a> {
     /// Whether a keyboard delivers to the console, which mode 1004
     /// reports to a program that asked for it.
     Focus(bool),
+    /// Whether the console is potentially visible: shown on a display of
+    /// a VT that is shown, and not blanked. Mode 2033 reports it to a
+    /// program that asked for it.
+    Shown(bool),
+    /// The size of a character cell and of the text area in pixels,
+    /// which the size reports in pixels answer.
+    Size {
+        cell: (u32, u32),
+        display: (u32, u32),
+    },
+    /// The console's grid in columns and rows. Mode 2048 reports the
+    /// resize to a program that asked for it.
+    Resize { cols: usize, rows: usize },
+    /// The reset key: the terminal resets as RIS resets it.
+    Reset,
     /// A pointer event reported to a program that tracks the pointer.
     Report(Report),
     /// The cell the pointer is over, or none, and whether Ctrl is held,
@@ -149,6 +162,13 @@ impl Local {
             }
             Input::Paste(text) => term.terminal.paste(text),
             Input::Focus(focused) => answer.took = term.terminal.focus(focused),
+            Input::Shown(shown) => term.terminal.set_visible(shown),
+            Input::Size { cell, display } => {
+                term.terminal.set_cell_size(cell.0, cell.1);
+                term.terminal.set_display_size(display.0, display.1);
+            }
+            Input::Resize { cols, rows } => term.terminal.resize(cols, rows),
+            Input::Reset => term.terminal.reset(),
             Input::Report(report) => self.report(report),
             Input::Hover { at, ctrl } => term.terminal.screen_mut().set_pointer(at, ctrl),
             Input::Select(select) => answer.took = self.select(select),
@@ -291,6 +311,26 @@ mod tests {
         assert!(!dropped.took, "DECARM is off");
         assert_eq!(dropped.blink, None);
         assert!(session.input(Input::Key(&press)).took, "a press still goes");
+    }
+
+    // The console's size crosses as values: the size of a character cell
+    // and of the display the grid fills, in pixels, which the size
+    // reports XTWINOPS 14, 15 and 16 answer.
+    #[test]
+    fn the_consoles_size_in_pixels_reaches_the_size_reports() {
+        let mut session = session_after(b"");
+        session.input(Input::Size {
+            cell: (8, 16),
+            display: (100, 40),
+        });
+        session
+            .term_mut()
+            .terminal
+            .input(b"\x1b[14t\x1b[15t\x1b[16t");
+        assert_eq!(
+            session.term_mut().terminal.take_replies(),
+            b"\x1b[4;32;80t\x1b[5;40;100t\x1b[6;16;8t"
+        );
     }
 
     // Link hints cross as steps: the session labels the view's links,

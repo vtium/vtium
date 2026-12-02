@@ -53,9 +53,7 @@ pub use face::DeferredFace;
 pub use fits::FritFits;
 #[cfg(feature = "bidi")]
 pub use joined::{presentation, presented};
-pub use shown::{
-    Shown, doubled_of, frame_shown, read_doubled, read_shown, settle, shown_index, variant_of,
-};
+pub use shown::{Shown, doubled_of, read_doubled, read_shown, settle, shown_index, variant_of};
 pub use store::{Fresh, Generated, Held, Shared, lock, store_limit};
 pub use unicode::decomposition;
 #[cfg(feature = "bidi")]

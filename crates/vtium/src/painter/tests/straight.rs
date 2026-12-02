@@ -178,8 +178,7 @@ impl Lending {
         let hook: DrawHook = Arc::new(|| {});
         match self.view.prepare(
             &self.key,
-            &mut self.term,
-            &mut None,
+            &mut self.term.present(),
             &mut self.video,
             &DrawState::default(),
             Some(&hook),
@@ -194,7 +193,7 @@ impl Lending {
     fn back(&mut self, composed: Composed) {
         self.view.present(
             composed,
-            &mut self.term,
+            &mut self.term.present(),
             &mut self.video,
             true,
             &Instant::now,

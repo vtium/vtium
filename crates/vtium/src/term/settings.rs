@@ -100,7 +100,10 @@ pub(crate) enum Recolor {
 }
 
 impl Settings {
-    /// A terminal of `grid` that takes these settings, reading `clock`.
+    /// A terminal of `grid` that takes these settings, reading `clock`. A
+    /// build with images gives it the handlers of sixel, the kitty
+    /// graphics protocol and iTerm2's inline images, and tells it that no
+    /// image helper runs until its session has one.
     pub(crate) fn terminal(&self, grid: (usize, usize), clock: Clock) -> Term {
         let Scrollback {
             cap,
@@ -114,6 +117,23 @@ impl Settings {
             terminal.screen_mut().set_scrollback_memory(bytes);
         } else {
             terminal.screen_mut().set_scrollback_memory_from_grid(bytes);
+        }
+        #[cfg(feature = "images")]
+        {
+            use vtium_term::ImageString;
+            terminal.set_image_handler(
+                ImageString::Sixel,
+                Some(Box::new(vtium_image::Sixel::default())),
+            );
+            terminal.set_image_handler(
+                ImageString::Kitty,
+                Some(Box::new(vtium_image::Kitty::default())),
+            );
+            terminal.set_image_handler(
+                ImageString::Iterm2,
+                Some(Box::new(vtium_image::Iterm2::default())),
+            );
+            terminal.set_image_helper(false);
         }
         let sync = Sync::new(self.sync_timeout, terminal.sync_frames());
         let mut term = Term::new(terminal, sync, self.blink, clock);
