@@ -1071,22 +1071,23 @@ fn on_both_paths(text: &str, turned: bool) -> (Vec<u8>, Vec<u8>) {
 
 // One small frame drawn on the GPU path, on Mesa's llvmpipe through the
 // package's scanlines.vtshader and mask.vtshader, and the same frame
-// drawn on the CPU path through vtium-render's versions of them, agree
-// to within one level in each channel of each pixel: under each of the
-// mask's four layouts, upright and turned a quarter.
+// drawn on the CPU path through vtium-render's versions of them, are the
+// same bytes: under each of the mask's four layouts, upright and turned a
+// quarter.
 //
-// One level is the most the two can differ by. Both read each channel as
-// its byte over 255, multiply it by each filter's factors in 32-bit
-// floats, and round once to a byte. The GPU's shader compiler may order
-// or fuse those multiplies otherwise, which moves the product by a unit
-// in its last place, and a product that lies that close to a half level
-// rounds to the next level on one path and not on the other. Neither
-// path adds anything else between the frame and the rounding, so no
-// larger difference has a cause. On the first vtlook's upright frame, about
-// 150 of the 204,800 bytes differ by that one level.
+// Both paths work a channel out with GL's arithmetic. Each reads the byte
+// as the byte times the 32-bit float nearest 1/255, as a GPU reads an
+// 8-bit texel, multiplies it by each filter's factors in 32-bit floats,
+// and writes it back as the nearest level, a half going to the even
+// level, as a GPU writes an 8-bit frame. Neither path adds anything else
+// between the frame and the rounding. A shader compiler that ordered or
+// fused the multiplies otherwise could move a product that lies close to
+// a half to the next level, so the test pins llvmpipe, where the two
+// paths match byte for byte.
 //
 // References:
 // - ADR-1304 D3, the maintainer's decision of 2026-11-30: the CPU path's versions of scanlines and the mask follow the packaged shaders.
+// - ADR-1304 D3, the maintainer's decision of 2026-12-02: the CPU path uses GL's arithmetic, so the two paths' scanlines and mask compare exactly.
 #[cfg(all(feature = "filters", feature = "gpu"))]
 #[test]
 fn the_cpu_path_s_scanlines_and_mask_agree_with_the_gpu_path_s() {
@@ -1108,14 +1109,14 @@ fn the_cpu_path_s_scanlines_and_mask_agree_with_the_gpu_path_s() {
                 .iter()
                 .zip(&on_cpu)
                 .enumerate()
-                .filter(|(_, (g, c))| g.abs_diff(**c) > 1)
+                .filter(|(_, (g, c))| g != c)
                 .map(|(i, (g, c))| (i, *g, *c))
                 .take(8)
                 .collect();
             assert_eq!(
                 apart,
                 [],
-                "{text:?}, turned {turned}: bytes more than a level apart: (byte, GPU, CPU)"
+                "{text:?}, turned {turned}: bytes that differ: (byte, GPU, CPU)"
             );
             // the five colors of the text and the border, each at the
             // mask's and the scanlines' levels
