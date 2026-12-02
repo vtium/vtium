@@ -147,6 +147,13 @@ mod devices;
 mod displays;
 mod drawing;
 mod enter_switch;
+#[cfg(all(test, feature = "gpu", feature = "filters"))]
+#[expect(
+    clippy::unwrap_used,
+    clippy::disallowed_methods,
+    reason = "a test's clock starts at the host's, and a test fails by panicking"
+)]
+mod floor_tests;
 mod fonts;
 mod glyph_asks;
 mod guard;

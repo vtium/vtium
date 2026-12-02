@@ -168,6 +168,15 @@ pub struct TestGpu {
     /// What the last frame drawn straight into a display's own buffer left
     /// there, the whole buffer as RGBA rows from the top.
     pub straight: std::sync::Mutex<Vec<u8>>,
+    /// The time each frame of the frame-rate floor's run takes on this
+    /// GPU, which the run reads in place of the CPU's clock: the tests
+    /// give it, so no test reads the wall clock. No time when the test
+    /// gives none, so every display meets its floor.
+    #[cfg(feature = "filters")]
+    pub frame_time: std::sync::Mutex<std::time::Duration>,
+    /// The frame-rate floor's runs the GPU path made.
+    #[cfg(feature = "filters")]
+    pub floor_runs: std::sync::atomic::AtomicUsize,
 }
 
 /// A failure a test makes the GPU raise in a frame.
@@ -589,6 +598,7 @@ fn draw_frames(
             #[cfg(feature = "filters")]
             {
                 frame.chain_dropped = h.dropped_chain(&frame.key);
+                frame.floor = h.take_judged(&frame.key);
             }
         }
         // ADR-1303 D9: the head stays on the CPU path until vtium restarts,

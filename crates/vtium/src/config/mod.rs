@@ -47,7 +47,7 @@ use std::path::{Path, PathBuf};
 
 #[cfg(any(test, all(feature = "gpu", feature = "filters")))]
 pub use frames::LookClock;
-#[cfg(test)]
+#[cfg(any(test, all(feature = "gpu", feature = "filters")))]
 pub use frames::MinFps;
 pub use keys::{KEYS, Key, Kind, Scope, TEXT_MAX};
 
