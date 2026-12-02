@@ -13,7 +13,7 @@ use crate::compare::{self, Verdict};
 use crate::draw;
 use crate::ppm::{self, Image};
 use crate::report::{self, CaseReport, Status};
-use crate::screens::Case;
+use crate::screens::{Case, GpuOnly};
 use crate::tol::Tolerance;
 
 /// The non-comment lines of a TSV, numbered from 1, split at tabs.
@@ -106,10 +106,32 @@ fn goldens_in(dir: &Path) -> Result<BTreeSet<String>, String> {
     Ok(out)
 }
 
+/// The report's case for each of `cases`, which the run could not draw,
+/// as not run with the reason `why`: no GPU path built, or no GL to draw
+/// on. A case not run never counts as a pass.
+pub fn not_run(cases: &[GpuOnly], why: &str) -> Vec<CaseReport> {
+    cases
+        .iter()
+        .map(|c| {
+            let mut r = CaseReport::new(
+                &crate::screens::gpu_only_name(c.screen.name),
+                Status::NotRun,
+            );
+            r.description = Some(c.screen.desc.to_owned());
+            r.note = Some(format!("not run: {why}"));
+            r
+        })
+        .collect()
+}
+
 /// What a run reads and where it writes.
 pub struct Run<'a> {
     /// The screens, `screens::CASES` but in the runner's tests.
     pub cases: &'a [Case],
+    /// The screens only the GPU path draws, `screens::GPU_ONLY` but in the
+    /// runner's tests. The run lists their names with the others' and
+    /// knows their goldens; the GPU path judges them (`crate::gpu`).
+    pub gpu_only: &'a [GpuOnly],
     /// The goldens, `tools/tier2/goldens`.
     pub goldens: &'a Path,
     pub pending: &'a [Pending],
@@ -126,17 +148,39 @@ fn rel(root: &Path, p: &Path) -> String {
 }
 
 impl Run<'_> {
+    /// Whether a screen of either kind is named `name`.
+    fn draws(&self, name: &str) -> bool {
+        self.cases.iter().any(|c| c.screen.name == name)
+            || self.gpu_only.iter().any(|c| c.screen.name == name)
+    }
+
     /// Checks the lists against the goldens, before any case runs.
     pub fn check_lists(&self) -> Result<(), String> {
         let goldens = goldens_in(self.goldens)?;
         let mut names = BTreeSet::new();
-        for c in self.cases {
-            if !names.insert(c.screen.name) {
-                return Err(format!("two screens are named {}", c.screen.name));
+        let screens = self
+            .cases
+            .iter()
+            .map(|c| c.screen.name)
+            .chain(self.gpu_only.iter().map(|c| c.screen.name));
+        for name in screens {
+            if !names.insert(name) {
+                return Err(format!("two screens are named {name}"));
+            }
+        }
+        // a golden that judges nothing would read as reviewed; a missing
+        // one is the case's own `missing`
+        for c in self.gpu_only {
+            if goldens.contains(c.screen.name) && !c.judge.by_golden() {
+                return Err(format!(
+                    "{} is judged {}, and goldens/ holds a golden of its name",
+                    c.screen.name,
+                    c.judge.name()
+                ));
             }
         }
         for p in self.pending {
-            if self.cases.iter().any(|c| c.screen.name == p.golden) {
+            if self.draws(&p.golden) {
                 return Err(format!(
                     "pending.tsv lists {}, which a screen draws",
                     p.golden
@@ -150,7 +194,7 @@ impl Run<'_> {
             }
         }
         for p in self.provisional {
-            if !self.cases.iter().any(|c| c.screen.name == *p) {
+            if !self.draws(p) {
                 return Err(format!("provisional.tsv lists {p}, which no screen draws"));
             }
         }
@@ -185,7 +229,7 @@ impl Run<'_> {
             out.push(r);
         }
         for name in goldens_in(self.goldens)? {
-            if !self.cases.iter().any(|c| c.screen.name == name) {
+            if !self.draws(&name) {
                 let mut r = CaseReport::new(&name, Status::Missing);
                 r.golden = Some(rel(self.root, &self.goldens.join(format!("{name}.ppm"))));
                 r.note = Some("a golden that no screen draws".to_owned());
@@ -263,71 +307,99 @@ impl Run<'_> {
 
     /// Judges `img` against the golden at `golden`, with its sidecar.
     fn judge(&self, r: &mut CaseReport, golden: &Path, img: &Image, diff_dir: &Path) {
-        let read = || -> Result<(Image, Tolerance), String> {
-            let bytes = fs::read(golden).map_err(|e| format!("{}: {e}", golden.display()))?;
-            let g = ppm::parse(&bytes).map_err(|e| format!("golden {}: {e}", golden.display()))?;
-            let tol_path = golden.with_extension("tol");
-            let tol = if tol_path.exists() {
-                let text = fs::read_to_string(&tol_path)
-                    .map_err(|e| format!("{}: {e}", tol_path.display()))?;
-                Tolerance::parse(&text, &tol_path.display().to_string())?
-            } else {
-                Tolerance::default()
-            };
-            Ok((g, tol))
+        let name = r.name.clone();
+        let judged = Judged {
+            screen: &name,
+            golden,
+            provisional: self.provisional,
+            diff_dir,
+            root: self.root,
         };
-        let (g, tol) = match read() {
-            Ok(x) => x,
-            Err(e) => {
-                r.status = Status::Error;
-                r.note = Some(e);
-                return;
-            }
+        judge_golden(r, &judged, img);
+    }
+}
+
+/// What judges a drawing against a golden: the screen, its golden, the
+/// goldens not yet reviewed, where the difference goes, and what the
+/// report's paths are relative to.
+pub struct Judged<'a> {
+    pub screen: &'a str,
+    pub golden: &'a Path,
+    pub provisional: &'a [String],
+    pub diff_dir: &'a Path,
+    pub root: &'a Path,
+}
+
+/// Judges `img` against the golden `judged` names, with its sidecar,
+/// into `r`: pass, near or fail, or provisional for a golden not yet
+/// reviewed, with the difference written under the case's name.
+pub fn judge_golden(r: &mut CaseReport, judged: &Judged<'_>, img: &Image) {
+    let read = || -> Result<(Image, Tolerance), String> {
+        let bytes =
+            fs::read(judged.golden).map_err(|e| format!("{}: {e}", judged.golden.display()))?;
+        let g =
+            ppm::parse(&bytes).map_err(|e| format!("golden {}: {e}", judged.golden.display()))?;
+        let tol_path = judged.golden.with_extension("tol");
+        let tol = if tol_path.exists() {
+            let text = fs::read_to_string(&tol_path)
+                .map_err(|e| format!("{}: {e}", tol_path.display()))?;
+            Tolerance::parse(&text, &tol_path.display().to_string())?
+        } else {
+            Tolerance::default()
         };
-        let c = match compare::compare(&g, img, &tol) {
-            Ok(c) => c,
-            Err(e) => {
-                r.status = Status::Error;
-                r.note = Some(e);
-                return;
-            }
-        };
-        if !tol.is_exact() {
-            r.tolerance = Some(tol.clone());
+        Ok((g, tol))
+    };
+    let (g, tol) = match read() {
+        Ok(x) => x,
+        Err(e) => {
+            r.status = Status::Error;
+            r.note = Some(e);
+            return;
         }
-        r.pixels = c.pixels;
-        r.regions = c.regions.clone();
-        r.max_delta = c.max_delta;
-        let mut notes = Vec::new();
-        if let Some(((gw, gh), (aw, ah))) = c.size_mismatch {
-            notes.push(format!("size differs: golden {gw}x{gh}, actual {aw}x{ah}"));
+    };
+    let c = match compare::compare(&g, img, &tol) {
+        Ok(c) => c,
+        Err(e) => {
+            r.status = Status::Error;
+            r.note = Some(e);
+            return;
         }
-        for (m, n) in tol.masks.iter().zip(&c.masked) {
-            if *n == 0 {
-                notes.push(format!("mask {m} hides no difference"));
-            }
+    };
+    if !tol.is_exact() {
+        r.tolerance = Some(tol.clone());
+    }
+    r.pixels = c.pixels;
+    r.regions = c.regions.clone();
+    r.max_delta = c.max_delta;
+    let mut notes = Vec::new();
+    if let Some(((gw, gh), (aw, ah))) = c.size_mismatch {
+        notes.push(format!("size differs: golden {gw}x{gh}, actual {aw}x{ah}"));
+    }
+    for (m, n) in tol.masks.iter().zip(&c.masked) {
+        if *n == 0 {
+            notes.push(format!("mask {m} hides no difference"));
         }
-        r.status = match c.verdict {
-            Verdict::Pass => Status::Pass,
-            Verdict::Near => Status::Near,
-            Verdict::Fail => Status::Fail,
-        };
-        if self.provisional.contains(&r.name) {
-            notes.push(format!(
-                "provisional: not yet reviewed, so not judged; judged, it would be {}",
-                r.status.name()
-            ));
-            r.status = Status::Provisional;
+    }
+    r.status = match c.verdict {
+        Verdict::Pass => Status::Pass,
+        Verdict::Near => Status::Near,
+        Verdict::Fail => Status::Fail,
+    };
+    if judged.provisional.iter().any(|p| p == judged.screen) {
+        notes.push(format!(
+            "provisional: not yet reviewed, so not judged; judged, it would be {}",
+            r.status.name()
+        ));
+        r.status = Status::Provisional;
+    }
+    if c.pixels > 0 && c.size_mismatch.is_none() {
+        let diff = judged.diff_dir.join(format!("{}.ppm", r.name));
+        if write(&diff, &compare::diff_image(img, &tol, &c.points).to_ppm()).is_ok() {
+            r.diff = Some(rel(judged.root, &diff));
         }
-        if c.pixels > 0 && c.size_mismatch.is_none() {
-            let diff = diff_dir.join(format!("{}.ppm", r.name));
-            if write(&diff, &compare::diff_image(img, &tol, &c.points).to_ppm()).is_ok() {
-                r.diff = Some(rel(self.root, &diff));
-            }
-        }
-        if !notes.is_empty() {
-            r.note = Some(notes.join("; "));
-        }
+    }
+    if !notes.is_empty() {
+        r.note = Some(notes.join("; "));
     }
 }
 
