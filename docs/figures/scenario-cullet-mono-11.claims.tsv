@@ -20,5 +20,5 @@ the look's card writes font-name = and font-size = under [look NAME]	crates/vtiu
 cullet-mono draws Cullet Mono from /usr/share/vtium/fonts	crates/vtium-config/frits/console/cullet-mono.vtfrit	source=outline:/usr/share/vtium/fonts/CulletMono-Regular.ttf
 the list of a fresh install activates Cullet Mono's files	crates/vtium-settings/src/batch.rs	FRESH_FONTS
 vtium-config look set NAME --frit F --size PT	crates/vtium-config-core/src/flowcli/mod.rs	look
-vtium check-config reads vtium.conf as vtium does at start, and exits 0, 6 or 1	crates/vtium/src/notice.rs	check_config
+vtium check-config reads vtium.conf as vtium does at start, and exits 0, 6 or 1	crates/vtium/src/check/words.rs	HELP
 check-config's line for a value vtium cannot take	crates/vtium-settings/src/error.rs	Problem

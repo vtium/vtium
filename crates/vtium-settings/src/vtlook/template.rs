@@ -44,7 +44,7 @@ min-dpi = any       # any, or 1 to 1000: the density fonts are sized at
 max-dpi = any
 min-fps = any       # any, refresh or 1 to 1000: the frame rate to keep
 gpu = any           # any; yes for the GPU path only; no for the CPU path only
-";
+"; // not on screen: the text of the built-in vtlook file, templates/default.vtlook, which a test compares
 
 /// The paragraph that opens the spatial filters' sections.
 const SPATIAL: &str = "\
@@ -52,12 +52,12 @@ const SPATIAL: &str = "\
 # shader file of its name in /etc/vtium/shaders or /usr/share/vtium/shaders.
 # crt has no shader file yet, so vtium reads its section and checks its
 # values, and does nothing with it.
-";
+"; // not on screen: the text of the built-in vtlook file, templates/default.vtlook, which a test compares
 
 /// The paragraph that opens the color filters' sections.
 const COLOR: &str = "\
 # Color filters run on both paths, merged into one table, after the turn.
-";
+"; // not on screen: the text of the built-in vtlook file, templates/default.vtlook, which a test compares
 
 /// The column a parameter's comment starts at, unless a line is longer.
 const COMMENT_COLUMN: usize = 20;
@@ -129,12 +129,12 @@ fn written(g: Given) -> String {
 /// A kind and its range, as the template's comment gives them.
 fn kind(k: Kind) -> String {
     match k {
-        Kind::Number { min, max } => format!("number, {min} to {max}"),
-        Kind::Integer { min, max } => format!("integer, {min} to {max}"),
-        Kind::Color => "color, r,g,b".to_owned(),
+        Kind::Number { min, max } => format!("number, {min} to {max}"), // not on screen: the text of the built-in vtlook file, templates/default.vtlook, which a test compares
+        Kind::Integer { min, max } => format!("integer, {min} to {max}"), // not on screen: the text of the built-in vtlook file, templates/default.vtlook, which a test compares
+        Kind::Color => "color, r,g,b".to_owned(), // not on screen: the text of the built-in vtlook file, templates/default.vtlook, which a test compares
         Kind::Choice(words) => list(words),
-        Kind::Switch => "yes or no".to_owned(),
-        Kind::File(suffixes) => format!("file, a {} file, no path", list(suffixes)),
+        Kind::Switch => "yes or no".to_owned(), // not on screen: the text of the built-in vtlook file, templates/default.vtlook, which a test compares
+        Kind::File(suffixes) => format!("file, a {} file, no path", list(suffixes)), // not on screen: the text of the built-in vtlook file, templates/default.vtlook, which a test compares
     }
 }
 

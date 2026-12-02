@@ -16,6 +16,7 @@ use crate::error::Quoted;
 use crate::identity::{Class, Identity, Kind};
 use crate::matching::{Match, Token};
 use crate::place::Place;
+use crate::words;
 
 /// How [`complete_route`] judged the configuration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,7 +116,7 @@ fn display_name(id: &Identity, place: usize) -> Quoted {
     match (&id.connector, &id.edid) {
         (Some(connector), _) => Quoted::new(connector),
         (None, Some(edid)) => Quoted::new(&edid.serial),
-        (None, None) => Quoted::new(&format!("display {}", place.saturating_add(1))),
+        (None, None) => Quoted::new(&words::unnamed_display(place.saturating_add(1))),
     }
 }
 

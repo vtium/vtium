@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 
 use vtium_settings::{Parsed, Trust, at};
 
+use super::words;
 use crate::config::{Config, keys};
 use crate::font;
 use crate::helper;
-use crate::notice::check_config;
 
 use super::conf::{HeadCheck, Settings, Squeeze};
 use super::resources::{font_files, font_needs};
@@ -208,19 +208,19 @@ fn kbd_font(name: &str, folder: &Path) -> bool {
 /// ships the font set when `name` is one of vtium's catalog, and
 /// otherwise correct the name or install the font set.
 pub(super) fn font_not_found(
-    set: check_config::FontNameSet<'_>,
+    set: words::FontNameSet<'_>,
     name: &str,
     settings: &Settings,
 ) -> String {
     let package = if CONSOLE_PACKAGE_SETS.contains(&name) {
-        check_config::SetPackage::Console
+        words::SetPackage::Console
     } else if FONTS_PACKAGE_SETS.contains(&name) {
-        check_config::SetPackage::Fonts
+        words::SetPackage::Fonts
     } else {
-        check_config::SetPackage::None
+        words::SetPackage::None
     };
     let other_case = settings.draft.in_other_case(settings.frits, name);
-    check_config::font_not_found(
+    words::font_not_found(
         set,
         name,
         settings.frits,
@@ -242,8 +242,8 @@ pub(super) fn font_name_not_found(config: &Config, settings: &Settings) -> Optio
     }
     let origin = config.origin(&keys::FONT_NAME)?;
     let set = match origin {
-        crate::config::Origin::CommandLine { .. } => check_config::FontNameSet::CommandLine,
-        _ => check_config::FontNameSet::TopLevel,
+        crate::config::Origin::CommandLine { .. } => words::FontNameSet::CommandLine,
+        _ => words::FontNameSet::TopLevel,
     };
     Some(format!(
         "{origin}: {}",
@@ -342,11 +342,8 @@ pub(super) fn font_name_frit(
     let file = &found.file;
     match judge(&found, trust) {
         Judged::Read => (None, None),
-        Judged::Refused(why) => (Some(check_config::frit_unreadable(&name, file, &why)), None),
-        Judged::RootRefuses(why) => (
-            None,
-            Some(check_config::frit_refused_as_root(&name, file, &why)),
-        ),
+        Judged::Refused(why) => (Some(words::frit_unreadable(&name, file, &why)), None),
+        Judged::RootRefuses(why) => (None, Some(words::frit_refused_as_root(&name, file, &why))),
     }
 }
 
@@ -371,7 +368,7 @@ pub(super) fn look_frits(out: &mut HeadCheck, path: &Path, parsed: &Parsed, sett
         };
         let line = Some(named.line);
         if !font_found(&named.value, settings) {
-            let set = check_config::FontNameSet::Look(&look.name);
+            let set = words::FontNameSet::Look(&look.name);
             let said = font_not_found(set, &named.value, settings);
             out.counted.push(at(path, line, said).to_string());
             continue;
@@ -413,13 +410,11 @@ pub(super) fn look_frits(out: &mut HeadCheck, path: &Path, parsed: &Parsed, sett
         match judged {
             Judged::Read => {}
             Judged::Refused(why) => {
-                let said =
-                    check_config::look_frit_unreadable(&look.name, &named.value, &file, &why);
+                let said = words::look_frit_unreadable(&look.name, &named.value, &file, &why);
                 out.counted.push(at(path, line, said).to_string());
             }
             Judged::RootRefuses(why) => {
-                let said =
-                    check_config::look_frit_refused_as_root(&look.name, &named.value, &file, &why);
+                let said = words::look_frit_refused_as_root(&look.name, &named.value, &file, &why);
                 out.notes.push(at(path, line, said).to_string());
             }
         }
@@ -463,6 +458,5 @@ fn squeeze_note(
     }
     let (covered, installed) = (sq.ask)(&frit, &squeezed).ok()?;
     let left = squeezed.iter().filter(|c| !covered.contains(c)).count();
-    (left > 0)
-        .then(|| check_config::squeezed_script(look, name, (script, left), installed.as_deref()))
+    (left > 0).then(|| words::squeezed_script(look, name, (script, left), installed.as_deref()))
 }

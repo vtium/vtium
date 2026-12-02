@@ -748,5 +748,5 @@ pub fn rule_for(id: &Identity, target: &str) -> Option<String> {
             .filter(|c| writable(c) && !c.contains(['/', '*', '?']))?;
         format!("connector:{card}/{connector}")
     };
-    Some(format!("display {token} -> {target}"))
+    Some(format!("display {token} -> {target}")) // not on screen: a rule of vtium.conf, which a message quotes
 }

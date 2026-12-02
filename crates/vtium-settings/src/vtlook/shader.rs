@@ -75,6 +75,8 @@ use super::read::{Value, integer, number};
 use super::report::quoted;
 use super::requires::{KEYS, Requires, list, needs as requires_needs};
 use crate::bounds::{ERRORS_MAX, SHADER_FILE_MAX};
+
+mod words;
 use crate::cullet::Check;
 use crate::cullet::Gate;
 use crate::split::BOM;
@@ -518,17 +520,11 @@ pub fn read_shader(name: &str, file: &Path, bytes: &[u8]) -> Result<Shader, Faul
         let n = last;
         let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
         let Ok(text) = std::str::from_utf8(raw) else {
-            r.fault(
-                Some(n),
-                "found bytes that are not UTF-8 text, needs a line of text".to_owned(),
-            );
+            r.fault(Some(n), words::LINE_NOT_UTF8.to_owned());
             continue;
         };
         if text.chars().any(|c| c.is_control() && c != '\t') {
-            r.fault(
-                Some(n),
-                "found a control character, needs a line with none but tab".to_owned(),
-            );
+            r.fault(Some(n), words::LINE_CONTROL.to_owned());
             continue;
         }
         if !code.is_empty() {
@@ -548,7 +544,7 @@ pub fn read_shader(name: &str, file: &Path, bytes: &[u8]) -> Result<Shader, Faul
             Some(("parameter", rest)) => {
                 h.end = n;
                 if !h.pragma {
-                    before_version(&mut r, &mut h, n, "#pragma parameter");
+                    before_version(&mut r, &mut h, n, "#pragma parameter"); // not on screen: the file's own syntax, which a message quotes
                 }
                 libretro(&mut r, &mut h, n, rest);
             }
@@ -580,7 +576,7 @@ pub fn read_shader(name: &str, file: &Path, bytes: &[u8]) -> Result<Shader, Faul
             if r.faults.is_empty() {
                 // the faults above name every way a reach or reads can be
                 // missing, so this is never reached
-                r.fault(None, "found no reach or reads, needs both".to_owned());
+                r.fault(None, words::SHADER_NO_REACH_OR_READS.to_owned());
             }
             Err(r.faults())
         }
@@ -592,21 +588,12 @@ pub fn read_shader(name: &str, file: &Path, bytes: &[u8]) -> Result<Shader, Faul
 fn before_version(r: &mut Reader, h: &mut Header, n: usize, what: &str) {
     h.pragma = true;
     h.before = true;
-    r.fault(
-        Some(n),
-        format!(
-            "found {} before #pragma vtium shader 1, needs #pragma vtium shader 1 first",
-            quoted(what)
-        ),
-    );
+    r.fault(Some(n), words::before_shader_line(quoted(what)));
 }
 
 /// The fault of a keyword written a second time.
 fn again(r: &mut Reader, n: usize, what: &str, first: usize) {
-    r.fault(
-        Some(n),
-        format!("found {what} again, needs it once; the first is on line {first}"),
-    );
+    r.fault(Some(n), words::keyword_again(what, first));
 }
 
 /// Reads the `#pragma vtium` line `n`, whose text after `vtium` is `rest`.
@@ -615,69 +602,51 @@ fn header_line(r: &mut Reader, h: &mut Header, n: usize, rest: &str) {
     let arg = arg.trim_matches([' ', '\t']);
     let Some(&keyword) = KEYWORDS.iter().find(|k| **k == word) else {
         let found = if word.is_empty() {
-            "#pragma vtium with nothing after it".to_owned()
+            words::PRAGMA_EMPTY.to_owned()
         } else {
-            format!("#pragma vtium {}", quoted(word))
+            format!("#pragma vtium {}", quoted(word)) // not on screen: the file's own syntax, which a message quotes
         };
-        r.fault(Some(n), format!("found {found}, needs {}", list(&KEYWORDS)));
+        r.fault(Some(n), words::unknown_pragma(found, list(&KEYWORDS)));
         return;
     };
     if !h.pragma {
         if keyword == "shader" {
             h.pragma = true;
         } else {
-            before_version(r, h, n, &format!("#pragma vtium {keyword}"));
+            before_version(r, h, n, &format!("#pragma vtium {keyword}")); // not on screen: the file's own syntax, which a message quotes
         }
     }
     match keyword {
         "shader" => match h.shader {
-            Some(first) => again(r, n, "#pragma vtium shader", first),
+            Some(first) => again(r, n, "#pragma vtium shader", first), // not on screen: the file's own syntax, which a message quotes
             None => {
                 h.shader = Some(n);
                 if arg != "1" {
-                    r.fault(
-                        Some(n),
-                        format!(
-                            "found #pragma vtium shader {}, needs #pragma vtium shader 1",
-                            quoted(arg)
-                        ),
-                    );
+                    r.fault(Some(n), words::bad_shader_version(quoted(arg)));
                 }
             }
         },
         "help" => match (&h.help, string(arg)) {
-            (Some((first, _)), _) => again(r, n, "#pragma vtium help", *first),
+            (Some((first, _)), _) => again(r, n, "#pragma vtium help", *first), // not on screen: the file's own syntax, which a message quotes
             (None, Some((text, after))) if after.trim_matches([' ', '\t']).is_empty() => {
                 h.help = Some((n, text));
             }
-            (None, _) => r.fault(
-                Some(n),
-                format!(
-                    "found help {}, needs help \"TEXT\", with \\\" for a quote and \\\\ for a backslash",
-                    quoted(arg)
-                ),
-            ),
+            (None, _) => r.fault(Some(n), words::bad_help(quoted(arg))),
         },
         "license" => match &h.license {
-            Some((first, _)) => again(r, n, "#pragma vtium license", *first),
+            Some((first, _)) => again(r, n, "#pragma vtium license", *first), // not on screen: the file's own syntax, which a message quotes
             None if spdx(arg) => h.license = Some((n, arg.to_owned())),
-            None => r.fault(
-                Some(n),
-                format!(
-                    "found license {}, needs an SPDX license identifier, such as MIT",
-                    quoted(arg)
-                ),
-            ),
+            None => r.fault(Some(n), words::bad_license(quoted(arg))),
         },
         "reach" => match &h.reach {
-            Some((first, _, _)) => again(r, n, "#pragma vtium reach", *first),
+            Some((first, _, _)) => again(r, n, "#pragma vtium reach", *first), // not on screen: the file's own syntax, which a message quotes
             None => {
                 let tree = reach_tree(r, n, arg);
                 h.reach = Some((n, arg.to_owned(), tree));
             }
         },
         "reads" => match h.reads {
-            Some((first, _)) => again(r, n, "#pragma vtium reads", first),
+            Some((first, _)) => again(r, n, "#pragma vtium reads", first), // not on screen: the file's own syntax, which a message quotes
             None => match integer(arg)
                 .filter(|_| !arg.starts_with(['+', '-']))
                 .and_then(|v| u32::try_from(v).ok())
@@ -688,13 +657,7 @@ fn header_line(r: &mut Reader, h: &mut Header, n: usize, rest: &str) {
                     // a reads line that is wrong still counts as given, so
                     // the header's end does not also call it missing
                     h.reads = Some((n, 1));
-                    r.fault(
-                        Some(n),
-                        format!(
-                            "found reads {}, needs a whole number from 1 to {READS_MAX}",
-                            quoted(arg)
-                        ),
-                    );
+                    r.fault(Some(n), words::bad_reads(quoted(arg), READS_MAX));
                 }
             },
         },
@@ -712,17 +675,11 @@ fn header_line(r: &mut Reader, h: &mut Header, n: usize, rest: &str) {
                 &mut h.feedback
             };
             match *seen {
-                Some(first) => again(r, n, &format!("#pragma vtium {keyword}"), first),
+                Some(first) => again(r, n, &format!("#pragma vtium {keyword}"), first), // not on screen: the file's own syntax, which a message quotes
                 None => {
                     *seen = Some(n);
                     if !arg.is_empty() {
-                        r.fault(
-                            Some(n),
-                            format!(
-                                "found #pragma vtium {keyword} {}, needs #pragma vtium {keyword} with no argument",
-                                quoted(arg)
-                            ),
-                        );
+                        r.fault(Some(n), words::pragma_takes_nothing(keyword, quoted(arg)));
                     }
                 }
             }
@@ -734,13 +691,7 @@ fn header_line(r: &mut Reader, h: &mut Header, n: usize, rest: &str) {
 /// fault when it does not parse.
 fn reach_tree(r: &mut Reader, n: usize, text: &str) -> Option<Expr> {
     let bad = |r: &mut Reader| {
-        r.fault(
-            Some(n),
-            format!(
-                "found reach {}, needs whole numbers, parameters, width and height joined by + - * /, parentheses, min and max",
-                quoted(text)
-            ),
-        );
+        r.fault(Some(n), words::bad_reach(quoted(text)));
     };
     let Some(tokens) = tokens(text) else {
         bad(r);
@@ -749,10 +700,7 @@ fn reach_tree(r: &mut Reader, n: usize, text: &str) -> Option<Expr> {
     if tokens.len() > REACH_TOKENS_MAX {
         r.fault(
             Some(n),
-            format!(
-                "found a reach of {} words, numbers and signs, needs at most {REACH_TOKENS_MAX}",
-                tokens.len()
-            ),
+            words::reach_too_long(tokens.len(), REACH_TOKENS_MAX),
         );
         return None;
     }
@@ -773,36 +721,22 @@ fn reach_tree(r: &mut Reader, n: usize, text: &str) -> Option<Expr> {
 fn requires_line(r: &mut Reader, h: &mut Header, n: usize, arg: &str) {
     let words: Vec<&str> = arg.split([' ', '\t']).filter(|w| !w.is_empty()).collect();
     let [key, value] = words.as_slice() else {
-        r.fault(
-            Some(n),
-            format!("found requires {}, needs requires KEY VALUE", quoted(arg)),
-        );
+        r.fault(Some(n), words::bad_requires(quoted(arg)));
         return;
     };
     let Some(&key) = KEYS.iter().find(|k| *k == key) else {
-        r.fault(
-            Some(n),
-            format!(
-                "found requires {}, needs one of {}",
-                quoted(key),
-                list(&KEYS)
-            ),
-        );
+        r.fault(Some(n), words::unknown_requires(quoted(key), list(&KEYS)));
         return;
     };
     if let Some((_, first)) = h.required.iter().find(|(k, _)| *k == key) {
-        again(r, n, &format!("requires {key}"), *first);
+        again(r, n, &format!("requires {key}"), *first); // not on screen: the file's own syntax, which a message quotes
         return;
     }
     match h.requires.set(key, value) {
         Ok(()) => h.required.push((key, n)),
         Err(_) => r.fault(
             Some(n),
-            format!(
-                "found requires {key} {}, needs {}",
-                quoted(value),
-                requires_needs(key)
-            ),
+            words::bad_requires_value(key, quoted(value), requires_needs(key)),
         ),
     }
 }
@@ -817,14 +751,9 @@ fn param_line(r: &mut Reader, h: &Header, n: usize, arg: &str) -> Option<ShaderP
         None => (arg, ""),
     };
     let spec = spec.trim_matches([' ', '\t']);
-    let found = format!("param {}", quoted(spec));
+    let found = format!("param {}", quoted(spec)); // not on screen: the file's own syntax, which a message quotes
     let shape = |r: &mut Reader| {
-        r.fault(
-            Some(n),
-            format!(
-                "found {found}, needs param NAME KIND RANGE DEFAULT \"HELP\", where KIND RANGE is number MIN MAX, integer MIN MAX, color, choice A,B,C or on/off"
-            ),
-        );
+        r.fault(Some(n), words::bad_param(&found));
     };
     let Some((help, after)) = string(help) else {
         shape(r);
@@ -842,13 +771,7 @@ fn param_line(r: &mut Reader, h: &Header, n: usize, arg: &str) -> Option<ShaderP
         [name, "choice", choices, default] => (*name, "choice", vec![*choices], *default),
         [name, kind @ ("color" | "on/off"), default] => (*name, *kind, Vec::new(), *default),
         [_, kind, ..] if !["number", "integer", "choice", "color", "on/off"].contains(kind) => {
-            r.fault(
-                Some(n),
-                format!(
-                    "found {found}, needs a kind: number, integer, color, choice or on/off, and {} is none of them",
-                    quoted(kind)
-                ),
-            );
+            r.fault(Some(n), words::bad_param_kind(found, quoted(kind)));
             return None;
         }
         _ => {
@@ -864,12 +787,7 @@ fn param_line(r: &mut Reader, h: &Header, n: usize, arg: &str) -> Option<ShaderP
             (Some(min), Some(max)) if min <= max => ParamKind::Number { min, max },
             (Some(_), Some(_)) => return out_of_order(r, n, &found),
             _ => {
-                r.fault(
-                    Some(n),
-                    format!(
-                        "found {found}, needs a minimum and a maximum, each a number with at most four digits after the point"
-                    ),
-                );
+                r.fault(Some(n), words::bad_number_range(found));
                 return None;
             }
         },
@@ -877,10 +795,7 @@ fn param_line(r: &mut Reader, h: &Header, n: usize, arg: &str) -> Option<ShaderP
             (Some(min), Some(max)) if min <= max => ParamKind::Integer { min, max },
             (Some(_), Some(_)) => return out_of_order(r, n, &found),
             _ => {
-                r.fault(
-                    Some(n),
-                    format!("found {found}, needs a minimum and a maximum, each a whole number"),
-                );
+                r.fault(Some(n), words::bad_integer_range(found));
                 return None;
             }
         },
@@ -891,12 +806,7 @@ fn param_line(r: &mut Reader, h: &Header, n: usize, arg: &str) -> Option<ShaderP
                 .enumerate()
                 .all(|(i, w)| !words.iter().take(i).any(|v| v == w));
             if !words.iter().all(|w| filter::good_name(w)) || !unique {
-                r.fault(
-                    Some(n),
-                    format!(
-                        "found {found}, needs choices A,B,C, each of lowercase letters, digits and -, each once"
-                    ),
-                );
+                r.fault(Some(n), words::bad_choices(found));
                 return None;
             }
             ParamKind::Choice(words.iter().map(|w| (*w).to_owned()).collect())
@@ -910,7 +820,7 @@ fn param_line(r: &mut Reader, h: &Header, n: usize, arg: &str) -> Option<ShaderP
         let Some(given) = default_of(&kind, default) else {
             r.fault(
                 Some(n),
-                format!("found {found}, needs {}", default_needs(&kind)),
+                words::bad_param_default(found, default_needs(&kind)),
             );
             return None;
         };
@@ -930,31 +840,18 @@ fn param_line(r: &mut Reader, h: &Header, n: usize, arg: &str) -> Option<ShaderP
 /// declared yet, with a fault when it is not.
 fn named(r: &mut Reader, h: &Header, n: usize, found: &str, name: &str) -> bool {
     if !filter::good_name(name) {
-        r.fault(
-            Some(n),
-            format!("found {found}, needs a name of lowercase letters, digits and -"),
-        );
+        r.fault(Some(n), words::bad_param_name(found));
         return false;
     }
     if let Some(first) = h.params.iter().find(|p| p.name == name) {
-        r.fault(
-            Some(n),
-            format!(
-                "found {} a second time, needs each parameter once; the first is on line {}",
-                quoted(name),
-                first.line
-            ),
-        );
+        r.fault(Some(n), words::param_again(quoted(name), first.line));
         return false;
     }
     true
 }
 
 fn out_of_order<T>(r: &mut Reader, n: usize, found: &str) -> Option<T> {
-    r.fault(
-        Some(n),
-        format!("found {found}, needs a minimum no larger than its maximum"),
-    );
+    r.fault(Some(n), words::param_min_past_max(found));
     None
 }
 
@@ -996,27 +893,22 @@ fn default_of(kind: &ParamKind, text: &str) -> Option<ParamDefault> {
 /// What a default of kind `kind` needs, as a fault says it.
 fn default_needs(kind: &ParamKind) -> String {
     match kind {
-        ParamKind::Number { min, max } => format!("a default from {min} to {max}"),
-        ParamKind::Integer { min, max } => format!("a default from {min} to {max}"),
-        ParamKind::Color => "a default r,g,b, each 0 to 255".to_owned(),
+        ParamKind::Number { min, max } => words::default_number(min, max),
+        ParamKind::Integer { min, max } => words::default_integer(min, max),
+        ParamKind::Color => words::DEFAULT_COLOR.to_owned(),
         ParamKind::Choice(words) => {
             let words: Vec<&str> = words.iter().map(String::as_str).collect();
-            format!("a default of {}", list(&words))
+            words::default_choice(list(&words))
         }
-        ParamKind::Switch => "a default of yes or no".to_owned(),
+        ParamKind::Switch => words::DEFAULT_SWITCH.to_owned(),
     }
 }
 
 /// Reads libretro's `#pragma parameter` line's text after `parameter`.
 fn libretro(r: &mut Reader, h: &mut Header, n: usize, arg: &str) {
-    let found = format!("#pragma parameter {}", quoted(arg));
+    let found = format!("#pragma parameter {}", quoted(arg)); // not on screen: the file's own syntax, which a message quotes
     let shape = |r: &mut Reader| {
-        r.fault(
-            Some(n),
-            format!(
-                "found {found}, needs #pragma parameter ID \"LABEL\" DEFAULT MIN MAX, with an optional STEP"
-            ),
-        );
+        r.fault(Some(n), words::bad_libretro(&found));
     };
     let (id, rest) = arg.split_once([' ', '\t']).unwrap_or((arg, ""));
     let Some((label, rest)) = string(rest.trim_start_matches([' ', '\t'])) else {
@@ -1034,49 +926,30 @@ fn libretro(r: &mut Reader, h: &mut Header, n: usize, arg: &str) {
     };
     let name = id.to_ascii_lowercase().replace('_', "-");
     if !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
-        r.fault(
-            Some(n),
-            format!("found {found}, needs an ID of letters, digits and _"),
-        );
+        r.fault(Some(n), words::bad_libretro_id(found));
         return;
     }
     if !named(r, h, n, &found, &name) {
         return;
     }
     let (Some(default), Some(min), Some(max)) = (number(default), number(min), number(max)) else {
-        r.fault(
-            Some(n),
-            format!(
-                "found {found}, needs DEFAULT, MIN and MAX, each a number with at most four digits after the point"
-            ),
-        );
+        r.fault(Some(n), words::bad_libretro_numbers(found));
         return;
     };
     let step = match step.map(number) {
         Some(Some(s)) => Some(s),
         Some(None) => {
-            r.fault(
-                Some(n),
-                format!(
-                    "found {found}, needs a STEP that is a number with at most four digits after the point"
-                ),
-            );
+            r.fault(Some(n), words::bad_libretro_step(found));
             return;
         }
         None => None,
     };
     if min > max {
-        r.fault(
-            Some(n),
-            format!("found {found}, needs a MIN no larger than its MAX"),
-        );
+        r.fault(Some(n), words::libretro_min_past_max(found));
         return;
     }
     if !(min..=max).contains(&default) {
-        r.fault(
-            Some(n),
-            format!("found {found}, needs a default from {min} to {max}"),
-        );
+        r.fault(Some(n), words::libretro_default_range(found, min, max));
         return;
     }
     h.params.push(ShaderParam {
@@ -1094,17 +967,10 @@ fn libretro(r: &mut Reader, h: &mut Header, n: usize, arg: &str) {
 fn header_end(r: &mut Reader, h: &Header) {
     let end = Some(h.end.max(1));
     if h.shader.is_none() && !h.before {
-        r.fault(
-            end,
-            "found the header's end with no #pragma vtium shader 1, needs #pragma vtium shader 1 first"
-                .to_owned(),
-        );
+        r.fault(end, words::NO_SHADER_LINE.to_owned());
     }
     match &h.reach {
-        None => r.fault(
-            end,
-            "found the header's end with no #pragma vtium reach, needs a reach".to_owned(),
-        ),
+        None => r.fault(end, words::NO_REACH_LINE.to_owned()),
         Some((n, text, Some(tree))) => {
             let mut read = Vec::new();
             names(tree, &mut read);
@@ -1112,20 +978,17 @@ fn header_end(r: &mut Reader, h: &Header) {
                 match h.params.iter().find(|p| p.name == name) {
                     None => r.fault(
                         Some(*n),
-                        format!(
-                            "found reach {}, needs parameters, width or height in a reach, and {} is none of them",
-                            quoted(text),
-                            quoted(&name)
-                        ),
+                        words::reach_names_choice(quoted(text), quoted(&name)),
                     ),
-                    Some(p) if !matches!(p.kind, ParamKind::Number { .. } | ParamKind::Integer { .. }) => {
+                    Some(p)
+                        if !matches!(
+                            p.kind,
+                            ParamKind::Number { .. } | ParamKind::Integer { .. }
+                        ) =>
+                    {
                         r.fault(
                             Some(*n),
-                            format!(
-                                "found reach {}, needs number and integer parameters in a reach, and {} is neither",
-                                quoted(text),
-                                quoted(&name)
-                            ),
+                            words::reach_names_other(quoted(text), quoted(&name)),
                         );
                     }
                     Some(_) => {}
@@ -1135,10 +998,7 @@ fn header_end(r: &mut Reader, h: &Header) {
         Some(_) => {}
     }
     if h.reads.is_none() {
-        r.fault(
-            end,
-            "found the header's end with no #pragma vtium reads, needs the reads".to_owned(),
-        );
+        r.fault(end, words::NO_READS_LINE.to_owned());
     }
 }
 
@@ -1231,15 +1091,10 @@ fn code_checks(r: &mut Reader, h: &Header, code: &[(usize, &str)]) {
                 ) = (at(i.saturating_add(1)), at(i.saturating_add(2)))
                 {
                     let what = match (which, at(i.saturating_add(3))) {
-                        ("vtium", Some(Word::Name(k))) => format!("#pragma vtium {}", quoted(k)),
-                        _ => format!("#pragma {which}"),
+                        ("vtium", Some(Word::Name(k))) => format!("#pragma vtium {}", quoted(k)), // not on screen: the file's own syntax, which a message quotes
+                        _ => format!("#pragma {which}"), // not on screen: the file's own syntax, which a message quotes
                     };
-                    r.fault(
-                        Some(n),
-                        format!(
-                            "found {what} after the first line of code, needs every #pragma vtium and #pragma parameter line in the header"
-                        ),
-                    );
+                    r.fault(Some(n), words::pragma_after_code(what));
                 }
             }
             Word::Name("apply")
@@ -1261,28 +1116,19 @@ fn code_checks(r: &mut Reader, h: &Header, code: &[(usize, &str)]) {
             }
             Word::Name("for") if at(i.saturating_add(1)) == Some(Word::Sign('(')) => {
                 if let Some(bound) = for_bound(&words, i.saturating_add(1), &constants) {
-                    r.fault(
-                        Some(n),
-                        format!("found a for loop bounded by {bound}, needs a constant bound"),
-                    );
+                    r.fault(Some(n), words::loop_unbounded(bound));
                 }
             }
             Word::Name("do") => {
                 doing = doing.saturating_add(1);
-                r.fault(
-                    Some(n),
-                    "found a do loop, needs a for loop with a constant bound".to_owned(),
-                );
+                r.fault(Some(n), words::DO_LOOP.to_owned());
             }
             Word::Name("while") => {
                 if doing > 0 && i > 0 && at(i.saturating_sub(1)) == Some(Word::Sign('}')) {
                     // the end of a do loop, already named
                     doing = doing.saturating_sub(1);
                 } else {
-                    r.fault(
-                        Some(n),
-                        "found a while loop, needs a for loop with a constant bound".to_owned(),
-                    );
+                    r.fault(Some(n), words::WHILE_LOOP.to_owned());
                 }
             }
             _ => {}
@@ -1290,20 +1136,14 @@ fn code_checks(r: &mut Reader, h: &Header, code: &[(usize, &str)]) {
     }
     if let (Some(line), Some((_, reads))) = (past, h.reads) {
         let what = if smooth {
-            "calls to SPATIAL_IN and SPATIAL_SMOOTH"
+            words::CALLS_IN_AND_SMOOTH
         } else {
-            "calls to SPATIAL_IN"
+            words::CALLS_IN
         };
-        r.fault(
-            Some(line),
-            format!("found {calls} {what}, needs at most the declared reads, {reads}"),
-        );
+        r.fault(Some(line), words::too_many_reads(calls, what, reads));
     }
     if !apply {
-        r.fault(
-            Some(h.end.max(1)),
-            "found no vec4 apply(vec2 at), needs one".to_owned(),
-        );
+        r.fault(Some(h.end.max(1)), words::NO_APPLY.to_owned());
     }
 }
 
@@ -1404,10 +1244,10 @@ fn for_bound(words: &[(usize, Word)], i: usize, constants: &[&str]) -> Option<St
         quoted(&text.join(" "))
     };
     let [init, cond, _step] = parts.as_slice() else {
-        return Some("no condition".to_owned());
+        return Some(words::NO_CONDITION.to_owned());
     };
     if cond.is_empty() {
-        return Some("no condition".to_owned());
+        return Some(words::NO_CONDITION.to_owned());
     }
     // the counter: the last name before the first = of the start
     let counter = init
@@ -1574,10 +1414,7 @@ pub(super) enum Found {
 pub(super) fn find_shader(name: &str, shaders: &Shaders) -> Found {
     let file = format!("{name}{SHADER_SUFFIX}");
     if !filter::good_name(name) {
-        return Found::Unnamed(format!(
-            "found {}, needs the name of a shader file: lowercase letters, digits and -",
-            quoted(name)
-        ));
+        return Found::Unnamed(words::bad_shader_name(quoted(name)));
     }
     let paths: Vec<PathBuf> = shaders.folders.iter().map(|d| d.join(&file)).collect();
     if let Some(path) = paths.iter().find(|p| shaders.gate.holds(p)) {
@@ -1614,25 +1451,25 @@ pub(super) fn find_shader(name: &str, shaders: &Shaders) -> Found {
         .collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let within = if names.is_empty() {
-        "no folder".to_owned()
+        words::NO_FOLDER.to_owned()
     } else {
         list(&names)
     };
-    Found::Nowhere(format!("There is no shader file {file} in {within}."))
+    Found::Nowhere(words::no_shader_file(file, within))
 }
 
 /// The bytes of the shader file `file`, read through `gate`, which the
 /// caller has found the batch to list.
 fn load(file: &Path, gate: &Gate) -> Result<Vec<u8>, String> {
-    let missing = |why: String| Err(format!("vtium treats the file as missing, because {why}"));
+    let missing = |why: String| Err(words::missing_because(why));
     let opened = match gate.open(file) {
         Ok(opened) => opened,
         Err(refused) => return missing(refused.check.to_string()),
     };
     let too_large = || {
-        missing(format!(
-            "it is larger than {} KiB ({SHADER_FILE_MAX} bytes), the most a shader file may hold.",
-            SHADER_FILE_MAX >> 10
+        missing(words::shader_too_large(
+            SHADER_FILE_MAX >> 10,
+            SHADER_FILE_MAX,
         ))
     };
     if opened.meta.len() > u64::try_from(SHADER_FILE_MAX).unwrap_or(u64::MAX) {
@@ -1643,7 +1480,7 @@ fn load(file: &Path, gate: &Gate) -> Result<Vec<u8>, String> {
         .unwrap_or(u64::MAX)
         .saturating_add(1);
     if let Err(e) = opened.file.take(bound).read_to_end(&mut bytes) {
-        return missing(format!("vtium cannot read it: {}.", e.kind()));
+        return missing(words::cannot_read_it(e.kind()));
     }
     if bytes.len() > SHADER_FILE_MAX {
         // the file grew after vtium looked at its size
@@ -1964,10 +1801,7 @@ vec4 apply(vec2 at) {
             (
                 "No reach",
                 mask_with(6, None),
-                line(
-                    11,
-                    "found the header's end with no #pragma vtium reach, needs a reach",
-                ),
+                line(11, crate::vtlook::shader::words::NO_REACH_LINE),
             ),
             (
                 "A reach naming no parameter",
@@ -2006,7 +1840,7 @@ vec4 apply(vec2 at) {
             (
                 "No apply function",
                 mask_with(13, Some("vec4 phosphor(vec2 at) {")),
-                line(12, "found no vec4 apply(vec2 at), needs one"),
+                line(12, crate::vtlook::shader::words::NO_APPLY),
             ),
         ];
         for (fault, text, want) in rows {

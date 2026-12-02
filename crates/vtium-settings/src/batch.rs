@@ -51,6 +51,11 @@ use crate::error::{Problem, Untrusted};
 pub use crate::bounds::BATCH_MAX;
 
 mod lists;
+pub mod words;
+
+/// The font helper's words for a font file the batch does not list, which
+/// the font helper's own code names by these paths.
+pub use words::{MISSING_BECAUSE, NOT_ACTIVE};
 mod upgrade;
 mod vconsole;
 pub use lists::{Folder, List, ListFile, ListFinding, ListState};
@@ -142,15 +147,6 @@ pub const PACKAGE_POINTERS: &str = match option_env!("VTIUM_PACKAGE_POINTERS") {
     None => "/usr/share/vtium/pointers.svg",
 };
 
-/// Why the font helper refuses a font file the batch does not list, as
-/// what follows "because" in its reason.
-pub const NOT_ACTIVE: &str = "it is not among the active fonts.";
-
-/// What follows a refused font file's path in the font helper's reason,
-/// before why vtium refuses the file. `vtium check-config` reads the path
-/// and the why back from the helper's answer to a sources query.
-pub const MISSING_BECAUSE: &str = ": vtium treats this file as missing, because ";
-
 /// The most bytes vtium reads of vconsole.conf or the kernel command line.
 const SMALL_FILE_MAX: u64 = 64 * 1024;
 
@@ -177,12 +173,12 @@ impl fmt::Display for LineFault {
     /// no closing period, which [`Finding::Line`] adds.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            LineFault::NotAbsolute => "This line does not hold an absolute path, one that starts with /",
-            LineFault::ParentStep => "This path holds `..`, so vtium cannot tell which folder it names without following it",
-            LineFault::TooLong => "This line is longer than the longest path Linux takes",
-            LineFault::NotUtf8 => "This line is not UTF-8 text",
-            LineFault::Nul => "This line holds a NUL byte, which no file's path can hold",
-            LineFault::OffInList => "This line starts with -, which turns a path off, and only batch.conf can turn a path off",
+            LineFault::NotAbsolute => words::LINE_NOT_ABSOLUTE,
+            LineFault::ParentStep => words::LINE_PARENT_STEP,
+            LineFault::TooLong => words::LINE_TOO_LONG,
+            LineFault::NotUtf8 => words::LINE_NOT_UTF8,
+            LineFault::Nul => words::LINE_NUL,
+            LineFault::OffInList => words::LINE_OFF_IN_LIST,
         })
     }
 }
@@ -211,21 +207,11 @@ impl fmt::Display for Finding {
     /// what vtium does and what to do.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Finding::Missing { path } => write!(
-                f,
-                "{}: The list of active fonts, color schemes, effects and pointer themes does not exist. vtium uses the list of a fresh install instead: the built-in font, Cullet Mono, Terminus, Unifont, the console font that vconsole.conf names, the color schemes vtium ships, and vtium's pointer file. To activate a resource, press Space on it in vtium-config's Fonts, Effects or Looks tab, or run vtium-config activate PATH, then install the change. vtium-config then writes this file with the fresh-install list and your change. If you write the file by hand instead, it replaces the fresh-install list, so list every path that stays active, vtium's own fonts, color schemes and pointer file included.",
-                path.display()
-            ),
-            Finding::Refused { path, why } => write!(
-                f,
-                "{}: vtium ignores this list of active fonts, color schemes, effects and pointer themes and uses the list of a fresh install, because {why}",
-                path.display()
-            ),
-            Finding::Line { path, line, fault } => write!(
-                f,
-                "{}:{line}: {fault}. Because of this, vtium ignores the line.",
-                path.display()
-            ),
+            Finding::Missing { path } => words::batch_missing(f, path.display()),
+            Finding::Refused { path, why } => words::batch_refused(f, path.display(), why),
+            Finding::Line { path, line, fault } => {
+                words::line_ignored(f, path.display(), line, fault)
+            }
         }
     }
 }
@@ -260,18 +246,10 @@ impl fmt::Display for Unread {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Unread::Untrusted(why) => write!(f, "{}", why.reason()),
-            Unread::TooLarge => write!(
-                f,
-                "the file is longer than {BATCH_MAX} bytes, the most vtium reads. Remove the lines it does not need."
-            ),
-            Unread::NotAFile => f.write_str("the path does not name a regular file."),
+            Unread::TooLarge => words::batch_too_large(f, BATCH_MAX),
+            Unread::NotAFile => f.write_str(words::BATCH_NOT_A_FILE),
 
-            Unread::Unreadable(kind) => {
-                write!(
-                    f,
-                    "vtium cannot read the file: {kind}. Check that root can read it."
-                )
-            }
+            Unread::Unreadable(kind) => words::batch_unreadable(f, kind),
         }
     }
 }
@@ -366,11 +344,7 @@ impl Read {
         let Some(Finding::Line { path, .. }) = self.findings.last() else {
             return None;
         };
-        Some(format!(
-            "{}: vtium also ignores {} more lines of this file. Only the first {ERRORS_MAX} are listed.",
-            path.display(),
-            self.more
-        ))
+        Some(words::more_lines_of(path.display(), self.more, ERRORS_MAX))
     }
 }
 

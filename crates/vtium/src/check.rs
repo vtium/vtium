@@ -30,7 +30,6 @@ use vtium_platform::listing::{self, Roots};
 use crate::config::{Config, Loaded, Origin, keys};
 use crate::font;
 use crate::helper;
-use crate::notice::check_config;
 
 mod conf;
 #[cfg(feature = "split")]
@@ -41,7 +40,7 @@ mod frits;
 mod notes;
 mod palettes;
 mod resources;
-mod words;
+pub mod words;
 #[cfg(feature = "filters")]
 use resources::Shading;
 use resources::{
@@ -91,14 +90,61 @@ pub const WITHOUT_PALETTE: &str = "--without-palette";
 /// - ADR-1205 D4, "An upgrade activates what the package newly ships": the check of a draft that activates a shader.
 pub const WITH_ACTIVE: &str = "--with-active";
 
-/// The subcommand's help.
-pub const HELP: &str = check_config::HELP;
+/// The subcommand's help, which `vtium check-config --help` and `vtium
+/// --help` show: the lines of [`words::HELP`], joined at compile time, so
+/// the binary holds one string and no table of the lines.
+pub const HELP: &str = match std::str::from_utf8(&HELP_BYTES) {
+    Ok(help) => help,
+    Err(_) => panic!("words::HELP is UTF-8 text"),
+};
+
+/// The length of [`HELP`]: each line of [`words::HELP`] and a newline
+/// between each two.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "evaluated at compile time, where an index out of range fails the build"
+)]
+const HELP_LEN: usize = {
+    let mut len = 0;
+    let mut i = 0;
+    while i < words::HELP.len() {
+        len += words::HELP[i].len() + 1;
+        i += 1;
+    }
+    len - 1
+};
+
+/// The bytes of [`HELP`], the lines of [`words::HELP`] joined by newlines.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "evaluated at compile time, where an index out of range fails the build"
+)]
+const HELP_BYTES: [u8; HELP_LEN] = {
+    let mut out = [0; HELP_LEN];
+    let mut at = 0;
+    let mut i = 0;
+    while i < words::HELP.len() {
+        let line = words::HELP[i].as_bytes();
+        let mut j = 0;
+        while j < line.len() {
+            out[at] = line[j];
+            at += 1;
+            j += 1;
+        }
+        if at < HELP_LEN {
+            out[at] = b'\n';
+            at += 1;
+        }
+        i += 1;
+    }
+    out
+};
 
 /// The subcommand on the configuration `loaded`, which the command line
 /// named it in: the lines to print and the exit status.
 pub fn run(loaded: &Loaded) -> (Vec<String>, i32) {
     if loaded.config.switch(&keys::HELP) {
-        return (vec![HELP.trim_end().to_owned()], 0);
+        return (vec![HELP.to_owned()], 0);
     }
     let lines = warnings_of(loaded, counts);
     let status = i32::from(!lines.is_empty());

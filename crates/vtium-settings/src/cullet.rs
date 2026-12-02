@@ -56,6 +56,7 @@ use crate::Trust;
 use crate::batch::{BATCH_FILE, Batch};
 use crate::error::Untrusted;
 use crate::mounts::{Mounts, Place, Unsteady};
+use crate::words;
 
 /// The symbolic links one resolution inside a theme folder follows at
 /// most, the kernel's own bound (`MAXSYMLINKS`).
@@ -145,34 +146,19 @@ impl fmt::Display for Check {
     /// period.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Check::NotPlain => f.write_str(
-                "its path is not an absolute path without `..`, which a resource needs.",
-            ),
-            Check::Missing => f.write_str("no file exists at that path."),
-            Check::Link { at } => write!(
-                f,
-                "{} is a symbolic link, and vtium uses no resource reached through one.",
-                at.display()
-            ),
-            Check::LeavesTheme { link, theme } => write!(
-                f,
-                "the symbolic link {} leads outside the pointer theme's folder {}.",
-                link.display(),
-                theme.display()
-            ),
-            Check::Untrusted(why) => write!(f, "{}", why.reason()),
-            Check::NotAFile { at } => write!(f, "{} is not a regular file.", at.display()),
-            Check::NotAFolder { at } => write!(f, "{} is not a folder.", at.display()),
-            Check::Swapped { at } => write!(
-                f,
-                "{} was swapped for another file or folder while vtium opened it.",
-                at.display()
-            ),
-            Check::Unsteady(why) => write!(f, "{why}."),
-            Check::Unreadable { at, kind } => {
-                write!(f, "vtium cannot read {}: {kind}.", at.display())
+            Check::NotPlain => f.write_str(words::CHECK_NOT_PLAIN),
+            Check::Missing => f.write_str(words::CHECK_MISSING),
+            Check::Link { at } => words::check_link(f, at.display()),
+            Check::LeavesTheme { link, theme } => {
+                words::check_leaves_theme(f, link.display(), theme.display())
             }
-            Check::Inactive => write!(f, "it is not active: {BATCH_FILE} does not list it."),
+            Check::Untrusted(why) => write!(f, "{}", why.reason()),
+            Check::NotAFile { at } => words::check_not_a_file(f, at.display()),
+            Check::NotAFolder { at } => words::check_not_a_folder(f, at.display()),
+            Check::Swapped { at } => words::check_swapped(f, at.display()),
+            Check::Unsteady(why) => write!(f, "{why}."),
+            Check::Unreadable { at, kind } => words::check_unreadable(f, at.display(), kind),
+            Check::Inactive => words::check_inactive(f, BATCH_FILE),
         }
     }
 }
@@ -191,12 +177,7 @@ impl fmt::Display for Refused {
     /// The refusal as `vtium check-config` and the log show it: the file
     /// first, then why vtium treats it as missing.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{}: vtium treats this file as missing, because {}",
-            self.path.display(),
-            self.check
-        )
+        words::refused(f, self.path.display(), &self.check)
     }
 }
 

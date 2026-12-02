@@ -41,6 +41,7 @@ use std::fmt;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
+use super::words;
 use super::{Entry, LISTS_MAX, LineFault, MERGED_BATCH_MAX, Read, Unread, lines};
 use crate::Trust;
 use crate::bounds::{BATCH_MAX, ERRORS_MAX};
@@ -101,7 +102,7 @@ impl fmt::Display for ListState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             ListState::Read => "read",
-            ListState::TurnedOff => "turned off",
+            ListState::TurnedOff => words::TURNED_OFF,
             ListState::Replaced => "replaced",
             ListState::Refused => "refused",
         })
@@ -165,49 +166,26 @@ impl fmt::Display for ListFinding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ListFinding::Refused { path, why, masks } => {
-                write!(
-                    f,
-                    "{}: vtium activates nothing from this list of active fonts, color schemes, effects and pointer themes, because {why}",
-                    path.display()
-                )?;
+                words::list_refused(f, path.display(), why)?;
                 if let Some(masked) = masks {
-                    write!(
-                        f,
-                        " Its name still turns off the package's list {}.",
-                        masked.display()
-                    )?;
+                    words::list_still_masks(f, masked.display())?;
                 }
                 Ok(())
             }
-            ListFinding::PastLimit { path } => write!(
-                f,
-                "{}: vtium activates nothing from this list of active resources, because vtium takes at most {LISTS_MAX} entries from its folder, in the byte order of their names, and this one comes after them. Remove the lists this machine does not need.",
-                path.display()
-            ),
-            ListFinding::MoreLists { count } => write!(
-                f,
-                "vtium also activates nothing from {count} more lists of active resources past the first {LISTS_MAX} of their folders. Only the first {ERRORS_MAX} of those are listed."
-            ),
-            ListFinding::PastBound { path } => write!(
-                f,
-                "{}: vtium activates nothing from this list of active resources, because the paths of the lists before it already come close to {MERGED_BATCH_MAX} bytes, the most vtium holds, and this list would pass that. Remove the lists this machine does not need.",
-                path.display()
-            ),
-            ListFinding::Line { path, line, fault } => write!(
-                f,
-                "{}:{line}: {fault}. Because of this, vtium ignores the line.",
-                path.display()
-            ),
-            ListFinding::MoreLines { path, count } => write!(
-                f,
-                "{}: vtium also ignores {count} more lines of this file. Only the first {ERRORS_MAX} are listed.",
-                path.display()
-            ),
-            ListFinding::Folder { path, why } => write!(
-                f,
-                "{}: vtium cannot list the entries in this folder of lists of active resources: {why}. vtium activates nothing from it. Check that root can read it.",
-                path.display()
-            ),
+            ListFinding::PastLimit { path } => words::list_past_limit(f, path.display(), LISTS_MAX),
+            ListFinding::MoreLists { count } => words::more_lists(f, count, LISTS_MAX, ERRORS_MAX),
+            ListFinding::PastBound { path } => {
+                words::list_past_bound(f, path.display(), MERGED_BATCH_MAX)
+            }
+            ListFinding::Line { path, line, fault } => {
+                words::line_ignored(f, path.display(), line, fault)
+            }
+            ListFinding::MoreLines { path, count } => {
+                words::more_lines(f, path.display(), count, ERRORS_MAX)
+            }
+            ListFinding::Folder { path, why } => {
+                words::lists_folder_unreadable(f, path.display(), why)
+            }
         }
     }
 }

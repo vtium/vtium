@@ -20,7 +20,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::check::read_crates;
+use crate::check::Cover;
 use crate::lex::{self, Kind};
 use crate::scan::{ItemKind, PassedOver};
 use crate::tree::{File, Tree, inner};
@@ -91,15 +91,10 @@ pub struct Place {
 /// `tools/strings/crates.tsv`, and collects every words item of the
 /// crates that `crates.tsv` lists.
 pub fn collect(root: &Path) -> Result<Review, String> {
-    let crates = read_crates(&root.join("tools/strings/crates.tsv"))?;
+    let cover = Cover::read(&root.join("tools/strings/crates.tsv"))?;
     let tree = Tree::read(root)?;
-    for name in &crates {
-        if !tree.packages.contains_key(name) {
-            return Err(format!(
-                "tools/strings/crates.tsv lists {name}, but no Cargo.toml under crates/ or tools/ names that package"
-            ));
-        }
-    }
+    cover.check_against(&tree)?;
+    let crates = cover.crates.clone();
     let order: BTreeMap<&str, usize> = crates
         .iter()
         .enumerate()
@@ -109,9 +104,11 @@ pub fn collect(root: &Path) -> Result<Review, String> {
     let snapshots = Snapshots::read(root);
     let mut words_files = 0;
     let mut items = Vec::new();
-    for file in tree.files.iter().filter(|f| {
-        f.is_words() && !f.test && f.package.as_deref().is_some_and(|p| order.contains_key(p))
-    }) {
+    for file in tree
+        .files
+        .iter()
+        .filter(|f| f.is_words() && !f.test && cover.covers(&tree, f))
+    {
         words_files += 1;
         let src = fs::read_to_string(root.join(&file.rel))
             .map_err(|e| format!("cannot read {}: {e}", file.rel.display()))?;

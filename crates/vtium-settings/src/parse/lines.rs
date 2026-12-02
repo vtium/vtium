@@ -104,7 +104,7 @@ pub(crate) const POLICY: [&str; 2] = ["open", "closed"];
 pub(crate) const YES_NO: [&str; 2] = ["yes", "no"];
 
 /// The forms `when-display-lost` takes (D8).
-pub(crate) const WHEN_DISPLAY_LOST: [&str; 3] = ["keep", "hangup", "hangup DURATION"];
+pub(crate) const WHEN_DISPLAY_LOST: [&str; 3] = ["keep", "hangup", "hangup DURATION"]; // not on screen: a form of when-display-lost, the file's own syntax
 
 /// The keys a head takes in vtium.conf beside the key table's head keys
 /// (ADR-1403 D5). Each is the head's own, even where the key table has a
