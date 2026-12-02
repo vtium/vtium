@@ -4,9 +4,9 @@
 //! command, and the subcommand `check-config` wherever it stands among
 //! the options, with the vtium.conf it checks in place of the installed
 //! one, its `--no-devices`, the draft's font sets that `--with-frit` and
-//! `--without-frit` name, and the draft's color schemes that
-//! `--with-palette` and `--without-palette` name. Each name is matched
-//! whole.
+//! `--without-frit` name, the draft's color schemes that
+//! `--with-palette` and `--without-palette` name, and the resources it
+//! activates that `--with-active` names. Each name is matched whole.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -14,8 +14,8 @@ use std::path::PathBuf;
 use super::keys::{self, Kind, Scope};
 use super::{Assignment, Origin, Problem, Reports, Value, value};
 use crate::check::{
-    DraftFrits, DraftPalettes, NO_DEVICES, SUBCOMMAND, WITH_FRIT, WITH_PALETTE, WITHOUT_FRIT,
-    WITHOUT_PALETTE,
+    DraftFrits, DraftPalettes, NO_DEVICES, SUBCOMMAND, WITH_ACTIVE, WITH_FRIT, WITH_PALETTE,
+    WITHOUT_FRIT, WITHOUT_PALETTE,
 };
 
 /// What the command line gives.
@@ -35,6 +35,8 @@ pub(super) struct Parsed {
     /// `check-config --with-palette` and `--without-palette`: the color
     /// schemes a draft adds, replaces and removes.
     pub(super) draft_palettes: DraftPalettes,
+    /// `check-config --with-active`: the resources a draft activates.
+    pub(super) draft_active: Vec<PathBuf>,
 }
 
 /// The values `args` gives, in order, with what they could not give
@@ -42,7 +44,8 @@ pub(super) struct Parsed {
 /// [`SUBCOMMAND`], wherever it stands before `--`, and the first such word
 /// after the subcommand is the vtium.conf it checks (ADR-1403 D3).
 /// [`NO_DEVICES`] and the options of a draft's files, [`WITH_FRIT`],
-/// [`WITHOUT_FRIT`], [`WITH_PALETTE`] and [`WITHOUT_PALETTE`], belong to
+/// [`WITHOUT_FRIT`], [`WITH_PALETTE`], [`WITHOUT_PALETTE`] and
+/// [`WITH_ACTIVE`], belong to
 /// the subcommand, wherever they stand, and are unknown options without
 /// it.
 pub(super) fn parse(args: &[OsString], reports: &mut Reports) -> Parsed {
@@ -234,8 +237,12 @@ pub(super) fn parse(args: &[OsString], reports: &mut Reports) -> Parsed {
     // and never reads the files they name.
     let mut draft_frits = DraftFrits::default();
     let mut draft_palettes = DraftPalettes::default();
+    let mut draft_active = Vec::new();
     for (origin, option, value) in draft_values.into_iter().filter(|_| check) {
         match option {
+            // a path no line of the batch file can name counts for
+            // nothing, as the batch file's own line would
+            WITH_ACTIVE => draft_active.push(PathBuf::from(value)),
             WITHOUT_FRIT => draft_frits.remove(value),
             WITHOUT_PALETTE => draft_palettes.remove(value),
             WITH_PALETTE => {
@@ -261,20 +268,28 @@ pub(super) fn parse(args: &[OsString], reports: &mut Reports) -> Parsed {
         no_devices: check && no_devices.is_some(),
         draft_frits,
         draft_palettes,
+        draft_active,
     }
 }
 
 /// `word` as one of the options of a draft's files, [`WITH_FRIT`],
-/// [`WITHOUT_FRIT`], [`WITH_PALETTE`] or [`WITHOUT_PALETTE`]: the option,
+/// [`WITHOUT_FRIT`], [`WITH_PALETTE`], [`WITHOUT_PALETTE`] or
+/// [`WITH_ACTIVE`]: the option,
 /// and the value given in the same word after `=`, if any.
 fn draft_option_of(word: &str) -> Option<(&'static str, Option<&str>)> {
-    [WITH_FRIT, WITHOUT_FRIT, WITH_PALETTE, WITHOUT_PALETTE]
-        .into_iter()
-        .find_map(|option| {
-            let rest = word.strip_prefix(option)?;
-            match rest.strip_prefix('=') {
-                Some(value) => Some((option, Some(value))),
-                None => rest.is_empty().then_some((option, None)),
-            }
-        })
+    [
+        WITH_FRIT,
+        WITHOUT_FRIT,
+        WITH_PALETTE,
+        WITHOUT_PALETTE,
+        WITH_ACTIVE,
+    ]
+    .into_iter()
+    .find_map(|option| {
+        let rest = word.strip_prefix(option)?;
+        match rest.strip_prefix('=') {
+            Some(value) => Some((option, Some(value))),
+            None => rest.is_empty().then_some((option, None)),
+        }
+    })
 }

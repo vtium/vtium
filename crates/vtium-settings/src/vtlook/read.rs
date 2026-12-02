@@ -14,9 +14,10 @@
 //! passes. The reader reads the file, and the section's values are
 //! checked against the parameters its header declares. Any fault of the
 //! file fails the vtlook, with a report that names the file and its line.
-//! A section whose name has no active shader file in either folder names
-//! a planned spatial filter, which vtium does not draw yet, or it is an
-//! error. The reader checks a planned filter's section against the
+//! A section whose shader file is installed but not active is an error
+//! that names the file and the command that activates it. A section whose
+//! name has no shader file in either folder names a planned spatial
+//! filter, which vtium does not draw yet, or it is an error. The reader checks a planned filter's section against the
 //! filter's declaration as it checks a color filter's, and keeps the
 //! filter apart as planned, so vtium draws the rest of the vtlook without
 //! it.
@@ -751,6 +752,15 @@ fn filter_section(
                         fault.message,
                     );
                 }
+                return None;
+            }
+            Found::Inactive(file) => {
+                let message = super::words::inactive_shader(&file.display().to_string());
+                r.error(Some(s.line), Some(part), Stage::Reading, message);
+                return None;
+            }
+            Found::Refused(message) => {
+                r.error(Some(s.line), Some(part), Stage::Reading, message);
                 return None;
             }
             Found::Nowhere(_) if planned().is_some() => (planned(), None),

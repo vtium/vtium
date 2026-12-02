@@ -51,8 +51,13 @@ use crate::error::{Problem, Untrusted};
 pub use crate::bounds::BATCH_MAX;
 
 mod lists;
+mod upgrade;
 mod vconsole;
 pub use lists::{Folder, List, ListFile, ListFinding, ListState};
+pub use upgrade::{
+    PALETTES_BEFORE_RECORD, RECORD, Upgraded, activate_shipped, known_without_record, record_text,
+    shipped, with_added, write_record,
+};
 pub use vconsole::{Vconsole, vconsole};
 
 pub use crate::bounds::{LISTS_MAX, MERGED_BATCH_MAX};
@@ -492,6 +497,26 @@ impl Batch {
         })
     }
 
+    /// Counts `path` as active, as a line of the batch file that names it
+    /// would: a `-` line no longer turns it off. `vtium check-config`
+    /// counts each resource a draft activates this way, so it judges the
+    /// draft with the batch its install writes. A path no line of the
+    /// batch file can name, as [`Batch::holds`] says, is left out.
+    ///
+    /// References:
+    /// - ADR-1205 D4, "An upgrade activates what the package newly ships": check-config's `--with-active`.
+    pub fn activate(&mut self, path: &Path) {
+        let Some(Ok(path)) = path.to_str().map(plain) else {
+            return;
+        };
+        self.off.remove(&path);
+        if self.paths.contains_key(&path) {
+            return;
+        }
+        self.paths.insert(path.clone(), Source::File);
+        self.entries.push(Entry::Path(path));
+    }
+
     /// Whether the batch file turns `path` off with a `-` line.
     pub fn turns_off(&self, path: &Path) -> bool {
         path.to_str()
@@ -599,11 +624,11 @@ impl Batch {
             console_fonts(font, console_font_folders, &mut entries);
         }
         entries.push(Entry::Path(pointers.to_path_buf()));
-        shipped(palettes, &mut entries);
+        folder_files(palettes, &mut entries);
         // a build without frame filters reads no shader, so its list
         // leaves the folder unread, and the minspec console stays as small
         #[cfg(feature = "filters")]
-        shipped(shaders, &mut entries);
+        folder_files(shaders, &mut entries);
         #[cfg(not(feature = "filters"))]
         let _ = shaders;
         Batch::of(entries, Source::Fresh)
@@ -699,7 +724,7 @@ fn suffixed(stem: &Path, listed: bool, out: &mut Vec<Entry>) {
 /// Each regular file in `folder`, a folder of files the package ships, in
 /// the order of their names, added to `entries`. Nothing when vtium cannot
 /// read the folder.
-fn shipped(folder: &Path, entries: &mut Vec<Entry>) {
+fn folder_files(folder: &Path, entries: &mut Vec<Entry>) {
     // a plain loop, where an iterator chain over read_dir costs the
     // console a kilobyte of Flatten code
     let mut files: Vec<PathBuf> = Vec::new();

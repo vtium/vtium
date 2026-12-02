@@ -775,6 +775,9 @@ pub struct Loaded {
     /// schemes a draft adds, replaces and removes, which the check counts
     /// in place of the administrator's palette folder's (ADR-1403 D8).
     pub draft_palettes: crate::check::DraftPalettes,
+    /// `check-config --with-active`: the resources a draft activates,
+    /// which the check counts as active beside the batch the system holds.
+    pub draft_active: Vec<PathBuf>,
     /// The vtium.conf read: the candidate, else `vtium.conf` in the
     /// configuration directory.
     pub path: PathBuf,
@@ -831,6 +834,7 @@ pub fn load(
         no_devices,
         draft_frits,
         draft_palettes,
+        draft_active,
     } = cmdline::parse(args, &mut reports);
 
     let mut config = Config::default();
@@ -891,6 +895,7 @@ pub fn load(
         no_devices,
         draft_frits,
         draft_palettes,
+        draft_active,
         path,
         file: found,
     }
