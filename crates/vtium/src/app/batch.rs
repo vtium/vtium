@@ -140,6 +140,11 @@ impl App {
                 && chosen != head.vtlook
             {
                 head.vtlook = chosen;
+                // every animation starts again from time 0
+                #[cfg(feature = "gpu")]
+                {
+                    head.look_changed = true;
+                }
                 self.give_colors_again(h);
             }
         }

@@ -37,10 +37,9 @@ pub mod console;
 pub mod control;
 pub mod deferred;
 pub mod font;
-// Only tests drive the frame clock until the event loop does, and the
-// clock reads `look-clock` through `config::LookClock`, which builds only
-// for tests until then too; `make unused` holds to both.
-#[cfg(all(test, feature = "gpu", feature = "filters"))]
+// The frame clock asks for the frames of a look whose shaders read the
+// time, which only the GPU path draws.
+#[cfg(all(feature = "gpu", feature = "filters"))]
 mod frame_clock;
 pub mod getty;
 #[cfg(feature = "gpu")]

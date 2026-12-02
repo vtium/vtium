@@ -34,8 +34,11 @@
 //! last frame has seen no flip for one refresh interval asks again, and
 //! goes on asking at that interval only while the flip is overdue.
 //!
-//! The clock is not yet wired into the event loop, so only its tests build
-//! it.
+//! The event loop keeps one clock for each head, keyed by each display's
+//! device and its id there, since two cards can number their connectors
+//! alike. At each turn it gives the clock what changed, draws the
+//! displays that ask, gives each frame of a running display the tick the
+//! clock gives, and tells the clock of each flip.
 //!
 //! References:
 //! - ADR-1305 D1: one clock for each head, started at 0 by its first display and stopped with its last, the time a joining display reads, and the turn's time each tick takes.
@@ -51,9 +54,9 @@ use vtium_render::gpu::Tick;
 
 use crate::config::LookClock;
 
-/// One head's frame clock.
+/// One head's frame clock, its displays known by `K`.
 #[derive(Debug)]
-pub struct FrameClock {
+pub struct FrameClock<K = DisplayId> {
     /// `look-clock` from the head's configuration.
     rate: LookClock,
     /// vtium's VT is shown and its terminals are awake.
@@ -63,7 +66,7 @@ pub struct FrameClock {
     /// When the head's clock started; `None` while no display runs.
     start: Option<Instant>,
     /// The head's displays, by id.
-    displays: BTreeMap<DisplayId, Display>,
+    displays: BTreeMap<K, Display>,
 }
 
 /// One display of a head, as the clock sees it.
@@ -103,10 +106,10 @@ enum Pace {
     Every(Duration),
 }
 
-impl FrameClock {
+impl<K: Ord + Clone> FrameClock<K> {
     /// A head's clock under `look-clock` = `rate`, with no displays, before
     /// the VT is activated.
-    pub fn new(rate: LookClock) -> FrameClock {
+    pub fn new(rate: LookClock) -> FrameClock<K> {
         FrameClock {
             rate,
             active: false,
@@ -154,13 +157,7 @@ impl FrameClock {
     /// has not seen joins the head. A display that moves to the CPU path,
     /// or falls to the default look, stops; one whose look reads the time
     /// again starts, with its own count at 0.
-    pub fn set_display(
-        &mut self,
-        id: DisplayId,
-        animated: bool,
-        refresh: Option<Duration>,
-        now: Instant,
-    ) {
+    pub fn set_display(&mut self, id: K, animated: bool, refresh: Option<Duration>, now: Instant) {
         let d = self.displays.entry(id).or_insert(Display {
             animated,
             refresh,
@@ -172,9 +169,18 @@ impl FrameClock {
     }
 
     /// Display `id` left the head.
-    pub fn remove(&mut self, id: DisplayId, now: Instant) {
-        self.displays.remove(&id);
-        self.settle(now);
+    #[cfg(test)]
+    pub fn remove(&mut self, id: K, now: Instant) {
+        self.retain(|d| *d != id, now);
+    }
+
+    /// Keeps the displays `keep` holds to: the others left the head.
+    pub fn retain(&mut self, keep: impl Fn(&K) -> bool, now: Instant) {
+        let before = self.displays.len();
+        self.displays.retain(|id, _| keep(id));
+        if self.displays.len() != before {
+            self.settle(now);
+        }
     }
 
     /// The head's look changed. Every display that runs stops and starts
@@ -190,24 +196,31 @@ impl FrameClock {
     }
 
     /// The flip of the last frame display `id` took has completed.
-    pub fn flipped(&mut self, id: DisplayId) {
+    pub fn flipped(&mut self, id: K) {
         if let Some(run) = self.displays.get_mut(&id).and_then(|d| d.run.as_mut()) {
             run.on_its_way = false;
         }
     }
 
     /// Whether display `id` draws on the clock.
-    pub fn runs(&self, id: DisplayId) -> bool {
+    pub fn runs(&self, id: K) -> bool {
         self.displays.get(&id).is_some_and(|d| d.run.is_some())
+    }
+
+    /// The tick of the last frame display `id` took since it started to
+    /// draw on the clock, for the tests.
+    #[cfg(test)]
+    pub fn last(&self, id: K) -> Option<Tick> {
+        Some(self.displays.get(&id)?.run?.last?.0)
     }
 
     /// The displays that ask for a clock frame at `now`, in order of their
     /// ids.
-    pub fn asks(&self, now: Instant) -> Vec<DisplayId> {
+    pub fn asks(&self, now: Instant) -> Vec<K> {
         self.displays
             .iter()
             .filter(|(_, d)| d.asks_from(self.rate).is_some_and(|at| at <= now))
-            .map(|(&id, _)| id)
+            .map(|(id, _)| id.clone())
             .collect()
     }
 
@@ -232,7 +245,7 @@ impl FrameClock {
     /// display that does not draw on the clock gives the still tick, time
     /// 0 and frame 0, and every frame a running display takes counts,
     /// whatever asked for it.
-    pub fn take(&mut self, id: DisplayId, now: Instant) -> Tick {
+    pub fn take(&mut self, id: K, now: Instant) -> Tick {
         let (Some(start), Some(run)) = (
             self.start,
             self.displays.get_mut(&id).and_then(|d| d.run.as_mut()),
@@ -259,13 +272,13 @@ impl FrameClock {
     /// head's clock once none runs, and starts each display that now draws
     /// on it, starting the head's clock at `now` if it had stopped.
     fn settle(&mut self, now: Instant) {
-        let holds: Vec<(DisplayId, bool)> = self
+        let holds: Vec<(K, bool)> = self
             .displays
             .iter()
-            .map(|(&id, d)| (id, self.holds(d)))
+            .map(|(id, d)| (id.clone(), self.holds(d)))
             .collect();
-        for &(id, holds) in &holds {
-            if let Some(d) = self.displays.get_mut(&id)
+        for (id, holds) in &holds {
+            if let Some(d) = self.displays.get_mut(id)
                 && !holds
             {
                 d.run = None;

@@ -130,6 +130,15 @@ mod batch_login;
 mod blanking;
 #[cfg(feature = "split")]
 pub mod broker;
+#[cfg(all(test, feature = "gpu", feature = "filters"))]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::cast_possible_truncation,
+    clippy::disallowed_methods,
+    clippy::unwrap_used,
+    reason = "a test's times are small, its clock starts at the host's, and a test fails by panicking"
+)]
+mod clock_tests;
 #[cfg(test)]
 mod colorterm;
 #[cfg(test)]

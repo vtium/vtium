@@ -333,6 +333,8 @@ impl App {
             }
             gpu_notes(head, videos, notes);
             for mut composed in frames {
+                #[cfg(all(feature = "gpu", feature = "filters"))]
+                let composed_key = composed.key.clone();
                 if let Some(why) = composed.left_gpu.take() {
                     left_gpu(head, videos, &why);
                 }
@@ -365,6 +367,12 @@ impl App {
                 if let Some(straight) = composed.straight {
                     tell_straight(view, video.as_ref(), composed.key.1, straight);
                 }
+                // A display whose pipeline dropped its chain draws the
+                // built-in vtlook, and stops asking for clock frames.
+                #[cfg(all(feature = "gpu", feature = "filters"))]
+                if composed.chain_dropped {
+                    view.spatial_dropped();
+                }
                 let shown = view.present(
                     composed,
                     &mut head.console.term,
@@ -374,6 +382,13 @@ impl App {
                 );
                 if shown.queued {
                     head.figures.frame(shown.compose, now);
+                }
+                // A frame that queued no flip and that the display does not
+                // keep for later gets no flip event, so the frame clock
+                // stops waiting for one.
+                #[cfg(all(feature = "gpu", feature = "filters"))]
+                if !shown.queued && !view.keeps_frame() {
+                    head.frame_clock.flipped(composed_key.clone());
                 }
             }
             if head.painter.as_ref().map(path) != Some(before) {
@@ -433,11 +448,18 @@ fn draw_head(
         Some(p) if p.may_hold_gpu() => Some(ScrollDraw::Redraw),
         _ => Some(head.scroll_draw),
     };
+    // the displays the head's frame clock asks for a frame
+    #[cfg(all(feature = "gpu", feature = "filters"))]
+    let clock_asks = head.frame_clock.asks(now);
     for ((key, view), overlay) in head.views.iter_mut().zip(&overlays) {
         let Some(video) = videos.get_mut(&key.0) else {
             continue;
         };
-        let draws = view.draws(term, video.as_ref(), now_all, frame_end, holding, now);
+        #[cfg(all(feature = "gpu", feature = "filters"))]
+        let asked = now_all || clock_asks.contains(key);
+        #[cfg(not(all(feature = "gpu", feature = "filters")))]
+        let asked = now_all;
+        let draws = view.draws(term, video.as_ref(), asked, frame_end, holding, now);
         // A frame the display kept from a busy swap goes out once its flip
         // ends, unless this pass composes a newer frame, which is drawn
         // over it and carries it.
@@ -475,7 +497,11 @@ fn draw_head(
         }
         #[cfg(feature = "gpu")]
         ask_gpu_buffers(head.painter.as_ref(), view, video.as_mut(), key.1);
-        let Prepared::Job(job) = view.prepare(
+        #[cfg_attr(
+            not(all(feature = "gpu", feature = "filters")),
+            expect(unused_mut, reason = "no frame clock")
+        )]
+        let Prepared::Job(mut job) = view.prepare(
             key,
             term,
             &mut snapshot,
@@ -486,10 +512,19 @@ fn draw_head(
         ) else {
             continue;
         };
+        // Every frame of a display on the clock takes the clock's tick,
+        // whatever asked for it.
+        #[cfg(all(feature = "gpu", feature = "filters"))]
+        if head.frame_clock.runs(key.clone()) {
+            job.set_tick(head.frame_clock.take(key.clone(), now));
+        }
         match &mut head.painter {
             Some(painter) => {
                 if let Some(job) = painter.send(job) {
                     view.refused(*job, video.as_mut());
+                    // the frame is not on its way, so no flip ends it
+                    #[cfg(all(feature = "gpu", feature = "filters"))]
+                    head.frame_clock.flipped(key.clone());
                 }
             }
             None => {

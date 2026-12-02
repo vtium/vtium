@@ -1054,16 +1054,12 @@ impl Pipeline {
     /// clock frame after the clock starts again makes a new history, empty.
     /// An error freeing the history is the driver's, as any free's.
     ///
-    /// Only tests call it until the binary's frame clock gives each clock
-    /// frame its tick, so it builds only for them.
-    ///
     /// References:
     /// - ADR-1305 D5: the tick is vtium-render's, and the head sets it on the pipeline for each frame its display draws on the clock.
     /// - ADR-1305 D6: every present on the clock is whole, an idle screen's included, and composes only what changed.
     /// - ADR-1305 D4: under `look-clock=off` a shader reads time 0 and frame 0, `SPATIAL_PREV()` reads the shader's own input, and damage works as for a look that reads neither.
     /// - ADR-1305 D2 and D3: a display that stops drawing on the clock frees its history, and starts again with an empty one.
     #[cfg(feature = "filters")]
-    #[cfg(any(test, feature = "test-hooks"))]
     pub fn set_tick<G: Gl>(&mut self, gl: &mut G, tick: Option<Tick>) -> Result<(), Error> {
         if self.tick.is_some() && tick.is_none() && self.spatial.clocked() {
             self.redraw_whole();
