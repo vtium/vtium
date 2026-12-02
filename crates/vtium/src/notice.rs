@@ -297,7 +297,8 @@ pub mod check_config {
     /// The subcommand's help.
     pub const HELP: &str = "Usage: vtium check-config [OPTION]... [--no-devices]\n\
 \x20      [--with-frit FILE]... [--without-frit NAME]...\n\
-\x20      [--with-palette FILE]... [--without-palette NAME]... [FILE]\n\n\
+\x20      [--with-palette FILE]... [--without-palette NAME]...\n\
+\x20      [--with-active PATH]... [FILE]\n\n\
 Checks vtium's configuration without applying it. It reads\n\
 /etc/vtium/vtium.conf (or the vtium.conf in --configdir, or FILE, to\n\
 check a file before you install it) and the other options, as vtium\n\
@@ -321,6 +322,10 @@ and --without-palette NAME counts the color scheme NAME as removed from\n\
 there. vtium-config passes them for the color schemes that a draft adds,\n\
 replaces and removes, so that a look naming a color scheme the draft\n\
 adds gets no warning.\n\n\
+--with-active PATH counts the resource at PATH as active, as if\n\
+/etc/vtium/batch.conf listed it. vtium-config passes it for each font,\n\
+color scheme, effect or pointer theme that a draft activates, so that a\n\
+look whose shader the draft activates is checked as it will draw.\n\n\
 When --configdir names a directory other than /etc/vtium, such as a\n\
 test's, it reads the color schemes from the palettes folder in that\n\
 directory, then from the package's folder, and the list of active\n\

@@ -84,6 +84,13 @@ pub const WITH_PALETTE: &str = "--with-palette";
 /// removed from the administrator's palette folder.
 pub const WITHOUT_PALETTE: &str = "--without-palette";
 
+/// The subcommand's option that counts the resource at the path it names
+/// as active, as the install of the draft that activates it will make it.
+///
+/// References:
+/// - ADR-1205 D4, "An upgrade activates what the package newly ships": the check of a draft that activates a shader.
+pub const WITH_ACTIVE: &str = "--with-active";
+
 /// The subcommand's help.
 pub const HELP: &str = check_config::HELP;
 
@@ -282,7 +289,11 @@ fn outcome_with(
         file: host.batch.clone(),
         ..vtium_settings::batch::Places::system()
     };
-    let batch = vtium_settings::batch::Batch::system(&places, &host.frit_trust);
+    let mut batch = vtium_settings::batch::Batch::system(&places, &host.frit_trust);
+    // the resources the draft activates count as its install makes them
+    for path in &loaded.draft_active {
+        batch.batch.activate(path);
+    }
     let (batch_counted, batch_notes) = batch_findings(&batch);
     let gate = vtium_settings::cullet::Gate::new(
         vtium_settings::cullet::Rule::new(host.frit_trust.clone()),

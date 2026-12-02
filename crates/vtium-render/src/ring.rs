@@ -46,6 +46,17 @@
 //! scroll record, and a scroll draws only the rows that came in and the
 //! cells written in place.
 //!
+//! Some scrolls move only a range of rows and leave the rows outside it in
+//! place: a scroll inside the top and bottom margins, any scroll on the
+//! alternate screen, an insert or a delete of lines. One window cannot show
+//! such a move, so the pan draws the moved rows again. The copy's ring is
+//! ordinary memory, so the copy shifts the range's pixel rows inside it and
+//! moves the history of drawn cells with them. It applies each move the
+//! scroll record holds in turn, then draws only the rows that came in and
+//! the cells changed in place. It never moves pixels inside the display's
+//! own buffer, which the kernel maps write-combined, so reading it back is
+//! slow.
+//!
 //! The renderer keeps one history of drawn cells for all of a display's
 //! buffers. Since a line's slot is the same in every buffer, a buffer `n`
 //! frames old lacks exactly the cells stamped in the last `n` frames, as
@@ -55,13 +66,14 @@
 //! - ADR-1310 D6: the pan over a tall buffer, the twins drawn only where a window reaches them, the copy, and the window at rest.
 //! - ADR-1310 D10: the grid flush to the screen's bottom edge, with the spare lines above it, which show the rows of history above the screen.
 //! - ADR-1401 D2: the copy's ring in system memory, in a build with `scroll-pan`.
-//! - ADR-1310 D2: the scroll record the ring reads its changes from.
+//! - ADR-1310 D2: the scroll record the ring reads its changes from, and its moves of a range of rows.
+//! - ADR-1310 D6, "The copy applies moves": the copy shifts a range's pixel rows inside its ring, never inside the display's buffer.
 
 use core::cell::Cell;
 use std::time::Instant;
 
 use vtium_font::Face;
-use vtium_term::{Frame, LineSize};
+use vtium_term::{Frame, LineSize, Move};
 
 use super::{DrawState, Drawn, Grid, Layout, PartialRow, Placement, Renderer};
 use crate::bounds::{COPY_FRAMES, OVERSCAN_ROWS, TWIN_BUFFERS};
@@ -283,6 +295,19 @@ pub(crate) struct Ring {
     /// Whether the frame being drawn reads which cells changed in place,
     /// after its lines moved, rather than at their places on the screen.
     in_place: bool,
+    /// Whether the frame being drawn applied every move of rows its scroll
+    /// record holds, the moves of a range of rows too, and so reads which
+    /// cells still differ after them.
+    after_moves: bool,
+    /// The frame being planned is drawn by the copy, which can apply the
+    /// moves of a range of rows inside its ring.
+    copying: bool,
+    /// The moves of rows the frame being planned applies one by one,
+    /// oldest first, when it applies the moves of a range of rows.
+    steps: Vec<Move>,
+    /// The display areas whose pixels the copy moved inside its ring in
+    /// the frame being drawn.
+    bands: Vec<Rect>,
     /// Whether the last frame drew the hovered link's row or the link
     /// labels over the screen's cells.
     decorated: bool,
@@ -331,12 +356,20 @@ impl Ring {
     fn rest(&mut self) {
         self.base = 0;
         self.in_place = false;
+        self.after_moves = false;
+        self.steps.clear();
         self.twins.clear();
     }
 
     /// Whether the frame being drawn reads which cells changed in place.
     pub(crate) fn in_place(&self) -> bool {
         self.in_place
+    }
+
+    /// Whether the frame being drawn reads which cells still differ once
+    /// it applied every move of rows, the moves of a range of rows too.
+    pub(crate) fn after_moves(&self) -> bool {
+        self.after_moves
     }
 
     /// Takes the stale copies of the buffer being drawn, which holds the
@@ -373,6 +406,22 @@ impl Ring {
             self.twins.swap_remove(i);
         }
     }
+}
+
+/// Whether the frame's scroll record holds a move of the whole screen
+/// after a move of a range of rows, or no longer holds every move.
+fn range_before_scroll(frame: &Frame<'_>) -> bool {
+    let Some(moves) = frame.moves() else {
+        return true;
+    };
+    let mut range = false;
+    for m in moves {
+        if m.counted && range {
+            return true;
+        }
+        range |= !m.counted;
+    }
+    false
 }
 
 /// `a` modulo `b`, and 0 for a `b` of 0.
@@ -632,6 +681,111 @@ fn copy_out(pixels: &[u32], g: Geometry, base: u32, r: Rect, target: &mut impl T
     }
 }
 
+/// Moves the pixels of the copy's ring `pixels` that show the display
+/// area `band` by `by` lines along the axis the rows run down, toward
+/// higher display coordinates where `by` is positive, with the window over
+/// the ring where grid row 0 lies in slot `base`. The lines that move past
+/// the band's edge are dropped, and those the move leaves at its other
+/// edge keep what they held. Each line is copied once, in the order that
+/// reads every line before a copy writes over it.
+fn shift_band(pixels: &mut [u32], g: Geometry, base: u32, band: Rect, by: i64) {
+    let (d0, d1, a0, a1) = match g.turned {
+        true => (
+            band.x,
+            band.x.saturating_add(band.width),
+            band.y,
+            band.y.saturating_add(band.height),
+        ),
+        false => (
+            band.y,
+            band.y.saturating_add(band.height),
+            band.x,
+            band.x.saturating_add(band.width),
+        ),
+    };
+    let d1 = d1.min(g.screen);
+    let a1 = a1.min(g.across);
+    let distance = u32::try_from(by.unsigned_abs()).unwrap_or(u32::MAX);
+    if distance == 0 || d1.saturating_sub(d0) <= distance || a0 >= a1 {
+        return;
+    }
+    let p = g.period();
+    let len = to_usize(a1.saturating_sub(a0));
+    let size = pixels.len();
+    // copies a run of `k` lines that lies in one piece of the ring at its
+    // source, from ring line `from`, and at its destination, ring line `to`
+    let mut run = |from: u32, to: u32, k: u32| {
+        let (from, to, k, a0) = (to_usize(from), to_usize(to), to_usize(k), to_usize(a0));
+        let fits = |at: usize, n: usize| at.saturating_add(n) <= size;
+        if g.turned {
+            // a line is a column of the ring, which lies along each row
+            let p = to_usize(p);
+            for y in a0..a0.saturating_add(len) {
+                let row = y.saturating_mul(p);
+                let (src, dst) = (row.saturating_add(from), row.saturating_add(to));
+                if fits(src, k) && fits(dst, k) {
+                    pixels.copy_within(src..src.saturating_add(k), dst);
+                }
+            }
+            return;
+        }
+        // a line is a row of the ring; the lines of a run are copied in the
+        // order the run moves, so none is written before it is read
+        let across = to_usize(g.across);
+        for j in 0..k {
+            let i = match by < 0 {
+                true => j,
+                false => k.saturating_sub(1).saturating_sub(j),
+            };
+            let at = |line: usize| {
+                line.saturating_add(i)
+                    .saturating_mul(across)
+                    .saturating_add(a0)
+            };
+            let (src, dst) = (at(from), at(to));
+            if fits(src, len) && fits(dst, len) {
+                pixels.copy_within(src..src.saturating_add(len), dst);
+            }
+        }
+    };
+    if by < 0 {
+        // the lines move to lower coordinates: from the band's start on
+        let end = d1.saturating_sub(distance);
+        let mut at = d0;
+        while at < end {
+            let to = g.copy_at(base, at);
+            let from = g.copy_at(base, at.saturating_add(distance));
+            let k = end
+                .saturating_sub(at)
+                .min(p.saturating_sub(to))
+                .min(p.saturating_sub(from))
+                .max(1);
+            run(from, to, k);
+            at = at.saturating_add(k);
+        }
+    } else {
+        // the lines move to higher coordinates: from the band's end back
+        let start = d0.saturating_add(distance);
+        let mut end = d1;
+        while end > start {
+            let last = end.saturating_sub(1);
+            let to = g.copy_at(base, last);
+            let from = g.copy_at(base, last.saturating_sub(distance));
+            let k = end
+                .saturating_sub(start)
+                .min(to.saturating_add(1))
+                .min(from.saturating_add(1))
+                .max(1);
+            run(
+                from.saturating_add(1).saturating_sub(k),
+                to.saturating_add(1).saturating_sub(k),
+                k,
+            );
+            end = end.saturating_sub(k);
+        }
+    }
+}
+
 impl<F: Face> Renderer<F> {
     /// The size of the display buffer that [`Renderer::draw_pan`] draws
     /// into, as width and height: the ring of rows, one more than the
@@ -853,6 +1007,7 @@ impl<F: Face> Renderer<F> {
             }
         };
         self.ring.pending = Some((scrolled, whole));
+        self.ring.copying = true;
         let before = self.ring.base;
         self.ring.draw_above();
         let plan = self.plan(frame, ring_age, state);
@@ -878,10 +1033,16 @@ impl<F: Face> Renderer<F> {
         // the copy's damage log holds one entry for each frame the display
         // swaps in, the newest last; this frame's entry is the area it
         // changed, which may be none, or the whole screen when the window
-        // moved, since every pixel of the screen then shows another line
+        // moved, since every pixel of the screen then shows another line.
+        // The rows a move of a range of rows shifted inside the ring show
+        // other lines too, so their area joins the entry
         self.ring.copied.clear();
         let entry = match self.ring.base == before {
-            true => self.cells.damage().to_vec(),
+            true => {
+                let mut e = self.cells.damage().to_vec();
+                e.extend_from_slice(&self.ring.bands);
+                e
+            }
             false => vec![screen],
         };
         self.ring.log.push(entry);
@@ -938,7 +1099,11 @@ impl<F: Face> Renderer<F> {
     /// - ADR-1304 D3, the maintainer's decision of 2026-11-30: scanlines and the mask on the CPU path, functions of a pixel's place in the upright frame and on the panel.
     pub(super) fn ring_scroll(&mut self, frame: &Frame<'_>, grid: &Grid) -> (bool, i64) {
         self.ring.in_place = false;
+        self.ring.after_moves = false;
+        self.ring.steps.clear();
+        self.ring.bands.clear();
         self.ring.moved = 0;
+        let copying = core::mem::take(&mut self.ring.copying);
         let Some((n, whole)) = self.ring.pending.take() else {
             return (false, 0);
         };
@@ -958,10 +1123,167 @@ impl<F: Face> Renderer<F> {
         let placed = !self.spatial_cpu.is_empty();
         #[cfg(not(feature = "filters"))]
         let placed = false;
-        let rest =
+        let mut rest =
             whole || !agrees || (moved && (n.unsigned_abs() >= rows || decorated || was || placed));
+        // the copy moves a range of rows inside its ring, unless the frame
+        // draws over the rows something that stands at places on the
+        // screen: then the rows a move carried are drawn again where they
+        // now lie, as the pan draws them
+        if copying && !rest && !(decorated || was || placed) {
+            self.take_moves(frame, grid, n);
+        }
+        // a ring that does not apply the moves of a range of rows draws a
+        // line such a move carried or brought in again where the line now
+        // lies on the screen. A scroll of the whole screen after the move
+        // can take the line above the screen, where a row reads as changed
+        // only in a frame drawn whole, so the ring would show the pixels
+        // its slot held before the move. Such a frame is drawn whole, and
+        // so is one whose record no longer holds every move
+        if !rest && !self.ring.after_moves && range_before_scroll(frame) {
+            rest = true;
+        }
         self.ring.in_place = !rest;
         (rest, n)
+    }
+
+    /// Takes the moves of rows that the frame's scroll record holds since
+    /// the frame the copy drew last, to apply one by one, when there is a
+    /// move of a range of rows among them. The moves of the whole screen
+    /// among them have to add up to the `n` rows the frame moves the
+    /// window by, and each range has to lie on the screen `screen`. When
+    /// the record cannot say, or holds no move of a range, the frame moves
+    /// only the window, and reads which cells changed in place.
+    ///
+    /// References:
+    /// - ADR-1310 D2, "Moves of a range of rows": the log of moves beside the count, oldest first.
+    /// - ADR-1310 D6, "The copy applies moves": each move applied inside the copy's ring.
+    fn take_moves(&mut self, frame: &Frame<'_>, screen: &Grid, n: i64) {
+        let Some(moves) = frame.moves() else {
+            return;
+        };
+        let mut steps = core::mem::take(&mut self.ring.steps);
+        let (mut counted, mut ranges, mut fits) = (0i64, false, true);
+        for m in moves {
+            if m.counted {
+                counted = counted.saturating_add(i64::try_from(m.n).unwrap_or(i64::MAX));
+            } else {
+                ranges = true;
+                fits &= m.top <= m.bottom && m.bottom < screen.rows;
+            }
+            steps.push(m);
+        }
+        if ranges && fits && counted == n {
+            self.ring.after_moves = true;
+        } else {
+            steps.clear();
+        }
+        self.ring.steps = steps;
+    }
+
+    /// Moves the grid `g`'s lines as the frame being planned moves them:
+    /// by `n` rows of the whole screen, or by each move of rows in turn
+    /// when the copy applies the moves of a range of rows.
+    pub(super) fn ring_moves(&mut self, g: &Grid, n: i64) {
+        let steps = core::mem::take(&mut self.ring.steps);
+        if steps.is_empty() {
+            if n != 0 {
+                self.scroll_rows(g, n);
+            }
+            return;
+        }
+        for &m in &steps {
+            let by = i64::try_from(m.n).unwrap_or(0);
+            match m.counted {
+                true if by != 0 => self.scroll_rows(g, by),
+                true => {}
+                false => self.move_range(g, m, by),
+            }
+        }
+        self.ring.steps = steps;
+        self.ring.steps.clear();
+    }
+
+    /// The screen's rows from the move's top row to its bottom row moved
+    /// `n` rows up, or down when `n` is negative, while the rows outside
+    /// them stayed: a scroll inside the top and bottom margins, a scroll
+    /// on the alternate screen, an insert or a delete of lines. The copy
+    /// shifts the rows' pixels inside its ring, across the grid's columns,
+    /// so the border beside them stays where it is. The renderer's record
+    /// of drawn cells, the rows' sizes, the cursor's last places and the
+    /// pictures drawn wholly inside the rows move with them. The rows
+    /// that come in at the range's other edge are drawn whole, and a
+    /// picture that the range's edge cuts is drawn again where it now
+    /// lies. An arrow drawn in software over the rows stays at its place
+    /// on the screen, so the cells it covered are drawn again.
+    ///
+    /// References:
+    /// - ADR-1310 D6, "The copy applies moves": the region's pixel rows shift within the ring, and the record of drawn cells moves with them.
+    fn move_range(&mut self, g: &Grid, m: Move, n: i64) {
+        let (top, bottom) = (
+            m.top.saturating_add(g.above),
+            m.bottom.saturating_add(g.above),
+        );
+        if n == 0 || top > bottom || bottom >= g.rows {
+            return;
+        }
+        if let Some(p) = self.pointer.filter(|p| p.meets_rows((top, bottom))) {
+            self.stamp_pointer(&p);
+            self.pointer = None;
+        }
+        // a picture the range's edge cuts is drawn again: its cells are
+        // stamped before the cells' history moves, so the stamps go with
+        // the lines that carry its pixels
+        #[cfg(feature = "images")]
+        {
+            let cells = &mut self.cells;
+            self.compose
+                .pictures
+                .move_rows((top, bottom), n, (g.cols, g.rows), |c, r| cells.stamp(c, r));
+        }
+        self.cells.move_rows((top, bottom), n);
+        let shift = usize::try_from(n.unsigned_abs())
+            .unwrap_or(usize::MAX)
+            .min(bottom.saturating_sub(top).saturating_add(1));
+        if let Some(sizes) = self.sizes.get_mut(top..bottom.saturating_add(1)) {
+            let fresh = match n > 0 {
+                true => {
+                    sizes.rotate_left(shift);
+                    sizes.len().saturating_sub(shift)..sizes.len()
+                }
+                false => {
+                    sizes.rotate_right(shift);
+                    0..shift
+                }
+            };
+            if let Some(part) = sizes.get_mut(fresh) {
+                part.fill(LineSize::Single);
+            }
+        }
+        let moved = |at: Option<(usize, usize)>| {
+            let (col, row) = at?;
+            if row < top || row > bottom {
+                return Some((col, row));
+            }
+            let row = i64::try_from(row).ok()?.checked_sub(n)?;
+            let row = usize::try_from(row)
+                .ok()
+                .filter(|&r| r >= top && r <= bottom)?;
+            Some((col, row))
+        };
+        self.cursor_at = moved(self.cursor_at);
+        self.held_at = moved(self.held_at);
+        let geometry = Geometry::new(&self.layout, g);
+        if let Some(band) = self.layout.rows_rect(g, (top, bottom.saturating_add(1))) {
+            let by = n.saturating_mul(self.layout.ch);
+            // the lines move toward row 0: to lower coordinates where the
+            // rows count up as the coordinate grows
+            let by = match geometry.forward {
+                true => by.saturating_neg(),
+                false => by,
+            };
+            shift_band(&mut self.ring.pixels, geometry, self.ring.base, band, by);
+            self.ring.bands.push(band);
+        }
     }
 
     /// The frame was drawn whole: the window rests at the ring's start.

@@ -27,9 +27,11 @@
 //! which `find_with` looks up in the administrator's shader folder and
 //! then the package's, through the same gate. The shader's header
 //! declares the filter's parameters, and the reader checks the section
-//! against it. A name with no shader file that is one of the planned
-//! spatial filters reads as planned, as it does when the reader is given
-//! no shader folders.
+//! against it. A shader file that is installed and not active is an
+//! error that names the file and the command that activates it. A name
+//! with no shader file in either folder that is one of the planned spatial
+//! filters reads as planned, as it does when the reader is given no shader
+//! folders.
 //!
 //! References:
 //! - ADR-1304 D4: the vtlook file and the built-in default, and its note of 2026-11-19: the presets in the package's folder, and the administrator's folder winning on a name.
@@ -53,6 +55,8 @@ mod shader;
 mod table;
 #[cfg(feature = "filters")]
 mod template;
+#[cfg(feature = "filters")]
+mod words;
 
 #[cfg(feature = "filters")]
 pub use crate::bounds::{CUBE_FILE_MAX, SHADER_FILE_MAX};

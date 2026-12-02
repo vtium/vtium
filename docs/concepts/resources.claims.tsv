@@ -30,3 +30,7 @@ Activate needed fonts activates the fonts the configuration uses, as one change,
 Activate needed fonts's button carries its count	crates/vtium-config-core/src/fontuse/activate/words.rs	button
 Space on the Looks tab activates a color scheme or a pointer theme	crates/vtium-config-tab-looks/src/resources.rs	space
 a new color scheme is made and activated in one change	crates/vtium-config-core/src/schemes/mod.rs	created
+after an upgrade, activate-shipped adds what the new version ships to batch.conf	crates/vtium-settings/src/batch/upgrade.rs	activate_shipped
+what the package ships is the list of a fresh install less the console font	crates/vtium-settings/src/batch/upgrade.rs	shipped
+the record of shipped files is /var/lib/vtium/shipped.conf	crates/vtium-settings/src/batch/upgrade.rs	RECORD
+without a record, what 0.1.0-alpha.13 shipped counts as known	crates/vtium-settings/src/batch/upgrade.rs	known_without_record
