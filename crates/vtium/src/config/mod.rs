@@ -714,7 +714,7 @@ impl Config {
     }
 
     /// `font-ligatures`: whether a run of ASCII symbols draws as the font's
-    /// ligature across its cells, `on`; `off`, the default, draws each
+    /// ligature across its cells, `on`, the default; `off` draws each
     /// character alone. In a head's configuration, the one
     /// [`Config::for_head`] gives, a look's value wins over the top level's.
     ///
