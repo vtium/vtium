@@ -25,11 +25,15 @@ fuzz_target!(|data: &[u8]| {
         assert_eq!(m.encode().as_slice(), data);
     }
     // a row's record names its own cells first, which the reader then
-    // holds to the screen's columns
+    // holds to the screen's columns: a screen as wide as the row, and the
+    // widest screen, on which the row is a trimmed row of the scrollback
     if let [a, b, ..] = *data {
-        if let Ok(row) = Row::decode(data, u16::from_le_bytes([a, b])) {
-            let record = row.encode().expect("an accepted row fits its slot");
-            assert_eq!(Some(record.as_slice()), data.get(..record.len()));
+        for cols in [u16::from_le_bytes([a, b]), COLUMNS_MAX] {
+            if let Ok(row) = Row::decode(data, cols) {
+                let record = row.encode().expect("an accepted row fits its slot");
+                assert!(record.len() <= Row::slot_bytes(cols));
+                assert_eq!(Some(record.as_slice()), data.get(..record.len()));
+            }
         }
     }
     if let Ok(p) = Placement::decode(data, pictures) {

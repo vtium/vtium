@@ -107,10 +107,17 @@ pub const CELL_MAX: u32 = 1024;
 pub const CLUSTER_MAX: usize = 32;
 
 /// The bytes of grapheme clusters a row's arena holds for each of its
-/// cells: room for a cluster of the kitty graphics protocol's Unicode
-/// placeholder in every cell, 17 bytes with its length byte. vtium-term
-/// keeps 6 bytes a cell on average for every other cluster.
-pub const ARENA_BYTES_PER_CELL: usize = 17;
+/// cells: one cluster of [`CLUSTER_MAX`] codepoints of 4 bytes and its
+/// length byte, 129 bytes, vtium-term's own bound on one cluster's bytes.
+///
+/// vtium-term's line names at most one cluster from each cell, and no
+/// cluster holds more, a sized run's text included, so this holds every
+/// line vtium-term keeps. No smaller figure does. vtium-term holds a
+/// line's clusters to 6 bytes a cell of the width it was written at, not
+/// of the cells it keeps. A row the scrollback trims keeps its clusters
+/// and drops its empty end, and a rewrap gathers long clusters onto a
+/// narrow row, so a row can hold the longest cluster in each of its cells.
+pub const ARENA_BYTES_PER_CELL: usize = 1 + CLUSTER_MAX * 4;
 
 /// The most rows of history above the screen that one frame holds:
 /// vtium-term's capture asks for at most [`ROWS_MAX`] rows on a side, and
