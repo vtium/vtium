@@ -554,21 +554,31 @@ fn order_from(o: &protocol::RowOrder) -> vtium_term::RowOrderParts {
     }
 }
 
+/// The cursor `c` names. vtium-term's cursor has a field for
+/// right-to-left text whenever any crate of the build turns on its `bidi`,
+/// which this crate's own `bidi` may not, so the cursor is built from its
+/// default and its fields set one by one.
+#[allow(
+    clippy::field_reassign_with_default,
+    reason = "the cursor's fields differ with vtium-term's features"
+)]
 fn cursor_from(c: &protocol::Cursor) -> Cursor {
-    Cursor {
-        row: usize::from(c.row),
-        col: usize::from(c.col),
-        visible: c.visible,
-        shape: match c.shape {
-            protocol::CursorShape::Block => vtium_term::CursorShape::Block,
-            protocol::CursorShape::Underline => vtium_term::CursorShape::Underline,
-            protocol::CursorShape::Bar => vtium_term::CursorShape::Bar,
-        },
-        blink: c.blink,
-        color: c.color.map(rgb_from),
-        #[cfg(feature = "bidi")]
-        rtl: c.rtl,
+    let mut cursor = Cursor::default();
+    cursor.row = usize::from(c.row);
+    cursor.col = usize::from(c.col);
+    cursor.visible = c.visible;
+    cursor.shape = match c.shape {
+        protocol::CursorShape::Block => vtium_term::CursorShape::Block,
+        protocol::CursorShape::Underline => vtium_term::CursorShape::Underline,
+        protocol::CursorShape::Bar => vtium_term::CursorShape::Bar,
+    };
+    cursor.blink = c.blink;
+    cursor.color = c.color.map(rgb_from);
+    #[cfg(feature = "bidi")]
+    {
+        cursor.rtl = c.rtl;
     }
+    cursor
 }
 
 fn palette_from(p: &protocol::Palette) -> Palette {
