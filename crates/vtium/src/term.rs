@@ -34,6 +34,7 @@ mod requests;
 mod settings;
 mod snapshot;
 
+pub use input::{Answer, Copy, Hints, Input, Report, Select};
 pub use local::Local;
 pub use snapshot::Snapshot;
 
