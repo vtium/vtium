@@ -47,6 +47,21 @@ impl fmt::Display for Listed<'_> {
     }
 }
 
+/// A number key's `words`, each in backticks, written before the "or"
+/// that names the number: "`auto` " for one word, and "`refresh`, `off`, "
+/// for two, so the number ends the list. Nothing for a key with no word.
+struct BeforeNumber<'a>(&'a [&'static str]);
+
+impl fmt::Display for BeforeNumber<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let comma = if self.0.len() > 1 { "," } else { "" };
+        for item in self.0 {
+            write!(f, "`{item}`{comma} ")?;
+        }
+        Ok(())
+    }
+}
+
 /// The head file's own syntax as messages name it: placeholders' values,
 /// never words to translate.
 pub mod syntax {
@@ -265,16 +280,25 @@ impl fmt::Display for Problem {
                     "`{key}` cannot be {value}. Change it to one of {choices}.",
                     choices = Listed(words),
                 ),
-                Takes::Number { min, max: None } => write!(
+                Takes::Number {
+                    min,
+                    max: None,
+                    words,
+                } => write!(
                     f,
-                    "`{key}` cannot be {value}. Change it to a whole number of {min} or more."
+                    "`{key}` cannot be {value}. Change it to {words}{or}a whole number of {min} or more.",
+                    or = if words.is_empty() { "" } else { "or " },
+                    words = BeforeNumber(words),
                 ),
                 Takes::Number {
                     min,
                     max: Some(max),
+                    words,
                 } => write!(
                     f,
-                    "`{key}` cannot be {value}. Change it to a whole number from {min} to {max}."
+                    "`{key}` cannot be {value}. Change it to {words}{or}a whole number from {min} to {max}.",
+                    or = if words.is_empty() { "" } else { "or " },
+                    words = BeforeNumber(words),
                 ),
                 Takes::Seconds { max } => write!(
                     f,
@@ -289,13 +313,26 @@ impl fmt::Display for Problem {
                 ),
             },
             Problem::OutOfRange { key, value } => match range(key) {
-                Takes::Number { min, max: None } => {
-                    write!(f, "`{key}` cannot be {value}: it takes {min} or more.")
-                }
+                Takes::Number {
+                    min,
+                    max: None,
+                    words,
+                } => write!(
+                    f,
+                    "`{key}` cannot be {value}: it takes {words}{or}{min} or more.",
+                    or = if words.is_empty() { "" } else { "or " },
+                    words = BeforeNumber(words),
+                ),
                 Takes::Number {
                     min,
                     max: Some(max),
-                } => write!(f, "`{key}` cannot be {value}: it takes {min} to {max}."),
+                    words,
+                } => write!(
+                    f,
+                    "`{key}` cannot be {value}: it takes {words}{or}{min} to {max}.",
+                    or = if words.is_empty() { "" } else { "or " },
+                    words = BeforeNumber(words),
+                ),
                 Takes::Seconds { max } => write!(
                     f,
                     "`{key}` cannot be {value}: it takes up to {max} seconds."

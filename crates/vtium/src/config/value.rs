@@ -63,7 +63,7 @@ pub(super) fn parse(
     reports: &mut Reports,
 ) -> Option<Value> {
     match key.kind {
-        Kind::Number { word, .. } if word == Some(text) => Some(Value::Text(text.to_owned())),
+        Kind::Number { words, .. } if words.contains(&text) => Some(Value::Text(text.to_owned())),
         Kind::Number { min, max, unit, .. } => {
             // A byte count may end in K, M or G, powers of 1024.
             let suffixed = |s: [char; 2], scale| {

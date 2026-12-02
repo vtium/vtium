@@ -475,6 +475,16 @@ pub static NOTES: [Note; KEYS.len()] = [
         "[the frame filters issue](https://github.com/vtium/vtium/issues/219)",
     ),
     note(
+        LOOK_CLOCK,
+        "vtium",
+        "[the frame filters issue](https://github.com/vtium/vtium/issues/219)",
+    ),
+    note(
+        LOOK_MIN_FPS,
+        "vtium",
+        "[the frame filters issue](https://github.com/vtium/vtium/issues/219)",
+    ),
+    note(
         RENDER_TIMER,
         "vtium-render",
         "[the CPU compositor issue](https://github.com/vtium/vtium/issues/16)",

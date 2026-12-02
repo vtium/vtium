@@ -26,6 +26,10 @@ mod cmdline;
 #[cfg(test)]
 mod doc;
 mod file;
+// Only tests read the frame clock's keys until the frame clock and the
+// measured frame rate read them, which `make unused` holds to.
+#[cfg(test)]
+mod frames;
 pub mod keys;
 mod palette;
 mod value;
@@ -40,6 +44,8 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
+pub use frames::{LookClock, MinFps};
 pub use keys::{KEYS, Key, Kind, Scope, TEXT_MAX};
 
 use vtium_render::DecoColor;
@@ -295,8 +301,14 @@ impl fmt::Display for Problem {
             Problem::NeedsValue(k) => write!(f, "{k} needs a value, ignored"),
             Problem::TakesNoValue(k) => write!(f, "{k} takes no value, ignored"),
             Problem::NotANumber { key, value } => {
+                // the words a number key takes beside the number: " or
+                // auto" for one, ", refresh, or off" for more
                 let or = match keys::find(key).map(|k| k.kind) {
-                    Some(Kind::Number { word: Some(w), .. }) => format!(" or {w}"),
+                    Some(Kind::Number { words: [one], .. }) => format!(" or {one}"),
+                    Some(Kind::Number {
+                        words: [rest @ .., last],
+                        ..
+                    }) => format!(", {}, or {last}", rest.join(", ")),
                     _ => String::new(),
                 };
                 write!(

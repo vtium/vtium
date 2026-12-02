@@ -1175,10 +1175,13 @@ fn the_key_table_keeps_its_rules() {
         if let Some(c) = k.short {
             assert!(shorts.insert(c), "-{c} twice");
         }
-        if let Kind::Number { min, max, word, .. } = k.kind {
+        if let Kind::Number {
+            min, max, words, ..
+        } = k.kind
+        {
             assert!(min <= max, "{}: {min} > {max}", k.name);
             assert!(
-                word.is_none_or(|w| w.parse::<u64>().is_err()),
+                words.iter().all(|w| w.parse::<u64>().is_err()),
                 "{}: a word that reads as a number",
                 k.name
             );
@@ -2030,4 +2033,155 @@ fn a_vtlook_name_that_could_hold_a_path_is_reported_at_its_line() {
     let l = main_file("vtlook = amber.v2\n");
     assert_eq!(l.reports, []);
     assert_eq!(l.config.text(&VTLOOK), Some("amber.v2"));
+}
+
+// `look-clock` reads `refresh`, `off` and each number from 1 to 1000, and
+// is `refresh` when no source sets it. A number out of the bound is
+// clamped and reported, and a word it does not take, `any` among them, is
+// reported in words that name what it takes, and leaves the value the
+// sources before it set.
+//
+// References:
+// - ADR-1305 D4: the key's three kinds of value and its default.
+#[test]
+fn look_clock_reads_each_value_and_refuses_a_bad_one() {
+    use std::num::NonZeroU16;
+    let rate = |n| LookClock::PerSecond(NonZeroU16::new(n).unwrap_or(NonZeroU16::MIN));
+    assert_eq!(Config::default().look_clock(), LookClock::Refresh);
+    for (text, want) in [
+        ("refresh", LookClock::Refresh),
+        ("off", LookClock::Off),
+        ("1", rate(1)),
+        ("30", rate(30)),
+        ("1000", rate(1000)),
+    ] {
+        let l = main_file(&format!("look-clock={text}\n"));
+        assert_eq!(l.reports, [], "{text}");
+        assert_eq!(l.config.look_clock(), want, "{text}");
+    }
+    for (text, used) in [("0", 1), ("1001", 1000), ("99999999999999999999999", 1000)] {
+        let l = main_file(&format!("look-clock={text}\n"));
+        assert_eq!(l.config.look_clock(), rate(used), "{text}");
+        assert_eq!(
+            problems(&l),
+            [&Problem::Clamped {
+                key: "look-clock",
+                value: text.into(),
+                used: u64::from(used),
+            }]
+        );
+    }
+    for text in ["fast", "any", "Off", "-1", "30fps", "1K", ""] {
+        let l = main_file(&format!("look-clock=off\nlook-clock={text}\n"));
+        assert_eq!(l.config.look_clock(), LookClock::Off, "{text:?} keeps off");
+        assert_eq!(
+            problems(&l),
+            [&Problem::NotANumber {
+                key: "look-clock",
+                value: text.into()
+            }],
+            "{text:?}"
+        );
+    }
+    let l = main_file("look-clock=fast\n");
+    assert_eq!(
+        problems(&l).first().map(ToString::to_string).as_deref(),
+        Some("look-clock=\"fast\" is not a whole number, refresh, or off, ignored")
+    );
+    let l = load_with(&["--look-clock=off"], &[]);
+    assert_eq!(l.config.look_clock(), LookClock::Off, "the command line");
+}
+
+// `look-min-fps` reads `any`, `refresh` and each number from 1 to 1000,
+// and is `refresh` when no source sets it. A number out of the bound is
+// clamped and reported, and a word it does not take, `off` among them, is
+// reported in words that name what it takes.
+//
+// References:
+// - ADR-1304 D16: the floor's values and its default.
+#[test]
+fn look_min_fps_reads_each_value_and_refuses_a_bad_one() {
+    use std::num::NonZeroU16;
+    let rate = |n| MinFps::PerSecond(NonZeroU16::new(n).unwrap_or(NonZeroU16::MIN));
+    assert_eq!(Config::default().look_min_fps(), MinFps::Refresh);
+    for (text, want) in [
+        ("any", MinFps::Any),
+        ("refresh", MinFps::Refresh),
+        ("1", rate(1)),
+        ("60", rate(60)),
+        ("1000", rate(1000)),
+    ] {
+        let l = main_file(&format!("look-min-fps={text}\n"));
+        assert_eq!(l.reports, [], "{text}");
+        assert_eq!(l.config.look_min_fps(), want, "{text}");
+    }
+    for (text, used) in [("0", 1), ("1001", 1000)] {
+        let l = main_file(&format!("look-min-fps={text}\n"));
+        assert_eq!(l.config.look_min_fps(), rate(used), "{text}");
+        assert_eq!(
+            problems(&l),
+            [&Problem::Clamped {
+                key: "look-min-fps",
+                value: text.into(),
+                used: u64::from(used),
+            }]
+        );
+    }
+    for text in ["off", "slow", "Any", "60.5", ""] {
+        let l = main_file(&format!("look-min-fps=any\nlook-min-fps={text}\n"));
+        assert_eq!(l.config.look_min_fps(), MinFps::Any, "{text:?} keeps any");
+        assert_eq!(
+            problems(&l),
+            [&Problem::NotANumber {
+                key: "look-min-fps",
+                value: text.into()
+            }],
+            "{text:?}"
+        );
+    }
+    let l = main_file("look-min-fps=off\n");
+    assert_eq!(
+        problems(&l).first().map(ToString::to_string).as_deref(),
+        Some("look-min-fps=\"off\" is not a whole number, any, or refresh, ignored")
+    );
+}
+
+// A head's section sets `look-clock` and `look-min-fps` for itself over
+// the top level's, and a head that sets neither takes the top level's.
+//
+// References:
+// - ADR-1305 D4: a head sets `look-clock` for itself.
+// - ADR-1304 D16: a head sets `look-min-fps` for itself.
+#[test]
+#[expect(clippy::expect_used, reason = "a test's set-up fails loudly")]
+fn a_head_sets_its_own_look_clock_and_floor() {
+    use std::num::NonZeroU16;
+    let text = "look-clock = 30\nlook-min-fps = any\nversion = 1\n\
+                [head own]\nlook-clock = off\nlook-min-fps = 50\n\
+                [head inherits]\n";
+    let rules = vtium_settings::sections(text.as_bytes())
+        .expect("a flow")
+        .parsed
+        .config;
+    let top = main_file(text);
+    assert_eq!(top.reports, []);
+    let own = |head: &str| {
+        let h = rules.head(head).expect("the head");
+        let settings: Vec<vtium_settings::Setting> = rules
+            .settings(h)
+            .into_iter()
+            .map(|(_, s)| s.clone())
+            .collect();
+        let (config, reports) = top
+            .config
+            .for_head(Path::new("/etc/vtium/vtium.conf"), &settings);
+        assert_eq!(reports, []);
+        config
+    };
+    let fifty = NonZeroU16::new(50).expect("not zero");
+    let thirty = NonZeroU16::new(30).expect("not zero");
+    assert_eq!(own("own").look_clock(), LookClock::Off);
+    assert_eq!(own("own").look_min_fps(), MinFps::PerSecond(fifty));
+    assert_eq!(own("inherits").look_clock(), LookClock::PerSecond(thirty));
+    assert_eq!(own("inherits").look_min_fps(), MinFps::Any);
 }
