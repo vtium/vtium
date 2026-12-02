@@ -493,6 +493,10 @@ fn a_row_vtium_term_would_not_build_is_refused() {
 /// row, and the mirror the record of each line it built, and each must
 /// write or take again only what is still the same.
 const MOVES: &[(&str, &str)] = &[
+    (
+        "a row written as the row below it",
+        "\x1b[3;1Hfour\x1b[K\x1b[5;1Hz\x1b[K\x1b[6;1H",
+    ),
     ("one row up", "\r\n\x1b[32mnew row one\x1b[0m"),
     (
         "three rows up",
@@ -514,6 +518,14 @@ const MOVES: &[(&str, &str)] = &[
         "\r\nsame\r\nsame\r\nsame\r\nsame\r\nsame\r\nsame",
     ),
     ("the same rows one up", "\r\nsame"),
+    (
+        "a row of the same rows changed",
+        "\x1b[3;1Hx\x1b[K\x1b[6;1H",
+    ),
+    (
+        "the row the same as the others again",
+        "\x1b[3;1Hsame\x1b[6;1H",
+    ),
     (
         "a row up inside margins",
         "\x1b[2;5r\x1b[5;1H\r\ninside\x1b[r\x1b[6;1H",
