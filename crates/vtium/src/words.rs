@@ -15,11 +15,11 @@ pub const OUTPUT_PAUSED: &str =
 /// The start's journal line for a `font-name` whose value, `name`, is no
 /// font set's name, while the font set `set`'s name differs from it only
 /// in case: it names `set` and tells the person to correct the name, in
-/// the words check-config uses ([`crate::notice::check_config::other_case`]).
+/// the words check-config uses ([`crate::check::words::other_case`]).
 pub fn font_set_in_other_case(name: &str, set: &str) -> String {
     format!(
         "No font set is named {name:?}. {}",
-        crate::notice::check_config::other_case(set)
+        crate::check::words::other_case(set)
     )
 }
 

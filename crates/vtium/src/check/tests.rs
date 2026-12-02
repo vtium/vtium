@@ -125,7 +125,7 @@ fn each_warning_is_printed_and_the_status_is_one() {
 fn what_the_values_mean_together_is_checked_too() {
     let (lines, status) = run_with(&[], "mode=1024x768\nuse-original-mode\n");
     assert_eq!(status, 1);
-    assert_eq!(lines, ["mode is set, so use-original-mode is off"]);
+    assert_eq!(lines, [words::MODE_OVER_ORIGINAL]);
 }
 
 #[test]
@@ -715,10 +715,7 @@ fn hwaccel_warns_only_in_a_build_without_the_gpu_path() {
         assert_eq!((lines, status), (Vec::<String>::new(), 0));
     } else {
         assert_eq!(status, 1);
-        assert_eq!(
-            lines,
-            ["hwaccel needs a build with GPU support, so vtium draws in software"]
-        );
+        assert_eq!(lines, [words::HWACCEL_NOT_IN_BUILD]);
     }
     assert_eq!(run_with(&[], "no-hwaccel\n"), (Vec::new(), 0));
 }
@@ -1086,12 +1083,7 @@ fn the_density_source_is_noted_outside_the_status() {
         note(&["--display-dpi=109"]),
         ["display-dpi=109: every display uses 109 DPI for font sizes, whatever density it reports"]
     );
-    assert_eq!(
-        note(&[]),
-        [
-            "each display uses the density it reports from its physical size for font sizes, or 96 DPI with a warning if it reports none; vtium logs which at start"
-        ]
-    );
+    assert_eq!(note(&[]), [words::MEASURED_DENSITY]);
     assert_eq!(run_with(&["--display-dpi=109"], ""), (Vec::new(), 0));
 }
 
@@ -1100,7 +1092,7 @@ fn the_density_source_is_noted_outside_the_status() {
 #[test]
 fn a_helper_vtium_would_refuse_is_noted() {
     let note = |args: &[&str]| notes_but(&["image-helper:"], args);
-    let density = check_config::MEASURED_DENSITY;
+    let density = words::MEASURED_DENSITY;
     if let Some(sh) = roots_program() {
         let helper = format!("--font-helper={}", sh.display());
         assert_eq!(note(&[&helper]), [density]);
@@ -1159,7 +1151,7 @@ fn image_helper_defaults_to_the_built_path() {
 #[test]
 fn an_image_helper_vtium_would_refuse_is_noted() {
     let note = |args: &[&str]| notes_but(&["font-helper:"], args);
-    let density = check_config::MEASURED_DENSITY;
+    let density = words::MEASURED_DENSITY;
     if let Some(sh) = roots_program() {
         let helper = format!("--image-helper={}", sh.display());
         assert_eq!(note(&[&helper]), [density]);
@@ -1203,7 +1195,7 @@ fn a_login_picture_vtium_cannot_use_is_noted() {
             &[&format!("--login-image={}", path.display())],
         )
     };
-    let density = check_config::MEASURED_DENSITY;
+    let density = words::MEASURED_DENSITY;
     assert_eq!(note(&png), [density]);
     assert_eq!(
         note(&missing),
@@ -1501,7 +1493,7 @@ fn the_outcome_and_the_policy_close_the_report() {
             "vtium starts with this file as written and shows no notice.",
             CLOSED,
         ),
-        ("version = 1\n".to_owned(), check_config::NO_FLOW, UNSET),
+        ("version = 1\n".to_owned(), words::NO_FLOW, UNSET),
         (
             "version = 1\n[rules]\ninput * -> roaming\n".to_owned(),
             "This file has rules but no head, so vtium starts with its rules. Each display that no rule turns off shows a notice that it is not configured for any terminal.",
@@ -2426,7 +2418,7 @@ fn a_closed_lockout_is_noted_first() {
         notes,
         [
             "No keyboard reaches any head, so with the closed policy nobody can type at this machine. Before you install the file, send a keyboard to a head, or to `roaming` with a head that is not isolated.",
-            "every keyboard is ignored",
+            words::EVERY_KEYBOARD_IGNORED,
             "No rule matches input device \"Keyboard A\", so with the closed policy vtium ignores it. Add an `input` rule for it if it should reach a head.",
             "No rule matches input device \"Pad\", so with the closed policy vtium ignores it. Add an `input` rule for it if it should reach a head.",
         ]
@@ -2980,14 +2972,8 @@ fn a_head_on_vts_where_vtium_is_not_enabled_is_noted_with_the_command() {
 #[test]
 fn where_the_enabled_vts_were_not_read_the_check_says_so() {
     for (vts, line) in [
-        (
-            VtsEnabled::FileAlone,
-            check_config::VTS_UNCHECKED_FILE_ALONE,
-        ),
-        (
-            VtsEnabled::NoSystemd,
-            check_config::VTS_UNCHECKED_NO_SYSTEMD,
-        ),
+        (VtsEnabled::FileAlone, words::VTS_UNCHECKED_FILE_ALONE),
+        (VtsEnabled::NoSystemd, words::VTS_UNCHECKED_NO_SYSTEMD),
     ] {
         let (out, f) = vt_notes("vt-unread", &two_heads_on("12"), vts);
         assert!(
@@ -3039,7 +3025,7 @@ fn check_config_reads_the_systemd_links_of_its_host() {
     let out = outcome_on(&["--no-devices", f.as_str()], &host);
     assert!(
         out.stdout
-            .contains(&format!("{f}: {}", check_config::VTS_UNCHECKED_FILE_ALONE)),
+            .contains(&format!("{f}: {}", words::VTS_UNCHECKED_FILE_ALONE)),
         "{:#?}",
         out.stdout
     );
@@ -3437,7 +3423,7 @@ fn a_font_file_line_is_said_once_for_a_set_the_top_level_and_looks_share() {
     let said: Vec<&String> = out
         .stderr
         .iter()
-        .filter(|l| l.contains("is not active"))
+        .filter(|l| l.contains("is not active, so vtium treats it as missing"))
         .collect();
     assert_eq!(said.len(), 1, "{:#?}", out.stderr);
     assert!(
@@ -4129,10 +4115,11 @@ fn a_control_character_in_the_path_is_shown_escaped() {
 fn help_says_it_only_checks() {
     let (lines, status) = run_with(&["--help"], "");
     assert_eq!(status, 0);
-    assert_eq!(lines, [HELP.trim_end()]);
-    assert!(HELP.contains("It only reads"));
+    assert_eq!(lines, [help()]);
+    assert!(help().contains("It only reads"));
     assert!(
-        HELP.replace('\n', " ")
+        help()
+            .replace('\n', " ")
             .contains("It opens nothing under /dev and changes nothing.")
     );
 }
@@ -4376,9 +4363,9 @@ fn check_config_reads_shader_files_and_notes_the_filters_the_cpu_path_skips() {
         &palette_gate(&dir),
     );
     let why = if cfg!(feature = "gpu") {
-        "hwaccel is off"
+        words::HWACCEL_OFF
     } else {
-        "this build of vtium has no GPU support"
+        words::NO_GPU_BUILD
     };
     assert_eq!(
         notes,

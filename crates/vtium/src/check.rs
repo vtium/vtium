@@ -21,6 +21,7 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use vtium_settings::{Identity, Trust};
 
@@ -30,7 +31,6 @@ use vtium_platform::listing::{self, Roots};
 use crate::config::{Config, Loaded, Origin, keys};
 use crate::font;
 use crate::helper;
-use crate::notice::check_config;
 
 mod conf;
 #[cfg(feature = "split")]
@@ -41,7 +41,7 @@ mod frits;
 mod notes;
 mod palettes;
 mod resources;
-mod words;
+pub(crate) mod words;
 #[cfg(feature = "filters")]
 use resources::Shading;
 use resources::{
@@ -91,14 +91,18 @@ pub const WITHOUT_PALETTE: &str = "--without-palette";
 /// - ADR-1205 D4, "An upgrade activates what the package newly ships": the check of a draft that activates a shader.
 pub const WITH_ACTIVE: &str = "--with-active";
 
-/// The subcommand's help.
-pub const HELP: &str = check_config::HELP;
+/// The subcommand's help: the lines of [`words::HELP`], joined, which
+/// `vtium check-config --help` and `vtium --help` show.
+pub fn help() -> &'static str {
+    static HELP: OnceLock<String> = OnceLock::new();
+    HELP.get_or_init(|| words::HELP.join("\n"))
+}
 
 /// The subcommand on the configuration `loaded`, which the command line
 /// named it in: the lines to print and the exit status.
 pub fn run(loaded: &Loaded) -> (Vec<String>, i32) {
     if loaded.config.switch(&keys::HELP) {
-        return (vec![HELP.trim_end().to_owned()], 0);
+        return (vec![help().to_owned()], 0);
     }
     let lines = warnings_of(loaded, counts);
     let status = i32::from(!lines.is_empty());
