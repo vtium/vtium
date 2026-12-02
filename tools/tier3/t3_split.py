@@ -31,7 +31,11 @@ which runs as root, about the two processes:
   VT does (ADR-1406 D1, the note of 2026-12-01). The screen must change to the
   new colors, the unit must be active again rather than reloading, both
   processes must keep running, and a line typed in the session must reach
-  it, so the session was kept (ADR-1406 D1, D7, D8).
+  it, so the session was kept (ADR-1406 D1, D7, D8). The check then puts
+  `mode = 1024x768` at the top of vtium.conf and reloads again. That starts
+  vtium's head again in place: the display must take the new mode, both
+  processes must keep running, and a line typed in the session must still
+  reach it (ADR-1406 D3).
 - drawer-kill holds the unit so that systemd neither restarts it nor resets
   the VT, sends SIGKILL to the drawing process, and reads the VT once the
   unit stopped: the root process must have put the VT back in text mode,
@@ -111,13 +115,17 @@ CHECKS = {
     RELOAD: "vtium reload --vt=tty2, run as root, asks vtium's root process over its "
             "control socket to read vtium.conf again, and its drawing process draws the new color "
             "scheme, while both processes and the session logged in keep running; vtium reload "
-            "exits 0 with the answer, the journal holds it, and the unit is active again "
-            "(ADR-1406 D1, D7, D8)",
+            "exits 0 with the answer, the journal holds it, and the unit is active again; a "
+            "second reload with a new mode starts the head again in place, the display takes "
+            "the mode, and the processes and the session keep running "
+            "(ADR-1406 D1, D3, D7, D8)",
     RELOAD_ONE: "vtium reload --vt=tty2, run as root, asks vtium, running as one process, "
                 "over its control socket to read vtium.conf again, and it draws the new color "
                 "scheme while its process and the session logged in keep running; vtium reload "
-                "exits 0 with the answer, vtium logs the reload, and the unit is active again "
-                "(ADR-1406 D1, D7, D8)",
+                "exits 0 with the answer, vtium logs the reload, and the unit is active again; "
+                "a second reload with a new mode starts the head again in place, the display "
+                "takes the mode, and the process and the session keep running "
+                "(ADR-1406 D1, D3, D7, D8)",
     KILL: "When vtium's drawing process is killed, vtium's root process puts the VT back in "
           "text mode, lets the kernel switch VTs again, gives back a keyboard mode other than "
           "K_OFF, and exits with a failure; under seatd, seatd puts the VT back in text mode "
@@ -158,6 +166,13 @@ RELOADED = "vtium reloaded vtium.conf; its answer is: ok"
 RELOADED_ONE = "vtium.conf was reloaded."
 REPLIED = "reloaded vtium.conf."
 RELOADED_BACK = "T3-RELOADED"
+# The lines reload-look and reload-mode add to vtium.conf, and the mode the
+# second one asks for, which the guest's display lists. A change of mode
+# starts vtium's head again in place.
+LOOK = "palette = nord"
+MODE = "mode = 1024x768"
+MODE_SIZE = (1024, 768)
+RELOADED_MODE_BACK = "T3-REHEADED"
 
 
 def parse_drawer(lines):
@@ -395,18 +410,19 @@ def check_kill(v, vm, work, caps, errors, log):
     caps[KILL] = None
 
 
-def judge_reload(sent, before, after, state, split=True):
+def judge_reload(sent, before, after, state, split=True, conf=LOOK):
     """Why the reload checks' answers show a reload that vtium reload
     could not ask for, whose answer it did not print, that ended a process
     or left the unit reloading; None when vtium answered, its processes kept
     running and the unit is active again. `sent` is the agent's answer to
-    `reload-look`, `before` and `after` its answers to `drawer`, parsed, and
+    `reload-look` or `reload-mode`, which added the line `conf` to
+    vtium.conf, `before` and `after` its answers to `drawer`, parsed, and
     `state` its answer to `unit-state`. With `split`, vtium runs as a root
     process and a drawing process, and otherwise as one process."""
     if not any(line.startswith("reloaded ") for line in sent):
         return "vtium reload did not exit 0: %s" % "; ".join(sent)
-    if not any(line == "conf palette = nord" for line in sent):
-        return "vtium.conf did not end with the new color scheme: %s" % "; ".join(sent)
+    if not any(line == "conf " + conf for line in sent):
+        return "vtium.conf did not take the line %s: %s" % (conf, "; ".join(sent))
     if not any(line.startswith("said ") and line.endswith(REPLIED) for line in sent):
         return "vtium reload did not say that vtium reloaded vtium.conf: %s" % "; ".join(sent)
     if before["root"] is None:
@@ -458,6 +474,23 @@ def check_reload(v, vm, work, caps, errors, log, split=True):
             raise RuntimeError(why)
         vm.type("echo %s > /dev/ttyS1\n" % RELOADED_BACK)
         vm.wait_event(RELOADED_BACK, timeout=30)
+        # A change of mode starts the head again in place: the display
+        # takes the new mode, and the same processes and the session run on.
+        since = t3_heads.serial_size(vm)
+        sent = vm.ask("reload-mode")
+        for line in sent:
+            log("%s: %s" % (name, line))
+        vm.wait_serial(RELOADED if split else RELOADED_ONE, timeout=30, since=since,
+                       fail="was not reloaded with a new mode")
+        wait_stable(vm, os.path.join(work, name + "-mode.ppm"), settle=1.0, timeout=60,
+                    want=lambda img: not_blank(img) and (img.width, img.height) == MODE_SIZE)
+        moded = parse_drawer(vm.ask("drawer"))
+        state = vm.ask("unit-state")
+        why = judge_reload(sent, before, moded, state, split=split, conf=MODE)
+        if why:
+            raise RuntimeError("after the new mode: " + why)
+        vm.type("echo %s > /dev/ttyS1\n" % RELOADED_MODE_BACK)
+        vm.wait_event(RELOADED_MODE_BACK, timeout=30)
     except RuntimeError as e:
         errors[name] = str(e)
         return

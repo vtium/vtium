@@ -8724,7 +8724,7 @@ class SplitTest(unittest.TestCase):
                   "an answer.", "reload failed with status 1"]
         for args, why in (
                 ((failed, before, before, state), "vtium reload did not exit 0"),
-                ((sent[1:], before, before, state), "did not end with the new color scheme"),
+                ((sent[1:], before, before, state), "did not take the line palette = nord"),
                 ((sent[:1] + sent[2:], before, before, state), "did not say that vtium reloaded"),
                 ((sent, before, other_root, state), "root process changed from 780 to 790"),
                 ((sent, before, other_drawer, state), "drawer process changed from 781 to 791"),
@@ -8736,6 +8736,14 @@ class SplitTest(unittest.TestCase):
         with open(os.path.join(t3_common.GUEST, "t3-agent")) as f:
             agent = f.read()
         self.assertIn("        reload-look)\n", agent)
+        self.assertIn("        reload-mode)\n", agent)
+        self.assertIn("sed -i '1i %s' /etc/vtium/vtium.conf" % t3_split.MODE, agent)
+        moded = ["conf mode = 1024x768", *sent[1:]]
+        self.assertIsNone(t3_split.judge_reload(moded, before, before, state,
+                                                conf=t3_split.MODE))
+        self.assertIn("did not take the line mode",
+                      t3_split.judge_reload(sent, before, before, state, conf=t3_split.MODE)
+                      or "")
         self.assertIn("said=$(/usr/bin/vtium reload --vt=tty2 2>&1)", agent)
         self.assertNotIn("--signal=SIGHUP", agent)
         self.assertNotIn('systemctl reload "${units[0]}"', agent)

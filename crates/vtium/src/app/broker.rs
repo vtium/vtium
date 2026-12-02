@@ -39,7 +39,7 @@ use std::sync::mpsc;
 
 use vtium_broker_protocol::{
     ConfFile, ConsoleRef, Courier, Display, Got, Grid, Head, Helper, KeySet, Link, NotApplied,
-    Order, PowerKey, Reloaded, Request, Status,
+    Order, PowerKey, Reloaded, Request, SESSIONS_END_MAX, Status,
 };
 use vtium_platform::calloop::generic::Generic;
 use vtium_platform::calloop::ping::make_ping;
@@ -461,37 +461,58 @@ pub fn from_root_or(
 }
 
 /// What a reload in this process did, as the drawing process answers its
-/// root process: the changed keys that wait, by their place in vtium's
-/// key table, or why the file did not apply.
-fn answer(reloaded: &super::reload::Reloaded) -> Reloaded {
+/// root process: the heads kept for their sessions, each of which goes in
+/// a [`Request::SessionsEnd`] of its own, and then the answer, with the
+/// changed keys that wait by their place in vtium's key table and the
+/// count of those heads, or why the file did not apply. The answer names
+/// at most [`SESSIONS_END_MAX`] heads, and a name the protocol cannot
+/// carry is left out, as vtium.conf allows none.
+fn answer(reloaded: &super::reload::Reloaded) -> (Vec<Head>, Reloaded) {
     match reloaded {
         Ok(waiting) => {
             let mut next_session = KeySet::default();
             let mut restart = KeySet::default();
+            let mut kept = Vec::new();
             for (when, name) in waiting {
-                let Some(n) = crate::config::KEYS
+                let keys = match when {
+                    Waits::NextSession => &mut next_session,
+                    Waits::Restart => &mut restart,
+                    Waits::SessionsEnd => {
+                        if let Some(head) = Head::new(name)
+                            && kept.len() < usize::from(SESSIONS_END_MAX)
+                        {
+                            kept.push(head);
+                        }
+                        continue;
+                    }
+                };
+                if let Some(n) = crate::config::KEYS
                     .iter()
                     .position(|k| k.name == *name)
                     .and_then(|n| u16::try_from(n).ok())
-                else {
-                    continue;
-                };
-                match when {
-                    Waits::NextSession => next_session.insert(n),
-                    Waits::Restart => restart.insert(n),
-                };
+                {
+                    keys.insert(n);
+                }
             }
-            Reloaded::Applied {
-                next_session,
-                restart,
-            }
+            let sessions_end = u8::try_from(kept.len()).unwrap_or(SESSIONS_END_MAX);
+            (
+                kept,
+                Reloaded::Applied {
+                    next_session,
+                    restart,
+                    sessions_end,
+                },
+            )
         }
-        Err(why) => Reloaded::NotApplied(match why {
-            Refused::Invalid => NotApplied::Invalid,
-            Refused::Untrusted => NotApplied::Untrusted,
-            Refused::Missing => NotApplied::Missing,
-            Refused::ClosedPolicy => NotApplied::ClosedPolicy,
-        }),
+        Err(why) => (
+            Vec::new(),
+            Reloaded::NotApplied(match why {
+                Refused::Invalid => NotApplied::Invalid,
+                Refused::Untrusted => NotApplied::Untrusted,
+                Refused::Missing => NotApplied::Missing,
+                Refused::ClosedPolicy => NotApplied::ClosedPolicy,
+            }),
+        ),
     }
 }
 
@@ -806,12 +827,19 @@ impl App {
             }
             Err(e) => {
                 log::warn!(target: "broker", "{}", words::reload_not_read(&e));
-                Reloaded::NotApplied(NotApplied::Untrusted)
+                (Vec::new(), Reloaded::NotApplied(NotApplied::Untrusted))
             }
         };
-        if let Some(courier) = &self.broker
-            && let Err(e) = courier.send(&Request::Reloaded(reloaded))
-        {
+        let (kept, reloaded) = reloaded;
+        let Some(courier) = &self.broker else {
+            return;
+        };
+        let sent = kept
+            .into_iter()
+            .map(|head| Request::SessionsEnd { head })
+            .chain([Request::Reloaded(reloaded)])
+            .try_for_each(|request| courier.send(&request));
+        if let Err(e) = sent {
             log::warn!(target: "broker", "{}", words::reload_not_answered(&e));
         }
     }
@@ -1863,7 +1891,8 @@ mod tests {
             answers,
             [&Reloaded::Applied {
                 next_session,
-                restart
+                restart,
+                sessions_end: 0,
             }]
         );
     }

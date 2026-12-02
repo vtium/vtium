@@ -11,7 +11,7 @@ use crate::wire::{In, Out};
 use crate::{
     CONF_BYTES_MAX, ConfFile, ConsoleRef, DevicePath, Display, EINVAL, Errno, FONT_GLYPHS_MAX,
     FONT_HEIGHT_MAX, FONT_WIDTH_MAX, Grid, Head, Helper, KernelFont, NAME_MAX, NotApplied,
-    PATH_MAX, PowerKey, Refusal, Reloaded, SIZE, Status, VT_MAX,
+    PATH_MAX, PowerKey, Refusal, Reloaded, SESSIONS_END_MAX, SIZE, Status, VT_MAX,
 };
 
 /// What the drawer asks of the broker. The drawer names each device and
@@ -56,6 +56,11 @@ pub enum Request {
     Ready,
     /// The drawer's answer to [`Order::Reload`]: what its reload did.
     Reloaded(Reloaded),
+    /// A head that the drawer's reload kept for its sessions, because the
+    /// file removed or renamed it while a session of it runs. The drawer
+    /// sends one for each such head just before [`Request::Reloaded`],
+    /// whose [`Reloaded::Applied`] counts them.
+    SessionsEnd { head: Head },
 }
 
 /// What the broker tells the drawer. The four kinds that answer with a
@@ -145,6 +150,7 @@ const STOP_HELPER: u16 = 12;
 const POWER: u16 = 13;
 const READY: u16 = 14;
 const RELOADED: u16 = 15;
+const SESSIONS_END: u16 = 16;
 
 const DEVICE: u16 = 0x101;
 const MASTER: u16 = 0x102;
@@ -245,10 +251,12 @@ impl Request {
                     Reloaded::Applied {
                         next_session,
                         restart,
+                        sessions_end,
                     } => {
                         o.u8(0);
                         o.put(&next_session.0);
                         o.put(&restart.0);
+                        o.u8(*sessions_end);
                     }
                     Reloaded::NotApplied(why) => o.u8(match why {
                         NotApplied::Invalid => 1,
@@ -257,6 +265,11 @@ impl Request {
                         NotApplied::ClosedPolicy => 4,
                     }),
                 }
+                o
+            }
+            Request::SessionsEnd { head } => {
+                let mut o = Out::new(SESSIONS_END);
+                o.text(head.as_str(), NAME_MAX);
                 o
             }
         };
@@ -348,6 +361,10 @@ impl Request {
                 0 => Reloaded::Applied {
                     next_session: KeySet(r.array::<KEY_SET_BYTES>("keys that wait")?),
                     restart: KeySet(r.array::<KEY_SET_BYTES>("keys that wait")?),
+                    sessions_end: match r.u8("heads kept")? {
+                        n @ 0..=SESSIONS_END_MAX => n,
+                        _ => return Err(Refusal::Field("heads kept")),
+                    },
                 },
                 1 => Reloaded::NotApplied(NotApplied::Invalid),
                 2 => Reloaded::NotApplied(NotApplied::Untrusted),
@@ -355,6 +372,9 @@ impl Request {
                 4 => Reloaded::NotApplied(NotApplied::ClosedPolicy),
                 _ => return Err(Refusal::Field("reload's outcome")),
             }),
+            SESSIONS_END => Request::SessionsEnd {
+                head: Head::new(r.text(NAME_MAX, "head")?).ok_or(Refusal::Field("head"))?,
+            },
             other => return Err(Refusal::Kind(other)),
         };
         r.end(request)

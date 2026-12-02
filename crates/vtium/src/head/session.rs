@@ -46,6 +46,24 @@ pub(crate) struct Caps {
     pub(crate) total: usize,
 }
 
+impl Caps {
+    /// The caps `config` sets, or their defaults.
+    pub(crate) fn of(config: &Config) -> Caps {
+        use crate::config::keys;
+        let to_usize = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
+        Caps {
+            head: config.number(&keys::HEAD_CONSOLES_MAX).map_or(
+                to_usize(vtium_settings::HEAD_CONSOLES_DEFAULT.into()),
+                to_usize,
+            ),
+            total: config.number(&keys::CONSOLES_MAX).map_or(
+                to_usize(vtium_settings::CONSOLES_TOTAL_DEFAULT.into()),
+                to_usize,
+            ),
+        }
+    }
+}
+
 /// The consoles each head of `rules` opens at its start: its `consoles`,
 /// at most `caps.head`, with a warning past it. Each head keeps its
 /// first; the others open, in the file's order, while the total is below
@@ -162,6 +180,31 @@ fn made(
         .collect()
 }
 
+impl Head {
+    /// Starts the head again in place from `fresh`, the head of the same
+    /// name that [`heads`] made from a reloaded configuration: the head
+    /// takes its sections' keys, the consoles it opens at a start, its own
+    /// `login`, `when-display-lost`, how its displays draw a scroll and
+    /// where its grid sits. It keeps its consoles with their ids, terminals
+    /// and sessions, so each console stays the console of the same id in
+    /// the head of the same name, and it opens no console for a raised
+    /// `consoles`, as a head with kept sessions opens none. The caller
+    /// lays it out again on the displays the rules give it, and brings its
+    /// other keys up to the reload.
+    ///
+    /// References:
+    /// - ADR-1406 D3: a head rebuilt keeps its consoles, screens and scrollback.
+    /// - ADR-1401 D13, item 6: each console goes to the head of the same name and the console of the same id, and no fresh console opens.
+    pub(crate) fn rebuilt_from(&mut self, fresh: Head) {
+        self.settings = fresh.settings;
+        self.wanted = fresh.wanted;
+        self.login = fresh.login;
+        self.when_display_lost = fresh.when_display_lost;
+        self.scroll_draw = fresh.scroll_draw;
+        self.placement = fresh.placement;
+    }
+}
+
 /// What a console's exit did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AfterExit {
@@ -206,9 +249,14 @@ pub(crate) struct Kept {
 
 /// Whether vtium ends once its heads stand as `heads` do: once a head
 /// ended under `oneshot` and no head that started still runs. Under the
-/// respawn policy no head ends.
+/// respawn policy no head ends, and a head that a reload kept for its
+/// sessions ends none.
 pub(crate) fn exit_due(heads: &[Head]) -> Option<Exit> {
-    let ended = heads.iter().any(Head::ended);
+    // A head kept for its sessions ends them as a reload decided, not as
+    // `oneshot` asks.
+    let ended = heads
+        .iter()
+        .any(|head| head.ended() && !head.kept_for_sessions);
     let running = heads.iter().any(|head| head.started() && !head.ended());
     (ended && !running).then_some(Exit::Oneshot)
 }

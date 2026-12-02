@@ -434,24 +434,11 @@ fn wrap_video(
     card: Card,
     fd: std::os::fd::OwnedFd,
 ) -> io::Result<()> {
-    use vtium_platform::display::{Card as Drm, Drm2d, Fb, Fbdev, ModeLookup, ModePolicy, Wanted};
+    use vtium_platform::display::{Card as Drm, Drm2d, Fb, Fbdev};
     let key = node.to_owned();
     let video: Box<dyn Video> = match kind {
         DeviceKind::Drm => {
-            let modes = app.modes.clone();
-            let gpu = card.id_path.clone();
-            let policy = ModePolicy {
-                use_original: app.use_original,
-                wanted: (!modes.is_empty()).then(|| {
-                    Box::new(move |connector: &str| {
-                        ModeSpec::find(&modes, gpu.as_deref(), connector).map(|m| Wanted {
-                            width: m.width,
-                            height: m.height,
-                            rate: m.rate,
-                        })
-                    }) as Box<ModeLookup>
-                }),
-            };
+            let policy = mode_policy(app, &card);
             let mut drm = Drm2d::new(Drm::new(fd)?, policy, app.display_buffers)?;
             drm.set_card_path(card.id_path.clone());
             // Under the privilege split, vtium's root process sets and
@@ -464,25 +451,7 @@ fn wrap_video(
             drm.set_master_keeper(app.vt.master_keeper(node));
             // A display the rules leave dark is set off before it is
             // announced, a frame another master left included (D3).
-            let (rules, at, lit) = (app.rules.clone(), card.clone(), Rc::clone(&app.any_lit));
-            let vt_heads = app.vt_heads.clone();
-            let (wanted, node) = (Rc::clone(&app.wanted), key.clone());
-            drm.set_dark(Box::new(move |named| {
-                // While none is lit, it is announced for the display guard
-                // to light (D9), which leaves dark again the ones it lights
-                // not. One asked for its notice is announced (D3).
-                if !lit.get()
-                    || wanted
-                        .borrow()
-                        .contains(&(node.clone(), named.connector.clone()))
-                {
-                    return false;
-                }
-                let display = vtium_devices::display(named, &at, 0);
-                place_display(&rules, &vt_heads, &display)
-                    .map_err(|line| log::info!("{line}"))
-                    .is_err()
-            }));
+            drm.set_dark(dark_policy(app, &key, &card));
             let k = key.clone();
             drm.insert(&app.handle, move |app: &mut App| {
                 app.videos
@@ -506,6 +475,56 @@ fn wrap_video(
     app.cards.insert(key.clone(), card);
     app.add_video(key, video);
     Ok(())
+}
+
+/// How a DRM card at `card` chooses each display's mode: by the `mode`
+/// lines that name its connector, and by `use-original-mode`.
+pub(super) fn mode_policy(app: &App, card: &Card) -> vtium_platform::display::ModePolicy {
+    use vtium_platform::display::{ModeLookup, ModePolicy, Wanted};
+    let modes = app.modes.clone();
+    let gpu = card.id_path.clone();
+    ModePolicy {
+        use_original: app.use_original,
+        wanted: (!modes.is_empty()).then(|| {
+            Box::new(move |connector: &str| {
+                ModeSpec::find(&modes, gpu.as_deref(), connector).map(|m| Wanted {
+                    width: m.width,
+                    height: m.height,
+                    rate: m.rate,
+                })
+            }) as Box<ModeLookup>
+        }),
+    }
+}
+
+/// Which displays of the DRM card at `node`, read as `card`, the head
+/// file's rules in force leave dark: those no head takes. While no display
+/// is lit, every display is announced for the display guard to light
+/// (ADR-1401 D9), and so is one whose notice was asked for (D3).
+pub(super) fn dark_policy(
+    app: &App,
+    node: &Path,
+    card: &Card,
+) -> Box<vtium_platform::display::DarkPolicy> {
+    let (rules, at, lit) = (app.rules.clone(), card.clone(), Rc::clone(&app.any_lit));
+    let vt_heads = app.vt_heads.clone();
+    let (wanted, node) = (Rc::clone(&app.wanted), node.to_owned());
+    Box::new(move |named| {
+        // While none is lit, it is announced for the display guard to
+        // light, which leaves dark again the ones it lights not. One asked
+        // for its notice is announced.
+        if !lit.get()
+            || wanted
+                .borrow()
+                .contains(&(node.clone(), named.connector.clone()))
+        {
+            return false;
+        }
+        let display = vtium_devices::display(named, &at, 0);
+        place_display(&rules, &vt_heads, &display)
+            .map_err(|line| log::info!("{line}"))
+            .is_err()
+    })
 }
 
 /// A display's depth: `display-depth`, else, at `auto`, the levels the

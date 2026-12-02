@@ -58,6 +58,24 @@ pub fn waits_for_restart(key: &str) -> String {
     format!("{key} changed and takes effect only when vtium starts again.")
 }
 
+/// The log line for the head `head`, which a reload removed or renamed
+/// while it holds sessions, and which keeps running as it was configured
+/// until its last session ends.
+pub fn waits_for_sessions_end(head: &str) -> String {
+    format!(
+        "head {head} is gone from vtium.conf, but it keeps running as it was until its last session ends."
+    )
+}
+
+/// The log line for the head `head`, which a reload kept for its
+/// sessions, once its last session has ended: its displays and inputs
+/// follow the reloaded rules from then on.
+pub fn kept_head_ends(head: &str) -> String {
+    format!(
+        "The last session of head {head} ended, so vtium places its displays and inputs by the reloaded vtium.conf."
+    )
+}
+
 /// The log line of a reload that could not tell systemd that it began or
 /// ended, with `error`, why the notification socket refused it.
 pub fn systemd_not_told(error: &std::io::Error) -> String {

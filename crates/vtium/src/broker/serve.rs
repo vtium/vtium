@@ -167,7 +167,8 @@ impl Serve for Jobs {
             | Request::StartHelper { .. }
             | Request::StopHelper { .. }
             | Request::Power { .. }
-            | Request::Reloaded(_) => self.processes.serve(request, out),
+            | Request::Reloaded(_)
+            | Request::SessionsEnd { .. } => self.processes.serve(request, out),
             other => Unserved.serve(other, out),
         }
     }
@@ -328,6 +329,15 @@ impl Processes {
                     Some(reloads) => reloads.answered(reloaded),
                     None => {
                         log::debug!(target: "broker", "vtium's root process ignores an answer to a reload it did not order")
+                    }
+                }
+                Ok(())
+            }
+            Request::SessionsEnd { head } => {
+                match &mut self.reloads {
+                    Some(reloads) => reloads.kept_head(head),
+                    None => {
+                        log::debug!(target: "broker", "vtium's root process ignores a kept head of a reload it did not order")
                     }
                 }
                 Ok(())

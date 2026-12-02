@@ -11,7 +11,11 @@
 //! it, or reaches each console at its next session, and the log names
 //! each such key with what it waits for. A key of the class that applies
 //! at once which a running vtium cannot change yet waits for a restart in
-//! the same way, so no changed key is left unnamed.
+//! the same way, so no changed key is left unnamed. A change to the heads,
+//! the rules or a display key starts the heads again in place, which
+//! `reheads.rs` does: every session, screen and scrollback stays, and a
+//! head that the file removes while it holds sessions keeps running as it
+//! was until its last session ends, which the answer names.
 //!
 //! What a program chose stays. A color it set itself keeps its value
 //! until the program resets it, and a font it switched to keeps drawing
@@ -38,6 +42,7 @@
 //! - ADR-1406 D3: when a changed key takes effect, by its class.
 //! - ADR-1406 D4: a changed color scheme applies at once, and a program's own colors stay.
 //! - ADR-1406 D5: a font a program switched stays until its session ends.
+//! - ADR-1406 D6: a change that would end sessions waits for them to end.
 //! - ADR-1406 D8: under the split the drawing process ignores SIGHUP.
 
 use std::time::Instant;
@@ -93,6 +98,8 @@ pub enum Waits {
     NextSession,
     /// At vtium's next start.
     Restart,
+    /// When the last session of a head the file removed or renamed ends.
+    SessionsEnd,
 }
 
 impl Waits {
@@ -101,24 +108,21 @@ impl Waits {
         match self {
             Waits::NextSession => "next-session",
             Waits::Restart => "restart",
+            Waits::SessionsEnd => "sessions-end",
         }
     }
 }
 
 /// What a reload did: each changed key that waits, with what it waits
-/// for, or why nothing changed.
-pub type Reloaded = Result<Vec<(Waits, &'static str)>, Refused>;
+/// for, and each head kept for its sessions, by its name, or why nothing
+/// changed.
+pub type Reloaded = Result<Vec<(Waits, String)>, Refused>;
 
 /// The keys of the class that applies at once that a running vtium cannot
-/// change yet. Each waits for a restart and keeps its running value.
-/// `mouse` sends the pointers to the input rules' tail or takes them from
-/// it, so it waits for its head to place its inputs again, which today a
-/// restart alone does. The font helper's launcher reads `font-paths` at
-/// the start, and the font sources read `font-frits` there.
-///
-/// References:
-/// - ADR-1406 D3, its note of 2026-12-01: `mouse` places the inputs again, as a head rebuilt does.
-const NOT_YET_IN_PLACE: [&keys::Key; 3] = [&keys::MOUSE, &keys::FONT_PATHS, &keys::FONT_FRITS];
+/// change yet. Each waits for a restart and keeps its running value. The
+/// font helper's launcher reads `font-paths` at the start, and the font
+/// sources read `font-frits` there.
+const NOT_YET_IN_PLACE: [&keys::Key; 2] = [&keys::FONT_PATHS, &keys::FONT_FRITS];
 
 /// What tells systemd that a reload begins: `RELOADING=1`, with the
 /// monotonic clock's time in microseconds, as sd_notify(3) asks.
@@ -264,27 +268,45 @@ impl App {
         };
         let changed = changes(&self.running_file, &new);
         let mut config = loaded.config;
-        let waiting = self.waiting(&changed, &mut config);
+        let (mut waiting, rebuilt) = self.waiting(&changed, &mut config);
+        let rebuild = rebuilt || super::reheads::reshaped(&self.file_rules, &start.rules);
+        if rebuild {
+            for name in self.kept_for_sessions(&start) {
+                waiting.push((Waits::SessionsEnd, name));
+            }
+        }
         for (when, key) in &waiting {
             log::info!(
                 "{}",
                 match when {
                     Waits::NextSession => words::waits_for_next_session(key),
                     Waits::Restart => words::waits_for_restart(key),
+                    Waits::SessionsEnd => words::waits_for_sessions_end(key),
                 }
             );
         }
         self.running_file = new;
         self.config = config;
+        self.outcome = self.outcome.reload(&start.read());
         // The looks the file has now, under the heads, rules and labels
-        // that run.
-        self.rules.looks = start.rules.looks;
+        // that run until the heads start again.
+        self.rules.looks.clone_from(&start.rules.looks);
         let names: Vec<&'static str> = changed.iter().map(|c| c.key.name).collect();
         self.take_live(&names, now);
         crate::config::Config::forget_palettes();
         self.batch_changed(true);
-        for h in 0..self.heads.len() {
-            self.reload_head(h, &names);
+        if rebuild {
+            self.ask_reheads(Some(start), &names);
+        } else {
+            // The same heads and rules, with the keys and lines the file
+            // has now.
+            self.rules = crate::head::route::in_force(start.rules.clone(), &self.config);
+            self.file_rules = start.rules;
+        }
+        if !self.reheads_now() {
+            for h in 0..self.heads.len() {
+                self.reload_head(h, &names);
+            }
         }
         if names.iter().any(|k| k.starts_with("pointer-")) {
             self.reload_pointers();
@@ -335,20 +357,23 @@ impl App {
         }
     }
 
-    /// Each key of `changed` that waits, with what it waits for. Every
-    /// key that waits for a restart keeps its running value in `config`,
-    /// the configuration the reload read. A key whose head is started
-    /// again in place waits for a restart too, until vtium can start a
-    /// head again in place, and so does each key of [`NOT_YET_IN_PLACE`].
+    /// Each key of `changed` that waits, with what it waits for, and
+    /// whether a key changed whose heads start again in place. Every key
+    /// that waits for a restart keeps its running value in `config`, the
+    /// configuration the reload read, and so does each key of
+    /// [`NOT_YET_IN_PLACE`]. A key whose heads start again in place waits
+    /// for nothing: `reheads.rs` applies it, a lowered console cap
+    /// included, which closes no console but opens none past it.
     /// A scrollback cap applies at once when it rises, and when it falls,
     /// each console takes it at its next session, so that no screen loses
     /// lines. A raised `sb-size-cap` waits for a restart, since a running
     /// console's scrollback keeps the cap it was made with. A key the
     /// command line sets keeps the command line's value, so its change in
     /// the file waits for nothing.
-    fn waiting(&self, changed: &[Change], config: &mut Config) -> Vec<(Waits, &'static str)> {
-        let mut out = Vec::new();
+    fn waiting(&self, changed: &[Change], config: &mut Config) -> (Vec<(Waits, String)>, bool) {
+        let mut out: Vec<(Waits, String)> = Vec::new();
         let mut kept: Vec<&'static keys::Key> = Vec::new();
+        let mut rebuilt = false;
         for c in changed {
             let cmdline = matches!(
                 config.origin(c.key),
@@ -375,19 +400,23 @@ impl App {
                     }
                 }
                 Reload::NextSession => Some(Waits::NextSession),
-                Reload::HeadRebuilt | Reload::Restart => {
+                Reload::HeadRebuilt => {
+                    rebuilt = true;
+                    None
+                }
+                Reload::Restart => {
                     kept.push(c.key);
                     Some(Waits::Restart)
                 }
             };
             if let Some(when) = when
-                && !out.contains(&(when, c.key.name))
+                && !out.iter().any(|(w, k)| *w == when && k == c.key.name)
             {
-                out.push((when, c.key.name));
+                out.push((when, c.key.name.to_owned()));
             }
         }
         config.take_keys(&self.config, &kept);
-        out
+        (out, rebuilt)
     }
 
     /// Takes the keys the seat reads once from the configuration that a
@@ -420,6 +449,7 @@ impl App {
             self.dpms_timeout = dpms;
             self.blank.set_timeout(dpms, now);
         }
+        self.caps = super::session::Caps::of(config);
         let cap = config.number(&keys::SB_SIZE_CAP).map(to_usize);
         let lines = vtium_term::sb_size(
             config
@@ -490,9 +520,14 @@ impl App {
     /// at once, its vtlook, and its font and size, where no program
     /// switched its font. A screen that shows vtium's own notice alone is
     /// left as it is. `changed` names the keys the reload changed.
-    fn reload_head(&mut self, h: usize, changed: &[&'static str]) {
-        // a screen that shows vtium's own notice alone keeps what it draws
-        if self.heads.get(h).is_none_or(|head| head.notice_only) {
+    pub(super) fn reload_head(&mut self, h: usize, changed: &[&'static str]) {
+        // a screen that shows vtium's own notice alone keeps what it draws,
+        // and a head kept for its sessions keeps the configuration it ran
+        if self
+            .heads
+            .get(h)
+            .is_none_or(|head| head.notice_only || head.kept_for_sessions)
+        {
             return;
         }
         let settings = self.heads.get(h).and_then(|head| {
