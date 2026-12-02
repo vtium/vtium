@@ -19,9 +19,22 @@
 //! only while a chain of several passes is in force, and a release gives
 //! them back with the upright frame.
 //!
+//! The pass that ends at a filter reading its previous frame is the one
+//! exception. While the display holds a history, that pass reads the
+//! tile's history the frame before wrote and draws into the tile's other
+//! history texture, which the next pass reads in place of an intermediate
+//! frame, so the pass needs no intermediate frame of its own. It draws the
+//! whole tile, the overlap included: the passes after it read into the
+//! overlap, and the filter reads its history only at the pixel it writes,
+//! so a tile's history is wrong only in the outer band of its overlap,
+//! which no pixel the tile owns reads, now or in a later frame. Without a
+//! history the pass draws into an intermediate frame as any other does,
+//! and is told that the history is empty.
+//!
 //! References:
 //! - ADR-1304 D3: a pass for each filter that reads others, RGBA8 intermediate frames tiled as the upright frame, one or two of them, and the overlap at twice the chain's reach.
 //! - ADR-1304 D18: a pass whose first piece reads smoothly samples its input with GL_LINEAR.
+//! - ADR-1305 D2: a draw for each tile before present writes the history, the filters after the feedback shader read it, and the overlap of twice the reach serves it unchanged.
 
 use super::compose::{CELL_VERT, TARGET_SIZE};
 use super::gl::{
@@ -81,10 +94,18 @@ pub(super) fn tile_place(tile: &Tile, size: Size) -> Value<'static> {
 #[derive(Debug, Default)]
 pub(crate) struct Passes {
     programs: Vec<Program>,
+    /// Whether one of the passes ends at a piece that reads its previous
+    /// frame, which draws into the history while the display holds one.
+    feedback: bool,
     /// For each tile of the upright frame, in its order, the part of the
     /// frame the tile holds and the intermediate frames drawn for it.
     frames: Vec<(Rect, Vec<DrawTarget>)>,
 }
+
+/// One tile's history for a pass that ends at a piece reading its previous
+/// frame: the texture the frame before wrote, the target this frame
+/// writes, and whether the history is empty.
+pub(crate) type Past<'a> = (&'a Texture, &'a DrawTarget, bool);
 
 impl Passes {
     /// Compiles a program for each pass of `chain` before present's. A
@@ -114,29 +135,51 @@ impl Passes {
         }
         Ok(Passes {
             programs,
+            feedback: chain.before().iter().any(Pass::feedback),
             frames: Vec::new(),
         })
     }
 
     /// How many intermediate frames each tile holds: one for each pass
-    /// before present's, and at most the bounds table's `SPATIAL_FRAMES`,
-    /// which longer chains write in turn.
-    fn count(&self) -> usize {
-        self.programs.len().min(SPATIAL_FRAMES)
+    /// before present's that draws into one, and at most the bounds table's
+    /// `SPATIAL_FRAMES`, which longer chains write in turn. While the
+    /// display holds a history, `history`, the pass that ends at a piece
+    /// reading its previous frame draws into the history instead.
+    fn count(&self, history: bool) -> usize {
+        let into_history = usize::from(history && self.feedback);
+        self.programs
+            .len()
+            .saturating_sub(into_history)
+            .min(SPATIAL_FRAMES)
     }
 
     /// Makes the intermediate frames for the upright frame's tiles, which
     /// hold the parts `held` of it, unless the frames already stand for
-    /// those tiles. Frames for other tiles, after a turn that reshaped the
-    /// upright frame, are freed first. Gives how many frames it made, each
-    /// a call of the frame's batch of uploads; a call that fails frees
-    /// what it made.
-    pub(crate) fn ready<G: Gl>(&mut self, gl: &mut G, held: &[Rect]) -> Result<usize, Error> {
-        let count = self.count();
-        if count == 0 || self.frames.iter().map(|(r, _)| *r).eq(held.iter().copied()) {
+    /// those tiles, as many as the passes need with or without a history,
+    /// `history`. Frames for other tiles, after a turn that reshaped the
+    /// upright frame, or of another count, after the history came or went,
+    /// are freed first. Gives how many frames it made, each a call of the
+    /// frame's batch of uploads; a call that fails frees what it made.
+    pub(crate) fn ready<G: Gl>(
+        &mut self,
+        gl: &mut G,
+        held: &[Rect],
+        history: bool,
+    ) -> Result<usize, Error> {
+        let count = self.count(history);
+        let wanted = if count == 0 { &[][..] } else { held };
+        if self
+            .frames
+            .iter()
+            .map(|(r, f)| (*r, f.len()))
+            .eq(wanted.iter().map(|&r| (r, count)))
+        {
             return Ok(0);
         }
         self.release(gl)?;
+        if count == 0 {
+            return Ok(0);
+        }
         let mut made: Vec<(Rect, Vec<DrawTarget>)> = Vec::with_capacity(held.len());
         for &r in held {
             let mut frames = Vec::with_capacity(count);
@@ -180,15 +223,17 @@ impl Passes {
 
     /// Draws `chain`'s passes before present's for the `k`-th tile of the
     /// upright frame, `tile`, whose texture is `upright`: the first pass
-    /// reads that texture, and each later pass the intermediate frame the
-    /// one before drew, in the same tile. Gives the texture present reads:
-    /// the last intermediate frame drawn, or the upright frame's with no
-    /// pass before present's. Each pass draws the whole tile, its quad
-    /// carrying the display's turn for the prelude, and a pass whose
-    /// pieces read the time gets `tick`.
+    /// reads that texture, and each later pass the texture the one before
+    /// drew, in the same tile. Gives the texture present reads: the last
+    /// texture drawn, or the upright frame's with no pass before present's.
+    /// Each pass draws the whole tile, its quad carrying the display's turn
+    /// for the prelude, and a pass whose pieces read the time gets `tick`.
+    /// The pass that ends at a piece reading its previous frame reads the
+    /// tile's history, `past`, and draws into it; without a history it
+    /// draws into an intermediate frame and is told the history is empty.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the chain, the tile and its texture, the frame's size, the turn and the tick"
+        reason = "the chain, the tile and its texture and history, the frame's size, the turn and the tick"
     )]
     pub(crate) fn draw<'a, G: Gl>(
         &'a self,
@@ -197,6 +242,7 @@ impl Passes {
         k: usize,
         tile: &Tile,
         upright: &'a Texture,
+        past: Option<Past<'a>>,
         size: Size,
         turn: Turn,
         tick: Tick,
@@ -209,8 +255,7 @@ impl Passes {
             .frames
             .get(k)
             .filter(|(r, _)| *r == tile.held)
-            .map(|(_, f)| f)
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "a tile has no intermediate frames"))?;
+            .map_or(&[][..], |(_, f)| f.as_slice());
         let (w, h) = (tile.held.width, tile.held.height);
         let i = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
         let quad = Quad {
@@ -218,10 +263,24 @@ impl Passes {
             src: [0, 0, w, h],
             params: [turn.code(), 0, 0, 0],
         };
-        for (n, (program, pass)) in self.programs.iter().zip(chain.before()).enumerate() {
-            let target = frames
-                .get(n.checked_rem(frames.len()).unwrap_or(0))
-                .ok_or_else(|| Error::new(ErrorKind::Misuse, "a pass has no frame to draw"))?;
+        // the passes that draw into an intermediate frame write the frames
+        // in turn
+        let mut drawn = 0usize;
+        for (program, pass) in self.programs.iter().zip(chain.before()) {
+            let (target, history) = match past.filter(|_| pass.feedback()) {
+                Some((read, write, empty)) => (write, Some((read, empty))),
+                None => {
+                    let target = drawn
+                        .checked_rem(frames.len())
+                        .and_then(|n| frames.get(n))
+                        .ok_or_else(|| {
+                            Error::new(ErrorKind::Misuse, "a pass has no frame to draw")
+                        })?;
+                    drawn = drawn.saturating_add(1);
+                    // without a history the pass reads its own input there
+                    (target, pass.feedback().then_some((input, true)))
+                }
+            };
             let mut inputs: Vec<(&str, Value<'_>)> = vec![
                 ("target_size", Value::Vec2([w as f32, h as f32])),
                 ("frame", Value::Texture(input, filter(pass))),
@@ -231,6 +290,10 @@ impl Passes {
             for (name, value) in pass.values(tick) {
                 inputs.push((name, value));
             }
+            if let Some((read, empty)) = history {
+                inputs.push(("vtHistory", Value::Texture(read, Filter::Nearest)));
+                inputs.push(("vtHistoryEmpty", Value::Bool(empty)));
+            }
             gl.draw(&Draw {
                 target,
                 program,
@@ -239,9 +302,9 @@ impl Passes {
                 blend: Blend::Replace,
                 scissor: None,
             })?;
-            input = target.texture().ok_or_else(|| {
-                Error::new(ErrorKind::Misuse, "an intermediate frame has no texture")
-            })?;
+            input = target
+                .texture()
+                .ok_or_else(|| Error::new(ErrorKind::Misuse, "a pass's frame has no texture"))?;
         }
         Ok(input)
     }

@@ -46,6 +46,14 @@
 //! still draws only what changed. Without a tick, a shader that reads the
 //! time reads time 0 and frame 0, and damage works as for any chain.
 //!
+//! A chain with a filter that reads its previous frame keeps a history
+//! while it draws on the clock: the first clock frame makes it, empty, at
+//! the upright frame's tiles, each frame's pass that ends at that filter
+//! reads it and writes its other texture, and the two swap once the frame
+//! succeeds. The history goes when the clock stops, at a release, when the
+//! vtlook's filters are dropped and at a turn, and a display that draws
+//! any other chain, or draws off the clock, holds none.
+//!
 //! [`Pipeline::release`] gives back the glyph and picture textures and the
 //! upright frame, as a head does when its VT is released, keeping the
 //! programs and the context, and the next frame makes the frame again and
@@ -54,6 +62,7 @@
 //! References:
 //! - ADR-1304 D6: any error in a vtlook's filters puts the display on the built-in vtlook, and a refused compile compiles present again without the filters.
 //! - ADR-1305 D6: while a display draws on the clock every present is whole and queues a flip, and the composition still draws only what changed.
+//! - ADR-1305 D2: the history's two textures a tile, made when the display starts drawing on the clock under a feedback look, freed whenever it stops, and made again empty after a turn.
 
 use std::collections::VecDeque;
 
@@ -63,6 +72,8 @@ use super::gl::{
     Size, Source, Texture, Value,
 };
 use super::glyphs::{Glyphs, Spec};
+#[cfg(feature = "filters")]
+use super::history::History;
 #[cfg(feature = "filters")]
 use super::passes::{Passes, SPATIAL_PRELUDE, SPATIAL_TILE, filter, tile_place};
 use super::region;
@@ -267,6 +278,16 @@ impl Spatial {
             Spatial::Chain(c) => c.clocked(),
         }
     }
+
+    /// Whether the step holds a filter that reads its previous frame, so
+    /// that a display drawing it on the clock holds a history.
+    #[cfg(feature = "filters")]
+    fn feedback(&self) -> bool {
+        match self {
+            Spatial::None => false,
+            Spatial::Chain(c) => c.feedback(),
+        }
+    }
 }
 
 /// What the configuration puts in each slot.
@@ -348,7 +369,9 @@ impl Present {
     ///
     /// Under a chain of several passes, each tile present draws in first
     /// runs the passes before present's, and present reads the last
-    /// intermediate frame they drew in place of the upright frame.
+    /// texture they drew in place of the upright frame: an intermediate
+    /// frame, or the tile's history, `history`, which the pass that ends at
+    /// a filter reading its previous frame writes.
     #[expect(
         clippy::too_many_arguments,
         reason = "the frame, the buffer and its age, what the frame composed, the clock, and the steps' inputs"
@@ -364,6 +387,7 @@ impl Present {
         clock: bool,
         spatial: &Spatial,
         #[cfg(feature = "filters")] passes: &Passes,
+        #[cfg(feature = "filters")] history: Option<&History>,
         #[cfg(feature = "filters")] tick: Tick,
         table: Option<&Texture>,
     ) -> Result<Vec<Rect>, Error> {
@@ -412,7 +436,14 @@ impl Present {
             #[cfg(feature = "filters")]
             let frame = match spatial {
                 Spatial::Chain(c) => {
-                    passes.draw(gl, c, k, tile, frame, composition.size(), turn, tick)?
+                    let past = match history {
+                        Some(h) => {
+                            let (read, write) = h.tile(k, tile.held)?;
+                            Some((read, write, h.empty()))
+                        }
+                        None => None,
+                    };
+                    passes.draw(gl, c, k, tile, frame, past, composition.size(), turn, tick)?
                 }
                 Spatial::None => frame,
             };
@@ -555,6 +586,10 @@ pub struct Pipeline {
     /// draws on the frame clock, and `None` while it does not.
     #[cfg(feature = "filters")]
     tick: Option<Tick>,
+    /// The display's history while it draws on the clock a chain with a
+    /// filter that reads its previous frame, and `None` otherwise.
+    #[cfg(feature = "filters")]
+    history: Option<History>,
     present: Present,
     /// The pipeline's own notes for the log, beside the composition's.
     notes: Vec<String>,
@@ -648,6 +683,8 @@ impl Pipeline {
             dropped,
             #[cfg(feature = "filters")]
             tick: None,
+            #[cfg(feature = "filters")]
+            history: None,
             present,
             notes,
         };
@@ -699,11 +736,13 @@ impl Pipeline {
         target: &DrawTarget,
         age: u32,
     ) -> Result<Vec<Rect>, Error> {
-        // a frame after a release makes the upright frame again first, and
-        // the intermediate frames of a chain of passes at its tiles
-        let restored = self
-            .composition
-            .restore(gl)?
+        // a frame after a release makes the upright frame again first, then
+        // the history of a clock frame under a chain that reads its previous
+        // frame, and the intermediate frames of a chain of passes, at its
+        // tiles
+        let restored = self.composition.restore(gl)?;
+        let restored = restored
+            .saturating_add(self.ready_history(gl)?)
             .saturating_add(self.ready_passes(gl)?);
         #[cfg(feature = "images")]
         let pictures = self
@@ -743,6 +782,8 @@ impl Pipeline {
             #[cfg(feature = "filters")]
             &self.passes,
             #[cfg(feature = "filters")]
+            self.history.as_ref(),
+            #[cfg(feature = "filters")]
             self.tick.unwrap_or(Tick::STILL),
             self.table.as_ref().map(|(t, _)| t),
         )?;
@@ -752,21 +793,31 @@ impl Pipeline {
         gl.check(Batch::Frame)?;
         let fence = gl.submit(target)?;
         gl.wait(fence)?;
+        // the frame succeeded: what it wrote is what the next one reads
+        #[cfg(feature = "filters")]
+        if let Some(h) = &mut self.history {
+            h.swap();
+        }
         Ok(damage)
     }
 
-    /// Gives back the glyph and picture textures, the upright frame and the
-    /// intermediate frames of a chain's passes, keeping the compiled
-    /// programs and the context, as a head does when its VT is released
-    /// (ADR-1303 D9). The next frame makes the upright frame and the
-    /// intermediate frames again at the display's size, makes the glyphs
-    /// again, uploads the pictures it draws, and composes and presents
-    /// whole.
+    /// Gives back the glyph and picture textures, the upright frame, the
+    /// intermediate frames of a chain's passes and the history, keeping
+    /// the compiled programs and the context, as a head does when its VT is
+    /// released (ADR-1303 D9). The next frame makes the upright frame and
+    /// the intermediate frames again at the display's size, makes the
+    /// glyphs again, uploads the pictures it draws, and composes and
+    /// presents whole. The next clock frame makes the history again, empty.
+    ///
+    /// References:
+    /// - ADR-1305 D2: a VT release frees the history with the glyph and picture textures.
     pub fn release<G: Gl>(&mut self, gl: &mut G) -> Result<(), Error> {
         let pictures = self.pictures.release(gl);
         let composition = self.composition.release(gl);
         #[cfg(feature = "filters")]
-        let composition = composition.and(self.passes.release(gl));
+        let composition = composition
+            .and(self.passes.release(gl))
+            .and(self.free_history(gl));
         self.present.forget();
         pictures.and(composition)
     }
@@ -788,10 +839,54 @@ impl Pipeline {
         #[cfg(feature = "filters")]
         {
             let held: Vec<Rect> = self.composition.tiles().map(|(t, _)| t.held).collect();
-            self.passes.ready(gl, &held)
+            self.passes.ready(gl, &held, self.history.is_some())
         }
         #[cfg(not(feature = "filters"))]
         Ok(0)
+    }
+
+    /// Makes the history, empty, at the upright frame's tiles when the
+    /// display draws on the clock a chain with a filter that reads its
+    /// previous frame and holds no history; frees it when the display draws
+    /// any other way. Only a turn reshapes the tiles, and a turn frees the
+    /// history first. Gives how many textures it made, each a call of the
+    /// frame's batch of uploads. An error making it, out of memory
+    /// included, is the frame's.
+    ///
+    /// References:
+    /// - ADR-1305 D2: the history is made when the display starts drawing on the clock under a feedback look, at the upright frame's tiles, and an out-of-memory error while making it is the GPU path's like any other.
+    #[cfg_attr(
+        not(feature = "filters"),
+        expect(
+            clippy::unnecessary_wraps,
+            clippy::unused_self,
+            unused_variables,
+            reason = "no history"
+        )
+    )]
+    fn ready_history<G: Gl>(&mut self, gl: &mut G) -> Result<usize, Error> {
+        #[cfg(feature = "filters")]
+        {
+            if !(self.on_clock() && self.spatial.feedback()) {
+                return self.free_history(gl).map(|()| 0);
+            }
+            if self.history.is_some() {
+                return Ok(0);
+            }
+            let held: Vec<Rect> = self.composition.tiles().map(|(t, _)| t.held).collect();
+            let history = History::make(gl, &held)?;
+            let made = history.textures();
+            self.history = Some(history);
+            Ok(made)
+        }
+        #[cfg(not(feature = "filters"))]
+        Ok(0)
+    }
+
+    /// Frees the history, where the pipeline holds one.
+    #[cfg(feature = "filters")]
+    fn free_history<G: Gl>(&mut self, gl: &mut G) -> Result<(), Error> {
+        self.history.take().map_or(Ok(()), |h| h.free(gl))
     }
 
     /// Chooses the step that draws pictures at another size: GPU scaling,
@@ -862,7 +957,12 @@ impl Pipeline {
     /// a batch of allocations checked before the old frame goes. A turn
     /// whose allocation or check fails leaves the pipeline as it was, the
     /// orientation and the frame's shape together, so a later turn to
-    /// either orientation finds them in step.
+    /// either orientation finds them in step. A turn that takes frees the
+    /// history, and the next clock frame makes it again for the new tiles,
+    /// empty, since the grid's place in the upright frame moved.
+    ///
+    /// References:
+    /// - ADR-1305 D2: a turn frees the history and makes it again for the new tiles, empty.
     pub fn turn<G: Gl>(&mut self, gl: &mut G, orientation: Orientation) -> Result<(), Error> {
         let size = upright(orientation, self.turn.display);
         if orientation == self.turn.orientation && size == self.composition.size() {
@@ -878,6 +978,8 @@ impl Pipeline {
         if self.composition.size() == size {
             self.turn.orientation = orientation;
             self.redraw_whole();
+            #[cfg(feature = "filters")]
+            return reshaped.and(self.free_history(gl));
         }
         reshaped
     }
@@ -912,6 +1014,8 @@ impl Pipeline {
     /// Frees what the pipeline holds in GL.
     pub fn free<G: Gl>(mut self, gl: &mut G) -> Result<(), Error> {
         let pictures = self.pictures.release(gl);
+        #[cfg(feature = "filters")]
+        let pictures = pictures.and(self.free_history(gl));
         let program = gl.free_program(self.present.program);
         #[cfg(feature = "filters")]
         let program = program.and(self.passes.free(gl));
@@ -945,20 +1049,30 @@ impl Pipeline {
     /// dropped for a refused compile reads no time, so a tick changes
     /// nothing for it.
     ///
+    /// When the clock stops the history goes at once, and a filter that
+    /// reads its previous frame reads its own input from then on. The first
+    /// clock frame after the clock starts again makes a new history, empty.
+    /// An error freeing the history is the driver's, as any free's.
+    ///
     /// Only tests call it until the binary's frame clock gives each clock
     /// frame its tick, so it builds only for them.
     ///
     /// References:
     /// - ADR-1305 D5: the tick is vtium-render's, and the head sets it on the pipeline for each frame its display draws on the clock.
     /// - ADR-1305 D6: every present on the clock is whole, an idle screen's included, and composes only what changed.
-    /// - ADR-1305 D4: under `look-clock=off` a shader reads time 0 and frame 0, and damage works as for a look that reads neither.
+    /// - ADR-1305 D4: under `look-clock=off` a shader reads time 0 and frame 0, `SPATIAL_PREV()` reads the shader's own input, and damage works as for a look that reads neither.
+    /// - ADR-1305 D2 and D3: a display that stops drawing on the clock frees its history, and starts again with an empty one.
     #[cfg(feature = "filters")]
     #[cfg(any(test, feature = "test-hooks"))]
-    pub fn set_tick(&mut self, tick: Option<Tick>) {
+    pub fn set_tick<G: Gl>(&mut self, gl: &mut G, tick: Option<Tick>) -> Result<(), Error> {
         if self.tick.is_some() && tick.is_none() && self.spatial.clocked() {
             self.redraw_whole();
         }
         self.tick = tick;
+        if tick.is_none() {
+            return self.free_history(gl);
+        }
+        Ok(())
     }
 
     /// Whether every present draws the whole buffer: the spatial step reads
@@ -1070,6 +1184,7 @@ impl Pipeline {
             self.spatial = Spatial::None;
             self.dropped = true;
             core::mem::take(&mut self.passes).free(gl)?;
+            self.free_history(gl)?;
             self.recompile(gl, Color::None)?;
         }
         self.empty_color(gl)

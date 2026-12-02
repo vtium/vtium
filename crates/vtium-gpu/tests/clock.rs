@@ -79,7 +79,7 @@ fn chain(time: bool) -> Spatial {
 /// The pixel at the top left of the frame `pipeline` presents at `tick`
 /// into a new buffer.
 fn presented(gl: &mut PlatformGl, pipeline: &mut Pipeline, tick: Tick) -> [u8; 4] {
-    pipeline.set_tick(Some(tick));
+    pipeline.set_tick(gl, Some(tick)).unwrap();
     let target = gl.create_buffer(SIZE).unwrap();
     pipeline
         .frame(gl, &Work::new(BORDER, &[], &[]), &target, 0)

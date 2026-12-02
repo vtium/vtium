@@ -742,7 +742,11 @@ fn present_takes_the_tick_only_when_a_piece_reads_the_time() {
     );
     assert_eq!(tick_seen(&gl), ([0.0, 0.0], [0, 0, 0, 0]));
     // a tick 3600.25 s after the clock started, 16 ms after the last
-    p.set_tick(Some(Tick::new(3_600_250_000_000, 216_015, 16_000_000)));
+    p.set_tick(
+        &mut gl,
+        Some(Tick::new(3_600_250_000_000, 216_015, 16_000_000)),
+    )
+    .unwrap();
     gl.clear_calls();
     p.frame(&mut gl, &Work::new(BORDER, &[], &[]), &buffer, 1)
         .unwrap();
@@ -767,7 +771,7 @@ fn a_clock_frame_on_an_idle_screen_presents_whole_and_composes_nothing() {
     let idle = Work::new(BORDER, &[], &[]);
     p.frame(&mut gl, &idle, &buffer, 0).unwrap();
     let mut tick = Tick::first(0);
-    p.set_tick(Some(tick));
+    p.set_tick(&mut gl, Some(tick)).unwrap();
     assert!(p.presents_whole());
     for _ in 0..3 {
         gl.clear_calls();
@@ -777,9 +781,9 @@ fn a_clock_frame_on_an_idle_screen_presents_whole_and_composes_nothing() {
         assert_eq!(present_draws(&gl).len(), 1);
         assert!(gl.calls().contains(&Call::Submit) && gl.calls().contains(&Call::Wait));
         tick = tick.next(16_666_667);
-        p.set_tick(Some(tick));
+        p.set_tick(&mut gl, Some(tick)).unwrap();
     }
-    p.set_tick(None);
+    p.set_tick(&mut gl, None).unwrap();
     assert!(!p.presents_whole());
     assert_eq!(
         p.frame(&mut gl, &idle, &buffer, 1).unwrap(),
@@ -815,7 +819,7 @@ fn without_the_clock_damage_works_as_for_a_chain_that_reads_no_time() {
     ] {
         let mut gl = StandIn::new();
         let mut p = Pipeline::new(&mut gl, DISPLAY, with(spatial.clone())).unwrap();
-        p.set_tick(tick);
+        p.set_tick(&mut gl, tick).unwrap();
         assert!(!p.presents_whole(), "{spatial:?}");
         let buffer = gl.import_buffer(&DISPLAY).unwrap();
         p.frame(&mut gl, &idle, &buffer, 0).unwrap();
@@ -829,7 +833,7 @@ fn without_the_clock_damage_works_as_for_a_chain_that_reads_no_time() {
     gl.fail_after(Op::Compile, programs(), ErrorKind::Compile);
     let mut p = Pipeline::new(&mut gl, DISPLAY, with(clocked(0))).unwrap();
     assert_eq!(p.spatial(), &Spatial::None);
-    p.set_tick(Some(Tick::first(0)));
+    p.set_tick(&mut gl, Some(Tick::first(0))).unwrap();
     assert!(!p.presents_whole());
     let buffer = gl.import_buffer(&DISPLAY).unwrap();
     p.frame(&mut gl, &idle, &buffer, 0).unwrap();
@@ -847,7 +851,8 @@ fn a_pass_before_present_takes_the_tick_when_its_piece_reads_the_time() {
     let spatial = Spatial::Chain(Chain::new(vec![roll, warp]).unwrap());
     let mut gl = StandIn::new();
     let mut p = Pipeline::new(&mut gl, DISPLAY, with(spatial)).unwrap();
-    p.set_tick(Some(Tick::new(500_000_000, 30, 16_666_667)));
+    p.set_tick(&mut gl, Some(Tick::new(500_000_000, 30, 16_666_667)))
+        .unwrap();
     let buffer = gl.import_buffer(&DISPLAY).unwrap();
     gl.clear_calls();
     p.frame(&mut gl, &Work::new(BORDER, &[], &[]), &buffer, 0)
