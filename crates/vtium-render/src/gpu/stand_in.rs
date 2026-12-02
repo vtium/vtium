@@ -92,8 +92,8 @@ pub struct StandIn {
 }
 
 /// What the stand-in saw of one draw past what [`Call::Draw`] records: the
-/// name of its target, the values of its `ivec4`, `uvec4` and `vec2`
-/// inputs, and its textures with their filters.
+/// name of its target, the values of its `ivec4`, `uvec4`, `vec2` and
+/// `bool` inputs, and its textures with their filters.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Seen {
     /// The name of the framebuffer the draw went to.
@@ -107,6 +107,9 @@ pub struct Seen {
     /// Each `vec2` input the draw set, by its name in the shader, with its
     /// value.
     pub vec2: Vec<(&'static str, [f32; 2])>,
+    /// Each `bool` input the draw set, by its name in the shader, with its
+    /// value.
+    pub bools: Vec<(&'static str, bool)>,
     /// Each texture input the draw set, 3D textures included, by its name
     /// in the shader, with the texture's name.
     pub textures: Vec<(&'static str, u32)>,
@@ -181,6 +184,14 @@ impl StandIn {
     /// in the same order: its target, its textures, and its vector inputs' values.
     pub fn seen(&self) -> &[Seen] {
         &self.seen
+    }
+
+    /// The names of the frames [`Gl::create_frame`] made that are live, in
+    /// the order of their names: the upright frame's tiles, intermediate
+    /// frames and a history's textures. A frame's texture and its target
+    /// share the name.
+    pub fn live_frames(&self) -> Vec<u32> {
+        self.pixels.keys().copied().collect()
     }
 
     /// How many textures, targets and programs are live.
@@ -536,6 +547,14 @@ impl Gl for StandIn {
                 .iter()
                 .filter_map(|(n, v)| match v {
                     Resolved::Vec2(v) => Some((interned(n), *v)),
+                    _ => None,
+                })
+                .collect(),
+            bools: checked
+                .inputs
+                .iter()
+                .filter_map(|(n, v)| match v {
+                    Resolved::Bool(v) => Some((interned(n), *v)),
                     _ => None,
                 })
                 .collect(),
