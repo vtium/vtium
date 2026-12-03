@@ -8785,7 +8785,23 @@ class SplitTest(unittest.TestCase):
                       or "")
         self.assertIn("said=$(/usr/bin/vtium reload --vt=tty2 2>&1)", agent)
         self.assertNotIn("--signal=SIGHUP", agent)
-        self.assertNotIn('systemctl reload "${units[0]}"', agent)
+        # systemctl reload sends SIGHUP under Type=notify-reload (ADR-1406
+        # D1, the note of 2026-12-03); reload-next runs it after a line that
+        # waits for the next session
+        self.assertIn("        reload-next)\n", agent)
+        self.assertIn("printf '\\n%s\\n' >> /etc/vtium/vtium.conf" % t3_split.NEXT, agent)
+        self.assertIn('timeout 60 systemctl reload "${units[0]}"', agent)
+        nexted = ["conf no-backspace-delete", "systemctl-reloaded vtium@tty2.service"]
+        self.assertIsNone(t3_split.judge_systemctl_reload(nexted, before, before, state))
+        for args, why in (
+                ((["conf no-backspace-delete", "said Job failed.", "systemctl reload failed"],
+                  before, before, state), "systemctl reload did not exit 0"),
+                ((nexted[1:], before, before, state), "did not take the line no-backspace-delete"),
+                ((nexted, before, other_drawer, state), "drawer process changed from 781 to 791"),
+                ((nexted, before, before, ["unit reloading reload-notify"]), "not active")):
+            with self.subTest(why):
+                self.assertIn(why, t3_split.judge_systemctl_reload(*args) or "")
+        self.assertEqual((t3_split.BACKSPACE_RUNNING, t3_split.BACKSPACE_NEXT), ("7f", "08"))
         for check in (t3_split.RELOAD, t3_split.RELOAD_ONE):
             self.assertIn(check, t3_scenario.CHECK_RUNS)
             self.assertIn(check, t3_evaluate.NO_GOLDEN)
