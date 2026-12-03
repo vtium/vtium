@@ -402,6 +402,15 @@ considered:
   - operator: aaronsb
     said: "raise [minspec's size budget by 64 KiB now, and take the built-in unifont out later, in card 5b of ADR-1204 D14]"
     via: the maintainer's answers to the overnight list, in conversation, 2026-12-02
+  - operator: aaronsb
+    said: "the /only/ time we should see rendering like card 5b is if we remove all font files from the host system … in every other instance, the default configuration (that is, no configuration file at all) should be able to use cullet-mono … with zero configuration"
+    via: the maintainer in conversation with the steering session, 2026-12-02, after the acceptance pass started in vconsole's ter-124n (the steering session's decision 242)
+  - operator: aaronsb
+    said: "terminus is the other choice … terminus being bitmap cullet being outline"
+    via: the maintainer in conversation with the steering session, 2026-12-02, after the acceptance pass started in vconsole's ter-124n (the steering session's decision 242)
+  - operator: aaronsb
+    said: "terminus on minspec only … (if it's available)"
+    via: the maintainer's answer in conversation, 2026-12-02, asked after saying they meant terminus as the default for performance (the steering session's decision 244)
 observable:
   - "OSC 50 with the path of an active font in /usr/share/fonts switches the console to that font, and the query then reports the path; OSC 50 with the path of a font in a user's own folder, or of a font the batch does not list, leaves the font as it was with one log line"
   - "A glyph arriving for a character shown only in the scrollback view, or inside a cluster, redraws that cell on the next frame"
@@ -573,7 +582,9 @@ Each command is non-interactive where it writes, prints one line for each result
 
 > Edited 2026-10-28: D11 chose the sets a machine held and their sizes: per locale, one bitmap set scaled by whole factors and at most one outline size for the display, built by `create --default` from a package hook, with their disk costs. With nothing built ahead of time, that choice is retired, and its figures are under Alternatives Considered.
 
-With no font named, a head takes the default profile and its default frit (D16), which draws vconsole's font where one is set, else the built-in font (D9). vtium picks no frit by locale (the operator, 2026-10-28). Frits chosen by locale can come later, through profiles.
+With no font named, a head takes the default profile and its default frit (D16), which draws the first default set that vtium can use, else the built-in font (D9). The default sets are `cullet-mono`, an outline font, and then `terminus`, a bitmap font; the minspec builds try `terminus` first and `cullet-mono` after it (ADR-1204 D2). vtium does not read the console font that vconsole.conf or the kernel command line names to choose this font. A person who wants a kbd console font names it in `font-name`. vtium picks no frit by locale (the operator, 2026-10-28). Frits chosen by locale can come later, through profiles.
+
+> Amended 2026-12-02: the maintainer took vconsole's font out of the order (`considered`, 2026-12-02). An acceptance pass on a machine whose vconsole.conf sets `FONT=ter-124n` started in that PSF, not in `cullet-mono`. The maintainer: "the /only/ time we should see rendering like card 5b is if we remove all font files from the host system … in every other instance, the default configuration (that is, no configuration file at all) should be able to use cullet-mono … with zero configuration", then "terminus is the other choice … terminus being bitmap cullet being outline", and for the smallest builds, "terminus on minspec only … (if it's available)". So with no configuration file, vtium draws `cullet-mono`, or `terminus` where `cullet-mono` cannot draw, and the built-in font only where neither can. The paragraph read: "With no font named, a head takes the default profile and its default frit (D16), which draws vconsole's font where one is set, else the built-in font (D9)."
 
 > Edited 2026-10-29: the default profile and frit of ADR-1401 D6 take this place (D16). It read: "With no font named, vtium draws the built-in font (D9), and picks no frit by locale".
 
@@ -697,8 +708,10 @@ The C reference loaded its font before its first frame and took the font's cell.
 
 ### D9: the font at start, and its fallback
 
-- vtium chooses the font in this order, the most specific first (D16): the frit that the head's profile names, where that frit has a source; else `font-name` from the command line or vtium.conf; else `vconsole.font=` from the kernel command line, then `FONT=` from `/etc/vconsole.conf`; else the built-in font.
-- vtium looks a name up as a frit under `/etc/vtium/fonts`. When no frit has that name, a kbd name, a font path given with `font-engine=psf`, a family given with `font-engine=freetype` or `pango`, or vconsole.conf's `FONT=` becomes a one-source frit that vtium makes on the fly, with a `kbd:`, `file:`, `font:<family>` or `vconsole` source (D1), so that existing console setups keep working (the operator, 2026-10-28).
+- vtium chooses the font in this order, the most specific first (D16): the frit that the head's profile names, where that frit has a source; else `font-name` from the command line or vtium.conf; else the default sets, `cullet-mono` and then `terminus` (ADR-1204 D2); else the built-in font.
+- vtium looks a name up as a frit under `/etc/vtium/fonts`. When no frit has that name, a kbd name, a font path given with `font-engine=psf`, or a family given with `font-engine=freetype` or `pango` becomes a one-source frit that vtium makes on the fly, with a `kbd:`, `file:` or `font:<family>` source (D1), so that existing console setups keep working (the operator, 2026-10-28). A system's console font reaches vtium this way, by its kbd name in `font-name`.
+
+> Amended 2026-12-02: vconsole's font leaves the order, as D11's note of the same date says. The first bullet read: "else `vconsole.font=` from the kernel command line, then `FONT=` from `/etc/vconsole.conf`; else the built-in font." The second bullet named "or vconsole.conf's `FONT=`" among the names made into a frit on the fly, with a "`vconsole` source". The `vconsole` source stays a source that a frit may name (D1).
 - **The frit made from a family stays one font.** The frit that vtium makes for a family that `font-name` names holds that family alone, so no emoji source reaches it, and every emoji that the family lacks draws from the built-in unifont, in 1 bit. vtium adds no font to a frit it makes, for emoji or for any other coverage, until a specification decides how font sets are organized. A person who wants color emoji with such a family writes a frit that names both fonts, as `docs/fonts.md` shows.
 
 > Note 2026-11-24: the maintainer decided on 2026-11-24 that a font path takes the source its extension names, under every `font-engine` that draws from `font-name` (`considered`, 2026-11-24). This corrects the second bullet, which gives a path the `file:` source only as "a font path given with `font-engine=psf`" and names no path under `freetype` or `pango`. A path ending in `.ttf`, `.otf`, `.ttc`, `.otc` or `.otb` gives an `outline:` source, `.bdf` gives `bdf:`, `.hex` gives `hex:`, and any other name gives `file:` (D1). vtium looks past one compression extension, `.gz`, `.bz2`, `.xz` or `.zst`, so `a.bdf.gz` gives `bdf:`. The console decides from the path's text, because it opens no font file (D5). A file whose contents do not match its extension fails in the helper and draws the built-in font. A name that starts with `/` is a path under `font-engine=freetype` or `pango` too, so the `font:<family>` source is for a family's name alone (`crates/vtium/src/font.rs`, `path_source` and `Wanted::source`).
