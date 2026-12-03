@@ -237,11 +237,11 @@ SIXEL_RGB = (255, 0, 0)
 SIXEL_PIXELS = 240 * 120
 SHOWN = 0.9
 # The kitty animation the agent writes (guest/t3-agent, anim-file): a square
-# over 20 by 4 cells, red, then blue, 3 s each, for ever. Each frame must
-# show at least this many pixels of its color, a share of the 20 by 4 cells
-# that holds at any cell of 8 by 16 pixels or more.
+# fitted into 20 by 4 cells, red, then blue, 3 s each, for ever. The square
+# keeps its shape, so it is as tall as the 4 rows, and each frame must show
+# at least the 64 by 64 pixels it covers at a cell 16 pixels tall or more.
 ANIM_FRAMES = (("anim-red", (255, 0, 0)), ("anim-blue", (0, 0, 255)))
-ANIM_PIXELS = 8000
+ANIM_PIXELS = 64 * 64
 # The rows at the top of an empty screen where a program's redraw may print
 # its prompt, in pixels: two rows of the minimal configuration's cell.
 TOP = 64

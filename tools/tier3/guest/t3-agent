@@ -1018,7 +1018,7 @@ while True:
             chmod 644 /tmp/t3-sixel.six
             echo "sixel /tmp/t3-sixel.six $(stat -c %s /tmp/t3-sixel.six)"
             ;;
-        # session-screen's kitty animation: a 16x16 square placed over 20
+        # session-screen's kitty animation: a 16x16 square fitted into 20
         # by 4 cells, red, then blue, 3 s each, for ever, which the
         # session's shell prints with cat.
         anim-file)
