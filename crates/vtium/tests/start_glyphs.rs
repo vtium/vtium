@@ -212,8 +212,6 @@ impl Seat {
             frits: PathBuf::from("/nonexistent/vtium-test-frits"),
             trust: vtium::font::trust(),
             helper: None,
-            vconsole_conf: PathBuf::from("/dev/null"),
-            kernel_cmdline: PathBuf::from("/dev/null"),
         });
         #[cfg(feature = "gpu")]
         let gpu = gpu.then(|| Arc::new(vtium::painter::TestGpu::default()));

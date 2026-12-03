@@ -158,7 +158,6 @@ fn a_login_whose_batch_changed_drops_the_stored_glyphs() {
             args: vec!["-c".into(), "exec sleep 30".into()],
             account: None,
         }),
-        ..no_fonts()
     };
     let t = Instant::now();
     let (_lp, mut app) = seat_with(&["--font-name=t"], None, fonts);
@@ -446,7 +445,6 @@ fn the_helper_after_a_login_reads_the_new_active_fonts_before_any_ask() {
             ],
             account: None,
         }),
-        ..no_fonts()
     };
     let t = Instant::now();
     let (mut lp, mut app) = seat_with(&["--font-name=t"], None, fonts);

@@ -405,8 +405,6 @@ pub(super) fn no_fonts() -> font::Sources {
         frits: PathBuf::from("/nonexistent/vtium-test-frits"),
         trust: font::trust(),
         helper: None,
-        vconsole_conf: PathBuf::from("/dev/null"),
-        kernel_cmdline: PathBuf::from("/dev/null"),
     }
 }
 
@@ -1276,7 +1274,6 @@ fn a_frit_a_head_left_keeps_the_cells_of_the_heads_still_drawing_it() {
             args: vec!["-c".into(), "exec sleep 30".into()],
             account: None,
         }),
-        ..no_fonts()
     };
     let heads = "version = 1\n[look t]\nfont-name = t\n[head a]\nlook = t\n[head b]\nlook = t\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
     let (_lp, mut app) = seat(Some(heads), fonts);
@@ -1323,7 +1320,6 @@ fn one_cell_size_with_two_bands_is_asked_for_twice() {
             args: vec!["-c".into(), "exec sleep 30".into()],
             account: None,
         }),
-        ..no_fonts()
     };
     let heads = "version = 1\n[look spaced]\nfont-name = t\nfont-size = 16\ndisplay-dpi = 72\nfont-line-spacing = 25\n[look stated]\nfont-name = t\nfont-size = 0\n[head a]\nlook = spaced\n[head b]\nlook = stated\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
     let (_lp, mut app) = seat(Some(heads), fonts);
@@ -2126,7 +2122,6 @@ fn struck_seat(test: &str) -> (Loop<App>, App, Scratch) {
             args: vec!["-c".into(), "exec sleep 30".into()],
             account: None,
         }),
-        ..no_fonts()
     };
     let (lp, mut app) = seat_with(&["--font-name=t"], None, fonts);
     app.add_video(
@@ -2379,7 +2374,6 @@ fn late_seat(test: &str) -> (Loop<App>, App, Scratch) {
             args: vec!["-c".into(), "exec sleep 30".into()],
             account: None,
         }),
-        ..no_fonts()
     };
     let heads = "version = 1\n[look t]\nfont-name = t\n[look u]\nfont-name = u\n[head a]\nlook = t\n[head b]\nlook = u\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
     let (lp, mut app) = seat_with(&["--font-size=0"], Some(heads), fonts);
@@ -2410,7 +2404,6 @@ fn late_switch(test: &str, settle: impl FnOnce(&mut App)) -> (String, String, St
             args: vec!["-c".into(), "exec sleep 30".into()],
             account: None,
         }),
-        ..no_fonts()
     };
     let (_lp, mut app) = seat_with(&[], None, fonts);
     app.add_video(
@@ -2519,7 +2512,6 @@ fn a_font_set_switched_away_and_back_keeps_its_chances_and_left_out_fonts() {
             args: vec!["-c".into(), "exec sleep 30".into()],
             account: None,
         }),
-        ..no_fonts()
     };
     let (_lp, mut app) = seat_with(&[], None, fonts);
     app.add_video(
@@ -2574,7 +2566,6 @@ fn a_console_hidden_during_the_wait_answers_once_shown_in_the_new_cell() {
             args: vec!["-c".into(), "exec sleep 30".into()],
             account: None,
         }),
-        ..no_fonts()
     };
     let (_lp, mut app) = seat_with(&[], None, fonts);
     app.add_video(
@@ -2651,7 +2642,6 @@ fn paused_at(name: &str, frit: &str, at: Instant) -> (Scratch, Loop<App>, App) {
             args: vec!["-c".into(), "exec sleep 30".into()],
             account: None,
         }),
-        ..no_fonts()
     };
     let (lp, mut app) = seat_with(&[], None, fonts);
     app.add_video(
@@ -2769,7 +2759,6 @@ fn two_cells_and_a_late_one(dir: &Scratch) -> font::Sources {
             args: vec!["-c".into(), "exec sleep 30".into()],
             account: None,
         }),
-        ..no_fonts()
     }
 }
 
@@ -3182,7 +3171,6 @@ fn a_late_outline_cell_is_drawn_at_its_own_width() {
                 args: vec!["-c".into(), "exec sleep 30".into()],
                 account: None,
             }),
-            ..no_fonts()
         };
         let size = format!("--font-size={height}");
         let (_lp, mut app) = seat_with(&[&size, "--font-name=t"], None, fonts);

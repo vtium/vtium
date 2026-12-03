@@ -111,7 +111,6 @@ fn trial_seat() -> (Scratch, Loop<App>, App, PathBuf, Instant) {
             ],
             account: None,
         }),
-        ..no_fonts()
     };
     let (lp, mut app) = seat_with(&["--font-name=t"], None, fonts);
     app.add_video(

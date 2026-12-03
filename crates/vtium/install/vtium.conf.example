@@ -25,9 +25,13 @@
 ## absolute path of a font file, such as a PSF, BDF or TrueType font; vtium
 ## then uses that one font.
 ##
-## When unset, vtium uses vconsole.conf's font, else the font set
-## `cullet-mono`, then `terminus`. If vtium cannot find the font, it uses its
-## built-in font and logs why.
+## When unset, vtium uses the font set `cullet-mono`, an outline font, else
+## `terminus`, a bitmap font, else its built-in font. Where GNU Unifont is
+## installed, it backs the built-in font for the characters the built-in font
+## lacks, and the font is named `vtium-builtin+unifont`. vtium does not read
+## the console font that vconsole.conf names: to use a kbd console font, name
+## it here. If vtium cannot find the font you name, it uses its built-in font
+## and logs why.
 #
 ## font-frits: The directory that holds the font sets (the `NAME.vtfrit` files
 ## that `font-name` names).

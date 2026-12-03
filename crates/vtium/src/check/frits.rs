@@ -236,7 +236,7 @@ pub(super) fn font_not_found(
 /// font family under `font-engine=freetype` or `pango`, which the font
 /// helper looks up among the installed fonts.
 pub(super) fn font_name_not_found(config: &Config, settings: &Settings) -> Option<String> {
-    let wanted = font::wanted(config, "", "").filter(|w| w.came == font::Came::Config)?;
+    let wanted = font::wanted(config).filter(|w| w.came == font::Came::Config)?;
     if font_found(&wanted.name, settings) {
         return None;
     }
@@ -274,7 +274,7 @@ pub(super) fn named_frit(
     frits: &Path,
     draft: &DraftFrits,
 ) -> Option<(String, Found)> {
-    let wanted = font::wanted(config, "", "").filter(|w| w.came == font::Came::Config)?;
+    let wanted = font::wanted(config).filter(|w| w.came == font::Came::Config)?;
     let found = draft.find(frits, &wanted.name)?;
     Some((wanted.name, found))
 }

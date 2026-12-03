@@ -2,14 +2,16 @@
 //! height, its zoom steps and the automatic size, with the lookup's
 //! fallback.
 //!
-//! The font is `font-name`, else vconsole's (ADR-1200 D9), else the
-//! default sets in turn, `cullet-mono` and then `terminus`, or `terminus`
-//! alone in the minspec build, where they are installed (ADR-1204 D2,
-//! [`DEFAULT_SETS`]). A name is a
-//! frit's (`NAME.vtfrit` in the frits' directory), else a kbd name, a path
-//! or vconsole's font becomes a frit made on the fly, which holds that one
-//! font and then the `unifont` layer where its file is installed
-//! ([`frit_named`], ADR-1204 D2). A frit is generated at run time (ADR-1301 D2), in
+//! The font is `font-name` (ADR-1200 D9), else the default sets in turn,
+//! `cullet-mono` and then `terminus`, or `terminus` and then
+//! `cullet-mono` in the minspec build, where they are installed (ADR-1204
+//! D2, [`DEFAULT_SETS`]); vconsole's font is not in the order. A name is a
+//! frit's (`NAME.vtfrit` in the frits' directory), else a kbd name or a
+//! path becomes a frit made on the fly, which holds that one font and
+//! then the `unifont` layer where its file is installed ([`frit_named`],
+//! ADR-1204 D2). Where no default set can be used, the `unifont` layer
+//! alone backs the built-in font, as the set [`BUILTIN_WITH_UNIFONT`]. A
+//! frit is generated at run time (ADR-1301 D2), in
 //! the cell it states ([`frit_cell`], #145), else the cell its first
 //! source gives, which the helper tells at the height the console draws
 //! at, before the first frame and at each zoom of an outline frit: a
@@ -57,8 +59,8 @@ pub use frits::{
     other_case_warning, points_to_pixels, quoted, refusal, trust, whole_height, with_layers,
 };
 pub use named::{
-    FALLBACK_LAYER, builtin_named, by_name, default_frit, font_folders, frit_named, qualifying,
-    trusted_folder, wanted,
+    BUILTIN_WITH_UNIFONT, FALLBACK_LAYER, builtin_named, by_name, default_frit, font_folders,
+    frit_named, qualifying, trusted_folder, wanted,
 };
 
 /// Each sprite range and the key that sets its source alone.
@@ -200,16 +202,17 @@ pub fn default_set_fits(sizes: impl IntoIterator<Item = (u32, u32)>) -> bool {
 
 /// The font sets vtium tries in turn when no font is named, each from the
 /// catalog's `console` folder, before its built-in font. The build chooses
-/// them ([`default_sets`]): `cullet-mono`, the outline Terminus with Nerd
-/// Fonts' icons, and then `terminus`, bitmap Terminus at every strike from
-/// 12 to 32 pixels; or `terminus` alone in the minspec build, which draws
-/// bitmaps for speed. Every vtium build installs both sets and their font
-/// files.
+/// their order ([`default_sets`]): `cullet-mono`, the outline Terminus
+/// with Nerd Fonts' icons, and then `terminus`, bitmap Terminus at every
+/// strike from 12 to 32 pixels; or, in the minspec build, which draws
+/// bitmaps for speed, `terminus` and then `cullet-mono`. Every vtium build
+/// installs both sets and their font files.
 ///
 /// References:
 /// - ADR-1204 D2, amended 2026-12-02: the default sets come after the font
-///   that a head's look, `font-name` or vconsole names, and before the
-///   built-in font, and the minspec build keeps `terminus`.
+///   that a head's look or `font-name` names, and before the built-in
+///   font; vconsole's `FONT=` is not in the order; and the minspec build
+///   draws `terminus` first.
 pub const DEFAULT_SETS: &[&str] = default_sets(
     option_env!("VTIUM_DEFAULT_FONT"),
     on_top_of_minspec(&crate::video::FEATURES_ON_TOP),
@@ -225,16 +228,17 @@ pub const DEFAULT_SET: &str = match DEFAULT_SETS {
 /// The default sets of a build ([`DEFAULT_SETS`]). `named` is the set the
 /// build names with `VTIUM_DEFAULT_FONT`, which make's `DEFAULT_FONT`
 /// passes: `cullet-mono` gives `cullet-mono` and then `terminus`, and
-/// `terminus` gives `terminus` alone. A build that names none takes the
-/// rule by features: `cullet-mono` first when `on_top`, that is when the
-/// build adds any feature on top of minspec, and `terminus` alone in the
-/// minspec build. So `cargo build --profile minspec`, which turns on no
-/// feature, gives `terminus`. Any other name stops the build, which
-/// evaluates this while it compiles.
+/// `terminus` gives `terminus` and then `cullet-mono`. A build that names
+/// none takes the rule by features: `cullet-mono` first when `on_top`,
+/// that is when the build adds any feature on top of minspec, and
+/// `terminus` first in the minspec build. So `cargo build --profile
+/// minspec`, which turns on no feature, gives `terminus` first. Any other
+/// name stops the build, which evaluates this while it compiles.
 ///
 /// References:
 /// - ADR-1204 D2, amended 2026-12-02: `cullet-mono` then `terminus`, and
-///   the build setting that keeps `terminus` in the minspec build.
+///   the build setting that puts `terminus` first in the minspec build,
+///   with `cullet-mono` after it where its files are missing.
 /// - ADR-1500 D8: a default the build compiles in, named by a make
 ///   variable, as `HWACCEL` and `DISPLAY_BUFFERS` are.
 #[expect(
@@ -243,13 +247,13 @@ pub const DEFAULT_SET: &str = match DEFAULT_SETS {
 )]
 pub const fn default_sets(named: Option<&str>, on_top: bool) -> &'static [&'static str] {
     const OUTLINE_FIRST: &[&str] = &["cullet-mono", "terminus"];
-    const BITMAP_ONLY: &[&str] = &["terminus"];
+    const BITMAP_FIRST: &[&str] = &["terminus", "cullet-mono"];
     match named {
         None if on_top => OUTLINE_FIRST,
-        None => BITMAP_ONLY,
+        None => BITMAP_FIRST,
         Some(name) => match name.as_bytes() {
             b"cullet-mono" => OUTLINE_FIRST,
-            b"terminus" => BITMAP_ONLY,
+            b"terminus" => BITMAP_FIRST,
             _ => panic!("VTIUM_DEFAULT_FONT is cullet-mono or terminus"),
         },
     }

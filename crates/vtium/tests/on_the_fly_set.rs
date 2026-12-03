@@ -179,8 +179,6 @@ impl Seat {
             frits: dir.to_path_buf(),
             trust: vtium::font::trust().below(dir),
             helper: Some(real_helper(&dir.join("kinds"), None)),
-            vconsole_conf: PathBuf::from("/dev/null"),
-            kernel_cmdline: PathBuf::from("/dev/null"),
         };
         let name = format!("--font-name={}", dir.join("a.psf").display());
         let args: Vec<OsString> = [
