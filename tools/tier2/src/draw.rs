@@ -1897,9 +1897,11 @@ mod tests {
     // font and a built-in source after it are, codepoint by codepoint, the
     // PSF's own glyph where the font has one, and otherwise the built-in
     // font's, standing on the PSF's baseline. builtin:unscii-8 draws the
-    // built-in font's 8×8 strike and builtin:unifont its 8×16 strike. The
-    // oracle reads the PSF, the strike and the baseline it states directly,
-    // apart from the engine. Two of the pairs give the fill a cell other
+    // built-in font's 8×8 strike and builtin:unifont its 8×16 strike,
+    // through the built-in font's own face, which holds U+25A1 as the
+    // hollow box (ADR-1204 D1). The oracle reads the PSF, the strike's own
+    // face and the baseline the strike states directly, apart from the
+    // engine. Two of the pairs give the fill a cell other
     // than its own (vtium/vtium#159): the 8×8 glyphs stand on the baseline
     // of the 8×16 font, rows above its bottom, and the 8×16 cell does not
     // fit the 8×8 font's, so that strike gives that font nothing.
@@ -1920,7 +1922,9 @@ mod tests {
             let builtin = Arc::clone(vtium_font::set::own::strike(strike).unwrap());
             let from = *builtin.cells().first().unwrap();
             let own = builtin.strikes().next().unwrap().baseline;
-            let fill_face = SetFace::new(builtin, from.height).unwrap();
+            let fill_face = vtium_font::set::own::face(from)
+                .filter(|f| f.cell() == from)
+                .unwrap();
             let set = Arc::new(Set::from_bytes(font.generate(Some(fill)).unwrap()).unwrap());
             let face = SetFace::new(set, cell.height).unwrap();
             let fits = from.width <= cell.width && from.height <= cell.height;
@@ -1931,7 +1935,7 @@ mod tests {
                     let g = psf.render(i, FontStyle::default()).unwrap();
                     Some((g.width(), g.height(), g.pixels().to_vec()))
                 } else if fill_face.has_glyph(c) {
-                    let g = fill_face.draw_unscaled(&[c], FontStyle::default()).unwrap();
+                    let g = fill_face.draw(&[c], FontStyle::default()).unwrap();
                     let placed = placed(&g, from, cell, (psf.baseline(), own));
                     from_fill += usize::from(placed.is_some());
                     placed

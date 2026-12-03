@@ -73,14 +73,11 @@ struct Running {
     pidfd: OwnedFd,
     serves: Serves,
     /// For a console's image helper, the owner of the console's pty when
-    /// it started, from which its account was chosen.
-    #[cfg_attr(
-        not(feature = "session-processes"),
-        expect(
-            dead_code,
-            reason = "only a session process holds a helper for its session's life"
-        )
-    )]
+    /// it started, from which its account was chosen. Only a session
+    /// process holds a helper for its session's life, so only a build with
+    /// session processes keeps it to stop the helper when the owner
+    /// changes ([`Helpers::stop_other_owners`]).
+    #[cfg(feature = "session-processes")]
     owner: Option<u32>,
 }
 
@@ -241,6 +238,7 @@ impl Helpers {
                     return Err(errno(libc::EAGAIN));
                 }
                 let child = sessions.child(console);
+                #[cfg(feature = "session-processes")]
                 let owner = vtium_platform::pty::slave_owner(master).ok();
                 let (started, pid, pidfd) =
                     self.start_image(master, child, *max_bytes, *largest_file, *file)?;
@@ -251,6 +249,7 @@ impl Helpers {
                         pid,
                         pidfd,
                         serves: Serves::Console(console.clone()),
+                        #[cfg(feature = "session-processes")]
                         owner,
                     },
                 );
@@ -272,6 +271,7 @@ impl Helpers {
                         pid,
                         pidfd,
                         serves,
+                        #[cfg(feature = "session-processes")]
                         owner: None,
                     },
                 );
@@ -451,6 +451,7 @@ impl Helpers {
                 pid,
                 pidfd,
                 serves: Serves::Fonts,
+                #[cfg(feature = "session-processes")]
                 owner: None,
             },
         );
