@@ -2461,7 +2461,7 @@ mod tests {
     /// Under the split, the root process's reload order applies the bytes
     /// it passed, not the file on disk, which may have changed since: the
     /// console's session stays, and the drawing process answers with the
-    /// keys that wait, `term` for the next session and `cluster-width`
+    /// keys that wait, `term` for the next session and `display-wait`
     /// for a restart.
     ///
     /// References:
@@ -2486,7 +2486,7 @@ mod tests {
             app.pty().is_some_and(Pty::started_elsewhere),
             "the session is not the root process's"
         );
-        let passed = "palette = nord\nterm = vt100\ncluster-width = double\n";
+        let passed = "palette = nord\nterm = vt100\ndisplay-wait = 9\n";
         let (conf, file) = ConfFile::file(passed.as_bytes()).unwrap().unwrap();
         root.order(&Order::Reload(conf), Some(file.as_fd()))
             .unwrap();
@@ -2520,7 +2520,7 @@ mod tests {
         let mut next_session = KeySet::default();
         next_session.insert(key("term"));
         let mut restart = KeySet::default();
-        restart.insert(key("cluster-width"));
+        restart.insert(key("display-wait"));
         assert_eq!(
             answers,
             [&Reloaded::Applied {

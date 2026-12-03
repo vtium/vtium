@@ -1778,11 +1778,11 @@ pub const TEXT_DIRECTION: Key = Key {
     default: Default::Text("ltr"),
     scope: Scope::Anywhere,
     levels: TOP,
-    reload: Reload::Restart,
+    reload: Reload::NextSession,
     what: "Which way a paragraph of text runs when the program that writes it does not say.\n\n\
            A paragraph is the text between two line ends. `ltr`, the default, runs each paragraph left to right, from the left edge. `rtl` runs it right to left, from the right edge. `auto` takes each paragraph's direction from its first letter. A paragraph that starts with an Arabic or Hebrew letter runs right to left, and any other paragraph runs left to right.\n\n\
            [docs] A paragraph keeps its direction however many rows it wraps across. `rtl` suits a console used mostly in Arabic, Hebrew or another right-to-left language.\n\n\
-           A change takes effect when vtium restarts. The key never changes text that is already on the screen.\n\n\
+           The key never changes text that is already on the screen.\n\n\
            [docs] A program can change the direction with escape sequences, and a terminal reset returns it to this setting.\n\n\
            A build without right-to-left support (the `bidi` feature) accepts this key and does nothing with it.",
 };
@@ -1794,12 +1794,11 @@ pub const CLUSTER_WIDTH: Key = Key {
     default: Default::Text("double"),
     scope: Scope::Anywhere,
     levels: TOP,
-    reload: Reload::Restart,
+    reload: Reload::NextSession,
     what: "How many character cells a syllable takes when it has a spacing vowel sign or a virama that joins two consonants, in Tamil, Devanagari and other scripts of South and Southeast Asia.\n\n\
            `double`, the default, gives such a syllable two cells, so கொ takes two. `single` gives it one cell and squeezes it to fit.\n\n\
            [docs] For example, the Tamil syllable கொ is the letter க with the vowel sign ொ. Under `double` it is drawn at full size, and the shell's line editor counts it as two cells too. `single` suits programs that count one cell for each syllable, such as Neovim.\n\n\
-           [docs] The choice comes from each character's Unicode properties, never from the font. A syllable takes two cells when a spacing vowel sign (General_Category Mc) follows its first letter, or when a virama joins a consonant to it, as Python wcwidth's specification counts them. No syllable takes more than two cells. A program that resets mode 2027 gives each character its own cells under either value.\n\n\
-           A change takes effect when vtium restarts.",
+           [docs] The choice comes from each character's Unicode properties, never from the font. A syllable takes two cells when a spacing vowel sign (General_Category Mc) follows its first letter, or when a virama joins a consonant to it, as Python wcwidth's specification counts them. No syllable takes more than two cells. A program that resets mode 2027 gives each character its own cells under either value.",
 };
 
 pub const GLYPH_CACHE: Key = Key {
@@ -2943,8 +2942,10 @@ mod tests {
     // terminal's permissions.
     //
     // References:
-    // - ADR-1406 D3: the classes and their keys, and its note of
-    //   2026-12-01, which moves `mouse` to the head rebuilt class.
+    // - ADR-1406 D3: the classes and their keys, its note of 2026-12-01,
+    //   which moves `mouse` to the head rebuilt class, and its edit of
+    //   2026-12-02, which moves `text-direction` and `cluster-width` to the
+    //   next-session class.
     #[test]
     fn each_key_has_the_class_the_reload_record_gives_it() {
         let restart = [
@@ -2955,8 +2956,6 @@ mod tests {
             "switchvt",
             "display-wait",
             "debug",
-            "text-direction",
-            "cluster-width",
             "font-helper",
             "helper-sandbox",
             "image-helper",
@@ -2975,7 +2974,15 @@ mod tests {
             "partial-row",
             "mouse",
         ];
-        let next = ["login", "oneshot", "term", "reset-env", "backspace-delete"];
+        let next = [
+            "login",
+            "oneshot",
+            "term",
+            "reset-env",
+            "backspace-delete",
+            "text-direction",
+            "cluster-width",
+        ];
         let raised = ["sb-size", "sb-memory", "sb-size-cap"];
         let in_place = [
             "cell",
@@ -3130,7 +3137,8 @@ mod tests {
     // ADR-1004 D5, D13: `text-direction` takes `ltr`, the default, `rtl`
     // and `auto`, at vtium.conf's top level and on the command line, and
     // says that a build without the bidi feature accepts it and does
-    // nothing with it.
+    // nothing with it. After a reload a change reaches each console's next
+    // session (ADR-1406 D3, its edit of 2026-12-02).
     #[test]
     fn text_direction_takes_ltr_rtl_or_auto_and_defaults_to_ltr() {
         let key = find("text-direction").unwrap_or(&HELP);
@@ -3141,6 +3149,7 @@ mod tests {
         assert_eq!(key.scope, Scope::Anywhere);
         assert_eq!(key.levels, Levels::TOP);
         assert_eq!(notes::of(key).map(|n| n.reader), Some("vtium-term"));
+        assert_eq!(key.reload, Reload::NextSession);
         assert!(
             key.what
                 .contains("A build without right-to-left support (the `bidi` feature) accepts this key and does nothing with it."),
@@ -3151,8 +3160,9 @@ mod tests {
 
     // ADR-1006 D8: `cluster-width` takes `double`, the default, and
     // `single`, at vtium.conf's top level and on the command line, read by
-    // vtium-term, its description giving கொ as the example and saying that
-    // a change takes effect when vtium restarts.
+    // vtium-term, its description giving கொ as the example, and a change
+    // reaches each console's next session after a reload (ADR-1406 D3, its
+    // edit of 2026-12-02).
     #[test]
     fn cluster_width_takes_double_or_single_and_defaults_to_double() {
         let key = find("cluster-width").unwrap_or(&HELP);
@@ -3164,13 +3174,7 @@ mod tests {
         assert_eq!(key.levels, Levels::TOP);
         assert_eq!(notes::of(key).map(|n| n.reader), Some("vtium-term"));
         assert!(key.what.contains("கொ"), "{}", key.what);
-        assert!(
-            key.what
-                .to_lowercase()
-                .contains("a change takes effect when vtium restarts"),
-            "{}",
-            key.what
-        );
+        assert_eq!(key.reload, Reload::NextSession);
         let group = SECTIONS
             .iter()
             .find(|s| s.groups.iter().any(|g| g.keys.contains(&&CLUSTER_WIDTH)))

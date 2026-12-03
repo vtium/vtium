@@ -25,7 +25,7 @@ pub struct Local {
     pub(super) term: Term,
     pub(super) pty: Option<Pty>,
     /// The settings record the session took last; `None` until its first.
-    settings: Option<Settings>,
+    pub(super) settings: Option<Settings>,
 }
 
 impl Local {

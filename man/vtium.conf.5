@@ -313,7 +313,7 @@ A paragraph is the text between two line ends. \fBltr\fR, the default, runs each
 .IP
 A paragraph keeps its direction however many rows it wraps across. \fBrtl\fR suits a console used mostly in Arabic, Hebrew or another right-to-left language.
 .IP
-A change takes effect when vtium restarts. The key never changes text that is already on the screen.
+The key never changes text that is already on the screen.
 .IP
 A program can change the direction with escape sequences, and a terminal reset returns it to this setting.
 .IP
@@ -323,7 +323,7 @@ It takes one of \fBltr\fR, \fBrtl\fR, \fBauto\fR. Default: \fBltr\fR.
 .IP
 Set it in the top level, or on vtium's command line with \fB\-\-text\-direction=VALUE\fR.
 .IP
-Only a restart of vtium applies a change.
+After a reload, each console takes a change when its next session starts. The running sessions keep the old value.
 .TP
 \fBcluster-width\fR
 How many character cells a syllable takes when it has a spacing vowel sign or a virama that joins two consonants, in Tamil, Devanagari and other scripts of South and Southeast Asia.
@@ -334,13 +334,11 @@ For example, the Tamil syllable \[u0B95]\[u0BCA] is the letter \[u0B95] with the
 .IP
 The choice comes from each character's Unicode properties, never from the font. A syllable takes two cells when a spacing vowel sign (General_Category Mc) follows its first letter, or when a virama joins a consonant to it, as Python wcwidth's specification counts them. No syllable takes more than two cells. A program that resets mode 2027 gives each character its own cells under either value.
 .IP
-A change takes effect when vtium restarts.
-.IP
 It takes one of \fBdouble\fR, \fBsingle\fR. Default: \fBdouble\fR.
 .IP
 Set it in the top level, or on vtium's command line with \fB\-\-cluster\-width=VALUE\fR.
 .IP
-Only a restart of vtium applies a change.
+After a reload, each console takes a change when its next session starts. The running sessions keep the old value.
 .SS Colors
 The sixteen basic colors, the default text and background colors, and the colors of underlines and strikethrough.
 .TP

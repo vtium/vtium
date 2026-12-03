@@ -418,3 +418,75 @@ fn a_programs_blink_interval_reaches_a_remote_console() {
     }
     assert_eq!(remote.cursor_blink(true).1, ms(500), "a reset");
 }
+
+// A console whose session ended and starts again starts a new session
+// process, which is sent the last settings record the console took, so
+// a reload's keys that wait for the next session reach it: its terminal
+// is made from that record. The compositor's own terminal, which
+// measures clusters as the session's does, takes them at the reset too.
+//
+// References:
+// - ADR-1406 D3, its edit of 2026-12-02: the keys that wait reach each console's next session, at the reset that starts it.
+// - ADR-1400 D4, the note of 2026-12-02: the compositor sends a session process its settings at start and after each reload.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a test's clock is the host's")]
+fn a_session_process_that_starts_again_takes_the_reloaded_record() {
+    use vtium_term::ClusterWidth;
+    let record = |args: &[&str]| {
+        let args: Vec<std::ffi::OsString> = args.iter().map(Into::into).collect();
+        let config = crate::config::load(&args, &mut |_: &std::path::Path| Ok(None)).config;
+        crate::head::terminal_settings(
+            &config,
+            crate::term::Scrollback::default(),
+            config.palette(),
+        )
+    };
+    let first = record(&["--term=kmscon", "--blink", "--cluster-width=double"]);
+    let later = record(&[
+        "--no-backspace-delete",
+        "--term=xterm-256color",
+        "--no-blink",
+        "--cluster-width=single",
+        "--text-direction=rtl",
+    ]);
+    let mut session = session();
+    session.take_settings(first, Recolor::Now);
+    let (old, link) = stand(GRID.0, GRID.1, 0);
+    session.attach(Remote::new(link));
+    drop(old.told());
+    // the reload's record reaches the running session process, which
+    // keeps the keys that wait
+    session.take_settings(later, Recolor::Now);
+    assert_eq!(
+        session.local.term().terminal.screen().cluster_width(),
+        ClusterWidth::Double
+    );
+    // its program ends, and starts again in a new session process
+    session.end_session(true);
+    assert_eq!(
+        session.local.term().terminal.screen().cluster_width(),
+        ClusterWidth::Single,
+        "the compositor's terminal measures by the reloaded rule"
+    );
+    let (new, link) = stand(GRID.0, GRID.1, 0);
+    session.attach(Remote::new(link));
+    let messages = new.messages();
+    let Some((ToSession::Settings { bytes, .. }, Some(file))) = messages.first() else {
+        panic!("the settings come first, with their record");
+    };
+    let sent = protocol::read_sealed(file, u64::from(*bytes)).unwrap();
+    let sent = protocol::Settings::decode(&sent).unwrap();
+    assert!(!sent.backspace_delete);
+    assert!(!sent.blink);
+    assert_eq!(sent.term, "xterm-256color");
+    assert_eq!(sent.cluster_width, protocol::ClusterWidth::Single);
+    #[cfg(feature = "bidi")]
+    assert_eq!(sent.text_direction, protocol::TextDirection::Rtl);
+    let mut started = Local::from_record(&sent, GRID, Rc::new(Instant::now));
+    let terminal = &mut started.term_mut().terminal;
+    assert_eq!(terminal.screen().cluster_width(), ClusterWidth::Single);
+    assert!(!terminal.cursor_blinks());
+    terminal.take_replies();
+    terminal.key(&Key::press(0xff08, 0, Mods::empty(), None));
+    assert_eq!(terminal.take_replies(), [0x08]);
+}
