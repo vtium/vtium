@@ -374,7 +374,11 @@ impl Remote {
                     return read;
                 }
                 Err(e) => {
-                    log::warn!(target: "session", "vtium cannot read from a console's session process, so it stops reading it: {e}");
+                    if ended(&e) {
+                        log::debug!(target: "session", "a console's session process has ended, so vtium stops reading it: {e}");
+                    } else {
+                        log::warn!(target: "session", "vtium cannot read from a console's session process, so it stops reading it: {e}");
+                    }
                     self.closed = true;
                     read.closed = true;
                     return read;
@@ -1012,13 +1016,8 @@ impl Remote {
     /// process that reads nothing loses the message, which the journal
     /// records.
     ///
-    /// A send that finds the socket's other end closed means the session
-    /// process has ended. vtium's root process ends it when the console's
-    /// program exits, and reports that exit to the compositor a moment
-    /// later, so the compositor may still send in between; and when the
-    /// process dies, the root process logs its end and starts it again.
-    /// The remote then counts the socket closed and sends nothing more,
-    /// with no line in the journal.
+    /// A send that finds the session process ended ([`ended`]) counts the
+    /// socket closed, and the remote sends nothing more.
     fn send_with(&mut self, message: &ToSession, fd: Option<std::os::fd::BorrowedFd<'_>>) {
         if self.closed {
             return;
@@ -1028,7 +1027,7 @@ impl Remote {
                 io::ErrorKind::WouldBlock => {
                     log::warn!(target: "session", "a console's session process reads nothing, so vtium drops a message to it")
                 }
-                io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset => {
+                _ if ended(&e) => {
                     log::debug!(target: "session", "a console's session process has ended, so vtium sends it nothing more: {e}");
                     self.closed = true;
                 }
@@ -1038,6 +1037,20 @@ impl Remote {
             }
         }
     }
+}
+
+/// Whether `e`, from the socket to a session process, says the process
+/// has ended: the socket's other end closed, with or without messages it
+/// never read. vtium's root process ends a session process when the
+/// console's program exits, and reports that exit to the compositor a
+/// moment later, so the compositor may still send or read in between; and
+/// when a session process dies, the root process logs its end and starts
+/// it again. So the remote leaves no line in the journal for it.
+fn ended(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
+    )
 }
 
 /// The record of the terminal's settings that crosses the socket.
