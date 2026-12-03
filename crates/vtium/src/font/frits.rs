@@ -522,7 +522,9 @@ pub fn frit_warnings(name: &str, text: &str) -> Vec<String> {
         let own = match (key.trim(), value.trim()) {
             ("source", "builtin:unscii-8") => (8, 8),
             ("source", "builtin:unifont") => (8, 16),
-            ("source", v) if v.strip_prefix("builtin:") == Some(super::BUILTIN_NAME) => (8, 16),
+            // The built-in font draws the strike that fits the cell, so its
+            // smallest strike, 8x8, is the cell it needs.
+            ("source", v) if v.strip_prefix("builtin:") == Some(super::BUILTIN_NAME) => (8, 8),
             _ => continue,
         };
         if own.0 > cell.width || own.1 > cell.height {
