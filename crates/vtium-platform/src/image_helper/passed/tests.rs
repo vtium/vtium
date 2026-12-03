@@ -140,6 +140,10 @@ fn corrupt(helper: &OwnedFd, id: u64) {
 // PNG that only the helper decodes comes back in the store's format.
 #[test]
 fn a_picture_decodes_through_a_passed_socket_to_the_real_helper() {
+    if let Some(why) = vtium_testscript::qemu_without_seccomp() {
+        eprintln!("skipped: {why}");
+        return;
+    }
     let me = Account {
         uid: rustix::process::getuid().as_raw(),
         gid: rustix::process::getgid().as_raw(),

@@ -537,6 +537,10 @@ fn image_helper() -> vtium_platform::image_helper::Program {
 #[cfg(feature = "images")]
 #[test]
 fn a_session_process_decodes_a_png_through_the_image_helper_it_was_passed() {
+    if let Some(why) = vtium_testscript::qemu_without_seccomp() {
+        eprintln!("skipped: {why}");
+        return;
+    }
     let mut harness = Harness::start();
     harness.send(&ToSession::Offer(vtium_session_protocol::Offer {
         limit: 1 << 20,
