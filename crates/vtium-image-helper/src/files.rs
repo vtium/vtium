@@ -389,7 +389,10 @@ mod tests {
         // a file another account owns stays, as a root helper's would
         let other = me().wrapping_add(1);
         let why = remove_checked(&opened.resolved, opened.id, other).unwrap_err();
-        assert!(why.contains(&format!("not the image helper's {other}")), "{why}");
+        assert!(
+            why.contains(&format!("not the image helper's {other}")),
+            "{why}"
+        );
         assert!(file.exists());
         remove_checked(&opened.resolved, opened.id, me()).unwrap();
         assert!(!file.exists());
