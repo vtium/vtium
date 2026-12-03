@@ -1,8 +1,9 @@
 # Claims of why-vtium-spectrum.svg and the paragraph around it in docs/why-vtium.md.
 element	file	symbol
 the five displays, each one's character cell and grid	tools/specimens/src/profiles.rs	PROFILES
-320x240 draws the built-in Unscii-8 in 8x8 cells	tools/specimens/src/profiles.rs	UNSCII_WHY
-640x480 and 1366x768 draw the built-in unifont in 8x16 cells	tools/specimens/src/profiles.rs	UNIFONT_WHY
+320x240 draws the built-in font's 8x8 strike in 8x8 cells	tools/specimens/src/profiles.rs	SMALL_WHY
+640x480 draws the font set cullet-mono, as a default install has it, in 7x16 cells	tools/specimens/src/profiles.rs	VGA_WHY
+1366x768 draws the font set cullet-mono, as a default install has it, in 8x19 cells	tools/specimens/src/profiles.rs	LAPTOP_WHY
 1920x1080 and 2560x1440 draw the desktop frit of outline and color fonts	tools/specimens/src/profiles.rs	DESKTOP_WHY
 MiB: peak memory with minspec in a virtual machine with 1 vCPU and 512 MB	Makefile	tier3-minimal:
 MiB: the peak memory a tier 3 run measures	tools/tier3/t3_bench.py	def measure
