@@ -2,8 +2,8 @@
 //! nothing, each changed key that waits, the keymap a reload could not
 //! compile, a word to systemd that did not go out, and a control socket
 //! the loop cannot watch. Words it logs for a trial of a new
-//! configuration: the trial's start, a candidate not tried, going back
-//! and keeping.
+//! configuration: the trial's start, a candidate not tried or not found,
+//! the person's `k`, going back and why, and keeping.
 
 /// The log line of a reload that changed nothing because vtium.conf has
 /// an error that drops something. The lines before it name the error.
@@ -49,6 +49,26 @@ pub fn not_tried(path: &std::path::Path) -> String {
 
 /// The log line of a trial that ended by going back.
 pub const WENT_BACK: &str = "vtium went back to the configuration it ran before the trial.";
+
+/// The log line of a trial or a preview asked for on the control socket
+/// with no candidate staged, or one that fails the ownership check.
+pub const NO_CANDIDATE: &str = "vtium did not try a new configuration, because none is staged in its run directory's trial folder, or the staged files are not owned by root alone.";
+
+/// The log line of a trial that a person kept with `k`, which runs until
+/// vtium-config has installed it.
+pub const TRIAL_K: &str =
+    "The new configuration was kept with k. vtium runs it until vtium-config has installed it.";
+
+/// The log line of a trial ended by a request to revert.
+pub const REVERT_ASKED: &str = "vtium was asked to revert the new configuration it is trying.";
+
+/// The log line of a trial whose connection closed before vtium-config
+/// installed the new configuration.
+pub const TRIAL_CLOSED: &str = "The connection that asked for the trial of a new configuration closed before the configuration was installed, so vtium goes back.";
+
+/// The log line of a trial or a preview whose time ran out.
+pub const TRIAL_TIMED_OUT: &str =
+    "The trial of a new configuration was not ended in time, so vtium goes back.";
 
 /// The log line of a trial that ended with the new configuration kept.
 pub const TRIAL_KEPT: &str = "vtium keeps the configuration it tried.";

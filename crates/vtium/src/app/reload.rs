@@ -219,17 +219,28 @@ impl App {
     /// Runs the reload asked for, at the end of a turn: by SIGHUP, or by
     /// requests on the control socket, which it answers once the reload
     /// has applied. Several requests before the turn's end share one
-    /// reload and its answer. While a trial of a candidate runs, nothing
-    /// reloads, and each request gets `error trial-running`.
+    /// reload and its answer. The control socket's other requests, and
+    /// the trial they run, are served first (`conf_trial.rs`). While a
+    /// trial of a candidate runs, nothing reloads, and each request gets
+    /// `error trial-running`.
     ///
     /// References:
     /// - ADR-1406 D2, D7: a reload during a trial answers `trial-running` and changes nothing.
     pub(super) fn reload_turn(&mut self, now: Instant) {
-        if let Some((listener, who)) = &self.control {
-            let asked = listener.reloads(who, &self.console_ptys());
-            self.reload_due |= !asked.is_empty();
-            self.asking.extend(asked);
+        let taken = match &self.control {
+            Some((listener, who)) => listener.requests(who, &self.console_ptys()),
+            None => Vec::new(),
+        };
+        let mut trials = Vec::new();
+        for (request, asked) in taken {
+            if request == crate::control::Request::Reload {
+                self.reload_due = true;
+                self.asking.push(asked);
+            } else {
+                trials.push((request, asked));
+            }
         }
+        self.serve_trial(trials, now);
         if std::mem::take(&mut self.reload_due) {
             // A trial's candidate runs, and the configuration to go back to
             // waits in memory, so a reload would replace one or the other.
