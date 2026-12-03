@@ -1,11 +1,18 @@
-//! The fonts the catalog sets jetbrains-mono and tiny5 name, and their glyphs.
+//! The fonts the catalog sets cullet-mono, jetbrains-mono and tiny5 name,
+//! and their glyphs.
 //!
-//! Every build of vtium installs Terminus, Unifont and Cullet Mono. The
-//! profiles use other fonts too, which vtium's tree does not hold, so they
-//! are pinned here by URL and SHA-256 and fetched into a cache outside the
+//! Every build of vtium installs Terminus, Unifont and Cullet Mono, and
+//! nothing else, so a default install draws the set `cullet-mono` from
+//! Cullet Mono and the layer `unifont` alone. The profiles that name a font
+//! set use other fonts too, which vtium's tree does not hold, so they are
+//! pinned here by URL and SHA-256 and fetched into a cache outside the
 //! tree, as tier 3 pins its guest images:
 //! `$XDG_CACHE_HOME/vtium/specimens/fonts`. The profiles' Unifont file is
-//! in the cache too, and `fetch` copies it there from vtium's tree.
+//! in the cache too, and `fetch` copies it there from vtium's tree; Cullet
+//! Mono's two faces, which `make cullet-mono` builds, it copies from the
+//! folder that build writes.
+//! The glyphs of the set `cullet-mono` are generated from Cullet Mono and
+//! Unifont, the fonts a default install has, by vtium-config's engine.
 //! The glyphs of the catalog set `jetbrains-mono` are generated from the outline
 //! fonts by vtium-config's engine, the one the helper runs, in this
 //! process, with the cache as its only font directory, at each outline
@@ -43,6 +50,9 @@ pub enum Origin {
     Url(&'static str),
     /// Copied from vtium's tree, at this path from the workspace's root.
     Tree(&'static str),
+    /// Built by `make cullet-mono`, and copied from the folder that build
+    /// writes, which `fetch` is given.
+    CulletMono,
 }
 
 impl Origin {
@@ -51,6 +61,7 @@ impl Origin {
         match self {
             Origin::Url(url) => (*url).to_owned(),
             Origin::Tree(path) => format!("vtium's tree, {path}"),
+            Origin::CulletMono => "`make cullet-mono`".to_owned(),
         }
     }
 }
@@ -80,6 +91,50 @@ pub const FONTS: [Pinned; 3] = [
         sha256: "72a635cb3d2f3524c51620cdde406b217204e8a6a06c6a096ff8ed4b5fd6e27b",
     },
 ];
+
+/// Cullet Mono's two faces, as `make cullet-mono` builds them from the
+/// sources `tools/cullet-mono/pins.tsv` pins, with the SHA-256 that file
+/// pins and the set `cullet-mono` names. Every vtium build installs them.
+///
+/// References:
+/// - ADR-1204 D2: Cullet Mono, built by vtium, and installed by every build.
+pub const CULLET_MONO: [Pinned; 2] = [
+    Pinned {
+        file: "CulletMono-Regular.ttf",
+        origin: Origin::CulletMono,
+        sha256: "33960495f6d42818f7ac9d00be2e46397c7b741b45b322beb42804d2ea9a0427",
+    },
+    Pinned {
+        file: "CulletMono-Bold.ttf",
+        origin: Origin::CulletMono,
+        sha256: "68d61b18df0ff98adcef79d8a68d4a15834083db66211cee80cb689b2cc1cd45",
+    },
+];
+
+/// The set a default install draws on a display that is not small, as
+/// vtium-config ships it in its category folder: `cullet-mono`, the first
+/// of the default sets of every build but minspec.
+///
+/// References:
+/// - ADR-1204 D2: `cullet-mono` then `terminus`, and `terminus` first in
+///   the minspec build.
+pub const DEFAULT_FRIT: &str =
+    include_str!("../../../crates/vtium-config/frits/console/cullet-mono.vtfrit");
+
+/// The layers whose fonts a default install has: only `unifont`, whose
+/// file every build installs. The font helper leaves out a source whose
+/// font the machine lacks, so the set's other layers, Symbols Nerd Font
+/// Mono and Noto Color Emoji, draw nothing there, and [`default_install`]
+/// leaves them out.
+///
+/// References:
+/// - ADR-1204 D8: every build installs Terminus, Unifont and Cullet Mono;
+///   the other fonts come with vtium-fonts or from the person, and a set
+///   works without them, its text drawn from the next source it names.
+const INSTALLED_LAYERS: &[&str] = &["unifont"];
+
+/// The folder every build installs its font files in, as the sets name it.
+const INSTALLED_FONTS: &str = "/usr/share/vtium/fonts/";
 
 /// The catalog set the outline profiles draw, as vtium-config ships it in
 /// its category folder.
@@ -143,19 +198,26 @@ fn layer_text(name: &str) -> Option<&'static str> {
 /// The set `text` with its layers in place, as the console hands a set to
 /// the helper.
 pub fn spliced(text: &str) -> String {
-    vtium_font::set::layer::expand(text, &mut |name| Ok(layer_text(name).map(str::to_owned))).text
+    spliced_keeping(text, |_| true)
 }
 
-/// The set `text` with every layer in place but `unifont`: the sources
-/// the helper draws from at a cell smaller than Unifont's.
-fn spliced_without_unifont(text: &str) -> String {
+/// The set `text` with each layer `keep` takes in place, and the others
+/// left out, as the helper leaves out a source that gives nothing.
+fn spliced_keeping(text: &str, keep: impl Fn(&str) -> bool) -> String {
     vtium_font::set::layer::expand(text, &mut |name| {
-        Ok((name != "unifont")
+        Ok(keep(name)
             .then(|| layer_text(name))
             .flatten()
             .map(str::to_owned))
     })
     .text
+}
+
+/// Whether the layer `unifont`'s 8×16 glyphs fit `cell`. Where they do
+/// not, the helper gets no glyph from the layer, and the console draws
+/// those characters in its built-in font instead.
+fn unifont_fits(cell: Cell) -> bool {
+    cell.width >= UNIFONT_CELL.width && cell.height >= UNIFONT_CELL.height
 }
 
 /// The set `text` with its layers in place and the layer `unifont`'s
@@ -188,7 +250,7 @@ const TINY5_SOURCE: &str = "source=bdf:/usr/share/fonts/vtium/Tiny5Mono.bdf";
 
 /// Every font `fetch` keeps in the cache.
 fn pinned() -> impl Iterator<Item = &'static Pinned> {
-    FONTS.iter().chain([&TINY5, &UNIFONT])
+    FONTS.iter().chain([&TINY5, &UNIFONT]).chain(&CULLET_MONO)
 }
 
 /// The cache the pinned fonts are fetched into.
@@ -214,16 +276,18 @@ fn fault(dir: &Path, font: &Pinned) -> Option<String> {
     }
 }
 
-/// Fetches each pinned font `dir` lacks, with curl over HTTPS or by a copy
-/// from vtium's tree, and checks every one against its SHA-256; a fetched
-/// file that does not match is removed.
-pub fn fetch(dir: &Path) -> Result<(), String> {
+/// Fetches each pinned font `dir` lacks, with curl over HTTPS, by a copy
+/// from vtium's tree, or by a copy from `built`, the folder `make
+/// cullet-mono` writes, and checks every one against its SHA-256; a
+/// fetched file that does not match is removed.
+pub fn fetch(dir: &Path, built: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    pinned().try_for_each(|font| fetch_one(dir, font))
+    pinned().try_for_each(|font| fetch_one(dir, font, built))
 }
 
-/// Fetches `font` into `dir` unless `dir` has it, and checks it.
-fn fetch_one(dir: &Path, font: &Pinned) -> Result<(), String> {
+/// Fetches `font` into `dir` unless `dir` has it, and checks it; a font
+/// `make cullet-mono` builds is copied from `built`.
+fn fetch_one(dir: &Path, font: &Pinned, built: &Path) -> Result<(), String> {
     let path = dir.join(font.file);
     if !path.exists() {
         let part = dir.join(format!("{}.part", font.file));
@@ -249,13 +313,9 @@ fn fetch_one(dir: &Path, font: &Pinned) -> Result<(), String> {
                     return Err(format!("curl {url}: {status}"));
                 }
             }
-            Origin::Tree(from) => {
-                let from = Path::new(WORKSPACE).join(from);
-                if let Err(e) = std::fs::copy(&from, &part) {
-                    let _ = std::fs::remove_file(&part);
-                    return Err(format!("{}: {e}", from.display()));
-                }
-            }
+            Origin::Tree(from) => copy(&Path::new(WORKSPACE).join(from), &part)?,
+            Origin::CulletMono => copy(&built.join(font.file), &part)
+                .map_err(|e| format!("{e}; `make cullet-mono` builds it"))?,
         }
         std::fs::rename(&part, &path).map_err(|e| format!("{}: {e}", path.display()))?;
     }
@@ -264,6 +324,82 @@ fn fetch_one(dir: &Path, font: &Pinned) -> Result<(), String> {
         return Err(format!("{why}; it comes from {}", font.origin.shown()));
     }
     Ok(())
+}
+
+/// Copies `from` to `part`, or removes what it left at `part` and says why.
+fn copy(from: &Path, part: &Path) -> Result<(), String> {
+    std::fs::copy(from, part).map(drop).map_err(|e| {
+        let _ = std::fs::remove_file(part);
+        format!("{}: {e}", from.display())
+    })
+}
+
+/// The glyphs of the set a default install draws on a display that is not
+/// small, `cullet-mono` ([`DEFAULT_FRIT`]), at each of `cells`, and
+/// `clusters` drawn whole in each style, generated from the fonts a
+/// default install has, Cullet Mono's two faces and Unifont's file, which
+/// `fonts` holds: the set's own sources and its layer `unifont`, each
+/// pointed at `fonts`, and its other layers left out, as the helper leaves
+/// out a source whose font the machine lacks. At a cell Unifont's glyphs do
+/// not fit, such as the 7×16 Cullet Mono gives at 16 pixels, the layer
+/// `unifont` is left out too, as the helper gets nothing from it there.
+///
+/// References:
+/// - ADR-1204 D2: the default set, its layers, and the files every build
+///   installs.
+/// - ADR-1204 D5: a layer's bitmap source whose cell does not fit draws
+///   nothing.
+pub fn default_install(
+    fonts: &Path,
+    cells: &[Cell],
+    clusters: &[StyleClusters],
+) -> Result<Vec<CellGlyphs>, String> {
+    if let Some(why) = CULLET_MONO
+        .iter()
+        .chain([&UNIFONT])
+        .find_map(|f| fault(fonts, f))
+    {
+        return Err(format!(
+            "{why}; `make specimens-fonts` fetches the pinned fonts"
+        ));
+    }
+    let mut out = Vec::new();
+    for &cell in cells {
+        let text = installed_in(DEFAULT_FRIT, fonts, cell)?;
+        out.extend(generate("cullet-mono", &text, fonts, &[cell], clusters)?);
+    }
+    Ok(out)
+}
+
+/// The set `text` as a default install has it at `cell`: the layers whose
+/// fonts every build installs ([`INSTALLED_LAYERS`]) in place, but
+/// `unifont` where its glyphs do not fit the cell, and each source in the
+/// folder every build installs its font files in pointed at `fonts`; or
+/// why not: every source must be such a file.
+fn installed_in(text: &str, fonts: &Path, cell: Cell) -> Result<String, String> {
+    let text = spliced_keeping(text, |name| {
+        INSTALLED_LAYERS.contains(&name) && (name != "unifont" || unifont_fits(cell))
+    });
+    let here = format!("{}/", fonts.display());
+    let mut out = String::new();
+    for line in text.lines() {
+        match line.strip_prefix("source=") {
+            Some(value) => {
+                let (kind, path) = value.split_once(':').unwrap_or(("", value));
+                let Some(file) = path.strip_prefix(INSTALLED_FONTS) else {
+                    return Err(format!(
+                        "the set names source={value}, not a file every build installs"
+                    ));
+                };
+                out.push_str(&format!("source={kind}:{here}{file}\n"));
+            }
+            None => {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The set jetbrains-mono's glyphs at each of `cells`, and `clusters` drawn
@@ -314,11 +450,10 @@ pub fn tiny5(
     }
     let here = format!("source=bdf:{}", fonts.join(TINY5.file).display());
     let whole = spliced_in(TINY5_FRIT, fonts)?.replace(TINY5_SOURCE, &here);
-    let small = spliced_without_unifont(TINY5_FRIT).replace(TINY5_SOURCE, &here);
+    let small = spliced_keeping(TINY5_FRIT, |name| name != "unifont").replace(TINY5_SOURCE, &here);
     let mut out = Vec::new();
     for &cell in cells {
-        let fits = cell.width >= UNIFONT_CELL.width && cell.height >= UNIFONT_CELL.height;
-        let text = if fits { &whole } else { &small };
+        let text = if unifont_fits(cell) { &whole } else { &small };
         out.extend(generate("tiny5", text, fonts, &[cell], clusters)?);
     }
     Ok(out)
@@ -431,6 +566,7 @@ mod tests {
             let named = match font.origin {
                 Origin::Url(url) => url.contains(&format!("/v{version}/")),
                 Origin::Tree(_) => font.file.contains(&format!("-{version}.")),
+                Origin::CulletMono => false,
             };
             assert!(named, "{font:?} {version}");
         }
@@ -459,9 +595,92 @@ mod tests {
         let whole = spliced_in(TINY5_FRIT, &dir).unwrap();
         let unifont = format!("source=hex:{}", dir.join(UNIFONT.file).display());
         assert!(whole.lines().any(|l| l == unifont), "{whole}");
-        let small = spliced_without_unifont(TINY5_FRIT);
+        let small = spliced_keeping(TINY5_FRIT, |name| name != "unifont");
         assert!(!small.contains(UNIFONT.file), "{small}");
         assert!(small.contains("source=font:Noto Color Emoji"), "{small}");
+    }
+
+    // Cullet Mono's two faces have the SHA-256 that its build pins and that
+    // the set cullet-mono names on its sha256= lines, in the set's order.
+    #[test]
+    fn cullet_mono_s_faces_are_its_build_s_and_its_set_s() {
+        let pins = std::fs::read_to_string(Path::new(WORKSPACE).join("tools/cullet-mono/pins.tsv"))
+            .unwrap();
+        let built: Vec<(&str, &str)> = pins
+            .lines()
+            .filter_map(|l| l.strip_prefix("face\t"))
+            .map(|l| {
+                let f: Vec<&str> = l.split('\t').collect();
+                (f[0], f[2])
+            })
+            .collect();
+        let ours: Vec<(&str, &str)> = CULLET_MONO.iter().map(|f| (f.file, f.sha256)).collect();
+        assert_eq!(ours, built);
+        let named: Vec<&str> = DEFAULT_FRIT
+            .lines()
+            .filter_map(|l| l.strip_prefix("sha256="))
+            .collect();
+        assert_eq!(named, CULLET_MONO.map(|f| f.sha256));
+    }
+
+    // A default install draws the set cullet-mono from Cullet Mono's two
+    // faces and Unifont's file alone, each where the cache holds it; at a
+    // cell Unifont's 8x16 glyphs do not fit, from Cullet Mono alone.
+    #[test]
+    fn a_default_install_draws_cullet_mono_and_unifont_alone() {
+        let dir = Path::new("/cache");
+        let sources = |cell| {
+            installed_in(DEFAULT_FRIT, dir, cell)
+                .unwrap()
+                .lines()
+                .filter(|l| l.starts_with("source="))
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        let cullet = [
+            "source=outline:/cache/CulletMono-Regular.ttf",
+            "source=outline:/cache/CulletMono-Bold.ttf",
+        ];
+        let wide = Cell {
+            width: 8,
+            height: 19,
+        };
+        let narrow = Cell {
+            width: 7,
+            height: 16,
+        };
+        let unifont = "source=hex:/cache/unifont_all-17.0.03.hex";
+        assert_eq!(sources(wide), [cullet[0], cullet[1], unifont]);
+        assert_eq!(sources(narrow), cullet);
+        // a source outside the folder every build installs its fonts in is
+        // not a default install's
+        let other = DEFAULT_FRIT.replace(INSTALLED_FONTS, "/opt/fonts/");
+        assert!(installed_in(&other, dir, wide).is_err());
+    }
+
+    // Cullet Mono's faces are copied from the folder `make cullet-mono`
+    // writes and checked; a folder without them leaves nothing in the cache
+    // and names the build.
+    #[test]
+    fn cullet_mono_is_copied_from_its_build_and_checked() {
+        let built = Scratch::new("cullet-built");
+        let dir = Scratch::new("cullet-cache");
+        let face = Pinned {
+            file: "f.ttf",
+            origin: Origin::CulletMono,
+            // the SHA-256 of "x"
+            sha256: "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+        };
+        let err = fetch_one(&dir, &face, &built).unwrap_err();
+        assert!(err.contains("`make cullet-mono` builds it"), "{err}");
+        assert!(!dir.join("f.ttf").exists());
+        std::fs::write(built.join("f.ttf"), b"y").unwrap();
+        let err = fetch_one(&dir, &face, &built).unwrap_err();
+        assert!(err.contains("has SHA-256"), "{err}");
+        assert!(!dir.join("f.ttf").exists());
+        std::fs::write(built.join("f.ttf"), b"x").unwrap();
+        fetch_one(&dir, &face, &built).unwrap();
+        assert_eq!(std::fs::read(dir.join("f.ttf")).unwrap(), b"x");
     }
 
     // The shipped tiny5 frit names, in its comment, the commit and the
@@ -563,7 +782,7 @@ mod tests {
     #[test]
     fn unifont_is_copied_from_the_tree_and_checked() {
         let dir = Scratch::new("unifont");
-        fetch_one(&dir, &UNIFONT).unwrap();
+        fetch_one(&dir, &UNIFONT, Path::new("/nonexistent")).unwrap();
         assert_eq!(
             std::fs::read(dir.join(UNIFONT.file)).unwrap(),
             std::fs::read(Path::new(WORKSPACE).join("crates/vtium-font/data/unifont.hex")).unwrap()
@@ -580,7 +799,7 @@ mod tests {
         ] {
             let other = Scratch::new("unifont-other");
             let font = Pinned { origin, ..UNIFONT };
-            let err = fetch_one(&other, &font).unwrap_err();
+            let err = fetch_one(&other, &font, Path::new("/nonexistent")).unwrap_err();
             assert!(err.contains(why), "{err}");
             assert!(!other.join(UNIFONT.file).exists());
             assert!(!other.join(format!("{}.part", UNIFONT.file)).exists());

@@ -1245,8 +1245,12 @@ tier2-fonts: ## Fetch tier 2's pinned outline fonts and its pinned Adwaita curso
 
 # The demonstration set (vtium/vtium#142): the test card drawn for each
 # display profile into docs/specimens/, and judged against what is committed.
-# The outline profiles draw the glyphs vtium-config's engine generates from the pinned fonts
-# specimens-fonts fetches into $XDG_CACHE_HOME/vtium/specimens/fonts.
+# The profiles drawn from font sets draw the glyphs vtium-config's engine
+# generates from the pinned fonts specimens-fonts keeps in
+# $XDG_CACHE_HOME/vtium/specimens/fonts. The profiles a default install
+# draws take Cullet Mono's faces, which specimens-fonts copies there from
+# what make cullet-mono builds, and builds when neither has them.
+SPECIMENS_FONTS = $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/vtium/specimens/fonts
 .PHONY: specimens specimens-check specimens-fonts
 specimens: ## Draw the test card for each display profile into docs/specimens (REVIEW=DIR copies each collage there)
 	cargo build --release -p vtium-specimens -p vtium-config --bins
@@ -1256,9 +1260,10 @@ specimens-check: ## Draw the specimens again: an accepted profile that moved fai
 	cargo build --release -p vtium-specimens -p vtium-config --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/specimens check --helper $(or $(CARGO_TARGET_DIR),target)/release/vtium-config
 
-specimens-fonts: ## Fetch the outline profiles' pinned fonts into the cache, checking each SHA-256
+specimens-fonts: ## Fetch the profiles' pinned fonts into the cache, checking each SHA-256, with Cullet Mono's faces copied from make cullet-mono, which runs when neither the cache nor its folder has them
 	cargo build --release -p vtium-specimens --bins
-	$(or $(CARGO_TARGET_DIR),target)/release/specimens fetch-fonts
+	@for f in $(CULLET_MONO_FACES); do [ -f $(SPECIMENS_FONTS)/$$f ] || [ -f $(CULLET_MONO_OUT)/$$f ] || exit 1; done || $(MAKE) cullet-mono
+	$(or $(CARGO_TARGET_DIR),target)/release/specimens fetch-fonts --cullet-mono $(CULLET_MONO_OUT)
 
 # Cullet Mono, vtium's outline Terminus with Nerd Fonts' icons, built from
 # the sources that tools/cullet-mono/pins.tsv pins. Not a gate: it needs
