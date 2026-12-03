@@ -1482,6 +1482,52 @@ class RunVt(Case):
         os.unlink(same)
         self.assertFalse(os.path.exists(stage))
 
+    def test_the_installed_catalog_is_staged_in_its_places(self):
+        # A system with the vtium package and vtium-fonts holds the whole
+        # catalog in /etc/vtium/fonts: each set in its category folder and
+        # each layer in layers/ (ADR-1204 D9). The run stages every one at
+        # the same place under its frits directory, so the default sets
+        # (console/cullet-mono, console/terminus) and the layers their
+        # layer= lines name are found there as under /etc/vtium/fonts. A set
+        # an administrator put at the top stays at the top. The layout is
+        # the one make install-fonts stages: once with its defaults, the
+        # vtium-fonts package's part, and once with the console package's
+        # lists, which make install stages with the same recipe.
+        dest = os.path.join(self.s.tmp, "installed")
+        for lists in ([], ["FONTS_FRITS=$(CONSOLE_FRITS)", "FONTS_LAYERS=$(CONSOLE_FRIT_LAYERS)"]):
+            p = subprocess.run(["make", "--no-print-directory", "-C", ROOT, "install-fonts", f"DESTDIR={dest}",
+                                "PREFIX=/usr", *lists], env=self.s.env(), capture_output=True, text=True,
+                               timeout=BUILD_BOUND)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        fonts = os.path.join(self.s.standins, "vtium-fonts")
+        shutil.copytree(os.path.join(dest, "etc", "vtium", "fonts"), fonts)
+        write(os.path.join(fonts, "admin.vtfrit"), "source=kbd:lat2-16\n", 0o644)
+        installed = sorted(os.path.relpath(os.path.join(d, n), fonts) for d, _, ns in os.walk(fonts) for n in ns)
+        catalog = os.path.join(ROOT, "crates", "vtium-config", "frits")
+        self.assertEqual(installed, sorted(["admin.vtfrit"] + [os.path.relpath(os.path.join(d, n), catalog)
+                                                               for d, _, ns in os.walk(catalog) for n in ns]))
+        for want in ("console/cullet-mono.vtfrit", "console/terminus.vtfrit", "layers/unifont.vtlayer"):
+            self.assertIn(want, installed)
+        stage = os.path.join(self.s.standins, "run-vtium-vt")
+        p = self.run_vt("--dry-run", "8")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        for rel in installed:
+            self.assertIn(f"+ install -m 0644 -- {fonts}/{rel} {stage}/frits/{rel}\n", p.stdout)
+        for folder in sorted({os.path.dirname(rel) for rel in installed} - {""}):
+            self.assertIn(f"+ install -d -m 0755 -- {stage}/frits/{folder}\n", p.stdout)
+        # The run itself: what the console finds in the staged frits
+        # directory while it runs is each file at its place, as read.
+        seen = os.path.join(self.s.tmp, "stage-copy")
+        os.mkdir(seen)
+        p = self.run_vt("8", BIN_STAGE_COPY=seen)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        staged = os.path.join(seen, "frits")
+        acceptance = sorted(os.listdir(os.path.join(VT, "sections", "frits")))
+        self.assertEqual(sorted(os.path.relpath(os.path.join(d, n), staged) for d, _, ns in os.walk(staged) for n in ns),
+                         sorted(installed + acceptance))
+        for rel in installed:
+            self.assertEqual(read(os.path.join(staged, rel)), read(os.path.join(fonts, rel)), rel)
+
     def test_a_helper_another_user_could_have_written_is_refused(self):
         for mode in (0o775, 0o757):
             with self.subTest(mode=oct(mode)):

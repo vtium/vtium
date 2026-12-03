@@ -1143,6 +1143,33 @@ class BatchTest(unittest.TestCase):
             t3_scenario.build_disc("cullet-mono-16", self.dir.name, impl)
         self.assertFalse(os.path.exists(os.path.join(self.disc, "removed-frits")))
 
+    def test_the_vconsole_guest_writes_the_font_before_vtium_starts(self):
+        # The disc names the font, the guest's setup writes it to
+        # vconsole.conf once it finds kbd's file, before the batch file's
+        # check and before vtium is turned on, and reports it. The variant
+        # needs no batch file, which would leave the font out.
+        with mock.patch.object(t3_scenario, "make_iso"):
+            t3_scenario.build_disc(t3_fonts.VCONSOLE, self.dir.name, self.impl)
+        with open(os.path.join(self.disc, "vconsole-font")) as f:
+            self.assertEqual(f.read(), "lat2-16\n")
+        self.assertFalse(os.path.exists(os.path.join(self.disc, "batch.conf")))
+        with mock.patch.object(t3_scenario, "make_iso"):
+            t3_scenario.build_disc("default-font-24", self.dir.name, self.impl)
+        self.assertFalse(os.path.exists(os.path.join(self.disc, "vconsole-font")))
+        with open(os.path.join(t3_common.GUEST, "setup")) as f:
+            setup = f.read()
+        write = setup.index("printf 'FONT=%s\\n' \"$vconsole\" >> /etc/vconsole.conf")
+        self.assertLess(setup.index('read -r vconsole < "$disc"/vconsole-font'), write)
+        self.assertLess(setup.index('find /usr/share/kbd/consolefonts -name "$vconsole.*"'), write)
+        self.assertLess(write, setup.index('if [ -f "$disc"/batch.conf ]; then'))
+        self.assertLess(write, setup.index("vtium console enable"))
+        self.assertIn('"vconsole: $vconsole;"', setup)
+        # A variant that names a console font and needs a batch file stops
+        # the run before it boots: the guest would refuse it.
+        v = dict(t3_scenario.VARIANTS["cullet-mono-16"], vconsole_font="lat2-16")
+        with self.assertRaisesRegex(SystemExit, "names the console font lat2-16 in vconsole.conf"):
+            t3_batch.batch(v, t3_heads.guest_conf(v), self.impl["tar"], ())
+
     def test_the_variants_judged_by_potato_goldens_name_terminus(self):
         # 2d-potato-min's goldens show terminus, which only the minspec
         # console draws with no font named, so every variant judged by them
@@ -9549,6 +9576,10 @@ class FontSourcesTest(unittest.TestCase):
                 self.assertEqual([line for line in conf if line.startswith("font-name")], [])
                 self.assertNotIn("conf_extra", v)
                 self.assertEqual((v["font_set"], v["size"]), (font_set, size))
+                # one guest names a kbd font in vconsole.conf, which vtium
+                # does not read
+                self.assertEqual(v.get("vconsole_font"),
+                                 t3_fonts.VCONSOLE_FONT if name == t3_fonts.VCONSOLE else None)
                 if name.startswith("default-font-"):
                     self.assertNotIn("features", v)
                     self.assertEqual(t3_batch.default_sets(v), ["terminus"])
@@ -9846,6 +9877,19 @@ class FontSourcesTest(unittest.TestCase):
                 t3_fonts.run(t3_scenario.VARIANTS[variant], vm, d, caps, errors, LOG)
             return caps, errors, vm.typed
 
+    # guest/setup's report on a guest whose vconsole.conf names a console
+    # font, and vtium's line naming the font it chose for the console
+    # (crates/vtium/src/app/fonts.rs), as the serial log holds them.
+    REPORT = ("[    5.10] TIER3-INSTALL-OK packages: ; kernel: 7.2.11-arch1-1; images: none; "
+              "split: none; vconsole: %s; tree: 622dba99\n")
+    CHOSE = ("[    9.67] vtium[760]: the font is the frit %s, drawn in the built-in font until "
+             "its glyphs are generated\n")
+
+    def ignored(self, font):
+        """The log of the vconsole variant's guest, which names the kbd font,
+        and of a vtium that chose `font`."""
+        return self.REPORT % t3_fonts.VCONSOLE_FONT + self.CHOSE % font
+
     def test_the_check_keeps_its_capture_only_when_it_passes(self):
         # A check without a golden passes whenever its capture is kept, so
         # a fault must leave the capture out.
@@ -9854,10 +9898,12 @@ class FontSourcesTest(unittest.TestCase):
         # the variants' 1366 pixels hold 170 cells of 8, and vtium centres
         # them, so the grid starts 3 pixels right of the display's edge
         good = self.terminus_screen(16, cell, glyphs, grid=(3, 0))
-        caps, errors, typed = self.check("default-font-16", [self.screen(cell), good], cell)
+        caps, errors, typed = self.check("default-font-16", [self.screen(cell), good], cell,
+                                         logged=self.ignored("terminus"))
         self.assertEqual((list(caps), errors, typed), ([t3_fonts.CASE], {}, ["t3 font-probe\n"]))
         wrong = self.terminus_screen(16, cell, glyphs, strike=14, grid=(3, 0))
-        caps, errors, _ = self.check("default-font-16", [self.screen(cell), wrong], cell)
+        caps, errors, _ = self.check("default-font-16", [self.screen(cell), wrong], cell,
+                                     logged=self.ignored("terminus"))
         self.assertEqual(caps, {})
         self.assertRegex(errors[t3_fonts.CASE], r"^in a 8x16 cell, the letter g matches "
                                                 r"Terminus 14 px, not Terminus 16 px alone; ")
@@ -9888,6 +9934,51 @@ class FontSourcesTest(unittest.TestCase):
                                                  "cullet-alone did not switch the console: "
                                                  "T3-USE-FRIT vtium-config: no font set "
                                                  "cullet-alone "})
+
+    def test_a_guest_naming_a_console_font_still_draws_the_default_set(self):
+        # The guest of default-font-16 names a kbd font in vconsole.conf.
+        # vtium does not read it (ADR-1204 D2, amended 2026-12-02), so the
+        # case passes only when the guest reported the font and vtium chose
+        # terminus and named the kbd font nowhere.
+        ignored = t3_fonts.vconsole_ignored
+        kbd = t3_fonts.VCONSOLE_FONT
+        ignored(self.ignored("terminus"), "terminus", kbd)
+        for log, why in (
+                (self.CHOSE % "terminus", "the guest's setup did not report vconsole.conf "
+                                          "naming FONT=lat2-16: no report"),
+                (self.REPORT % "none" + self.CHOSE % "terminus",
+                 "the guest's setup did not report vconsole.conf naming FONT=lat2-16: "
+                 "vconsole: none"),
+                (self.REPORT % kbd, "with vconsole.conf naming FONT=lat2-16, vtium chose no "
+                                    "font it logged, not the default set terminus"),
+                # vtium before 2026-12-02 drew vconsole's font as a set made
+                # on the fly, named as vconsole.conf names it
+                (self.ignored(kbd), "with vconsole.conf naming FONT=lat2-16, vtium chose "
+                                    "lat2-16, not the default set terminus"),
+                (self.ignored("terminus") + self.CHOSE % kbd,
+                 "with vconsole.conf naming FONT=lat2-16, vtium chose terminus and lat2-16, "
+                 "not the default set terminus"),
+                (self.ignored("terminus") + "[    9.70] vtium[760]: the console font lat2-16 "
+                                            "is read\n",
+                 "vtium's log names the console font lat2-16 that vconsole.conf names: "
+                 "[    9.70] vtium[760]: the console font lat2-16 is read")):
+            with self.subTest(why):
+                with self.assertRaises(RuntimeError) as e:
+                    ignored(log, "terminus", kbd)
+                self.assertEqual(str(e.exception), why)
+        # The report itself names the font, and is no line of vtium's.
+        self.assertIn(kbd, self.REPORT % kbd)
+        # The check runs on the variant's capture: a console that draws
+        # terminus fails it when vtium logged the kbd font as its choice.
+        glyphs = self.sources()
+        cell = (8, 16)
+        good = self.terminus_screen(16, cell, glyphs, grid=(3, 0))
+        caps, errors, _ = self.check(t3_fonts.VCONSOLE, [self.screen(cell), good], cell,
+                                     logged=self.ignored(kbd))
+        self.assertEqual((caps, errors), ({}, {t3_fonts.CASE: "RuntimeError: with vconsole.conf "
+                                                              "naming FONT=lat2-16, vtium chose "
+                                                              "lat2-16, not the default set "
+                                                              "terminus"}))
 
     # vtium's log lines about the cell, as the serial log holds them
     # (crates/vtium/src/app/drawing.rs, fonts.rs and glyph_asks.rs).

@@ -1137,7 +1137,8 @@ def build_disc(variant, work, impl):
     `helper-held` file if its helper never answers, tier 3's vtlooks
     (guest/looks) in looks if it draws them, a `removed-frits` file that
     names the shipped frits its guest removes if it removes any, a
-    `pointer` file if it
+    `vconsole-font` file that names the console font its guest's
+    vconsole.conf names if it names one, a `pointer` file if it
     reads the DRM state for the pointer case, the showcase's fonts in showcase-fonts and its
     pictures and palettes in screens/showcase (t3_showcase) if it draws the
     showcase, a `no-udev` file if it runs without a udev daemon, the
@@ -1219,6 +1220,9 @@ def build_disc(variant, work, impl):
     if VARIANTS[variant].get("removed_frits"):
         with open(os.path.join(disc, "removed-frits"), "w") as f:
             f.write("".join(name + "\n" for name in VARIANTS[variant]["removed_frits"]))
+    if VARIANTS[variant].get("vconsole_font"):
+        with open(os.path.join(disc, "vconsole-font"), "w") as f:
+            f.write(VARIANTS[variant]["vconsole_font"] + "\n")
     if VARIANTS[variant].get("helper") == "held":
         open(os.path.join(disc, "helper-held"), "w").close()
     if VARIANTS[variant].get("pointer"):

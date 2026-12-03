@@ -10,7 +10,10 @@ characters with each set at cells 16, 24 and 40 pixels high, one variant for
 each set and height, with no font named, and works out from the pixels which
 font drew each probe. One more variant removes the `cullet-mono` set from a
 console built with features, and checks that vtium logs the fallback and
-draws `terminus`.
+draws `terminus`. The guest of `default-font-16` names a kbd console font
+in vconsole.conf, as a machine set up for the kernel's console does, and
+vtium must still draw and log its default set, since vconsole's font is not
+in its order.
 
 The font helper cannot say which of a set's sources drew a character: its
 sources query names only the sources a machine lacks, and the specimen tells
@@ -89,6 +92,18 @@ FEATURES = "bidi,gpu,images"
 REMOVED = "cullet-mono-removed-16"
 FALLBACK = ("No font is named, and the default font set cullet-mono is not installed. "
             "vtium uses the font set terminus instead.")
+# The variant whose guest names a console font in vconsole.conf, and that
+# font: a kbd font the guest image holds, VGA's shapes for Latin-2, which no
+# Terminus strike shares, so its glyphs fail the probes as well as the log.
+VCONSOLE = "default-font-16"
+VCONSOLE_FONT = "lat2-16"
+# The line vtium logs when it chooses a console's font at the start
+# (crates/vtium/src/app/fonts.rs), the lines vtium writes to the serial
+# log, and guest/setup's report of the font vconsole.conf names.
+FONT_IS = re.compile(r"the font is the frit (\S+), drawn in the built-in font until its glyphs "
+                     r"are generated")
+VTIUM_LINE = re.compile(r"\bvtium\[\d+\]: ")
+VCONSOLE_REPORT = re.compile(r"TIER3-INSTALL-OK .*? vconsole: ([^;]*);")
 
 # What the case shows and what correct looks like, for the report.
 CHECKS = {
@@ -103,7 +118,9 @@ CHECKS = {
           "cullet-mono: the letter and the Nerd Fonts icon from Cullet Mono, the emoji in "
           "color from Noto Color Emoji, the Han character from Unifont, or a hollow box where "
           "the cell is narrower than Unifont's 8-pixel glyphs, and the Font Logos "
-          "icon as a hollow box.",
+          "icon as a hollow box. Where the guest's vconsole.conf names the kbd font %s, "
+          "vtium still logs the default set as the console's font, and no line of vtium's "
+          "names %s." % (VCONSOLE_FONT, VCONSOLE_FONT),
 }
 
 
@@ -114,8 +131,10 @@ def variants():
     package's features in place of the minspec binary, draws cullet-mono
     and installs the reference set REFERENCE, for each N of SIZES; and
     REMOVED, which runs that build with the cullet-mono set removed from
-    the guest ("removed_frits"), so vtium falls back to terminus. Each logs
-    in, draws no screen of the scenario and runs the check CASE."""
+    the guest ("removed_frits"), so vtium falls back to terminus. The guest
+    of VCONSOLE names VCONSOLE_FONT in vconsole.conf ("vconsole_font").
+    Each logs in, draws no screen of the scenario and runs the check
+    CASE."""
     base = {
         "device": "virtio-vga,xres=1366,yres=768,edid=on",
         "display": "none",
@@ -135,6 +154,7 @@ def variants():
                                             font_set="cullet-mono", size=size,
                                             features=FEATURES,
                                             deferred_frits=[REFERENCE + ".vtfrit"])
+    out[VCONSOLE]["vconsole_font"] = VCONSOLE_FONT
     out[REMOVED] = dict(base, conf="vtium-default-font-16.conf", font_set="terminus", size=16,
                         features=FEATURES, removed_frits=["cullet-mono"])
     return out
@@ -522,6 +542,32 @@ def console_cell(log_text, font_set, screen):
     return cell
 
 
+def vconsole_ignored(log_text, font_set, kbd_font):
+    """Raises RuntimeError unless `log_text`, the serial log up to the
+    capture, shows a guest whose vconsole.conf names `kbd_font` and a vtium
+    that chose `font_set` all the same: guest/setup's report names the
+    font, every line in which vtium names the font it chose names
+    `font_set`, and no line of vtium's names `kbd_font`.
+
+    References:
+    - ADR-1204 D2, amended 2026-12-02: vconsole's `FONT=` is not in the
+      order, so with no font named vtium draws its default sets."""
+    m = VCONSOLE_REPORT.search(log_text)
+    if not m or m.group(1) != kbd_font:
+        raise RuntimeError("the guest's setup did not report vconsole.conf naming FONT=%s: %s"
+                           % (kbd_font, "vconsole: %s" % m.group(1) if m else "no report"))
+    chosen = FONT_IS.findall(log_text)
+    if set(chosen) != {font_set}:
+        raise RuntimeError("with vconsole.conf naming FONT=%s, vtium chose %s, not the default "
+                           "set %s" % (kbd_font, " and ".join(dict.fromkeys(chosen)) or
+                                       "no font it logged", font_set))
+    named = [line.strip() for line in log_text.splitlines()
+             if VTIUM_LINE.search(line) and kbd_font in line]
+    if named:
+        raise RuntimeError("vtium's log names the console font %s that vconsole.conf names: %s"
+                           % (kbd_font, named[0]))
+
+
 def draw(vm, work, screen, last, log):
     """Types `t3 SCREEN`, waits for the script to finish and returns the
     screen once it has settled and differs from `last`, saved in WORK,
@@ -555,6 +601,8 @@ def run(v, vm, work, caps, errors, log):
         if v.get("removed_frits") and FALLBACK not in serial:
             raise RuntimeError("vtium did not log that it falls back from cullet-mono to "
                                "terminus: %s" % FALLBACK)
+        if v.get("vconsole_font"):
+            vconsole_ignored(serial, font_set, v["vconsole_font"])
         glyphs = source_glyphs(os.path.join(work, "disc", "tree.tar"), COLUMNS)
         origin = grid_origin(v, cell)
         if font_set == "terminus":
