@@ -12,15 +12,16 @@ A 320×240 panel of 16 gray levels, as the SSD132x panels take: 320×240, gray16
 
 ## Why this font
 
-vtium draws a gray panel exactly as it draws a color display, and the panel's driver converts each pixel. See [the issue about 1-bit and gray displays](https://github.com/vtium/vtium/issues/135). The screens here are the color profile's drawing taken through the driver's arithmetic: a simulation of what the panel shows, not vtium's output. The font is the color profile's at this size, for the same reasons; a gray panel's few levels keep the bitmap glyphs crisp, and the card's gray bands show which levels survive the conversion.
+vtium draws a gray panel exactly as it draws a color display, and the panel's driver converts each pixel. See [the issue about 1-bit and gray displays](https://github.com/vtium/vtium/issues/135). The screens here are the color profile's drawing taken through the driver's arithmetic: a simulation of what the panel shows, not vtium's output. The font is the one a default install draws on the color profile at this size, for the same reasons. The card's gray bands show which levels survive the conversion.
 
 ## Configuration
 
 [vtium.conf](vtium.conf):
 
 ```ini
-# vtium's defaults: font-size=0 picks 8 pixels here, which
-# draws the built-in font's 8x8 strike. The panel converts.
+# vtium's defaults, with no font named: font-size=0 picks 8 pixels
+# here, and on so small a display vtium draws the built-in font's
+# 8x8 strike in place of the default font set. The panel converts.
 font-size=0
 ```
 
