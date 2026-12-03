@@ -90,6 +90,8 @@ impl Link {
             .write(
                 term,
                 #[cfg(feature = "images")]
+                None,
+                #[cfg(feature = "images")]
                 &mut |p| store.id(p),
             )
             .unwrap();

@@ -106,6 +106,8 @@ impl Stand {
             .write(
                 &mut self.terminal,
                 #[cfg(feature = "images")]
+                None,
+                #[cfg(feature = "images")]
                 &mut |p| {
                     let name = (p.image.get(), p.frame, p.pixel_revision);
                     let at = match sent.iter().position(|n| *n == name) {
