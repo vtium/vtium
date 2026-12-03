@@ -96,6 +96,13 @@ pub struct Remote {
     modes: Modes,
     /// A frame came since the last `Drawn`.
     undrawn: bool,
+    /// A frame that ends a synchronized update came, and no pass of
+    /// drawing has taken that end yet ([`Remote::take_frame_end`]).
+    frame_end: bool,
+    /// A frame that ends a synchronized update came, and no `Drawn` has
+    /// said yet that no display owes it: the session process takes none
+    /// of its program's output meanwhile.
+    ending: bool,
     /// A display owes the finished frame of a synchronized update.
     owed: bool,
     /// What the compositor sent that sets the session's state, which a
@@ -209,6 +216,8 @@ impl Remote {
             hovered: None,
             modes: Modes::default(),
             undrawn: false,
+            frame_end: false,
+            ending: false,
             owed: false,
             sent: Sent::default(),
             notices: Vec::new(),
@@ -246,6 +255,8 @@ impl Remote {
         self.hovered = None;
         self.modes = Modes::default();
         self.undrawn = false;
+        self.frame_end = false;
+        self.ending = false;
         self.owed = false;
         self.closed = false;
         self.send_state();
@@ -510,6 +521,8 @@ impl Remote {
             .map_err(|r| format!("a frame: {r}"))?;
         self.answered = frame.answered;
         self.hovered = frame.hovered;
+        self.frame_end |= frame.ended;
+        self.ending |= frame.ended;
         self.modes = Modes {
             alternate: frame.alternate,
             tracking: tracking_from(frame.tracking),
@@ -735,11 +748,23 @@ impl Remote {
         self.asked.grid_waits
     }
 
+    /// Whether a frame that ends a synchronized update came since the
+    /// last pass of drawing took one, as [`Present::take_frame_end`]
+    /// says of a session in this process. Reading it ends it.
+    ///
+    /// [`Present::take_frame_end`]: crate::term::Present::take_frame_end
+    pub fn take_frame_end(&mut self) -> bool {
+        std::mem::take(&mut self.frame_end)
+    }
+
     /// Ends the compositor's turn for the console: sends the `Answered`
     /// owed for each request the head carried out, after the messages that
     /// carried it out, and `Drawn` once a frame was read since the last,
     /// or once no display owes a synchronized update's frame any more.
-    /// `owed` says whether a display still owes one.
+    /// `owed` says whether a display still owes one. Only a frame that
+    /// this session process sent to end an update is owed, so a frame
+    /// the displays owe from before the process started again, or from
+    /// the console's terminal in this process, holds nothing back.
     pub fn turn_end(&mut self, owed: bool) {
         for asked in std::mem::take(&mut self.asked.owed) {
             if asked == protocol::Asked::Grid {
@@ -747,10 +772,12 @@ impl Remote {
             }
             self.send(&ToSession::Answered(asked));
         }
+        let owed = owed && self.ending;
         let fell = self.owed && !owed;
         self.owed = owed;
         if std::mem::take(&mut self.undrawn) || fell {
             self.send(&ToSession::Drawn { owed });
+            self.ending = owed;
         }
     }
 }

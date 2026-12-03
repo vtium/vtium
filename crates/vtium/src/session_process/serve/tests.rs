@@ -323,6 +323,26 @@ impl Harness {
         frames
     }
 
+    /// What reaches the program in 300 ms, and the frames the session
+    /// process sends meanwhile, which the stand-in leaves unanswered.
+    #[expect(clippy::disallowed_methods, reason = "a test waits on the host's clock")]
+    fn quiet(&mut self) -> (Vec<u8>, usize) {
+        let end = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        let (mut read, mut frames) = (Vec::new(), 0);
+        while std::time::Instant::now() < end {
+            let mut buf = [0u8; 256];
+            if let Ok(n) = rustix::io::read(&self.slave, &mut buf) {
+                read.extend_from_slice(&buf[..n]);
+            }
+            while let Got::Message(Ok((message, fd))) = self.link.next_from_session().unwrap() {
+                frames += usize::from(matches!(message, FromSession::Frame(_)));
+                drop(fd);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        (read, frames)
+    }
+
     /// The screen the mirror holds now.
     fn mirrored(&mut self) -> Option<std::sync::Arc<Snapshot>> {
         self.mirror.as_mut().map(|m| m.snapshot().0)
@@ -521,6 +541,76 @@ fn a_synchronized_update_sends_its_screen_at_its_end() {
     let want = one_process(b"\x1b[?2026hheld\x1b[?2026l");
     harness.until(|h, m| {
         matches!(m, FromSession::Frame(_)) && differs(&want, &h.mirrored().unwrap()).is_none()
+    });
+}
+
+// Every finished frame of a synchronized update reaches the compositor,
+// in order, and the program's output after it waits until no display
+// owes it. Update A ends while the frame before it waits for its `Drawn`,
+// and the `Drawn` of that frame lets nothing through: the next frame is
+// A's, and says that it ends an update. While the compositor says that a
+// display owes it, the session process sends no frame, even for a change
+// that is not output, and the program's status report after A's end gets
+// no answer. Once no display owes A, the report is answered and update
+// B's frame follows.
+//
+// References:
+// - ADR-1401 D2, the later note of 2026-12-03: every finished frame of a synchronized update is drawn under session processes too.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a test waits on the host's clock")]
+fn a_finished_frame_holds_the_output_after_it_until_no_display_owes_it() {
+    let mut harness = Harness::start_with(&Settings {
+        sync_timeout_ms: 10_000,
+        ..record()
+    });
+    harness.output(b"\x1b[5n");
+    harness.frames_until_parsed();
+    // a frame the compositor has not drawn yet
+    harness.answer = false;
+    harness.output(b"x");
+    harness.until(|_, m| matches!(m, FromSession::Frame(f) if !f.ended));
+    let a = b"x\x1b[?2026h\x1b[HA\x1b[?2026l";
+    let b = b"\x1b[5n\x1b[?2026h\x1b[HB\x1b[?2026l";
+    harness.output(&a[1..]);
+    harness.output(b);
+    // the session process reads and parses the output up to A's end
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    harness.send(&ToSession::Drawn { owed: false });
+    let mut ended = None;
+    harness.until(|_, m| match m {
+        FromSession::Frame(f) => {
+            ended = Some(f.ended);
+            true
+        }
+        _ => false,
+    });
+    assert_eq!(ended, Some(true), "A's frame ends its update");
+    assert_eq!(
+        differs(&one_process(a), &harness.mirrored().unwrap()),
+        None,
+        "A's frame comes next"
+    );
+    harness.send(&ToSession::Drawn { owed: true });
+    // a change that is not output, which would send a frame
+    #[cfg(feature = "scroll-pan")]
+    harness.send(&ToSession::Reach { above: 2 });
+    let (read, frames) = harness.quiet();
+    assert!(
+        !read.windows(4).any(|w| w == b"\x1b[0n"),
+        "the output after A waits while a display owes A"
+    );
+    assert_eq!(frames, 0, "no frame while a display owes A");
+    harness.answer = true;
+    harness.send(&ToSession::Drawn { owed: false });
+    harness.program_reads(b"\x1b[0n");
+    // B's update writes over A's
+    let want = one_process(b"x\x1b[HB");
+    harness.until(|h, m| match m {
+        FromSession::Frame(f) if differs(&want, &h.mirrored().unwrap()).is_none() => {
+            assert!(f.ended, "B's frame ends its update");
+            true
+        }
+        _ => false,
     });
 }
 

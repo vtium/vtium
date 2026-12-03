@@ -62,8 +62,8 @@ pub enum FromSession {
 /// `answered` (a `u64`), then `above`, `above_first`, `above_end`,
 /// `above_placements` and `hints` (five `u16`s), then `bytes` and
 /// `above_bytes` (two `u32`s), then `cursor_blink_ms` (a `u16`, 0 for
-/// none), `smooth_scroll` and `moves` (a byte each). That makes 57 bytes
-/// past the kind.
+/// none), `smooth_scroll`, `moves` and `ended` (a byte each). That makes
+/// 58 bytes past the kind.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Frame {
     /// The first changed row.
@@ -138,6 +138,11 @@ pub struct Frame {
     /// own copy's change ages by them, so that a display reads a scroll
     /// as a scroll.
     pub moves: u8,
+    /// The frame ends a synchronized update, or the update's time limit
+    /// ran out. Each display of the console draws it, and the session
+    /// process takes none of its program's output until the compositor's
+    /// [`ToSession::Drawn`] says that no display owes it.
+    pub ended: bool,
 }
 
 /// The most bytes the records of `rows` rows take: as many slots of the
@@ -366,6 +371,7 @@ impl FromSession {
                 o.u16(f.cursor_blink_ms.unwrap_or(0));
                 o.bool(f.smooth_scroll);
                 o.u8(f.moves);
+                o.bool(f.ended);
             }
             FromSession::Picture { id, width, height } => {
                 o = Out::message(PICTURE);
@@ -457,6 +463,7 @@ impl FromSession {
                 if moves > MOVES_MAX {
                     return Err(Refusal::Field("moves"));
                 }
+                let ended = r.bool(words::FRAME_END)?;
                 FromSession::Frame(Frame {
                     first,
                     end,
@@ -480,6 +487,7 @@ impl FromSession {
                     cursor_blink_ms,
                     smooth_scroll,
                     moves,
+                    ended,
                 })
             }
             PICTURE => {

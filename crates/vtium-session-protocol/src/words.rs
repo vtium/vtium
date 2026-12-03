@@ -353,6 +353,10 @@ pub const CURSOR_BLINK_INTERVAL: &str = "cursor blink interval";
 /// the log line of a refused one names.
 pub const SMOOTH_SCROLL: &str = "smooth scroll";
 
+/// The field "frame end" of a message, a row or a memory file, which the
+/// log line of a refused one names.
+pub const FRAME_END: &str = "frame end";
+
 /// The field "rows changed in place" of a message, a row or a memory file,
 /// which the log line of a refused one names.
 pub const ROWS_IN_PLACE: &str = "rows changed in place";
