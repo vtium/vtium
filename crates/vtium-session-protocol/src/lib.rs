@@ -247,22 +247,15 @@ pub enum Refusal {
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Refusal::Size(n) => write!(f, "it has {n} bytes, not the size of its kind"),
-            Refusal::Truncated => write!(f, "the socket cut the message short"),
-            Refusal::Kind(k) => write!(f, "the message's kind {k} is not one vtium knows"),
-            Refusal::Field(name) => write!(f, "the {name} is out of range"),
-            Refusal::Padding => write!(f, "the message has bytes set past its fields"),
-            Refusal::Descriptors(n) => {
-                write!(f, "the message came with {n} descriptors, the wrong number")
-            }
-            Refusal::Unsealed => write!(f, "the memory file lacks its seals"),
-            Refusal::FileSize(n) => {
-                write!(
-                    f,
-                    "the memory file holds {n} bytes, not the bytes its message names"
-                )
-            }
-            Refusal::Read(kind) => write!(f, "the memory file could not be read: {kind}"),
+            Refusal::Size(n) => words::wrong_size(f, n),
+            Refusal::Truncated => f.write_str(words::CUT_SHORT),
+            Refusal::Kind(k) => words::unknown_kind(f, k),
+            Refusal::Field(name) => words::out_of_range(f, name),
+            Refusal::Padding => f.write_str(words::PADDING),
+            Refusal::Descriptors(n) => words::wrong_descriptors(f, n),
+            Refusal::Unsealed => f.write_str(words::UNSEALED),
+            Refusal::FileSize(n) => words::wrong_file_size(f, n),
+            Refusal::Read(kind) => words::unreadable(f, kind),
         }
     }
 }
@@ -279,3 +272,4 @@ impl fmt::Display for Refusal {
     reason = "a test fails by panicking"
 )]
 mod tests;
+mod words;

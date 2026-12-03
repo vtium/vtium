@@ -8,6 +8,7 @@
 
 use crate::fields::{read_points, write_points};
 use crate::wire::{In, Out};
+use crate::words;
 use crate::{
     ABOVE_MAX, Asked, Blank, CELL_MAX, COLUMNS_MAX, CURSOR_BLINK_MS_MIN, CopyWhat, Cursor,
     DisplayRequest, Extent, FONT_NAME_BYTES_MAX, Grid, HINTS_MAX, HintStep, Hover, Key, Layout,
@@ -395,46 +396,46 @@ impl FromSession {
                 layout: Layout::read(&mut r)?,
             },
             FRAME => {
-                let first = r.u16_in(0, ROWS_MAX, "first row")?;
-                let end = r.u16_in(first, ROWS_MAX, "end row")?;
+                let first = r.u16_in(0, ROWS_MAX, words::FIRST_ROW)?;
+                let end = r.u16_in(first, ROWS_MAX, words::END_ROW)?;
                 let cursor = Cursor::read(&mut r)?;
-                let reverse = r.bool("reverse video")?;
-                let palette = r.bool("palette changed")?;
+                let reverse = r.bool(words::REVERSE_VIDEO)?;
+                let palette = r.bool(words::PALETTE_CHANGED)?;
                 let placements = r.u16_in(0, PLACEMENTS_MAX, "placements")?;
-                let hovering = r.bool("hovered link")?;
-                let link = r.u16("hovered link")?;
+                let hovering = r.bool(words::HOVERED_LINK)?;
+                let link = r.u16(words::HOVERED_LINK)?;
                 let hovered = match hovering {
                     true => Some(link),
                     false if link == 0 => None,
-                    false => return Err(Refusal::Field("hovered link")),
+                    false => return Err(Refusal::Field(words::HOVERED_LINK)),
                 };
                 let pointer = PointerShape::read(&mut r)?;
                 let tracking = MouseTracking::read(&mut r)?;
-                let captures_shift = r.bool("captures shift")?;
-                let alternate = r.bool("alternate screen")?;
-                let answered = r.u64("answered keys")?;
-                let above = r.u16_in(0, ABOVE_MAX, "rows above")?;
+                let captures_shift = r.bool(words::CAPTURES_SHIFT)?;
+                let alternate = r.bool(words::ALTERNATE_SCREEN)?;
+                let answered = r.u64(words::ANSWERED_KEYS)?;
+                let above = r.u16_in(0, ABOVE_MAX, words::ROWS_ABOVE)?;
                 // the span lies inside the rows above, so its end bounds
                 // its start
-                let above_first = r.u16("rows above changed")?;
-                let above_end = r.u16_in(above_first, above, "rows above changed")?;
-                let above_placements = r.u16_in(0, PLACEMENTS_MAX, "placements above")?;
-                let hints = r.u16_in(0, HINTS_MAX, "link hints")?;
+                let above_first = r.u16(words::ROWS_ABOVE_CHANGED)?;
+                let above_end = r.u16_in(above_first, above, words::ROWS_ABOVE_CHANGED)?;
+                let above_placements = r.u16_in(0, PLACEMENTS_MAX, words::PLACEMENTS_ABOVE)?;
+                let hints = r.u16_in(0, HINTS_MAX, words::LINK_HINTS)?;
                 // each span's records fit as many slots of the widest
                 // screen
-                let bytes = r.u32("row bytes")?;
+                let bytes = r.u32(words::ROW_BYTES)?;
                 if u64::from(bytes) > span_max(end.saturating_sub(first)) {
-                    return Err(Refusal::Field("row bytes"));
+                    return Err(Refusal::Field(words::ROW_BYTES));
                 }
-                let above_bytes = r.u32("rows above's bytes")?;
+                let above_bytes = r.u32(words::ROWS_ABOVES_BYTES)?;
                 if u64::from(above_bytes) > span_max(above_end.saturating_sub(above_first)) {
-                    return Err(Refusal::Field("rows above's bytes"));
+                    return Err(Refusal::Field(words::ROWS_ABOVES_BYTES));
                 }
                 // 0 says the program set no interval
-                let cursor_blink_ms = match r.u16("cursor blink interval")? {
+                let cursor_blink_ms = match r.u16(words::CURSOR_BLINK_INTERVAL)? {
                     0 => None,
                     ms if ms >= CURSOR_BLINK_MS_MIN => Some(ms),
-                    _ => return Err(Refusal::Field("cursor blink interval")),
+                    _ => return Err(Refusal::Field(words::CURSOR_BLINK_INTERVAL)),
                 };
                 FromSession::Frame(Frame {
                     first,
@@ -461,13 +462,13 @@ impl FromSession {
             }
             PICTURE => {
                 let id = r.id("picture")?;
-                let width = r.u32_in(1, PICTURE_SIDE_MAX, "picture width")?;
-                let height = r.u32_in(1, PICTURE_SIDE_MAX, "picture height")?;
+                let width = r.u32_in(1, PICTURE_SIDE_MAX, words::PICTURE_WIDTH)?;
+                let height = r.u32_in(1, PICTURE_SIDE_MAX, words::PICTURE_HEIGHT)?;
                 let bytes = u64::from(width)
                     .saturating_mul(u64::from(height))
                     .saturating_mul(4);
                 if bytes > PICTURE_BYTES_MAX {
-                    return Err(Refusal::Field("picture size"));
+                    return Err(Refusal::Field(words::PICTURE_SIZE));
                 }
                 FromSession::Picture { id, width, height }
             }
@@ -477,7 +478,7 @@ impl FromSession {
             BELL => FromSession::Bell,
             TEXT => {
                 let kind = TextKind::read(&mut r)?;
-                let bytes = r.u32_in(0, kind.bytes_max(), "text bytes")?;
+                let bytes = r.u32_in(0, kind.bytes_max(), words::TEXT_BYTES)?;
                 FromSession::Text { kind, bytes }
             }
             RESIZE => FromSession::Resize {
@@ -634,15 +635,15 @@ impl ToSession {
             KEY => ToSession::Key(Key::read(&mut r)?),
             POINTER => ToSession::Pointer(Pointer::read(&mut r)?),
             PASTE => ToSession::Paste {
-                bytes: r.u32_in(0, PASTE_BYTES_MAX, "paste bytes")?,
+                bytes: r.u32_in(0, PASTE_BYTES_MAX, words::PASTE_BYTES)?,
             },
             FOCUS => ToSession::Focus(r.bool("focus")?),
             SHOWN => ToSession::Shown(r.bool("shown")?),
             SCROLL_VIEW => ToSession::ScrollView {
-                lines: read_lines(&mut r, "view scroll")?,
+                lines: read_lines(&mut r, words::VIEW_SCROLL)?,
             },
             COPY => ToSession::Copy {
-                id: r.id("copy id")?,
+                id: r.id(words::COPY_ID)?,
                 what: CopyWhat::read(&mut r)?,
             },
             PTY => ToSession::Pty,
@@ -650,7 +651,7 @@ impl ToSession {
                 bytes: r.u32_in(
                     u32::try_from(Settings::FIXED_BYTES).unwrap_or(u32::MAX),
                     u32::try_from(Settings::BYTES_MAX).unwrap_or(u32::MAX),
-                    "settings bytes",
+                    words::SETTINGS_BYTES,
                 )?,
                 recolor: Recolor::read(&mut r)?,
             },
@@ -658,50 +659,50 @@ impl ToSession {
                 owed: r.bool("owed")?,
             },
             REACH => ToSession::Reach {
-                above: r.u16_in(0, ROWS_MAX, "rows above")?,
+                above: r.u16_in(0, ROWS_MAX, words::ROWS_ABOVE)?,
             },
             HINTS => ToSession::Hints(HintStep::read(&mut r)?),
-            HOLD_REPLIES => ToSession::HoldReplies(r.bool("hold replies")?),
+            HOLD_REPLIES => ToSession::HoldReplies(r.bool(words::HOLD_REPLIES)?),
             ANSWERED => ToSession::Answered(Asked::read(&mut r)?),
             FONT_NAME => ToSession::FontName {
-                bytes: r.u32_in(0, FONT_NAME_BYTES_MAX, "font name bytes")?,
+                bytes: r.u32_in(0, FONT_NAME_BYTES_MAX, words::FONT_NAME_BYTES)?,
             },
             TRIAL => {
-                let bytes = r.u32_in(0, FONT_NAME_BYTES_MAX, "font name bytes")?;
-                let points = read_points(&mut r, "trial size")?;
+                let bytes = r.u32_in(0, FONT_NAME_BYTES_MAX, words::FONT_NAME_BYTES)?;
+                let points = read_points(&mut r, words::TRIAL_SIZE)?;
                 if bytes == 0 && points.is_some() {
-                    return Err(Refusal::Field("trial size"));
+                    return Err(Refusal::Field(words::TRIAL_SIZE));
                 }
                 ToSession::Trial { bytes, points }
             }
             OFFER => ToSession::Offer(Offer::read(&mut r)?),
             IMAGE_HELPER => {
-                let started = r.bool("image helper started")?;
-                let files = r.bool("image helper files")?;
+                let started = r.bool(words::IMAGE_HELPER_STARTED)?;
+                let files = r.bool(words::IMAGE_HELPER_FILES)?;
                 if files && !started {
-                    return Err(Refusal::Field("image helper files"));
+                    return Err(Refusal::Field(words::IMAGE_HELPER_FILES));
                 }
                 ToSession::ImageHelper { started, files }
             }
             LOGIN_PICTURE => ToSession::LoginPicture(LoginPicture::read(&mut r)?),
             RESET => ToSession::Reset,
             PROMPT => ToSession::Prompt {
-                up: r.bool("prompt up")?,
+                up: r.bool(words::PROMPT_UP)?,
             },
             SELECT => ToSession::Select(Select::read(&mut r)?),
             HOVER => ToSession::Hover(Hover::read(&mut r)?),
             WHEEL => ToSession::Wheel {
-                lines: read_lines(&mut r, "wheel lines")?,
+                lines: read_lines(&mut r, words::WHEEL_LINES)?,
             },
             NOTE => ToSession::Note {
-                bytes: r.u32_in(0, NOTE_BYTES_MAX, "note bytes")?,
+                bytes: r.u32_in(0, NOTE_BYTES_MAX, words::NOTE_BYTES)?,
             },
             DISPLAY_SIZE => {
                 let wide = u32::from(COLUMNS_MAX).saturating_mul(CELL_MAX);
                 let tall = u32::from(ROWS_MAX).saturating_mul(CELL_MAX);
                 ToSession::DisplaySize {
-                    width: r.u32_in(1, wide, "display width")?,
-                    height: r.u32_in(1, tall, "display height")?,
+                    width: r.u32_in(1, wide, words::DISPLAY_WIDTH)?,
+                    height: r.u32_in(1, tall, words::DISPLAY_HEIGHT)?,
                 }
             }
             other => return Err(Refusal::Kind(other)),

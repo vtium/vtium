@@ -32,3 +32,4 @@ vtium-settings
 vtium/src/check
 vtium-clipboard
 vtium-devices
+vtium-session-protocol

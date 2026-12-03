@@ -51,6 +51,7 @@ use rustix::fs::{MemfdFlags, SealFlags};
 
 use crate::sealed::{held, read_at};
 use crate::wire::{In, Out};
+use crate::words;
 use crate::{
     ABOVE_MAX, CELL_MAX, COLUMNS_MAX, Frame, HINTS_MAX, LABEL_BYTES_MAX, PICTURE_SIDE_MAX,
     PLACEMENTS_MAX, ROWS_MAX, Refusal, Rgb, Row,
@@ -279,13 +280,13 @@ impl Placement {
         let mut r = In::plain(bytes);
         let id = r.id("picture")?;
         let (pw, ph) = picture(id).ok_or(Refusal::Field("picture"))?;
-        let row = r.i32("placement row")?;
+        let row = r.i32(words::PLACEMENT_ROW)?;
         if !(ROW_ABOVE_MIN..i32::from(ROWS_MAX)).contains(&row) {
-            return Err(Refusal::Field("placement row"));
+            return Err(Refusal::Field(words::PLACEMENT_ROW));
         }
-        let col = r.u16_in(0, COLUMNS_MAX - 1, "placement column")?;
-        let cols = r.u16_in(1, u16::MAX, "placement columns")?;
-        let rows = r.u16_in(1, u16::MAX, "placement rows")?;
+        let col = r.u16_in(0, COLUMNS_MAX - 1, words::PLACEMENT_COLUMN)?;
+        let cols = r.u16_in(1, u16::MAX, words::PLACEMENT_COLUMNS)?;
+        let rows = r.u16_in(1, u16::MAX, words::PLACEMENT_ROWS)?;
         let layer = match r.u8("layer")? {
             0 => PlacementLayer::BelowBackground,
             1 => PlacementLayer::BelowText,
@@ -301,10 +302,10 @@ impl Placement {
         let (visible, source, crop) = (rect("visible")?, rect("source")?, rect("crop")?);
         let offset_x = r.i32("offset")?;
         let offset_y = r.i32("offset")?;
-        let drawn_width = r.u32_in(0, DRAWN_MAX, "drawn size")?;
-        let drawn_height = r.u32_in(0, DRAWN_MAX, "drawn size")?;
-        let cell_width = r.u32_in(1, CELL_MAX, "cell width")?;
-        let cell_height = r.u32_in(1, CELL_MAX, "cell height")?;
+        let drawn_width = r.u32_in(0, DRAWN_MAX, words::DRAWN_SIZE)?;
+        let drawn_height = r.u32_in(0, DRAWN_MAX, words::DRAWN_SIZE)?;
+        let cell_width = r.u32_in(1, CELL_MAX, words::CELL_WIDTH)?;
+        let cell_height = r.u32_in(1, CELL_MAX, words::CELL_HEIGHT)?;
         let z = r.i32("z")?;
         if r.u32("placement")? != 0 {
             return Err(Refusal::Padding);
@@ -398,17 +399,17 @@ impl Hint {
             return Err(Refusal::Size(bytes.len()));
         }
         let mut r = In::plain(bytes);
-        let link = r.u16("hint's link")?;
-        let col = r.u16_in(0, layout.cols.saturating_sub(1), "hint's column")?;
-        let row = r.u16_in(0, layout.rows.saturating_sub(1), "hint's row")?;
-        let shown = r.bool("hint shown")?;
-        let len = usize::from(r.u8("hint's label")?);
+        let link = r.u16(words::HINTS_LINK)?;
+        let col = r.u16_in(0, layout.cols.saturating_sub(1), words::HINTS_COLUMN)?;
+        let row = r.u16_in(0, layout.rows.saturating_sub(1), words::HINTS_ROW)?;
+        let shown = r.bool(words::HINT_SHOWN)?;
+        let len = usize::from(r.u8(words::HINTS_LABEL)?);
         if !(1..=LABEL_BYTES_MAX).contains(&len) {
-            return Err(Refusal::Field("hint's label"));
+            return Err(Refusal::Field(words::HINTS_LABEL));
         }
-        let letters = r.take(len, "hint's label")?;
+        let letters = r.take(len, words::HINTS_LABEL)?;
         if !letters.iter().all(u8::is_ascii_lowercase) {
-            return Err(Refusal::Field("hint's label"));
+            return Err(Refusal::Field(words::HINTS_LABEL));
         }
         let label = letters.iter().copied().map(char::from).collect();
         r.end(Hint {
@@ -449,7 +450,7 @@ impl ScreenFile {
         let mut copy = Vec::new();
         self.copy_rows(frame, &mut copy)?;
         let rows = frame.end.saturating_sub(frame.first);
-        self.read_rows(&copy, rows, "row bytes")
+        self.read_rows(&copy, rows, words::ROW_BYTES)
     }
 
     /// The rows above the screen that changed, as `frame` names them,
@@ -459,7 +460,7 @@ impl ScreenFile {
         let mut copy = Vec::new();
         self.copy_rows_above(frame, &mut copy)?;
         let rows = frame.above_end.saturating_sub(frame.above_first);
-        self.read_rows(&copy, rows, "rows above's bytes")
+        self.read_rows(&copy, rows, words::ROWS_ABOVES_BYTES)
     }
 
     /// Copies the records of the rows that `frame` names out of the file
@@ -483,11 +484,11 @@ impl ScreenFile {
     fn copy_rows_above(&self, frame: &Frame, into: &mut Vec<u8>) -> Result<(), Refusal> {
         let (first, end) = (frame.above_first, frame.above_end);
         if first > end || end > frame.above || frame.above > ABOVE_MAX {
-            return Err(Refusal::Field("rows above changed"));
+            return Err(Refusal::Field(words::ROWS_ABOVE_CHANGED));
         }
         let slots = self.layout.span_bytes(end.saturating_sub(first));
         if u64::from(frame.above_bytes) > slots {
-            return Err(Refusal::Field("rows above changed"));
+            return Err(Refusal::Field(words::ROWS_ABOVE_CHANGED));
         }
         self.copy(self.layout.above_at(first), frame.above_bytes, into)
     }
@@ -512,7 +513,7 @@ impl ScreenFile {
             .as_ref()
             .is_some_and(|o| o.paragraph.end > self.layout.rows)
         {
-            return Err(Refusal::Field("order's paragraph"));
+            return Err(Refusal::Field(words::ORDERS_PARAGRAPH));
         }
         Ok((row, r.taken()))
     }
@@ -563,7 +564,7 @@ impl ScreenFile {
         self.placements_at(
             Layout::ABOVE_PLACEMENTS_AT,
             frame.above_placements,
-            "placements above",
+            words::PLACEMENTS_ABOVE,
             picture,
         )
     }
@@ -590,7 +591,7 @@ impl ScreenFile {
     /// the file and then checked, each against the file's layout.
     pub fn hints(&self, frame: &Frame) -> Result<Vec<Hint>, Refusal> {
         if frame.hints > HINTS_MAX {
-            return Err(Refusal::Field("link hints"));
+            return Err(Refusal::Field(words::LINK_HINTS));
         }
         let mut bytes = vec![0u8; Hint::BYTES.saturating_mul(usize::from(frame.hints))];
         read_at(&self.file, &mut bytes, Layout::HINTS_AT)?;
@@ -631,10 +632,7 @@ pub struct Span<'a> {
 const IOV_MAX: usize = 1024;
 
 fn unfit() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidInput,
-        "the row does not fit the screen file",
-    )
+    io::Error::new(io::ErrorKind::InvalidInput, words::ROW_UNFIT)
 }
 
 impl Span<'_> {
@@ -657,7 +655,7 @@ impl Span<'_> {
     /// span's rows.
     pub fn finish(self) -> io::Result<u32> {
         let bytes = u32::try_from(self.writer.span.len())
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "the span is too long"))?;
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, words::SPAN_TOO_LONG))?;
         self.writer.write_at(&self.writer.span, self.at)?;
         Ok(bytes)
     }

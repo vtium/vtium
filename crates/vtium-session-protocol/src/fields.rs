@@ -8,6 +8,7 @@
 //! - ADR-1400 D4, "One process for each session": what crosses each way.
 
 use crate::wire::{In, Out};
+use crate::words;
 use crate::{
     BLANK_MINUTES_MAX, CELL_MAX, CLIPBOARD_BYTES_MAX, COLUMNS_MAX, COPY_BYTES_MAX,
     FONT_NAME_BYTES_MAX, IMAGE_BUDGET_MAX, LABEL_BYTES_MAX, PICTURE_BYTES_MAX, PICTURE_SIDE_MAX,
@@ -110,7 +111,7 @@ impl Style {
         let style = Style {
             fg: Color::from_bytes([f0, f1, f2, f3], "foreground")?,
             bg: Color::from_bytes([b0, b1, b2, b3], "background")?,
-            underline: Color::from_bytes([u0, u1, u2, u3], "underline color")?,
+            underline: Color::from_bytes([u0, u1, u2, u3], words::UNDERLINE_COLOR)?,
             attrs: u16::from_le_bytes([a0, a1]),
         };
         let underline = (style.attrs >> 10) & 0b111;
@@ -171,22 +172,22 @@ impl Cursor {
     }
 
     pub(crate) fn read(r: &mut In<'_>) -> Result<Cursor, Refusal> {
-        let row = r.u16_in(0, ROWS_MAX - 1, "cursor row")?;
-        let col = r.u16_in(0, COLUMNS_MAX - 1, "cursor column")?;
-        let visible = r.bool("cursor visible")?;
-        let shape = match r.u8("cursor shape")? {
+        let row = r.u16_in(0, ROWS_MAX - 1, words::CURSOR_ROW)?;
+        let col = r.u16_in(0, COLUMNS_MAX - 1, words::CURSOR_COLUMN)?;
+        let visible = r.bool(words::CURSOR_VISIBLE)?;
+        let shape = match r.u8(words::CURSOR_SHAPE)? {
             1 => CursorShape::Block,
             2 => CursorShape::Underline,
             3 => CursorShape::Bar,
-            _ => return Err(Refusal::Field("cursor shape")),
+            _ => return Err(Refusal::Field(words::CURSOR_SHAPE)),
         };
-        let blink = r.bool("cursor blink")?;
-        let colored = r.bool("cursor color")?;
-        let rgb = r.rgb("cursor color")?;
+        let blink = r.bool(words::CURSOR_BLINK)?;
+        let colored = r.bool(words::CURSOR_COLOR)?;
+        let rgb = r.rgb(words::CURSOR_COLOR)?;
         let color = match colored {
             true => Some(rgb),
             false if rgb == Rgb::default() => None,
-            false => return Err(Refusal::Field("cursor color")),
+            false => return Err(Refusal::Field(words::CURSOR_COLOR)),
         };
         Ok(Cursor {
             row,
@@ -195,7 +196,7 @@ impl Cursor {
             shape,
             blink,
             color,
-            rtl: r.bool("cursor direction")?,
+            rtl: r.bool(words::CURSOR_DIRECTION)?,
         })
     }
 }
@@ -225,8 +226,8 @@ impl Grid {
         Ok(Grid {
             cols: r.u16_in(1, COLUMNS_MAX, "columns")?,
             rows: r.u16_in(1, ROWS_MAX, "rows")?,
-            cell_width: r.u32_in(1, CELL_MAX, "cell width")?,
-            cell_height: r.u32_in(1, CELL_MAX, "cell height")?,
+            cell_width: r.u32_in(1, CELL_MAX, words::CELL_WIDTH)?,
+            cell_height: r.u32_in(1, CELL_MAX, words::CELL_HEIGHT)?,
         })
     }
 }
@@ -279,18 +280,18 @@ impl Key {
 
     pub(crate) fn read(r: &mut In<'_>) -> Result<Key, Refusal> {
         Ok(Key {
-            event: match r.u8("key event")? {
+            event: match r.u8(words::KEY_EVENT)? {
                 1 => KeyEvent::Press,
                 2 => KeyEvent::Repeat,
                 3 => KeyEvent::Release,
-                _ => return Err(Refusal::Field("key event")),
+                _ => return Err(Refusal::Field(words::KEY_EVENT)),
             },
             keysym: r.u32("keysym")?,
-            unshifted: r.u32("unshifted keysym")?,
-            shifted: r.u32("shifted keysym")?,
-            base: r.char("base key")?,
-            ascii: r.u32("ascii keysym")?,
-            text: r.char("key text")?,
+            unshifted: r.u32(words::UNSHIFTED_KEYSYM)?,
+            shifted: r.u32(words::SHIFTED_KEYSYM)?,
+            base: r.char(words::BASE_KEY)?,
+            ascii: r.u32(words::ASCII_KEYSYM)?,
+            text: r.char(words::KEY_TEXT)?,
             mods: r.u8("modifiers")?,
         })
     }
@@ -387,17 +388,17 @@ impl Pointer {
         let wide = u32::from(COLUMNS_MAX).saturating_mul(CELL_MAX);
         let tall = u32::from(ROWS_MAX).saturating_mul(CELL_MAX);
         Ok(Pointer {
-            action: match r.u8("pointer action")? {
+            action: match r.u8(words::POINTER_ACTION)? {
                 1 => PointerAction::Press,
                 2 => PointerAction::Release,
                 3 => PointerAction::Motion,
-                _ => return Err(Refusal::Field("pointer action")),
+                _ => return Err(Refusal::Field(words::POINTER_ACTION)),
             },
             button: PointerButton::read(r)?,
-            col: r.u16_in(0, COLUMNS_MAX - 1, "pointer column")?,
-            row: r.u16_in(0, ROWS_MAX - 1, "pointer row")?,
-            x: r.u32_in(0, wide.saturating_sub(1), "pointer x")?,
-            y: r.u32_in(0, tall.saturating_sub(1), "pointer y")?,
+            col: r.u16_in(0, COLUMNS_MAX - 1, words::POINTER_COLUMN)?,
+            row: r.u16_in(0, ROWS_MAX - 1, words::POINTER_ROW)?,
+            x: r.u32_in(0, wide.saturating_sub(1), words::POINTER_X)?,
+            y: r.u32_in(0, tall.saturating_sub(1), words::POINTER_Y)?,
             mods: r.u8("modifiers")?,
         })
     }
@@ -454,8 +455,8 @@ impl Select {
 
     pub(crate) fn read(r: &mut In<'_>) -> Result<Select, Refusal> {
         let tag = r.u8("selection")?;
-        let col = r.u16_in(0, COLUMNS_MAX - 1, "selection column")?;
-        let row = r.u16_in(0, ROWS_MAX - 1, "selection row")?;
+        let col = r.u16_in(0, COLUMNS_MAX - 1, words::SELECTION_COLUMN)?;
+        let row = r.u16_in(0, ROWS_MAX - 1, words::SELECTION_ROW)?;
         match tag {
             1 => Ok(Select::Start(col, row)),
             2 => Ok(Select::To(col, row)),
@@ -463,7 +464,7 @@ impl Select {
             4 => Ok(Select::Line(col, row)),
             5 => Ok(Select::Output(col, row)),
             6 if (col, row) == (0, 0) => Ok(Select::Clear),
-            6 => Err(Refusal::Field("selection cell")),
+            6 => Err(Refusal::Field(words::SELECTION_CELL)),
             _ => Err(Refusal::Field("selection")),
         }
     }
@@ -506,13 +507,13 @@ impl Hover {
     }
 
     pub(crate) fn read(r: &mut In<'_>) -> Result<Hover, Refusal> {
-        let over = r.bool("hovered cell")?;
-        let col = r.u16_in(0, COLUMNS_MAX - 1, "hovered column")?;
-        let row = r.u16_in(0, ROWS_MAX - 1, "hovered row")?;
+        let over = r.bool(words::HOVERED_CELL)?;
+        let col = r.u16_in(0, COLUMNS_MAX - 1, words::HOVERED_COLUMN)?;
+        let row = r.u16_in(0, ROWS_MAX - 1, words::HOVERED_ROW)?;
         let at = match over {
             true => Some((col, row)),
             false if (col, row) == (0, 0) => None,
-            false => return Err(Refusal::Field("hovered cell")),
+            false => return Err(Refusal::Field(words::HOVERED_CELL)),
         };
         Ok(Hover {
             at,
@@ -553,15 +554,15 @@ impl Blank {
     }
 
     pub(crate) fn read(r: &mut In<'_>) -> Result<Blank, Refusal> {
-        let timeout = match (r.u8("blank timeout")?, r.u8("blank minutes")?) {
+        let timeout = match (r.u8(words::BLANK_TIMEOUT)?, r.u8(words::BLANK_MINUTES)?) {
             (0, 0) => None,
             (1, 0) => Some(None),
             (2, n @ 0..=BLANK_MINUTES_MAX) => Some(Some(n)),
-            _ => return Err(Refusal::Field("blank timeout")),
+            _ => return Err(Refusal::Field(words::BLANK_TIMEOUT)),
         };
         Ok(Blank {
             timeout,
-            wake: r.bool("blank wake")?,
+            wake: r.bool(words::BLANK_WAKE)?,
         })
     }
 }
@@ -603,17 +604,17 @@ impl TextKind {
     }
 
     pub(crate) fn read(r: &mut In<'_>) -> Result<TextKind, Refusal> {
-        let kind = match (r.u8("text kind")?, r.u32("copy id")?) {
+        let kind = match (r.u8(words::TEXT_KIND)?, r.u32(words::COPY_ID)?) {
             (1, 0) => TextKind::Clipboard,
             (2, 0) => TextKind::Font(None),
             (3, id @ 1..) => TextKind::Copied(id),
-            (1..=3, _) => return Err(Refusal::Field("copy id")),
-            _ => return Err(Refusal::Field("text kind")),
+            (1..=3, _) => return Err(Refusal::Field(words::COPY_ID)),
+            _ => return Err(Refusal::Field(words::TEXT_KIND)),
         };
         match (kind, FontTrial::read(r)?) {
             (TextKind::Font(_), trial) => Ok(TextKind::Font(trial)),
             (kind, None) => Ok(kind),
-            (_, Some(_)) => Err(Refusal::Field("font trial")),
+            (_, Some(_)) => Err(Refusal::Field(words::FONT_TRIAL)),
         }
     }
 }
@@ -648,15 +649,15 @@ impl FontTrial {
     }
 
     fn read(r: &mut In<'_>) -> Result<Option<FontTrial>, Refusal> {
-        let tag = r.u8("font trial")?;
-        let points = read_points(r, "trial size")?;
+        let tag = r.u8(words::FONT_TRIAL)?;
+        let points = read_points(r, words::TRIAL_SIZE)?;
         match (tag, points) {
             (0, None) => Ok(None),
             (1, points) => Ok(Some(FontTrial::Start { points })),
             (2, None) => Ok(Some(FontTrial::Keep)),
             (3, None) => Ok(Some(FontTrial::Back)),
-            (0 | 2 | 3, Some(_)) => Err(Refusal::Field("trial size")),
-            _ => Err(Refusal::Field("font trial")),
+            (0 | 2 | 3, Some(_)) => Err(Refusal::Field(words::TRIAL_SIZE)),
+            _ => Err(Refusal::Field(words::FONT_TRIAL)),
         }
     }
 }
@@ -702,11 +703,11 @@ impl CopyWhat {
     }
 
     pub(crate) fn read(r: &mut In<'_>) -> Result<CopyWhat, Refusal> {
-        match (r.u8("copy target")?, r.u16("link number")?) {
+        match (r.u8(words::COPY_TARGET)?, r.u16(words::LINK_NUMBER)?) {
             (1, 0) => Ok(CopyWhat::Selection),
-            (1, _) => Err(Refusal::Field("link number")),
+            (1, _) => Err(Refusal::Field(words::LINK_NUMBER)),
             (2, n) => Ok(CopyWhat::Link(n)),
-            _ => Err(Refusal::Field("copy target")),
+            _ => Err(Refusal::Field(words::COPY_TARGET)),
         }
     }
 }
@@ -751,9 +752,9 @@ impl PointerShape {
 
     pub(crate) fn read(r: &mut In<'_>) -> Result<PointerShape, Refusal> {
         Self::ALL
-            .get(usize::from(r.u8("pointer shape")?))
+            .get(usize::from(r.u8(words::POINTER_SHAPE)?))
             .copied()
-            .ok_or(Refusal::Field("pointer shape"))
+            .ok_or(Refusal::Field(words::POINTER_SHAPE))
     }
 }
 
@@ -790,9 +791,9 @@ impl MouseTracking {
 
     pub(crate) fn read(r: &mut In<'_>) -> Result<MouseTracking, Refusal> {
         Self::ALL
-            .get(usize::from(r.u8("mouse tracking")?))
+            .get(usize::from(r.u8(words::MOUSE_TRACKING)?))
             .copied()
-            .ok_or(Refusal::Field("mouse tracking"))
+            .ok_or(Refusal::Field(words::MOUSE_TRACKING))
     }
 }
 
@@ -851,10 +852,10 @@ impl DisplayRequest {
     }
 
     pub(crate) fn read(r: &mut In<'_>) -> Result<DisplayRequest, Refusal> {
-        match r.u8("display request")? {
+        match r.u8(words::DISPLAY_REQUEST)? {
             1 => Ok(DisplayRequest::Background),
             2 => Ok(DisplayRequest::Foreground),
-            _ => Err(Refusal::Field("display request")),
+            _ => Err(Refusal::Field(words::DISPLAY_REQUEST)),
         }
     }
 }
@@ -882,11 +883,11 @@ impl Asked {
     }
 
     pub(crate) fn read(r: &mut In<'_>) -> Result<Asked, Refusal> {
-        match r.u8("request answered")? {
+        match r.u8(words::REQUEST_ANSWERED)? {
             1 => Ok(Asked::Font),
             2 => Ok(Asked::Grid),
             3 => Ok(Asked::Display),
-            _ => Err(Refusal::Field("request answered")),
+            _ => Err(Refusal::Field(words::REQUEST_ANSWERED)),
         }
     }
 }
@@ -978,25 +979,25 @@ impl HintStep {
     }
 
     pub(crate) fn read(r: &mut In<'_>) -> Result<HintStep, Refusal> {
-        let tag = r.u8("hint step")?;
-        let len = usize::from(r.u8("typed letters")?);
-        let bytes = r.take(LABEL_BYTES_MAX, "typed letters")?;
+        let tag = r.u8(words::HINT_STEP)?;
+        let len = usize::from(r.u8(words::TYPED_LETTERS)?);
+        let bytes = r.take(LABEL_BYTES_MAX, words::TYPED_LETTERS)?;
         let (typed, past) = bytes
             .split_at_checked(len)
-            .ok_or(Refusal::Field("typed letters"))?;
+            .ok_or(Refusal::Field(words::TYPED_LETTERS))?;
         if past.iter().any(|&b| b != 0) {
             return Err(Refusal::Padding);
         }
         let letters = std::str::from_utf8(typed)
             .ok()
             .and_then(Letters::new)
-            .ok_or(Refusal::Field("typed letters"))?;
+            .ok_or(Refusal::Field(words::TYPED_LETTERS))?;
         match (tag, letters.len) {
             (1, 0) => Ok(HintStep::Start),
             (2, _) => Ok(HintStep::Show(letters)),
             (3, 0) => Ok(HintStep::End),
-            (1 | 3, _) => Err(Refusal::Field("typed letters")),
-            _ => Err(Refusal::Field("hint step")),
+            (1 | 3, _) => Err(Refusal::Field(words::TYPED_LETTERS)),
+            _ => Err(Refusal::Field(words::HINT_STEP)),
         }
     }
 }
@@ -1030,11 +1031,11 @@ impl Offer {
 
     pub(crate) fn read(r: &mut In<'_>) -> Result<Offer, Refusal> {
         Ok(Offer {
-            limit: r.u64_in(0, IMAGE_BUDGET_MAX, "picture budget")?,
+            limit: r.u64_in(0, IMAGE_BUDGET_MAX, words::PICTURE_BUDGET)?,
             sixel: r.bool("sixel")?,
             kitty: r.bool("kitty")?,
-            cell_width: r.u32_in(1, CELL_MAX, "cell width")?,
-            cell_height: r.u32_in(1, CELL_MAX, "cell height")?,
+            cell_width: r.u32_in(1, CELL_MAX, words::CELL_WIDTH)?,
+            cell_height: r.u32_in(1, CELL_MAX, words::CELL_HEIGHT)?,
         })
     }
 }
@@ -1088,25 +1089,25 @@ impl LoginPicture {
 
     pub(crate) fn read(r: &mut In<'_>) -> Result<LoginPicture, Refusal> {
         let picture = LoginPicture {
-            width: r.u32_in(1, PICTURE_SIDE_MAX, "picture width")?,
-            height: r.u32_in(1, PICTURE_SIDE_MAX, "picture height")?,
+            width: r.u32_in(1, PICTURE_SIDE_MAX, words::PICTURE_WIDTH)?,
+            height: r.u32_in(1, PICTURE_SIDE_MAX, words::PICTURE_HEIGHT)?,
             opaque: r.bool("opaque")?,
-            col: r.u16_in(0, COLUMNS_MAX - 1, "picture column")?,
-            row: r.u16_in(0, ROWS_MAX - 1, "picture row")?,
-            cols: r.u16_in(0, COLUMNS_MAX, "picture columns")?,
-            rows: r.u16_in(0, ROWS_MAX, "picture rows")?,
+            col: r.u16_in(0, COLUMNS_MAX - 1, words::PICTURE_COLUMN)?,
+            row: r.u16_in(0, ROWS_MAX - 1, words::PICTURE_ROW)?,
+            cols: r.u16_in(0, COLUMNS_MAX, words::PICTURE_COLUMNS)?,
+            rows: r.u16_in(0, ROWS_MAX, words::PICTURE_ROWS)?,
             prompt_row: {
-                let banner = r.bool("prompt row")?;
-                let row = r.u16_in(0, ROWS_MAX - 1, "prompt row")?;
+                let banner = r.bool(words::PROMPT_ROW)?;
+                let row = r.u16_in(0, ROWS_MAX - 1, words::PROMPT_ROW)?;
                 match banner {
                     true => Some(row),
                     false if row == 0 => None,
-                    false => return Err(Refusal::Field("prompt row")),
+                    false => return Err(Refusal::Field(words::PROMPT_ROW)),
                 }
             },
         };
         if picture.bytes() > PICTURE_BYTES_MAX {
-            return Err(Refusal::Field("picture size"));
+            return Err(Refusal::Field(words::PICTURE_SIZE));
         }
         Ok(picture)
     }
