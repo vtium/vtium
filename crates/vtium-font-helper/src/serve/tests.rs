@@ -2891,6 +2891,42 @@ fn a_bitmap_source_draws_its_strike_for_each_cell_centred() {
     assert!(drawn_chars(&struck, cell(8, 8), &['A']).is_empty());
 }
 
+// `builtin:vtium-builtin`, the spelling a user writes for the built-in
+// font, draws the strike that fits the frit's cell, as the console's
+// built-in font does: the 8×8 strike in an 8×8 cell, the 8×16 strike in
+// an 8×16 cell and the 16×32 strike in a 16×32 cell.
+//
+// References:
+// - ADR-1204 D1: the built-in font's 8×8, 8×16 and 16×32 strikes.
+// - ADR-1204 D2: each cell draws the tallest strike that fits it.
+#[test]
+fn the_built_in_source_draws_the_strike_that_fits_the_cell() {
+    for (width, height) in [(8, 8), (8, 16), (16, 32)] {
+        let at = Cell { width, height };
+        let set = frit(&format!(
+            "cell={width}x{height}\nsource=builtin:vtium-builtin\n"
+        ));
+        let (rows, _) = spaced_rows(&set, at, Band::NONE, &['A']);
+        let face = vtium_font::set::own::face(at).unwrap();
+        assert_eq!(face.cell(), at, "the strike's own cell");
+        let own = face.draw(&['A'], Style::default()).unwrap();
+        let want: Vec<Vec<u8>> = (0..height)
+            .map(|y| {
+                (0..width)
+                    .map(|x| {
+                        let lit = own
+                            .pixel(x, y)
+                            .and_then(|p| p.first())
+                            .is_some_and(|&a| a >= 0x80);
+                        if lit { 255 } else { 0 }
+                    })
+                    .collect()
+            })
+            .collect();
+        assert_eq!(rows[0], want, "A in {at:?}");
+    }
+}
+
 // A strike whose file has another SHA-256 than the sha256= line after
 // it gives still draws, and the helper reports it under the strike's
 // own line and spelling. A strike whose hash matches is not reported.

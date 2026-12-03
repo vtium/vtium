@@ -45,23 +45,48 @@ impl Font {
         }
     }
 
-    /// The built-in font's glyphs at one of its strikes, which `name`, a
-    /// `builtin:` source's name, picks: the 8×16 strike for
+    /// The built-in font's glyphs at the strike that `name`, a `builtin:`
+    /// source's name, draws in its own cell: the 8×16 strike for
     /// `vtium-builtin`, the built-in font's own name, and for `unifont`,
     /// the name frits wrote before GNU Unifont left the binary; the 8×8
-    /// strike for `unscii-8`, the source of that strike. Read through the
-    /// built-in font's own face, so U+25A1, the glyph drawn for a character
-    /// no source holds, is its hollow box, as the console draws it.
+    /// strike for `unscii-8`, the source of that strike. `vtium-builtin`
+    /// draws its other strikes in the cells they fit
+    /// ([`Font::builtin_strikes`]). Read through the built-in font's own
+    /// face, so U+25A1, the glyph drawn for a character no source holds,
+    /// is its hollow box, as the console draws it.
     ///
     /// References:
     /// - ADR-1204 D1: the built-in font is the only font compiled into
     ///   vtium, and its strikes.
     pub fn from_builtin(name: &str) -> Result<Font, String> {
-        let n = match name {
-            "unscii-8" => 0,
-            _ if crate::frit::BUILTIN_SOURCES.contains(&name) => 1,
-            _ => return Err(format!("there is no built-in font {name}")),
-        };
+        Font::builtin_strike(name, own_strike(name)?)
+    }
+
+    /// The built-in font's strikes besides the one [`Font::from_builtin`]
+    /// gives, which a `builtin:` source named `name` draws as a bitmap
+    /// source draws its `strike=` fonts, each in the cells it fits: the
+    /// 8×8 and 16×32 strikes for `vtium-builtin`, so that the source draws
+    /// the strike for the cell as the console's built-in font does. None
+    /// for `unifont` and `unscii-8`, which name one strike each.
+    ///
+    /// References:
+    /// - ADR-1204 D1: the built-in font's strikes.
+    /// - ADR-1204 D2: each cell draws the tallest strike that fits it.
+    pub fn builtin_strikes(name: &str) -> Result<Vec<Font>, String> {
+        if name != vtium_font::set::own::SET_NAME {
+            return Ok(Vec::new());
+        }
+        let own = own_strike(name)?;
+        (0..)
+            .map_while(|n| vtium_font::set::own::strike(n).map(|_| n))
+            .filter(|&n| n != own)
+            .map(|n| Font::builtin_strike(name, n))
+            .collect()
+    }
+
+    /// The built-in font's glyphs at its strike numbered `n`, smallest
+    /// first, under the `builtin:` source name `name`.
+    fn builtin_strike(name: &str, n: usize) -> Result<Font, String> {
         let set = vtium_font::set::own::strike(n)
             .map(Arc::clone)
             .ok_or_else(|| format!("the built-in font {name} has no size to draw"))?;
@@ -111,6 +136,16 @@ impl Font {
     }
 }
 
+/// The number of the built-in font's strike, smallest first, that the
+/// `builtin:` source name `name` draws in its own cell.
+fn own_strike(name: &str) -> Result<usize, String> {
+    match name {
+        "unscii-8" => Ok(0),
+        _ if crate::frit::BUILTIN_SOURCES.contains(&name) => Ok(1),
+        _ => Err(format!("there is no built-in font {name}")),
+    }
+}
+
 fn set_bit(bits: &mut [u8], row: usize, x: u32, y: u32) {
     let at = (y as usize)
         .saturating_mul(row)
@@ -151,5 +186,20 @@ mod tests {
         let boxed = u.map[&0x25a1];
         assert_eq!(u.glyphs[boxed as usize].0, Width::Narrow);
         assert!(u.glyphs[boxed as usize].1.iter().any(|&b| b != 0));
+    }
+
+    #[test]
+    fn only_the_built_in_fonts_own_name_takes_its_other_strikes() {
+        let cells = |name: &str| {
+            Font::builtin_strikes(name)
+                .expect(name)
+                .iter()
+                .map(|f| (f.cell.width, f.cell.height))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(cells("vtium-builtin"), [(8, 8), (16, 32)]);
+        assert_eq!(cells("unifont"), []);
+        assert_eq!(cells("unscii-8"), []);
+        assert!(Font::builtin_strikes("other").is_ok_and(|s| s.is_empty()));
     }
 }
