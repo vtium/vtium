@@ -268,7 +268,6 @@ const COPY_LOG: Bound = bound! {
     cite: "ADR-1310 D6 and ADR-1401 D2: the copy keeps its ring in system memory; `display-buffers` allows at most 3 buffers a display",
 };
 
-#[cfg(any(test, feature = "scroll-pan"))]
 const OVERSCAN: Bound = bound! {
     name: "OVERSCAN_ROWS",
     value: 4,
@@ -310,12 +309,13 @@ pub(crate) const BOUNDS: [Bound; 27] = [
 ];
 
 /// Rows of the scrollback above the screen that a frame asks for at
-/// least.
+/// least, and the rows a display's slide may lag behind the text before
+/// the text jumps by whole rows: the overscan's K rows on each side.
 ///
 /// References:
 /// - ADR-1310 D2: this bound is K, 4 rows on each side, fixed.
-#[cfg(feature = "scroll-pan")]
-pub(crate) const OVERSCAN_ROWS: usize = OVERSCAN.value;
+/// - ADR-1310 D3, rule 3: the lag never passes K rows.
+pub const OVERSCAN_ROWS: usize = OVERSCAN.value;
 
 /// Nodes on each side of a look's color table.
 #[cfg(feature = "filters")]

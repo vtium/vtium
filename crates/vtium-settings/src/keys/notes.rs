@@ -183,6 +183,21 @@ pub static NOTES: [Note; KEYS.len()] = [
         "[the smooth scrolling issue](https://github.com/vtium/vtium/issues/427)",
     ),
     note(
+        SMOOTH_SCROLL_CATCH_UP,
+        "vtium",
+        "[the smooth scrolling issue](https://github.com/vtium/vtium/issues/427)",
+    ),
+    note(
+        SMOOTH_SCROLL_MIN_SPEED,
+        "vtium",
+        "[the smooth scrolling issue](https://github.com/vtium/vtium/issues/427)",
+    ),
+    note(
+        SMOOTH_SCROLL_MAX_DELAY,
+        "vtium",
+        "[the smooth scrolling issue](https://github.com/vtium/vtium/issues/427)",
+    ),
+    note(
         PARTIAL_ROW,
         "vtium",
         "[the smooth scrolling issue](https://github.com/vtium/vtium/issues/427)",

@@ -572,7 +572,12 @@ pub(super) const EXAMPLE_MAX: usize = 49_152;
 /// 166. `look-clock` and `look-min-fps` (ADR-1305 D4, ADR-1304 D16) took
 /// 468 bytes, and two paragraphs that only elaborate, one of
 /// `allow-window-ops` and one of `font-ligatures`, moved to docs/config.md
-/// alone and gave back 512, so the room stays 166.
+/// alone and gave back 512, so the room stays 166. The three keys of
+/// smooth scrolling's pacing (ADR-1310 D7) took 107 bytes, after their
+/// first lines were cut to one short line each and the sentence of
+/// `scroll-draw` on the GPU path and the clause of `smooth-scroll` on the
+/// feature moved to docs/config.md alone, which leaves 6 bytes below
+/// [`EXAMPLE_MAX`] past this room.
 const EXAMPLE_ROOM: usize = 166;
 
 #[cfg(test)]

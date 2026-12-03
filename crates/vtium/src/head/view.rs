@@ -128,9 +128,13 @@ presenting!(crate::head::console::Pass<'_>);
 
 mod overlay;
 mod scroll;
+#[cfg(feature = "smooth-scroll")]
+mod slide;
 
 pub use overlay::{Overlay, OverlayColors};
 pub use scroll::ScrollDraw;
+#[cfg(feature = "smooth-scroll")]
+pub use slide::{SlideInput, ViewMoves};
 
 use scroll::Way;
 #[cfg(feature = "scroll-pan")]
@@ -808,6 +812,21 @@ pub struct View {
     /// pixels left over, so a layout that does not change logs nothing
     /// more ([`View::fit_changed`]).
     fit_told: std::cell::Cell<Option<vtium_settings::fit::Fit>>,
+    /// The picture's slide on this display while smooth scrolling is on
+    /// for its head and its path draws the row slot; `None` otherwise
+    /// ([`View::slide_frame`]).
+    #[cfg(feature = "smooth-scroll")]
+    slide: Option<crate::slide::Slide>,
+    /// What the view's last frame saw of the view's place in the
+    /// scrollback, the person's moves of it and the keys sent, which tell
+    /// what moved the rows the next frame counts.
+    #[cfg(feature = "smooth-scroll")]
+    seen: Option<slide::Seen>,
+    /// The display's path draws the row slot, the step of the composition
+    /// that moves the grid's rows by the slide's offset. No path draws it
+    /// yet, so no display slides, and the pointer maps as with no slide.
+    #[cfg(feature = "smooth-scroll")]
+    row_slot: bool,
     /// The log said once that the GPU path failed one of the display's
     /// frames.
     pub gpu_failure_logged: bool,
@@ -936,6 +955,12 @@ impl View {
             #[cfg(feature = "scroll-pan")]
             rows_above: Rc::default(),
             fit_told: std::cell::Cell::new(None),
+            #[cfg(feature = "smooth-scroll")]
+            slide: None,
+            #[cfg(feature = "smooth-scroll")]
+            seen: None,
+            #[cfg(feature = "smooth-scroll")]
+            row_slot: false,
             gpu_failure_logged: false,
             #[cfg(feature = "gpu")]
             gpu_buffers_asked: None,
@@ -1073,6 +1098,10 @@ impl View {
     /// while the window is open closes with it (ADR-1401 D2).
     pub fn flipped(&mut self, keys: u64) {
         self.flipped_keys = Some(keys);
+        #[cfg(feature = "smooth-scroll")]
+        if let Some(slide) = &mut self.slide {
+            slide.flipped();
+        }
     }
 
     /// Whether a key's window is open on the display, whose session has
@@ -1711,6 +1740,11 @@ impl View {
             self.overlaid.extend(job.gone);
             self.overlay_sent = None;
             self.echo_owed = earliest(self.echo_owed, job.echo);
+        }
+        // the frame is not on its way, so no flip ends it
+        #[cfg(feature = "smooth-scroll")]
+        if let Some(slide) = &mut self.slide {
+            slide.flipped();
         }
     }
 

@@ -925,7 +925,8 @@ pub const SCROLL_DRAW: Key = Key {
     levels: TOP_HEAD,
     reload: Reload::HeadRebuilt,
     what: "How the displays of a head show text that scrolls.\n\n\
-           `auto` pans where the display's driver allows it, and copies where it does not. `pan` does the same, and logs a warning when the driver does not allow the pan. `copy` always copies, and `redraw` redraws every line a scroll moves. A head that draws with the GPU, or can move to it, always uses `redraw`, and so does a build without the `scroll-pan` feature.\n\n\
+           `auto` pans where the display's driver allows it, and copies where it does not. `pan` does the same, and logs a warning when the driver does not allow the pan. `copy` always copies, and `redraw` redraws every line a scroll moves.\n\n\
+           [docs] A head that draws with the GPU, or can move to it, always uses `redraw`, and so does a build without the `scroll-pan` feature.\n\n\
            [docs] To pan, vtium keeps each display buffer taller than the screen. A scroll then moves the part of the buffer that the screen shows, so vtium draws only the new lines. To copy, vtium keeps the drawn lines in memory and copies the screen's part to the display.\n\n\
            [docs] A display buffer that pans holds about two screens, and the copy keeps about one screen of memory for each display, so `redraw` takes the least memory. A build without `scroll-pan` logs once that it ignores `pan` and `copy`.",
 };
@@ -938,10 +939,64 @@ pub const SMOOTH_SCROLL: Key = Key {
     scope: Scope::Anywhere,
     levels: TOP_LOOK_HEAD,
     reload: Reload::HeadRebuilt,
-    what: "Turn smooth scrolling on, in a build with the `smooth-scroll` feature.\n\n\
-           [docs] When off, the default, vtium centres the text on the screen. A screen whose size is not a whole number of character cells leaves pixels over, and they form bars of the border's color on both sides of the text. When on, the text's last row touches the bottom of the screen, and `partial-row` sets what the pixel lines left over above the text show. A build without the `smooth-scroll` feature always centres the text.\n\n\
+    what: "Turn smooth scrolling on.\n\n\
+           [docs] It takes a build with the `smooth-scroll` feature. When off, the default, vtium centres the text on the screen. A screen whose size is not a whole number of character cells leaves pixels over, and they form bars of the border's color on both sides of the text. When on, the text's last row touches the bottom of the screen, and `partial-row` sets what the pixel lines left over above the text show. A build without the `smooth-scroll` feature always centres the text.\n\n\
            [docs] A head's value wins over its look's, and both win over the top level's. vtium ignores DECSCLM (mode 4), the sequence a program sends to switch smooth scrolling, so no program can move the text.\n\n\
            [docs] vtium does not slide the text by pixels yet, so it scrolls by whole rows either way.",
+};
+
+pub const SMOOTH_SCROLL_CATCH_UP: Key = Key {
+    name: "smooth-scroll-catch-up",
+    short: None,
+    kind: Kind::Number {
+        min: 20,
+        max: 500,
+        unit: "ms",
+        words: &[],
+    },
+    default: Default::Number(80),
+    scope: Scope::Anywhere,
+    levels: TOP_HEAD,
+    reload: Reload::HeadRebuilt,
+    what: "How long a smooth scroll takes to catch up.\n\n\
+           [docs] While `smooth-scroll` is on, the text slides to where the program put it in about this time. At each frame the text moves by the distance it still has to go, times the time since the last frame, over this time. A shorter time makes the text follow the program more closely, and a longer one makes it glide.\n\n\
+           [docs] vtium does not slide the text by pixels yet, so it scrolls by whole rows whatever this key says.",
+};
+
+pub const SMOOTH_SCROLL_MIN_SPEED: Key = Key {
+    name: "smooth-scroll-min-speed",
+    short: None,
+    kind: Kind::Number {
+        min: 1,
+        max: 200,
+        unit: "rows/s",
+        words: &[],
+    },
+    default: Default::Number(20),
+    scope: Scope::Anywhere,
+    levels: TOP_HEAD,
+    reload: Reload::HeadRebuilt,
+    what: "A smooth scroll's slowest speed.\n\n\
+           [docs] While `smooth-scroll` is on, the text slides at least this many rows a second. The last pixels of a scroll move at least this fast, so the text does not crawl into place. At the default, one new line slides into place in three frames of a 60 Hz display.\n\n\
+           [docs] vtium does not slide the text by pixels yet, so it scrolls by whole rows whatever this key says.",
+};
+
+pub const SMOOTH_SCROLL_MAX_DELAY: Key = Key {
+    name: "smooth-scroll-max-delay",
+    short: None,
+    kind: Kind::Number {
+        min: 50,
+        max: 1_000,
+        unit: "ms",
+        words: &[],
+    },
+    default: Default::Number(200),
+    scope: Scope::Anywhere,
+    levels: TOP_HEAD,
+    reload: Reload::HeadRebuilt,
+    what: "How far a smooth scroll may fall behind.\n\n\
+           [docs] While `smooth-scroll` is on, the text never falls further behind the program than this time. When the screen would show the program's output later than this, the text jumps by whole rows to catch up, and only the last part of a row slides. Text also jumps when it falls 4 rows behind, and when a program prints a row a frame or faster, so a fast program never waits for the scroll.\n\n\
+           [docs] vtium does not slide the text by pixels yet, so it scrolls by whole rows whatever this key says.",
 };
 
 pub const PARTIAL_ROW: Key = Key {
@@ -2360,7 +2415,7 @@ pub const LOGIN_IMAGE_SCALE: Key = Key {
 
 /// Every key, in the order the generated files list them. A static, so
 /// each use reads the one table instead of a copy of it.
-pub static KEYS: [Key; 146] = [
+pub static KEYS: [Key; 149] = [
     CONFIGDIR,
     HELP,
     VERSION,
@@ -2398,6 +2453,9 @@ pub static KEYS: [Key; 146] = [
     DISPLAY_BUFFERS,
     SCROLL_DRAW,
     SMOOTH_SCROLL,
+    SMOOTH_SCROLL_CATCH_UP,
+    SMOOTH_SCROLL_MIN_SPEED,
+    SMOOTH_SCROLL_MAX_DELAY,
     PARTIAL_ROW,
     HWACCEL,
     USE_ORIGINAL_MODE,
@@ -2790,7 +2848,14 @@ pub const SECTIONS: [Section; 11] = [
             },
             Group {
                 title: "Drawing a scroll",
-                keys: &[&SCROLL_DRAW, &SMOOTH_SCROLL, &PARTIAL_ROW],
+                keys: &[
+                    &SCROLL_DRAW,
+                    &SMOOTH_SCROLL,
+                    &SMOOTH_SCROLL_CATCH_UP,
+                    &SMOOTH_SCROLL_MIN_SPEED,
+                    &SMOOTH_SCROLL_MAX_DELAY,
+                    &PARTIAL_ROW,
+                ],
             },
             Group {
                 title: "Drawing with the GPU",
@@ -2971,6 +3036,9 @@ mod tests {
             "render-timer",
             "scroll-draw",
             "smooth-scroll",
+            "smooth-scroll-catch-up",
+            "smooth-scroll-min-speed",
+            "smooth-scroll-max-delay",
             "partial-row",
             "mouse",
         ];
@@ -3270,6 +3338,9 @@ mod tests {
                 "login",
                 "scroll-draw",
                 "smooth-scroll",
+                "smooth-scroll-catch-up",
+                "smooth-scroll-min-speed",
+                "smooth-scroll-max-delay",
                 "look-clock",
                 "look-min-fps"
             ]

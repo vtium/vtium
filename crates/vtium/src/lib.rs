@@ -62,6 +62,8 @@ pub mod power;
 pub mod respawn;
 #[cfg(test)]
 mod scratch;
+#[cfg(feature = "smooth-scroll")]
+pub mod slide;
 pub mod start;
 pub mod survive;
 pub mod sync;
