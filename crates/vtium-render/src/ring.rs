@@ -1028,6 +1028,26 @@ impl<F: Face> Renderer<F> {
         self.ring.lag = lag.unwrap_or(0);
     }
 
+    /// The frame that ends a slide draws the spare lines again: the rows
+    /// that left the screen slid through them, where the border's color or
+    /// the rows of history stand at rest.
+    ///
+    /// References:
+    /// - ADR-1310 D10 and D12: the rows slide through the spare lines, which show the border's color or the rows of history again at rest.
+    #[cfg(feature = "smooth-scroll")]
+    fn rest_after_slide(&mut self) {
+        if self.ring.lag != 0 || self.ring.shown == 0 {
+            return;
+        }
+        let Some(g) = self.grid else {
+            return;
+        };
+        let g = self.layout.screen_of(&g);
+        for r in self.layout.bars(&g).into_iter().flatten() {
+            self.touched.push(r);
+        }
+    }
+
     /// `state` for a frame drawn for the window at rest while a slide shows
     /// the window moved by the lag: the arrow drawn in software goes where
     /// that window shows its place, so it stays still while the rows slide.
@@ -1117,6 +1137,8 @@ impl<F: Face> Renderer<F> {
         self.ring.pending = Some((scrolled, whole));
         self.ring.uncounted = None;
         self.ring.draw_above();
+        #[cfg(feature = "smooth-scroll")]
+        self.rest_after_slide();
         #[cfg(feature = "smooth-scroll")]
         let slid = self.slid_state(state, whole);
         #[cfg(feature = "smooth-scroll")]
@@ -1449,6 +1471,8 @@ impl<F: Face> Renderer<F> {
         self.ring.copying = true;
         let before = self.ring.base;
         self.ring.draw_above();
+        #[cfg(feature = "smooth-scroll")]
+        self.rest_after_slide();
         #[cfg(feature = "smooth-scroll")]
         let moved_state = self.slid_state(state, whole);
         #[cfg(feature = "smooth-scroll")]
@@ -1941,13 +1965,23 @@ impl<F: Face> Renderer<F> {
             true => [(before.saturating_sub(k).max(1), now), (0, 0)],
             false => [(1, k.min(now)), (before.saturating_add(k).max(1), now)],
         };
-        let empty = bands.map(|rows| self.strip_band(g, rows));
+        // while the picture slides, the rows that leave the screen slide
+        // through the spare lines, so the border goes over them only once
+        // the slide ends ([`Renderer::rest_after_slide`])
+        #[cfg(feature = "smooth-scroll")]
+        let sliding = self.ring.lag != 0;
+        #[cfg(not(feature = "smooth-scroll"))]
+        let sliding = false;
+        let empty = match sliding {
+            true => [None, None],
+            false => bands.map(|rows| self.strip_band(g, rows)),
+        };
         // a centred grid's bars show the border's color in every window,
         // but a scroll moves the lines of the rows that leave the screen
         // into them, so both are drawn as border again
-        let bars = match self.layout.placement {
-            Placement::Centred => self.layout.bars(g),
-            Placement::Bottom(_) => [None, None],
+        let bars = match (sliding, self.layout.placement) {
+            (false, Placement::Centred) => self.layout.bars(g),
+            _ => [None, None],
         };
         for r in [Some(band)].into_iter().chain(empty).chain(bars).flatten() {
             if r.area() > 0 {
