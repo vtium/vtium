@@ -8,6 +8,20 @@
 use crate::respawn::Respawn;
 use crate::term::{Local, Term};
 
+#[cfg(feature = "session-processes")]
+mod side;
+#[cfg(feature = "session-processes")]
+pub use side::{Copying, Pass, RemotePass, Session};
+
+/// A console's session: in a vtium built without `session-processes`,
+/// always its terminal in this process.
+#[cfg(not(feature = "session-processes"))]
+pub type Session = Local;
+
+/// What a session gives its head's displays for one pass of drawing.
+#[cfg(not(feature = "session-processes"))]
+pub type Pass<'a> = crate::term::Present<'a>;
+
 /// One console: its session, which holds its terminal and pty, and how
 /// the head shows it.
 pub struct Console {
@@ -15,8 +29,10 @@ pub struct Console {
     /// it.
     pub(crate) id: u64,
     /// Its session's terminal and pty, which the head reaches only
-    /// through the session's accessors.
-    pub(crate) session: Local,
+    /// through the session's accessors. In a build with
+    /// `session-processes`, the compositor's side of its session process
+    /// once one runs it.
+    pub(crate) session: Session,
     /// The id the seat gave the session's pty when it opened it or took it back,
     /// which it never gives another pty in a run: the keeper of the
     /// sessions' masters learns by it which master is kept under the
@@ -35,14 +51,6 @@ pub struct Console {
     /// the request out (ADR-1100 D7).
     #[cfg(feature = "images")]
     pub(crate) pictures: crate::head::images::Pictures,
-    /// The compositor's side of its session process, once its session runs
-    /// in one: the socket, the mirror of its screen and its pictures.
-    /// `None` while the console's terminal runs in this process.
-    ///
-    /// References:
-    /// - ADR-1400 D4, "One process for each session".
-    #[cfg(feature = "session-processes")]
-    pub(crate) remote: Option<crate::head::remote::Remote>,
 }
 
 /// How a console fits its head's displays: its grid, the base font height
@@ -68,15 +76,16 @@ impl Console {
     pub(crate) fn new(id: u64, term: Term, fit: Fit) -> Console {
         Console {
             id,
+            #[cfg(not(feature = "session-processes"))]
             session: Local::new(term),
+            #[cfg(feature = "session-processes")]
+            session: Session::new(Local::new(term)),
             pty_id: None,
             respawn: None,
             ended: false,
             fit,
             #[cfg(feature = "images")]
             pictures: crate::head::images::Pictures::default(),
-            #[cfg(feature = "session-processes")]
-            remote: None,
         }
     }
 
@@ -86,8 +95,12 @@ impl Console {
     }
 
     /// Whether its session runs: its program started and has not exited,
-    /// so its pty is open.
+    /// so its pty is open, in this process or, under the broker, in its
+    /// session process.
     pub(crate) fn running(&self) -> bool {
+        #[cfg(feature = "session-processes")]
+        return self.session.runs();
+        #[cfg(not(feature = "session-processes"))]
         self.session.pty().is_some()
     }
 }

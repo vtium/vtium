@@ -177,10 +177,17 @@ fn orders() -> Vec<Order> {
         Order::Pty {
             console: long_console(),
             opened: Ok(()),
+            master: true,
+        },
+        Order::Pty {
+            console: console(),
+            opened: Ok(()),
+            master: false,
         },
         Order::Pty {
             console: console(),
             opened: Err(Errno(1)),
+            master: false,
         },
         Order::Helper {
             helper: 9,
@@ -550,6 +557,7 @@ fn each_order_field_is_refused_out_of_range() {
     let pty = Order::Pty {
         console: console(),
         opened: Ok(()),
+        master: true,
     }
     .encode();
     let helper = Order::Helper {
@@ -596,6 +604,12 @@ fn each_order_field_is_refused_out_of_range() {
         (with(master, BODY + 4, &[2]), Refusal::Field("taken")),
         (with(pty, BODY, &[0]), Refusal::Field("head")),
         (with(pty, AFTER_HEAD + 8, &errno), Refusal::Field("errno")),
+        (with(pty, AFTER_HEAD + 10, &[2]), Refusal::Field("master")),
+        (
+            with(pty, AFTER_HEAD + 8, &[1, 0, 1]),
+            Refusal::Field("master"),
+        ),
+        (with(pty, AFTER_HEAD + 11, &[1]), Refusal::Padding),
         (with(helper, BODY, &[0; 4]), Refusal::Field("helper")),
         (with(helper, BODY + 4, &errno), Refusal::Field("errno")),
         (with(exit, BODY, &[0]), Refusal::Field("head")),
@@ -815,6 +829,46 @@ fn the_socket_carries_messages_and_descriptors_and_refuses_the_rest() {
     assert!(matches!(broker.next_request().unwrap(), Got::Closed));
 }
 
+/// A console's session opened under session processes comes without
+/// the pty's master: the order carries no descriptor, the writer refuses
+/// to send one with it, and the reader refuses one that came. The same
+/// order with the master needs it.
+#[test]
+fn a_session_opened_without_its_master_carries_no_descriptor() {
+    let (broker, theirs) = Link::pair().unwrap();
+    let drawer = Link::passed(theirs).unwrap();
+    let (file, _keep) = Link::pair().unwrap();
+    let alone = Order::Pty {
+        console: console(),
+        opened: Ok(()),
+        master: false,
+    };
+    assert!(!alone.carries_descriptor());
+    assert!(broker.order(&alone, Some(file.as_fd())).is_err());
+    broker.order(&alone, None).unwrap();
+    match drawer.next_order().unwrap() {
+        Got::Message(Ok((order, None))) => assert_eq!(order, alone),
+        other => panic!("{other:?}"),
+    }
+    broker.send(&alone.encode(), Some(file.as_fd())).unwrap();
+    assert!(matches!(
+        drawer.next_order().unwrap(),
+        Got::Message(Err(Refusal::Descriptors(1)))
+    ));
+    let passed = Order::Pty {
+        console: console(),
+        opened: Ok(()),
+        master: true,
+    };
+    assert!(passed.carries_descriptor());
+    assert!(broker.order(&passed, None).is_err());
+    broker.send(&passed.encode(), None).unwrap();
+    assert!(matches!(
+        drawer.next_order().unwrap(),
+        Got::Message(Err(Refusal::Descriptors(0)))
+    ));
+}
+
 /// A refused request whose kind waits for an answer gets one, with
 /// the request's own id and `EINVAL`, whichever field the reader
 /// refused and even over a socket that cut the message short. A
@@ -862,6 +916,7 @@ fn a_refused_request_that_waits_for_an_answer_gets_an_error() {
             Order::Pty {
                 console: console.clone(),
                 opened: einval,
+                master: false,
             },
         ),
         (

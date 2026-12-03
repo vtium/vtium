@@ -100,7 +100,7 @@ impl Wire {
         let store = &mut self.store;
         let frame = self
             .encoder
-            .write(term, &mut |p| store.id(p))
+            .write(term, None, &mut |p| store.id(p))
             .map_err(|e| format!("the session's encoder: {e}"))?;
         let bytes = protocol::FromSession::Frame(frame).encode();
         let frame = match protocol::FromSession::decode(&bytes) {

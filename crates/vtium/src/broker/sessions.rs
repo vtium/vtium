@@ -997,6 +997,7 @@ pub(super) mod tests {
                         Order::Pty {
                             console: console("left", 1),
                             opened: Err(errno(libc::EINVAL)),
+                            master: false,
                         }
                     );
                     assert!(fd.is_none());

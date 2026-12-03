@@ -107,7 +107,7 @@ These steps give the look the font set `cullet-mono` at 11 pt:
 
 1. Press Alt+L for the Looks tab. The looks come first in its list. Press Enter on `my-look` to open its card.
 2. Press Down to `Font set` and Enter. A list box opens under the line.
-3. Type `?` to search the list box, type `cullet`, and press Enter to keep the search. Press Enter again to pick `cullet-mono`.
+3. Press Ctrl+F to search the list box, type `cullet`, and press Enter to pick `cullet-mono`.
 4. Press Down to `Size` and Enter. Pick `11 pt` and press Enter. Left and Right also step a line through its choices, where the line shows ◂ ▸.
 5. Press Esc to go back to the list, with the changes kept. Press Ctrl+S, read the review, and press Ctrl+S to save.
 
@@ -136,7 +136,7 @@ vtium renders a font only while it is active. The vtium-fonts package activates 
 These steps give the look `my-look` the font set `jetbrains-mono`, and activate its fonts:
 
 1. Press Alt+L, Enter on `my-look`, Down to `Font set` and Enter.
-2. Type `?`, type `^jetbrains-mono` and press Enter. A search that starts with `^` matches names that start with what follows. Press Enter to pick `jetbrains-mono`.
+2. Press Ctrl+F, type `^jetbrains-mono` and press Enter to pick `jetbrains-mono`. A search that starts with `^` matches names that start with what follows.
 3. The card's fonts read `3 fonts not active · [A] Activate`. Press `f` for `[f] Fix`. It activates the fonts and says `Activated 3 fonts the configuration uses. [Ctrl+Z] undoes it.`
 4. Press Esc, then Ctrl+S. The review lists the fonts under `Fonts it activates or deactivates`. Press Ctrl+S to save.
 

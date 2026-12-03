@@ -1086,13 +1086,15 @@ LANGUAGES = [l.split("\t") for l in read(TEXT).splitlines() if not l.startswith(
 SENTENCES = {l[2] for l in LANGUAGES}
 
 
-def responder_run(page, answers, timeout=WAIT_BOUND):
+def responder_run(page, answers, timeout=WAIT_BOUND, env=None):
     """Runs PAGE on a pseudo-terminal that answers each query in ANSWERS, a
     list of (query, answer), and returns its exit status and everything it
-    sent."""
+    sent. ENV adds to the page's environment, such as ACCEPT_VTIUM_CONF,
+    which marks a review run."""
     pid, fd = pty.fork()
     if pid == 0:
-        os.execve("/bin/bash", ["/bin/bash", page], {"PATH": os.environ["PATH"], "TERM": "linux", "ACCEPT_TOP": "3"})
+        os.execve("/bin/bash", ["/bin/bash", page],
+                  {"PATH": os.environ["PATH"], "TERM": "linux", "ACCEPT_TOP": "3", **(env or {})})
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 25, 80, 0, 0))
     seen, answered, end = b"", 0, time.monotonic() + timeout
     while time.monotonic() < end:
@@ -1232,8 +1234,9 @@ class Pages(Case):
 
     def test_double_size_shows_powerline_only_in_a_font_set_with_a_powerline_font(self):
         # A font set without a font for the Powerline range draws U+E0B0
-        # from the built-in unifont, whose Private Use Area holds unrelated
-        # letters, so the page cannot pass there.
+        # as a hollow box: the tour's frits give Unifont only cover= ranges
+        # outside the Private Use Area, and the built-in font does not hold
+        # it. So the page cannot pass there.
         powerline = ""
         for frit, shown in (("glyph-fit-default", True), ("acceptance-outline", False),
                             ("acceptance-bitmap", False), ("", False)):
@@ -1276,14 +1279,21 @@ class Pages(Case):
                 self.assertIn(b"vtium was built without pictures", seen)
                 self.assertNotIn(b"\x1bPq", seen.replace(b"\x1bP0;1;0q", b"\x1bPq"))
 
-    def test_the_helper_pages_skip_when_the_helper_does_not_decode(self):
+    def test_the_helper_pages_are_regressions_when_the_helper_does_not_decode(self):
+        # A build with pictures whose image helper does not decode: a
+        # review run gives vtium the helper built with it, so there the page
+        # is a regression (78); in another terminal it is a skip (77).
         for f in ("98-kitty-png.sh", "99-iterm2.sh"):
-            with self.subTest(page=f):
-                status, seen = responder_run(os.path.join(SECTIONS, f), [
-                    (KITTY_QUERY, b"\x1b_Gi=31;OK\x1b\\" + DA1_PICTURES),
-                    (HELPER_QUERY, b"\x1b_Gi=32;EINVAL:no helper\x1b\\")])
-                self.assertEqual(status, 77)
-                self.assertIn(b"the image helper did not decode a PNG", seen)
+            for env, want, says in (({"ACCEPT_VTIUM_CONF": "/run/vtium-vt/config/vtium.conf"}, 78,
+                                     b"A review run should show this page, and it cannot."),
+                                    ({}, 77, b"This build cannot show this page.")):
+                with self.subTest(page=f, review=bool(env)):
+                    status, seen = responder_run(os.path.join(SECTIONS, f), [
+                        (KITTY_QUERY, b"\x1b_Gi=31;OK\x1b\\" + DA1_PICTURES),
+                        (HELPER_QUERY, b"\x1b_Gi=32;EINVAL:no helper\x1b\\")], env=env)
+                    self.assertEqual(status, want)
+                    self.assertIn(says, seen)
+                    self.assertIn(b"The image helper did not decode a PNG", seen)
 
     def test_a_build_with_pictures_gets_each_picture_page(self):
         answers = [(KITTY_QUERY, b"\x1b_Gi=31;OK\x1b\\" + DA1_PICTURES), (b"\x1b[c", DA1_PICTURES),
@@ -1434,12 +1444,12 @@ class Looks(Case):
         for d in (self.log, self.home, self.run_dir, self.tmpdir):
             os.mkdir(d, 0o700)
 
-    def looks(self, page, hangup=False, runtime=True):
+    def looks(self, page, hangup=False, runtime=True, home=None):
         """Runs PAGE on a pseudo-terminal, presses a key at its prompt, and
         returns its exit status and everything it printed. With HANGUP, it
         hangs up the page's terminal while the stand-in TUI is open: every
         process of the page gets SIGHUP, as when vtium stops."""
-        env = {"PATH": os.environ["PATH"], "TERM": "linux", "ACCEPT_TOP": "3", "HOME": self.home,
+        env = {"PATH": os.environ["PATH"], "TERM": "linux", "ACCEPT_TOP": "3", "HOME": home or self.home,
                "TMPDIR": self.tmpdir, "LOOKS_LOG": self.log,
                "ACCEPT_VTIUM_CONF": os.path.join(self.stage, "config", "vtium.conf")}
         if runtime:
@@ -1537,9 +1547,11 @@ class Looks(Case):
                     top.append("allow-window-ops")
                 self.assertEqual(read(os.path.join(self.log, "vtium.conf")), looks_conf(self.folder(), top))
 
-    def test_the_sizes_page_cannot_show_while_the_console_leaves_window_ops_off(self):
+    def test_the_sizes_page_is_a_regression_while_the_console_leaves_window_ops_off(self):
         # vtium ignores vtium-config's grid request while the console's own
         # vtium.conf leaves allow-window-ops off, so no size would change.
+        # The review run stages that vtium.conf, which turns the switch on,
+        # so the page is a regression (78), not a skip.
         why = os.path.join(self.tmp, "why")
         for conf in ("version = 1\n", "version = 1\nallow-window-ops\nno-allow-window-ops\n",
                      "version = 1\n[look x]\nallow-window-ops\n"):
@@ -1549,9 +1561,59 @@ class Looks(Case):
                                    timeout=WAIT_BOUND, stdin=subprocess.DEVNULL,
                                    env={"PATH": os.environ["PATH"], "ACCEPT_WHY": why,
                                         "ACCEPT_VTIUM_CONF": os.path.join(self.stage, "config", "vtium.conf")})
-                self.assertEqual(p.returncode, 77, p.stdout)
+                self.assertEqual(p.returncode, 78, p.stdout)
+                self.assertIn(b"recorded as no: a regression", p.stdout)
                 self.assertIn("allow-window-ops", read(why))
                 self.assertFalse(os.path.exists(os.path.join(self.log, "argv")))
+
+    def page_ends(self, page, **env):
+        """Runs PAGE off a terminal with ENV and returns its exit status,
+        what it printed and the reason it wrote for the record."""
+        why = os.path.join(self.tmp, "why")
+        if os.path.exists(why):
+            os.unlink(why)
+        p = subprocess.run(["bash", os.path.join(SECTIONS, page)], capture_output=True, text=True,
+                           timeout=WAIT_BOUND, stdin=subprocess.DEVNULL,
+                           env={"PATH": os.environ["PATH"], "ACCEPT_WHY": why, **env})
+        return p.returncode, p.stdout, read(why) if os.path.exists(why) else ""
+
+    def test_a_review_run_that_did_not_stage_what_the_tui_needs_is_a_regression(self):
+        # The VT 5 pass of 2026-12-02 recorded these pages as skip when the
+        # review run had stopped staging vtium-config: a run that fails to
+        # set a page up is a regression, a no, with the reason.
+        conf = os.path.join(self.stage, "config", "vtium.conf")
+        for missing, says in (("vtium-config", "did not stage vtium-config"), ("vtium", "did not stage vtium in"),
+                              ("frits", "did not stage its frits")):
+            path = os.path.join(self.stage, missing)
+            os.rename(path, path + ".away")
+            try:
+                for page in LOOKS_PAGES:
+                    with self.subTest(missing=missing, page=page):
+                        status, out, why = self.page_ends(page, ACCEPT_VTIUM_CONF=conf)
+                        self.assertEqual(status, 78, out)
+                        self.assertIn("recorded as no: a regression", out)
+                        self.assertIn(says, why)
+            finally:
+                os.rename(path + ".away", path)
+        # Away from a review run nothing stages vtium-config: a skip.
+        for page in LOOKS_PAGES:
+            with self.subTest(page=page, review=False):
+                status, out, why = self.page_ends(page)
+                self.assertEqual(status, 77, out)
+                self.assertIn("recorded as skip", out)
+                self.assertIn("away from a review run", why)
+        # With all of it staged, the page goes on to the TUI, which needs a
+        # terminal: a skip.
+        status, out, why = self.page_ends("64-look-pointer.sh", ACCEPT_VTIUM_CONF=conf)
+        self.assertEqual(status, 77, out)
+        self.assertIn("needs a terminal", why)
+
+    def test_a_page_that_cannot_make_its_folder_is_a_regression(self):
+        # The review run gives the pass the user's runtime directory; a page
+        # that cannot make its folder there is a regression.
+        status, seen = self.looks("64-look-pointer.sh", runtime=False, home="/nonexistent/home")
+        self.assertEqual(status, 78, seen[-500:])
+        self.assertIn("could not make a folder", seen)
 
     def test_without_a_runtime_directory_the_folder_goes_in_the_home_folder(self):
         status, seen = self.looks("74-looks-sizes.sh", runtime=False)
@@ -1932,6 +1994,9 @@ class Packages(Case):
         self.root = os.path.join(self.tmp, "root")
         self.font = os.path.join(self.tmp, "DejaVuSansMono.ttf")
         write(self.font, "the outline font's bytes\n")
+        # the Unifont file a hex: source names, as the tour's frits name it
+        self.hex = os.path.join(self.tmp, "unifont_all-17.0.03.hex")
+        write(self.hex, "0041:0000000018242442427E424242420000\n")
         # Terminus in kbd's folder and in Debian's, and Uni2-Terminus16 in
         # Debian's alone
         self.files = {}
@@ -1943,7 +2008,8 @@ class Packages(Case):
             write(path, f"{folder}/{name}\n")
             self.files[folder, name] = path
         write(os.path.join(self.pages, "frits", "both.vtfrit"),
-              f"name=both\nsource=outline:{self.font}\nsource=kbd:ter-v16n\nsource=kbd:Uni2-Terminus16\n")
+              f"name=both\nsource=outline:{self.font}\nsource=kbd:ter-v16n\nsource=kbd:Uni2-Terminus16\n"
+              f"source=hex:{self.hex}\ncover=U+0000-U+DFFF\n")
         write(os.path.join(self.pages, "10-lang.sh"),
               "# look-for: the words\n# wrong-looks-like: anything else\n# frits: both\n"
               "printf 'drawn in %s\\n' \"$ACCEPT_FRIT\"\n")
@@ -1977,6 +2043,7 @@ class Packages(Case):
             f"- font: both {self.font} sha256 {self.sha(self.font)} package fonts-dejavu-mono 2.37-8",
             f"- font: both {kbd} sha256 {self.sha(kbd)}",
             f"- font: both {deb} sha256 {self.sha(deb)} package console-setup-linux 1.240, console-setup-mini 1.239",
+            f"- font: both {self.hex} sha256 {self.sha(self.hex)}",
         ])
 
     def test_with_pacman_the_record_is_pacmans_and_dpkg_query_is_never_asked(self):
@@ -1987,12 +2054,13 @@ class Packages(Case):
             f"- font: both {self.font} sha256 {self.sha(self.font)} package ttf-dejavu 2.37+18+g9b5d1b2f-7",
             f"- font: both {kbd} sha256 {self.sha(kbd)} package terminus-font 4.49.1-7",
             f"- font: both {deb} sha256 {self.sha(deb)}",
+            f"- font: both {self.hex} sha256 {self.sha(self.hex)}",
         ])
         self.assertNotIn("dpkg-query", read(self.called))
 
     def test_with_neither_tool_the_record_names_no_package(self):
         lines = self.font_lines({}, names=("pacman", "dpkg-query"))
-        self.assertEqual([line.split(" sha256 ")[1].split(" ", 1)[1:] for line in lines], [[], [], []])
+        self.assertEqual([line.split(" sha256 ")[1].split(" ", 1)[1:] for line in lines], [[], [], [], []])
 
 
 class Languages(Case):
@@ -2565,6 +2633,43 @@ class FontSwitch(Case):
         ])
 
 
+    def test_in_a_review_run_a_font_vtium_refuses_to_switch_back_to_is_a_regression(self):
+        # A review run stages the frits, so vtium should switch to each: the
+        # refusal is a no, not a skip.
+        conf = os.path.join(self.tmp, "vtium.conf")
+        write(conf, "version = 1\n")
+        d = self.walk(self.env(ACCEPT_VTIUM_CONF=conf), frits=("unifont", "large"), font="ter-124n")
+        d.wait_for(b"press a key to start the pass")
+        d.send(b" ")
+        d.wait_for(b"switching")
+        d.wait_for(ASK)
+        d.send(b"y")
+        d.wait_for(b"vtium did not switch back to the font it started in, ter-124n: OSC 50 named 'large'")
+        d.wait_for(b"recorded as no, a regression  any key: next page")
+        d.send(b" ")
+        d.wait_for(b"q exit")
+        d.send(b"q")
+        self.assertEqual(d.finish(), 0)
+        _, text = self.record()
+        self.assertEqual(self.rows(text)[1], (
+            "20-plain", "no",
+            "regression: vtium did not switch back to the font it started in, ter-124n: OSC 50 named 'large'"))
+
+    def test_in_a_review_run_a_missing_font_file_stays_a_skip(self):
+        # The machine lacks the file; neither the run nor vtium provides it.
+        os.unlink(self.font)
+        conf = os.path.join(self.tmp, "vtium.conf")
+        write(conf, "version = 1\n")
+        d = self.walk(self.env(ACCEPT_VTIUM_CONF=conf), "switch", frits=("unifont", "large"))
+        d.wait_for(b"press a key to start the pass")
+        d.send(b" ")
+        d.wait_for(b"recorded as skip  any key: next page")
+        d.send(b" ")
+        d.wait_for(b"q exit")
+        d.send(b"q")
+        self.assertEqual(d.finish(), 0)
+
+
 class Skips(Case):
     """A page that ends with common.inc's cannot_show: its reason reaches the
     record."""
@@ -2589,6 +2694,69 @@ class Skips(Case):
         self.assertEqual(d.finish(), 0)
         _, text = self.record()
         self.assertEqual(self.rows(text), [("10-why", "skip", "The terminal does not say 'why' here.")])
+
+    def test_a_page_a_review_run_should_show_is_a_regression_counted_with_the_no_answers(self):
+        # A page that ends with common.inc's regression in a review run
+        # (ACCEPT_VTIUM_CONF names the run's vtium.conf) is recorded as no at
+        # once, its comment the reason after "regression: ", and the record's
+        # list and the summary count it with the no answers. The skip stays a
+        # skip, and a typed no counts as a no.
+        write(os.path.join(self.pages, "20-staged.sh"),
+              "# look-for: the TUI\n# wrong-looks-like: anything else\n"
+              f". {os.path.join(SECTIONS, 'common.inc')}\n"
+              "regression \"The review run did not stage vtium-config in /run/vtium-vt.\"\n")
+        write(os.path.join(self.pages, "30-plain.sh"),
+              "# look-for: plain\n# wrong-looks-like: anything else\nprintf 'page plain\\n'\n")
+        conf = os.path.join(self.tmp, "vtium.conf")
+        write(conf, "version = 1\n")
+        d = self.walk(self.env(ACCEPT_VTIUM_CONF=conf))
+        d.wait_for(b"press a key to start the pass")
+        d.send(b" ")
+        d.wait_for(b"recorded as skip  any key: next page")
+        d.send(b" ")
+        d.wait_for(b"A review run should show this page, and it cannot.")
+        d.wait_for(b"recorded as no, a regression  any key: next page")
+        d.send(b" ")
+        d.wait_for(b"page plain")
+        d.wait_for(ASK)
+        d.send(b"n")
+        d.wait_for(b"q exit")
+        self.assertIn(b"no: 2, 1 of them regressions", d.seen)
+        self.assertIn(b"skip: 1", d.seen)
+        d.send(b"q")
+        self.assertEqual(d.finish(), 0)
+        _, text = self.record()
+        self.assertEqual(self.rows(text), [
+            ("10-why", "skip", "The terminal does not say 'why' here."),
+            ("20-staged", "no", "regression: The review run did not stage vtium-config in /run/vtium-vt."),
+            ("30-plain", "no", ""),
+        ])
+        self.assertIn("- answered: 3 of 3\n- no: 2, 1 of them regressions: pages a review run should show and "
+                      "that could not show\n- skip: 1\n", text)
+        # feedback.sh lists the no answers and marks the regression.
+        p = self.feedback()
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("\nno\n  20-staged (regression)\n  30-plain\n", p.stdout)
+        self.assertIn("\nskipped\n  10-why\n", p.stdout)
+
+    def test_away_from_a_review_run_a_regression_is_a_skip(self):
+        # In another terminal nothing staged what the page needs, so the page
+        # is a skip, as cannot_show makes it.
+        write(os.path.join(self.pages, "10-why.sh"),
+              "# look-for: the words\n# wrong-looks-like: anything else\n"
+              f". {os.path.join(SECTIONS, 'common.inc')}\n"
+              "regression \"The terminal does not answer.\"\n")
+        d = self.walk(self.env())
+        d.wait_for(b"press a key to start the pass")
+        d.send(b" ")
+        d.wait_for(b"recorded as skip  any key: next page")
+        d.send(b" ")
+        d.wait_for(b"q exit")
+        d.send(b"q")
+        self.assertEqual(d.finish(), 0)
+        _, text = self.record()
+        self.assertEqual(self.rows(text), [("10-why", "skip", "The terminal does not answer.")])
+        self.assertIn("- no: 0, 0 of them regressions", text)
 
 
 def reflow_run(resize_on_dsr):

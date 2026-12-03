@@ -440,7 +440,7 @@ impl Head {
 
     /// Copies the selected text into the selection buffer; with nothing
     /// selected the buffer keeps what it holds.
-    fn copy(&self, selection: &mut Option<Vec<u8>>) {
+    fn copy(&mut self, selection: &mut Option<Vec<u8>>) {
         if let Some(text) = self.console.session.copy(Copy::Selection) {
             *selection = Some(text.into_bytes());
         }

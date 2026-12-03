@@ -168,6 +168,14 @@ fn layer_file(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}{}", layer::SUFFIX))
 }
 
+/// Whether the layers' folder of the frits' directory `frits` holds an
+/// entry for the layer `name`, whether or not vtium can then read it.
+pub(super) fn layer_present(frits: &Path, name: &str) -> bool {
+    layer_file(&layers_dir(frits), name)
+        .symlink_metadata()
+        .is_ok()
+}
+
 /// The frit `name`'s `text` with the sources of each layer it names in
 /// place of the layer's `layer=` line, and a sentence for each `layer=`
 /// line that adds nothing and for each line of a placed layer that vtium
@@ -439,6 +447,29 @@ pub(super) fn frit_outline(text: &str) -> bool {
     })
 }
 
+/// Whether a frit's `text`, with its layers in place, names no source of
+/// its own, only its layers' sources. The built-in font then draws the
+/// text in its own cell, and the layers' fonts draw the characters the
+/// built-in font lacks, so the frit has no cell of its own to ask the
+/// font helper for.
+///
+/// References:
+/// - ADR-1204 D5: a layer's font never sets the cell, and the built-in
+///   font takes the place of a missing text font.
+pub(super) fn frit_layers_only(text: &str) -> bool {
+    !text
+        .split('\n')
+        .zip(layer::lines(text))
+        .any(|(line, from)| {
+            matches!(from, layer::Line::Set(_))
+                && line
+                    .split('#')
+                    .next()
+                    .and_then(|body| body.split_once('='))
+                    .is_some_and(|(k, _)| k.trim() == "source")
+        })
+}
+
 /// Whether a frit's `text` gives a bitmap font with strikes as its first
 /// source: the first `source=` line names neither an outline file nor a
 /// family, and a `strike=` line describes that source. Such a source is
@@ -485,9 +516,12 @@ pub(super) fn frit_struck(text: &str) -> bool {
 
 /// What `vtium check-config` says of the cell the frit `name`'s `text`
 /// states, where that needs no font parsed (#145): an unreadable
-/// `cell=`, a cell smaller than the built-in Unscii-8's 8x8, which the
-/// built-in is cropped to until the glyphs land, and a `builtin:` source
-/// whose own cell does not fit it, which gives nothing. Whether a font
+/// `cell=`, a cell smaller than the built-in font's 8x8 strike, which the
+/// built-in font is cropped to until the glyphs land, and a `builtin:`
+/// source whose own cell does not fit it, which gives nothing: the
+/// built-in font's 8x16 strike for `builtin:vtium-builtin` and for
+/// `builtin:unifont`, the spelling of frits written before Unifont left
+/// the binary, and its 8x8 strike for `builtin:unscii-8`. Whether a font
 /// file's glyphs fit is vtium-config's to check.
 pub fn frit_warnings(name: &str, text: &str) -> Vec<String> {
     if let Err(why) = frit_line_spacing(text) {
@@ -519,6 +553,9 @@ pub fn frit_warnings(name: &str, text: &str) -> Vec<String> {
         let own = match (key.trim(), value.trim()) {
             ("source", "builtin:unscii-8") => (8, 8),
             ("source", "builtin:unifont") => (8, 16),
+            // The built-in font draws the strike that fits the cell, so its
+            // smallest strike, 8x8, is the cell it needs.
+            ("source", v) if v.strip_prefix("builtin:") == Some(super::BUILTIN_NAME) => (8, 8),
             _ => continue,
         };
         if own.0 > cell.width || own.1 > cell.height {

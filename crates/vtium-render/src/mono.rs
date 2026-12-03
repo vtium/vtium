@@ -22,14 +22,15 @@
 //! panel from the same gray.
 //!
 //! None of this asks where a glyph came from: a vitrified set's strike,
-//! the built-in unifont, a PSF file or a strike rasterised at run time
+//! the built-in font, a PSF file or a strike rasterised at run time
 //! (vtium/vtium#123) is coverage in a cell's colors like any other, and a
 //! color glyph from any of them takes [`Fallback`]'s bitmap or its
 //! silhouette. Nothing here is the CPU path's alone: a hardware path
 //! draws a 1-bit display by the same per-cell mapping and per-pixel cut.
 
+use vtium_font::set::own;
 use vtium_font::sprite;
-use vtium_font::{Cell, Face, Font, Format, Glyph, Script, Unifont, Variant, Width};
+use vtium_font::{Cell, Face, Font, Format, Glyph, Script, Variant, Width};
 use vtium_term::Rgb;
 
 use crate::blend::{div255, pixel};
@@ -176,34 +177,40 @@ pub(crate) fn silhouette(src: u32, fg: Rgb) -> u32 {
 
 /// A glyph's stand-in off color, the operator's decisions on
 /// vtium/vtium#135. A color glyph, on a 1-bit or gray display, is the
-/// built-in unifont's bitmap of the same character, where unifont draws it
-/// and its cell, at a whole scale, is the font's: the set chose the
-/// character's glyph, and only its pixels change. At 1 bit, a sprite
-/// the cut at half breaks, drawn with partial coverage, is vtium-font's
-/// 1-bit shape of it ([`sprite::one_bit`]): the shades' ordered patterns,
-/// and the wedges whose tips and thin diagonals the cut splits.
+/// built-in font's bitmap of the same character, where the built-in font's
+/// list holds it and its cell, at a whole multiple, is the font's: the set
+/// chose the character's glyph, and only its pixels change. At 1 bit, a
+/// sprite the cut at half breaks, drawn with partial coverage, is
+/// vtium-font's 1-bit shape of it ([`sprite::one_bit`]): the shades'
+/// ordered patterns, and the wedges whose tips and thin diagonals the cut
+/// splits.
+///
+/// References:
+/// - ADR-1204 D1: the built-in font is the only font compiled into vtium.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Fallback {
     one_bit: bool,
-    unifont: Option<Unifont>,
+    /// The cell, where the built-in font draws exactly in it.
+    builtin: Option<Cell>,
 }
 
 impl Fallback {
     /// The stand-ins for a font of cell `cell` at `depth`: none in color.
     pub(crate) fn new(depth: Depth, cell: Cell) -> Option<Fallback> {
-        let unifont = Some(Unifont::new(cell.height)).filter(|u| u.cell() == cell);
+        let builtin = own::face(cell).filter(|f| f.cell() == cell).map(|_| cell);
         (depth != Depth::Color).then_some(Fallback {
             one_bit: depth.one_bit(),
-            unifont,
+            builtin,
         })
     }
 
-    /// `glyph`'s stand-in, at the size `glyph` draws at `scale`: unifont's
-    /// bitmap for a color glyph unifont has, and at 1 bit the 1-bit shape of
-    /// a sprite of partial coverage, drawn at that size so it is not
-    /// scaled, with the light lines the font's sprites have at that height
-    /// ([`sprite::light_line`]). A superscript or subscript color glyph's
-    /// stand-in is unifont's small glyph, 1-bit (ADR-1202 D10), and a
+    /// `glyph`'s stand-in, at the size `glyph` draws at `scale`: the
+    /// built-in font's bitmap for a color glyph its list holds, and at 1
+    /// bit the 1-bit shape of a sprite of partial coverage, drawn at that
+    /// size so it is not scaled, with the light lines the font's sprites
+    /// have at that height ([`sprite::light_line`]). A superscript or
+    /// subscript color glyph's stand-in is the built-in font's small glyph,
+    /// 1-bit (ADR-1202 D10), and a
     /// script mask keeps its own small shape: a bitmap font's is 1-bit
     /// already.
     pub(crate) fn glyph(
@@ -217,8 +224,8 @@ impl Fallback {
         let &first = text.first()?;
         match glyph.format() {
             Format::Rgba => {
-                let u = self.unifont.filter(|u| u.has_glyph(first))?;
-                Some(Font::new(u).drawn_variant(text, width, variant)?.glyph)
+                let face = own::face(self.builtin.filter(|_| own::holds(first))?)?;
+                Some(Font::new(face).drawn_variant(text, width, variant)?.glyph)
             }
             Format::Mask if variant.script != Script::Baseline => None,
             Format::Mask => {
@@ -427,7 +434,8 @@ mod tests {
             width: 8,
             height: 16,
         };
-        // the one gray exception: a color glyph takes unifont's bitmap
+        // the one gray exception: a color glyph takes the built-in font's
+        // bitmap
         let f = Fallback::new(Depth::Gray(4), cell).unwrap_or_else(|| panic!("a stand-in"));
         let a = f.glyph(&color_glyph(), 1, &['A'], Width::Narrow, Variant::default());
         assert!(a.is_some_and(|g| g.format() == Format::Mask));
@@ -499,61 +507,56 @@ mod tests {
     }
 
     // the operator's decision on vtium/vtium#135: a color glyph off color
-    // is the built-in unifont's bitmap where unifont has one at the cell
+    // is the built-in font's bitmap where its list holds the character and
+    // its cell is the font's, at each strike
     #[test]
-    fn a_color_glyph_falls_back_to_unifonts_bitmap() {
+    fn a_color_glyph_falls_back_to_the_builtin_fonts_bitmap() {
+        for (w, h) in [(8, 8), (8, 16), (16, 32)] {
+            let cell = Cell {
+                width: w,
+                height: h,
+            };
+            let f = Fallback::new(Depth::One, cell).unwrap_or_else(|| panic!("a stand-in"));
+            let rgba = Glyph::rgba(w, h).unwrap_or_else(|| panic!("a color glyph"));
+            let g = f
+                .glyph(&rgba, 1, &['\u{263a}'], Width::Narrow, Variant::default())
+                .unwrap_or_else(|| panic!("the built-in font draws ☺ at {h}"));
+            assert_ne!(g.format(), Format::Rgba);
+            let face = own::face(cell).unwrap_or_else(|| panic!("the built-in font"));
+            let want =
+                Font::new(face).glyph(&['\u{263a}'], Width::Narrow, vtium_font::Style::default());
+            assert_eq!(Some(g), want, "{h}");
+            // a glyph that is no color glyph stays
+            let mask = Glyph::mask(w, h).unwrap_or_else(|| panic!("a mask"));
+            assert!(
+                f.glyph(&mask, 1, &['A'], Width::Narrow, Variant::default())
+                    .is_none()
+            );
+            // a character outside the list keeps the color glyph, for its
+            // silhouette, and so does U+25A1, the hollow box the face
+            // draws for a missing character
+            for c in ['\u{1f600}', '\u{25a1}'] {
+                let kept = f.glyph(&rgba, 1, &[c], Width::Narrow, Variant::default());
+                assert!(kept.is_none(), "{c:?} at {h}");
+            }
+        }
+        // no stand-in in color, nor the built-in font's at a cell that is
+        // no whole multiple of a strike
         let cell = Cell {
             width: 8,
             height: 16,
         };
-        let f = Fallback::new(Depth::One, cell).unwrap_or_else(|| panic!("unifont's cell"));
-        let g = f
-            .glyph(&color_glyph(), 1, &['A'], Width::Narrow, Variant::default())
-            .unwrap_or_else(|| panic!("unifont draws A"));
-        assert_ne!(g.format(), Format::Rgba);
-        let want =
-            Font::new(Unifont::new(16)).glyph(&['A'], Width::Narrow, vtium_font::Style::default());
-        assert_eq!(Some(g), want);
-        // a glyph that is no color glyph stays
-        let mask = Glyph::mask(8, 16).unwrap_or_else(|| panic!("a mask"));
-        assert!(
-            f.glyph(&mask, 1, &['A'], Width::Narrow, Variant::default())
-                .is_none()
-        );
-        // a character unifont lacks keeps the color glyph, for its silhouette
-        let lacks = ['\u{378}', '\u{10fffd}', '\u{e0080}']
-            .into_iter()
-            .find(|&c| !Unifont::new(16).has_glyph(c))
-            .unwrap_or_else(|| panic!("a character unifont lacks"));
-        let kept = f.glyph(
-            &color_glyph(),
-            1,
-            &[lacks],
-            Width::Narrow,
-            Variant::default(),
-        );
-        assert!(kept.is_none());
-        // no stand-in in color, nor unifont's at a cell it has no scale of
         assert!(Fallback::new(Depth::Color, cell).is_none());
-        let small = Cell {
-            width: 8,
-            height: 8,
+        let odd = Cell {
+            width: 9,
+            height: 18,
         };
-        let f = Fallback::new(Depth::One, small).unwrap_or_else(|| panic!("a stand-in"));
-        let g = Glyph::rgba(8, 8).unwrap_or_else(|| panic!("an 8x8 glyph"));
+        let f = Fallback::new(Depth::One, odd).unwrap_or_else(|| panic!("a stand-in"));
+        assert!(f.builtin.is_none());
+        let g = Glyph::rgba(9, 18).unwrap_or_else(|| panic!("a 9x18 glyph"));
         assert!(
             f.glyph(&g, 1, &['A'], Width::Narrow, Variant::default())
                 .is_none()
-        );
-        assert!(
-            Fallback::new(
-                Depth::One,
-                Cell {
-                    width: 16,
-                    height: 32
-                }
-            )
-            .is_some_and(|f| f.unifont.is_some())
         );
     }
 }

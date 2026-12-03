@@ -3,7 +3,7 @@
 # draws Latin, Greek and Cyrillic. Outline fonts fill the characters that
 # Terminus lacks: DejaVu Sans Mono for symbols, Noto Sans Hebrew, Noto Sans
 # Devanagari, Noto Sans CJK and Noto Color Emoji, each by its file in Arch
-# Linux's packages, then the built-in GNU Unifont. No source has a render=
+# Linux's packages, then GNU Unifont, the file every vtium build installs. No source has a render=
 # line, so each outline source draws 1-bit, as a bitmap font's glyphs draw,
 # because the first source is a bitmap font.
 #
@@ -22,4 +22,6 @@ source=outline:/usr/share/fonts/noto/NotoSansHebrew-Regular.ttf
 source=outline:/usr/share/fonts/noto/NotoSansDevanagari-Regular.ttf
 source=outline:/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc
 source=outline:/usr/share/fonts/noto/NotoColorEmoji.ttf
-source=builtin:unifont
+source=hex:/usr/share/vtium/fonts/unifont_all-17.0.03.hex
+cover=U+0000-U+DFFF
+cover=U+F900-U+EFFFF

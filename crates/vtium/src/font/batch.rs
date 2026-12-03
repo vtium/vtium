@@ -15,9 +15,8 @@ use crate::helper;
 use super::DEFAULT_SET;
 use super::{FRITS, frits, trust};
 
-/// Where vtium finds frits: the frits' directory, the helper that
-/// generates a frit's glyphs, and the files that name the font when the
-/// configuration does not.
+/// Where vtium finds frits: the frits' directory and the helper that
+/// generates a frit's glyphs.
 #[derive(Clone, Debug)]
 pub struct Sources {
     pub frits: PathBuf,
@@ -28,14 +27,11 @@ pub struct Sources {
     /// The helper; `None` for the one `font-helper` names
     /// ([`helper::Launcher::configured`]).
     pub helper: Option<helper::Command>,
-    pub vconsole_conf: PathBuf,
-    pub kernel_cmdline: PathBuf,
 }
 
 impl Sources {
     /// The system's, as `config` names them: the frits' directory,
-    /// `font-frits`; the helper `font-helper` names; `/etc/vconsole.conf`
-    /// and `/proc/cmdline`.
+    /// `font-frits`, and the helper `font-helper` names.
     pub fn configured(config: &Config) -> Sources {
         Sources {
             frits: frits(config),
@@ -46,15 +42,13 @@ impl Sources {
 
 impl Default for Sources {
     /// The system's with every key at its default: the frits' directory
-    /// vtium is built with, read under [`trust`], the helper `font-helper` names,
-    /// `/etc/vconsole.conf` and `/proc/cmdline`.
+    /// vtium is built with, read under [`trust`], and the helper
+    /// `font-helper` names.
     fn default() -> Sources {
         Sources {
             frits: PathBuf::from(FRITS),
             trust: trust(),
             helper: None,
-            vconsole_conf: PathBuf::from("/etc/vconsole.conf"),
-            kernel_cmdline: PathBuf::from("/proc/cmdline"),
         }
     }
 }
@@ -68,9 +62,6 @@ pub enum Came {
     /// `font-name` under `font-engine=freetype` or `pango`: an outline
     /// font's family, a `font:` source.
     Family,
-    /// `vconsole.font=` on the kernel command line, or `FONT=` in
-    /// vconsole.conf.
-    Vconsole,
     /// No font is named, so the name is the first default set's,
     /// [`DEFAULT_SET`]. vtium draws the first of the
     /// [`super::DEFAULT_SETS`] it can use, each only where a set of that
@@ -86,22 +77,21 @@ pub struct Wanted {
 }
 
 impl Wanted {
-    /// The one source of the frit made on the fly for the name:
-    /// `vconsole` for vconsole's font, and for a name that starts with `/`
-    /// the source of the kind of font the file's extension names
-    /// ([`path_source`]). A family's name, from `font-engine=freetype` or
-    /// `pango`, takes `font:`, and any other name `kbd:`. A path takes the
-    /// path's source under every `font-engine`, because `font:` names a
-    /// family alone and the font helper refuses a `/` in it.
-    /// A default set's name never reaches this, because [`frit_named`]
-    /// makes no frit on the fly for one; it reads as a kbd name.
+    /// The one source of the frit made on the fly for the name: for a
+    /// name that starts with `/`, the source of the kind of font the
+    /// file's extension names ([`path_source`]). A family's name, from
+    /// `font-engine=freetype` or `pango`, takes `font:`, and any other name
+    /// `kbd:`. A path takes the path's source under every `font-engine`,
+    /// because `font:` names a family alone and the font helper refuses a
+    /// `/` in it. A default set's name never reaches this, because
+    /// [`frit_named`] makes no frit on the fly for one; it reads as a kbd
+    /// name.
     ///
     /// References:
     /// - ADR-1200 D9: the frit made on the fly for a name no frit bears.
     /// - ADR-1200 D1: the source forms.
     pub(super) fn source(&self) -> String {
         match self.came {
-            Came::Vconsole => "vconsole".to_owned(),
             Came::Config | Came::Family if self.name.starts_with('/') => path_source(&self.name),
             Came::Family => format!("font:{}", self.name),
             Came::Config | Came::Default => format!("kbd:{}", self.name),

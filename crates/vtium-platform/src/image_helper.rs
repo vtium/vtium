@@ -14,6 +14,11 @@
 //! fires first, the binary calls [`ImageHost::stop`], which kills the
 //! helper and counts no crash.
 //!
+//! Who starts the helpers is the host's [`Launch`]: this process, or under
+//! the privilege split vtium's root process. A session process starts none
+//! and asks for none itself; its host takes each helper's socket as the
+//! compositor passes it on, through `Passed` (passed.rs).
+//!
 //! - **Whose account.** `identity` finds the session's user again
 //!   before each request, and a running helper whose account differs is
 //!   stopped.
@@ -47,6 +52,8 @@
 mod identity;
 #[cfg(feature = "logind")]
 mod login;
+#[cfg(feature = "split")]
+mod passed;
 mod start;
 #[cfg(test)]
 mod tests;
@@ -78,6 +85,10 @@ pub use start::{PROGRAM, Program, memory_cap, open_program};
 // split.
 #[cfg(feature = "split")]
 pub use start::{Started, start};
+// A session process's helpers, whose sockets reach it from the compositor
+// under the privilege split.
+#[cfg(feature = "split")]
+pub use passed::Passed;
 
 use crate::bounds::IMAGE_CRASHES_MAX;
 
@@ -108,6 +119,13 @@ pub trait Launch {
     ) -> (Result<Account, Refusal>, Option<(u32, u32)>);
     /// Whether a helper can start at all, such as when a program is open.
     fn can_start(&self) -> bool;
+    /// Whether a helper this starts serves every request for as long as it
+    /// runs, as one whose account and caps another process chose does: the
+    /// host then never stops it to start another for a different account
+    /// or a larger request.
+    fn fixed(&self) -> bool {
+        false
+    }
     /// Starts a helper as `account` for a request of file media (`file`)
     /// or inline bytes, its memory cap set for `max_bytes` and its largest
     /// file at `largest_file`.
@@ -145,6 +163,11 @@ pub enum Finish {
     /// Not known yet: the process that reaps the helper has not reported
     /// its end. The host asks again before its next request.
     Unknown(Box<dyn Process>),
+    /// Never known here: the process that reaps the helper reports its end
+    /// to no one this host hears from, as for a helper whose socket was
+    /// passed in. The host counts a crash when the helper ended with a
+    /// request out, which an honest helper does not do.
+    Unreported,
 }
 
 /// This process as the starter of a host's helpers: from `program`, with
@@ -365,7 +388,7 @@ impl ImageHost {
         }
         self.settle_ending();
         if self.running.as_ref().is_some_and(|r| r.process.exited()) {
-            self.retire();
+            self.retire(false);
         }
         if !self.available() {
             return Err(without_helper(request));
@@ -420,7 +443,7 @@ impl ImageHost {
         // as a socket found closed while a request is out does.
         if let Err(e) = send_packet(running.process.socket(), &packet, inline.as_ref()) {
             log::warn!("cannot send image request {id}: {e}");
-            self.retire();
+            self.retire(true);
             return Err(Reply::Failed);
         }
         let mut kept = request.clone();
@@ -445,9 +468,10 @@ impl ImageHost {
         largest_file: u64,
     ) -> Result<(), Reply> {
         let (mut max_bytes, mut largest_file) = (max_bytes, largest_file);
-        let stale = self.running.as_ref().is_some_and(|r| {
-            r.account != *account || max_bytes > r.max_bytes || largest_file > r.largest_file
-        });
+        let stale = !self.launch.fixed()
+            && self.running.as_ref().is_some_and(|r| {
+                r.account != *account || max_bytes > r.max_bytes || largest_file > r.largest_file
+            });
         if stale {
             if let Some(r) = self.running.as_ref().filter(|r| r.account == *account) {
                 max_bytes = max_bytes.max(r.max_bytes);
@@ -468,11 +492,15 @@ impl ImageHost {
                 log::warn!("{why}");
                 Reply::Unreadable
             })?;
-        log::debug!(
-            "image helper {:?} started as uid {}",
-            process.pid(),
-            account.uid
-        );
+        if self.launch.fixed() {
+            log::debug!("an image helper whose socket was passed in serves this console");
+        } else {
+            log::debug!(
+                "image helper {:?} started as uid {}",
+                process.pid(),
+                account.uid
+            );
+        }
         self.running = Some(Running {
             process,
             account: account.clone(),
@@ -501,17 +529,20 @@ impl ImageHost {
     }
 
     /// A helper that has exited or closed its socket is reaped, and a
-    /// crash counted unless it exited with status 0.
-    fn retire(&mut self) {
+    /// crash counted unless it exited with status 0, or, when its status
+    /// is never reported here, unless it ended with no request `out`.
+    fn retire(&mut self, out: bool) {
         let Some(r) = self.running.take() else {
             return;
         };
-        self.finished(r.process);
+        self.finished(r.process, out);
     }
 
-    /// Counts a crash for `process`, which ended, unless it exited with
-    /// status 0. While its end is not known it waits in `ending`.
-    fn finished(&mut self, process: Box<dyn Process>) {
+    /// Counts a crash for `process`, which ended with a request `out` or
+    /// none, unless it exited with status 0, or, when its status is never
+    /// reported here, unless no request was out. While its end is not
+    /// known it waits in `ending`.
+    fn finished(&mut self, process: Box<dyn Process>, out: bool) {
         let pid = process.pid();
         match process.finish() {
             Finish::Clean => {}
@@ -520,6 +551,11 @@ impl ImageHost {
                 self.count_crash();
             }
             Finish::Unknown(process) => self.ending.push(process),
+            Finish::Unreported if out => {
+                log::debug!("an image helper closed its socket with a request out");
+                self.count_crash();
+            }
+            Finish::Unreported => {}
         }
     }
 
@@ -527,7 +563,7 @@ impl ImageHost {
     /// and was not status 0.
     fn settle_ending(&mut self) {
         for process in std::mem::take(&mut self.ending) {
-            self.finished(process);
+            self.finished(process, false);
         }
     }
 
@@ -575,7 +611,7 @@ impl ImageHost {
                     // a helper that idled out, perhaps just as the request
                     // went out, or one that failed: its status says which
                     let out = self.out.take();
-                    self.retire();
+                    self.retire(out.is_some());
                     return out.map(|out| {
                         log::debug!("image request {} went out as the helper ended", out.id);
                         Reply::Failed

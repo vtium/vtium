@@ -295,7 +295,14 @@ impl App {
     /// `id` redraw, when the root process passed back the session an
     /// earlier vtium kept for it. The root process sets the pty to the
     /// console's grid; the redraw is the drawing process's, as in one
-    /// process, since it holds the pty in its loop.
+    /// process, since it holds the pty in its loop. A console whose
+    /// session runs in its session process holds no pty here: the
+    /// session process redraws the program as it starts on the pty, as
+    /// it does at every start.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "The third slice's design": a restart keeps each
+    ///   console's session and asks its program to redraw.
     #[cfg(feature = "split")]
     fn redraw_from_root(&mut self, h: usize, id: u64) {
         let Some(head) = self.heads.get_mut(h) else {
@@ -433,6 +440,12 @@ impl App {
         for head in heads.iter_mut() {
             let name = head.name().to_owned();
             for console in head.consoles_mut() {
+                // A session in its session process: the root process
+                // holds its pty, and keeps it as for any other.
+                #[cfg(feature = "session-processes")]
+                if console.session.let_go_elsewhere() {
+                    continue;
+                }
                 let elsewhere = split && console.session.pty().is_some_and(Pty::started_elsewhere);
                 let held = keeps
                     && survival

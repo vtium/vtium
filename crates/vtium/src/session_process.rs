@@ -11,11 +11,14 @@
 //! read its first message, the console's pty master, which the root
 //! process sent before the drawing process held the socket's other end.
 //!
-//! It then makes the console's screen file for the pty's grid and sends
-//! it, `Screen` first, and runs its loop ([`serve`]): from the
-//! compositor's first settings record on, it runs the console's terminal
-//! on the pty, writes each frame into the screen file, and sends the
-//! frames and the program's requests. A closed socket ends it. Until the
+//! It then runs its loop ([`serve`]): from the compositor's first
+//! settings record on, it runs the console's terminal on the pty, and from
+//! the compositor's first grid on, it writes each frame into a screen file
+//! laid out for that grid and sends the frames and the program's
+//! requests. Its first screen file waits for that grid, since the
+//! compositor refuses a screen file for any other grid, and the pty's
+//! grid can differ from the one the compositor set. A closed socket ends
+//! it. Until the
 //! first settings record it holds the pty master and reads nothing from
 //! it, so a drawing process that still keeps every console's terminal
 //! itself, and sends no record, never shares the pty with it.
@@ -23,8 +26,10 @@
 //! References:
 //! - ADR-1400 D4, "One process for each session": the session process's
 //!   setup, its pty and its socket to the compositor.
-//! - ADR-1400 D4, the notes of 2026-12-02: `Screen` first, a closed socket
-//!   ends the process, and a screen file for each grid.
+//! - ADR-1400 D4, the notes of 2026-12-02: a closed socket ends the
+//!   process, and a screen file for each grid.
+//! - ADR-1400 D4, the later note of 2026-12-02 on a restarted session
+//!   process: the first screen file waits for the compositor's grid.
 //! - ADR-1400 D4, "The kernel floor": the scopes need landlock ABI 6.
 //! - ADR-1400 D4, the answer of 2026-11-30 on the order of confinement:
 //!   landlock, then seccomp.
@@ -156,11 +161,18 @@ mod seccomp {
     /// socket and the pty and ends its wait at the session's next timer,
     /// and an eventfd, which wakes the poller. The poller would end its
     /// wait with a timerfd, and with none it bounds the epoll wait
-    /// itself, so the timerfd's calls stay out. `mmap`
+    /// itself, so the timerfd's calls stay out. The image helper's host
+    /// adds no call: it talks to the helper over the socket the compositor
+    /// passed on, sending each request and its memory file of inline bytes
+    /// and receiving each reply's memory file as packets with descriptors,
+    /// checks a reply's file with `fstat` and its seals, reads it out of a
+    /// read-only mapping or with `pread`, and polls the helper's socket to
+    /// learn whether the helper hung up. `mmap`
     /// and `mprotect` are allowed without `PROT_EXEC`, and `ioctl` only to
     /// read and set the pty's size. Opening a file, making or connecting a
     /// socket, signalling a process, starting a program, tracing and
-    /// mounting are left out.
+    /// mounting are left out, so the process can neither start an image
+    /// helper nor stop one: vtium's root process does both.
     const ALLOWED: &[libc::c_long] = &[
         libc::SYS_read,
         libc::SYS_write,
@@ -287,7 +299,9 @@ pub(crate) mod tests {
     use std::process::Command;
 
     use rustix::net::{AddressFamily, SocketAddrUnix, SocketType};
-    use vtium_session_protocol::{Layout, ScreenWriter};
+    use vtium_session_protocol::{
+        BlinkText, ClusterWidth, Layout, Palette, Rgb, ScreenWriter, Settings, TextDirection,
+    };
 
     use super::*;
 
@@ -314,6 +328,46 @@ pub(crate) mod tests {
             .to_vec(),
             (STAND_IN.into(), value.into()),
         )
+    }
+
+    /// The settings record a stand-in compositor sends: vtium.conf's
+    /// defaults, with a palette whose colors differ from each other.
+    pub(crate) fn record() -> Settings {
+        let mut palette = Palette::default();
+        for (i, c) in palette.colors.iter_mut().enumerate() {
+            let n = u8::try_from(i).unwrap();
+            *c = Rgb {
+                r: n,
+                g: n.wrapping_mul(3),
+                b: n.wrapping_mul(7),
+            };
+        }
+        palette.fg = Rgb {
+            r: 200,
+            g: 200,
+            b: 200,
+        };
+        Settings {
+            scrollback_cap: 100,
+            scrollback_lines: 100,
+            scrollback_bytes: 1 << 20,
+            scrollback_bytes_set: false,
+            backspace_delete: true,
+            blink: false,
+            blink_text: BlinkText::Partial,
+            font_ops: false,
+            window_ops: false,
+            display_ops: false,
+            text_direction: TextDirection::Ltr,
+            cluster_width: ClusterWidth::Double,
+            sync_timeout_ms: 200,
+            graphic_width: 1000,
+            graphic_height: 1000,
+            registers: 256,
+            private_registers: true,
+            palette,
+            term: "vtium".to_owned(),
+        }
     }
 
     /// The real session process, run by this test binary, which the

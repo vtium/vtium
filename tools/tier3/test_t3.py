@@ -610,7 +610,7 @@ class ImplementationTest(unittest.TestCase):
 
     def test_fonts_disc(self):
         # A variant drawing with the test fonts carries them, which
-        # guest/setup installs where its config names them; others carry none.
+        # guest/setup installs where its frit names them; others carry none.
         impl = t3_impl.tree(self.tree, self.tar)
         fonts = os.path.join(self.dir.name, "fonts")
         os.mkdir(fonts)
@@ -619,14 +619,16 @@ class ImplementationTest(unittest.TestCase):
                 f.write(name)
         impl["fonts"] = fonts
         disc = os.path.join(self.dir.name, "disc")
-        for variant, conf in (("2d-320x240-psf8", "vtium-test-8x8.psf"),
-                              ("2d-640x480-psf16", "vtium-test-8x16.psf")):
+        for variant, frit in (("2d-320x240-psf8", "vtium-test-8x8"),
+                              ("2d-640x480-psf16", "vtium-test-8x16")):
             with self.subTest(variant), mock.patch.object(t3_scenario, "make_iso"):
                 t3_scenario.build_disc(variant, self.dir.name, impl)
                 self.assertEqual(sorted(os.listdir(os.path.join(disc, "fonts"))),
                                  ["vtium-test-8x16.psf", "vtium-test-8x8.psf"])
                 with open(os.path.join(disc, "vtium.conf")) as f:
-                    self.assertIn("font-name=/usr/local/share/tier3-fonts/%s\n" % conf,
+                    self.assertIn("font-name=%s\n" % frit, f.read())
+                with open(os.path.join(disc, "frits", frit + ".vtfrit")) as f:
+                    self.assertIn("source=file:/usr/local/share/tier3-fonts/%s.psf\n" % frit,
                                   f.read())
         with mock.patch.object(t3_scenario, "make_iso"):
             t3_scenario.build_disc("2d-potato-min", self.dir.name, impl)
@@ -1141,6 +1143,33 @@ class BatchTest(unittest.TestCase):
             t3_scenario.build_disc("cullet-mono-16", self.dir.name, impl)
         self.assertFalse(os.path.exists(os.path.join(self.disc, "removed-frits")))
 
+    def test_the_vconsole_guest_writes_the_font_before_vtium_starts(self):
+        # The disc names the font, the guest's setup writes it to
+        # vconsole.conf once it finds kbd's file, before the batch file's
+        # check and before vtium is turned on, and reports it. The variant
+        # needs no batch file, which would leave the font out.
+        with mock.patch.object(t3_scenario, "make_iso"):
+            t3_scenario.build_disc(t3_fonts.VCONSOLE, self.dir.name, self.impl)
+        with open(os.path.join(self.disc, "vconsole-font")) as f:
+            self.assertEqual(f.read(), "lat2-16\n")
+        self.assertFalse(os.path.exists(os.path.join(self.disc, "batch.conf")))
+        with mock.patch.object(t3_scenario, "make_iso"):
+            t3_scenario.build_disc("default-font-24", self.dir.name, self.impl)
+        self.assertFalse(os.path.exists(os.path.join(self.disc, "vconsole-font")))
+        with open(os.path.join(t3_common.GUEST, "setup")) as f:
+            setup = f.read()
+        write = setup.index("printf 'FONT=%s\\n' \"$vconsole\" >> /etc/vconsole.conf")
+        self.assertLess(setup.index('read -r vconsole < "$disc"/vconsole-font'), write)
+        self.assertLess(setup.index('find /usr/share/kbd/consolefonts -name "$vconsole.*"'), write)
+        self.assertLess(write, setup.index('if [ -f "$disc"/batch.conf ]; then'))
+        self.assertLess(write, setup.index("vtium console enable"))
+        self.assertIn('"vconsole: $vconsole;"', setup)
+        # A variant that names a console font and needs a batch file stops
+        # the run before it boots: the guest would refuse it.
+        v = dict(t3_scenario.VARIANTS["cullet-mono-16"], vconsole_font="lat2-16")
+        with self.assertRaisesRegex(SystemExit, "names the console font lat2-16 in vconsole.conf"):
+            t3_batch.batch(v, t3_heads.guest_conf(v), self.impl["tar"], ())
+
     def test_the_variants_judged_by_potato_goldens_name_terminus(self):
         # 2d-potato-min's goldens show terminus, which only the minspec
         # console draws with no font named, so every variant judged by them
@@ -1448,17 +1477,33 @@ class VtiumGoldenTest(unittest.TestCase):
         # - 2026-12-02: the frame clock's golden of roll and afterglow under
         #   look-clock = off (card T3) is new, and provisional until the
         #   maintainer reviews it.
+        # - 2026-12-02: card 5b of ADR-1204 D14 takes the compiled-in GNU
+        #   Unifont and Unscii-8 out of the console. builtin-login draws in
+        #   vtium built-in, the 8x8 test font's gaps and the held frit draw
+        #   in it too, and the sets default8x16 and dejavu-mono draw Unifont
+        #   from its layer, on their own baselines. Those goldens are
+        #   provisional until the maintainer reviews them.
         moving = ("2d-1280x800", "2d-1366x768-potato", "2d-7680x2160",
                   "2d-7680x2160-font32", "2d-potato-min")
         new = ["gl-1280x800-clock/clock-off"]
+        builtin = (["builtin-font/builtin-login"]
+                   + ["2d-potato-min-psf/" + s for s in ("underline-styles", "strike",
+                                                         "wide-margin", "combining", "emoji",
+                                                         "cjk")]
+                   + ["2d-320x240-psf8/" + s for s in ("underline-styles", "strike",
+                                                       "wide-margin", "cjk")]
+                   + ["2d-640x480-frit/cjk", "2d-640x480-frit-held/small-console",
+                      "2d-640x480-frit-held/cjk"])
         expected = sorted(
             ["%s/%s" % (v, os.path.splitext(n)[0]) for v in moving
              for n in os.listdir(os.path.join(t3_evaluate.GOLDEN, v))
-             if n.endswith(".png")] + new)
+             if n.endswith(".png")] + new + builtin)
         prov = t3_evaluate.read_provisional()
         self.assertEqual(sorted(prov), expected)
-        self.assertTrue(all("ADR-1310 D10" in prov[g] for g in prov if g not in new))
+        self.assertTrue(all("ADR-1310 D10" in prov[g] for g in prov
+                            if g not in new and g not in builtin))
         self.assertTrue(all("card T3" in prov[g] for g in new))
+        self.assertTrue(all("card 5b of ADR-1204 D14" in prov[g] for g in builtin))
         self.assertEqual(t3_evaluate.check_goldens(t3_scenario.golden_cases(),
                                                    t3_evaluate.GOLDEN, prov), [])
         with open(os.path.join(t3_common.HERE, "goldens", "README.md")) as f:
@@ -1750,7 +1795,7 @@ class VariantTest(unittest.TestCase):
                 with open(os.path.join(t3_common.GUEST, v["conf"])) as f:
                     conf = f.read()
                 self.assertIn("font-engine=psf\n", conf)
-                self.assertIn("/" + font + "\n", conf)
+                self.assertIn("font-name=%s\n" % font.removesuffix(".psf"), conf)
                 cases = t3_scenario.variant_cases(name)
                 self.assertEqual(cases, t3_evaluate.SMALL_SCREENS + ["vt-switch", "vt-restore"])
                 # every case judged by vtium's golden, the restore by cjk's
@@ -1765,15 +1810,24 @@ class VariantTest(unittest.TestCase):
         # own, 8 (vtium/vtium#118)
         with open(os.path.join(t3_common.GUEST, "vtium-small-8x8.conf")) as f:
             self.assertNotIn("font-size", f.read())
-        # each PSF variant's frits are in guest/frits, and each names its
-        # variant's font as its first source
+        # each PSF variant's configuration names the frit it installs from
+        # guest/frits, whose first source is a PSF font file. An 8x16 set's
+        # unifont layer draws what that font lacks, since GNU Unifont is a
+        # file, not a font the console compiles in; an 8x8 set names no
+        # layer, since Unifont's glyphs do not fit its cell, and vtium
+        # built-in's 8x8 strike fills it (ADR-1204 D1, D5)
         for variant, conf in t3_scenario.VARIANTS.items():
             if "frits" not in conf:
                 continue
             with open(os.path.join(t3_common.GUEST, conf["conf"])) as f:
                 font = re.search(r"^font-name=(.*)$", f.read(), re.M).group(1)
-            with open(os.path.join(t3_common.GUEST, "frits", conf["frits"][0])) as f:
-                self.assertIn("source=file:%s\n" % font, f.read(), variant)
+            self.assertIn(font + ".vtfrit", conf["frits"], variant)
+            for frit in conf["frits"]:
+                with open(os.path.join(t3_common.GUEST, "frits", frit)) as f:
+                    lines = [l for l in f.read().splitlines() if l and not l.startswith("#")]
+                self.assertRegex(lines[0], r"^source=file:/\S+\.psfu?(\.gz)?$", frit)
+                eight = re.search(r"8x8\.psf$", lines[0]) is not None
+                self.assertEqual("layer=unifont" in lines, not eight, frit)
         # vt-restore compares with the last screen, cjk, as in SCREENS
         self.assertEqual(t3_evaluate.SMALL_SCREENS[-1], t3_evaluate.SCREENS[-1])
         # every case of the minimal variants is judged by its golden in
@@ -7183,8 +7237,9 @@ class ShowcaseTest(unittest.TestCase):
             t3_showcase.rust_pin(t3_showcase.TIER2_FONTS, "DejaVuSansMono.ttf")
 
     def test_frits_name_the_pinned_fonts(self):
-        # Each frit names only fonts the showcase pins, or the built-in
-        # unifont, every pinned font is named, and each frit states its cell,
+        # Each frit names only fonts the showcase pins, or GNU Unifont's
+        # file, which every vtium build installs, every pinned font is named,
+        # and each frit states its cell,
         # so the console never waits for the helper's answer; the
         # configuration sets no font-size, which would set the cells aside.
         files = {f.guest_path() for f in t3_showcase.FONTS}
@@ -7196,8 +7251,8 @@ class ShowcaseTest(unittest.TestCase):
                     text = f.read()
                 sources = re.findall(r"^source=(\w+):(.*)$", text, re.M)
                 for kind, value in sources:
-                    if kind == "builtin":
-                        self.assertEqual(value, "unifont")
+                    if kind == "hex":
+                        self.assertEqual(value, "/usr/share/vtium/fonts/unifont_all-17.0.03.hex")
                     else:
                         self.assertIn(value, files)
                         named.add(value)
@@ -8367,7 +8422,8 @@ printf 'wrote\t/etc/vtium/fonts/%s\nwrote\t/etc/vtium/vtium.conf\n' "$frit"
         self.assertEqual((got["was"], got["mode"]), ("755", "755"))
         self.assertEqual((got["before"], got["started"], got["state"], got["after"]),
                          (765, True, "active", os.getpid()))
-        # the set installed is the built-in Unscii-8 in its 8x8 cell, and
+        # the set installed is vtium built-in's 8x8 strike, which
+        # builtin:unscii-8 names, in its 8x8 cell, and
         # vtium.conf names it at its top level after what it held
         with open(os.path.join(root, "etc/vtium/fonts/t3-apply.vtfrit")) as f:
             self.assertEqual([l for l in f.read().splitlines() if not l.startswith("#")],
@@ -8925,6 +8981,7 @@ class SessionsTest(unittest.TestCase):
                 "status 784 Seccomp: 2",
                 "proc-owner 784 0:0",
                 "pty 784 0",
+                "drawer tty2 785",
                 "unit tty3 vtium@tty3.service 852",
                 "console tty3 859 /dev/pts/1",
                 "session tty3 860 parent 852",
@@ -8936,6 +8993,7 @@ class SessionsTest(unittest.TestCase):
                 "status 860 Seccomp: 2",
                 "proc-owner 860 0:0",
                 "pty 860 1",
+                "drawer tty3 861",
                 "account vtium-session 967 967"]
     ENOSYS = "errno 38 (Function not implemented (os error 38))"
     REACH = ["ROOTCHECK session-reach yama ptrace_scope: 1",
@@ -8998,7 +9056,8 @@ class SessionsTest(unittest.TestCase):
                 lines = [new if line == old else line for line in self.SESSIONS]
                 self.assertIn(why, self.judge(lines) or "")
         for drop, why in (("session tty2", "runs 0 session processes"),
-                          ("pty 860", "holds the pty masters []")):
+                          ("pty 860", "holds the pty masters []"),
+                          ("drawer tty3", "runs 0 drawing processes")):
             with self.subTest(drop):
                 self.assertIn(why, self.judge(
                     [line for line in self.SESSIONS if not line.startswith(drop)]) or "")
@@ -9008,6 +9067,32 @@ class SessionsTest(unittest.TestCase):
         same = [line.replace("pts/1", "pts/0").replace("pty 860 1", "pty 860 0")
                 for line in self.SESSIONS]
         self.assertIn("hold the same pty", self.judge(same))
+        # a drawing process that holds a pty, the master or a slave
+        for held in ("/dev/ptmx", "/dev/pts/0"):
+            with self.subTest(held):
+                lines = self.SESSIONS + ["drawer-pty 785 %s" % held]
+                self.assertIn("drawing process 785 on tty2 holds the ptys %s" % held,
+                              self.judge(lines) or "")
+
+    def test_the_screen_checks_judges(self):
+        img = t3img.Image(4, 4, bytes([0, 0, 0] * 16))
+        self.assertEqual(t3_sessions.drawn_below(img, 2), 0)
+        self.assertEqual(t3_sessions.pixels_of(img, t3_sessions.SIXEL_RGB), 0)
+        # a red pixel in the third row, and one near red in the first
+        data = bytearray(img.data)
+        data[(2 * 4 + 1) * 3:(2 * 4 + 2) * 3] = bytes([255, 0, 0])
+        data[0:3] = bytes([230, 20, 10])
+        img = t3img.Image(4, 4, bytes(data))
+        self.assertEqual(t3_sessions.drawn_below(img, 2), 1)
+        self.assertEqual(t3_sessions.drawn_below(img, 3), 0)
+        self.assertEqual(t3_sessions.pixels_of(img, t3_sessions.SIXEL_RGB), 2)
+        self.assertIsNone(t3_sessions.judge_kill(["killed 784", "replaced 1057"]))
+        for answer, why in ((["killed 784", "replaced none"], "started no session process"),
+                            (["killed 784", "replaced 784"], "still runs"),
+                            (["refused: vtium on tty2 runs no session process"],
+                             "killed no session process")):
+            with self.subTest(answer):
+                self.assertIn(why, t3_sessions.judge_kill(answer) or "")
 
     def test_each_call_must_get_the_filters_enosys(self):
         self.assertIsNone(t3_sessions.judge_reach(self.REACH))
@@ -9066,9 +9151,10 @@ class SessionsTest(unittest.TestCase):
         v = t3_scenario.VARIANTS["split-sessions"]
         self.assertTrue(v["agent"] and v["probe"])
         self.assertEqual(v["tree_features"], ["split"])
-        self.assertEqual(t3.feature_list(v["features"]), ["session-processes", "split"])
-        self.assertEqual(v["checks"], [t3_sessions.STATUS, t3_sessions.REACH,
-                                       t3_sessions.RESTART])
+        self.assertEqual(t3.feature_list(v["features"]),
+                         ["images", "session-processes", "split"])
+        self.assertEqual(v["checks"], [t3_sessions.STATUS, t3_sessions.SCREEN,
+                                       t3_sessions.REACH, t3_sessions.RESTART])
         self.assertEqual(t3_evaluate.GOLDENS_OF["split-sessions"], "2d-potato-min")
         for check in v["checks"]:
             self.assertIn(check, t3_scenario.CHECK_RUNS)
@@ -9079,7 +9165,8 @@ class SessionsTest(unittest.TestCase):
     def test_the_agent_answers_the_session_requests(self):
         with open(os.path.join(t3_common.GUEST, "t3-agent")) as f:
             agent = f.read()
-        for request in ("sessions)", "session-reach)", "session-restart)"):
+        for request in ("sessions)", "sixel-file)", "anim-file)", "kill-session)",
+                        "session-reach)", "session-restart)"):
             self.assertIn("\n        %s" % request, agent)
         self.assertIn("--kills %d" % t3_sessions.KILLS, agent)
 
@@ -9489,6 +9576,10 @@ class FontSourcesTest(unittest.TestCase):
                 self.assertEqual([line for line in conf if line.startswith("font-name")], [])
                 self.assertNotIn("conf_extra", v)
                 self.assertEqual((v["font_set"], v["size"]), (font_set, size))
+                # one guest names a kbd font in vconsole.conf, which vtium
+                # does not read
+                self.assertEqual(v.get("vconsole_font"),
+                                 t3_fonts.VCONSOLE_FONT if name == t3_fonts.VCONSOLE else None)
                 if name.startswith("default-font-"):
                     self.assertNotIn("features", v)
                     self.assertEqual(t3_batch.default_sets(v), ["terminus"])
@@ -9786,6 +9877,19 @@ class FontSourcesTest(unittest.TestCase):
                 t3_fonts.run(t3_scenario.VARIANTS[variant], vm, d, caps, errors, LOG)
             return caps, errors, vm.typed
 
+    # guest/setup's report on a guest whose vconsole.conf names a console
+    # font, and vtium's line naming the font it chose for the console
+    # (crates/vtium/src/app/fonts.rs), as the serial log holds them.
+    REPORT = ("[    5.10] TIER3-INSTALL-OK packages: ; kernel: 7.2.11-arch1-1; images: none; "
+              "split: none; vconsole: %s; tree: 622dba99\n")
+    CHOSE = ("[    9.67] vtium[760]: the font is the frit %s, drawn in the built-in font until "
+             "its glyphs are generated\n")
+
+    def ignored(self, font):
+        """The log of the vconsole variant's guest, which names the kbd font,
+        and of a vtium that chose `font`."""
+        return self.REPORT % t3_fonts.VCONSOLE_FONT + self.CHOSE % font
+
     def test_the_check_keeps_its_capture_only_when_it_passes(self):
         # A check without a golden passes whenever its capture is kept, so
         # a fault must leave the capture out.
@@ -9794,10 +9898,12 @@ class FontSourcesTest(unittest.TestCase):
         # the variants' 1366 pixels hold 170 cells of 8, and vtium centres
         # them, so the grid starts 3 pixels right of the display's edge
         good = self.terminus_screen(16, cell, glyphs, grid=(3, 0))
-        caps, errors, typed = self.check("default-font-16", [self.screen(cell), good], cell)
+        caps, errors, typed = self.check("default-font-16", [self.screen(cell), good], cell,
+                                         logged=self.ignored("terminus"))
         self.assertEqual((list(caps), errors, typed), ([t3_fonts.CASE], {}, ["t3 font-probe\n"]))
         wrong = self.terminus_screen(16, cell, glyphs, strike=14, grid=(3, 0))
-        caps, errors, _ = self.check("default-font-16", [self.screen(cell), wrong], cell)
+        caps, errors, _ = self.check("default-font-16", [self.screen(cell), wrong], cell,
+                                     logged=self.ignored("terminus"))
         self.assertEqual(caps, {})
         self.assertRegex(errors[t3_fonts.CASE], r"^in a 8x16 cell, the letter g matches "
                                                 r"Terminus 14 px, not Terminus 16 px alone; ")
@@ -9828,6 +9934,51 @@ class FontSourcesTest(unittest.TestCase):
                                                  "cullet-alone did not switch the console: "
                                                  "T3-USE-FRIT vtium-config: no font set "
                                                  "cullet-alone "})
+
+    def test_a_guest_naming_a_console_font_still_draws_the_default_set(self):
+        # The guest of default-font-16 names a kbd font in vconsole.conf.
+        # vtium does not read it (ADR-1204 D2, amended 2026-12-02), so the
+        # case passes only when the guest reported the font and vtium chose
+        # terminus and named the kbd font nowhere.
+        ignored = t3_fonts.vconsole_ignored
+        kbd = t3_fonts.VCONSOLE_FONT
+        ignored(self.ignored("terminus"), "terminus", kbd)
+        for log, why in (
+                (self.CHOSE % "terminus", "the guest's setup did not report vconsole.conf "
+                                          "naming FONT=lat2-16: no report"),
+                (self.REPORT % "none" + self.CHOSE % "terminus",
+                 "the guest's setup did not report vconsole.conf naming FONT=lat2-16: "
+                 "vconsole: none"),
+                (self.REPORT % kbd, "with vconsole.conf naming FONT=lat2-16, vtium chose no "
+                                    "font it logged, not the default set terminus"),
+                # vtium before 2026-12-02 drew vconsole's font as a set made
+                # on the fly, named as vconsole.conf names it
+                (self.ignored(kbd), "with vconsole.conf naming FONT=lat2-16, vtium chose "
+                                    "lat2-16, not the default set terminus"),
+                (self.ignored("terminus") + self.CHOSE % kbd,
+                 "with vconsole.conf naming FONT=lat2-16, vtium chose terminus and lat2-16, "
+                 "not the default set terminus"),
+                (self.ignored("terminus") + "[    9.70] vtium[760]: the console font lat2-16 "
+                                            "is read\n",
+                 "vtium's log names the console font lat2-16 that vconsole.conf names: "
+                 "[    9.70] vtium[760]: the console font lat2-16 is read")):
+            with self.subTest(why):
+                with self.assertRaises(RuntimeError) as e:
+                    ignored(log, "terminus", kbd)
+                self.assertEqual(str(e.exception), why)
+        # The report itself names the font, and is no line of vtium's.
+        self.assertIn(kbd, self.REPORT % kbd)
+        # The check runs on the variant's capture: a console that draws
+        # terminus fails it when vtium logged the kbd font as its choice.
+        glyphs = self.sources()
+        cell = (8, 16)
+        good = self.terminus_screen(16, cell, glyphs, grid=(3, 0))
+        caps, errors, _ = self.check(t3_fonts.VCONSOLE, [self.screen(cell), good], cell,
+                                     logged=self.ignored(kbd))
+        self.assertEqual((caps, errors), ({}, {t3_fonts.CASE: "RuntimeError: with vconsole.conf "
+                                                              "naming FONT=lat2-16, vtium chose "
+                                                              "lat2-16, not the default set "
+                                                              "terminus"}))
 
     # vtium's log lines about the cell, as the serial log holds them
     # (crates/vtium/src/app/drawing.rs, fonts.rs and glyph_asks.rs).

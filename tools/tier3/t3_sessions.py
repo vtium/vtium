@@ -21,10 +21,25 @@ Then its checks ask the agent (guest/t3-agent), which runs as root:
   and no other group, every capability set empty, NoNewPrivs 1, Seccomp 2
   (a filter), /proc/PID/status root's, which the kernel does for a process
   that is not dumpable, and holding the master of the pty that its
-  console's session runs on, a different pty for each. Only the files
+  console's session runs on, a different pty for each; and the drawing
+  process of each holds no pty at all, since the root process keeps every
+  console's master for its session process. Only the files
   inside /proc/PID change owner: the directory keeps the process's own ids
   (proc_pid(5); Linux's fs/proc/base.c, task_dump_owner), so the check
   reads the status file, as drawer-status does.
+- session-screen runs on tty2's shell, through its session process. A line
+  typed but not yet entered must change the screen, so the typed keys
+  echo, and once entered it must reach the shell. A sixel picture, a red
+  block of 240×120 pixels that the agent writes to a file and the shell
+  prints with cat, must draw. A kitty animation that the agent writes the
+  same way, a square that turns from red to blue and back every 3 s, must
+  play: the screen must show its red frame, then its blue one. Then the
+  shell fills the screen, the agent kills tty2's session process, and the
+  root process must start another within 5 s. The screen must then show
+  nothing below its top rows, where the program's redraw may print its
+  prompt: the new process starts from an empty terminal. A line typed
+  after must reach the shell again. The check then waits past a quick
+  death's 2 s, so session-restart's first kill is not a quick one.
 - session-reach has t3-probe attach to tty2's session process with ptrace
   and make it call, as itself, getpid, which must return its own pid, so
   the calls run in it; kill on tty3's session process with signal 0; and
@@ -48,11 +63,15 @@ Then its checks ask the agent (guest/t3-agent), which runs as root:
   tty3's session process must run on throughout.
 """
 
+import os
 import re
+import time
 
 import t3_heads
+from t3_qemu import not_blank, wait_stable
 
 STATUS = "session-status"
+SCREEN = "session-screen"
 REACH = "session-reach"
 RESTART = "session-restart"
 
@@ -60,7 +79,12 @@ CHECKS = {
     STATUS: "vtium's session processes, one for each console, on tty2 and on tty3, run as "
             "the account vtium-session, the child of their console's root process, with no "
             "capabilities, NoNewPrivs set, a seccomp filter, not dumpable, each holding its "
-            "own console's pty master (ADR-1400 D4, \"One process for each session\")",
+            "own console's pty master, while the drawing process holds no pty (ADR-1400 D4, "
+            "\"One process for each session\")",
+    SCREEN: "Through its session process, a console echoes a typed line, draws a sixel picture, "
+            "plays a kitty animation (ADR-1102 D3), and comes back to an empty screen that "
+            "takes input when its session process is killed (ADR-1400 D4, \"One process for "
+            "each session\" and \"When the drawer dies\")",
     REACH: "A session process, made to call kill on the other console's session process and "
            "to connect to an abstract unix socket outside its domain through ptrace, gets "
            "ENOSYS from its seccomp filter for kill, socket and connect; nothing reaches the "
@@ -102,12 +126,17 @@ def parse_sessions(lines):
     """The agent's answer to `sessions` as {"units": {vt: (unit, PID)},
     "sessions": {vt: [{"pid", "parent", "status": {key: [values]},
     "owners": [UID:GID of /proc/PID/status], "ptys": [index]}]}, "consoles": {vt: [pty path]},
-    "account": (uid, gid) or None}."""
-    out = {"units": {}, "sessions": {}, "consoles": {}, "account": None}
+    "drawers": {vt: {PID: [pty paths it holds]}}, "account": (uid, gid) or None}."""
+    out = {"units": {}, "sessions": {}, "consoles": {}, "drawers": {}, "account": None}
     by_pid = {}
+    drawers = {}
     for line in lines:
         f = line.split()
-        if f[:1] == ["unit"] and len(f) == 4:
+        if f[:1] == ["drawer"] and len(f) == 3:
+            drawers[f[2]] = out["drawers"].setdefault(f[1], {}).setdefault(f[2], [])
+        elif f[:1] == ["drawer-pty"] and len(f) == 3 and f[1] in drawers:
+            drawers[f[1]].append(f[2])
+        elif f[:1] == ["unit"] and len(f) == 4:
             out["units"][f[1]] = (f[2], f[3])
         elif f[:1] == ["session"] and len(f) == 5 and f[3] == "parent":
             s = {"pid": f[2], "parent": f[4], "status": {}, "owners": [], "ptys": []}
@@ -174,6 +203,14 @@ def judge_sessions(d):
             return "%s holds the master of %s, and the console's session on %s runs on %s" % (
                 who, pty, vt, d["consoles"].get(vt) or "no pty")
         ptys[vt] = pty
+        drawers = d["drawers"].get(vt, {})
+        if len(drawers) != 1:
+            return "vtium on %s runs %d drawing processes, not 1: %s" % (vt, len(drawers),
+                                                                        sorted(drawers))
+        (drawer, open_ptys), = drawers.items()
+        if open_ptys:
+            return ("the drawing process %s on %s holds the ptys %s; each console's master "
+                    "stays with its session process" % (drawer, vt, " ".join(open_ptys)))
     if ptys["tty2"] == ptys["tty3"]:
         return "the session processes on tty2 and tty3 hold the same pty, %s" % ptys["tty2"]
     return None
@@ -189,6 +226,118 @@ def check_status(v, vm, work, caps, errors, log):
         errors[STATUS] = why
         return
     caps[STATUS] = None
+
+
+# session-screen's lines, which the shell writes to the event port.
+ECHOED = "T3-SESSION-ECHO"
+BACK = "T3-SESSION-BACK"
+# The sixel picture the agent writes (guest/t3-agent, sixel-file): a red
+# block, and the share of its pixels the screen must show.
+SIXEL_RGB = (255, 0, 0)
+SIXEL_PIXELS = 240 * 120
+SHOWN = 0.9
+# The kitty animation the agent writes (guest/t3-agent, anim-file): a square
+# fitted into 20 by 4 cells, red, then blue, 3 s each, for ever. The square
+# keeps its shape, so it is as tall as the 4 rows, and each frame must show
+# at least the 64 by 64 pixels it covers at a cell 16 pixels tall or more.
+ANIM_FRAMES = (("anim-red", (255, 0, 0)), ("anim-blue", (0, 0, 255)))
+ANIM_PIXELS = 64 * 64
+# The rows at the top of an empty screen where a program's redraw may print
+# its prompt, in pixels: two rows of the minimal configuration's cell.
+TOP = 64
+# A pixel within this of a color, on each channel, counts as that color.
+NEAR = 40
+
+
+def pixels_of(img, rgb):
+    """How many pixels of `img` are within NEAR of `rgb`."""
+    data = img.data
+    n = 0
+    for i in range(0, len(data), 3):
+        if (abs(data[i] - rgb[0]) <= NEAR and abs(data[i + 1] - rgb[1]) <= NEAR
+                and abs(data[i + 2] - rgb[2]) <= NEAR):
+            n += 1
+    return n
+
+
+def drawn_below(img, top):
+    """How many pixels of `img` below its first `top` rows differ from the
+    color most of the screen has, its background."""
+    data = img.data
+    counts = {}
+    for i in range(0, len(data), 3 * 7):
+        px = data[i:i + 3]
+        counts[px] = counts.get(px, 0) + 1
+    background = max(counts, key=counts.get)
+    below = data[img.width * 3 * top:]
+    return sum(1 for i in range(0, len(below), 3) if below[i:i + 3] != background)
+
+
+def judge_kill(answer):
+    """Why the agent's answer to `kill-session` shows no kill of tty2's
+    session process, or no new one in its place; None when the root process
+    started another."""
+    got = dict(line.split(" ", 1) for line in answer if " " in line)
+    old, new = got.get("killed"), got.get("replaced")
+    if not (old or "").isdigit():
+        return "the agent killed no session process on tty2: %s" % "; ".join(answer)
+    if not (new or "").isdigit():
+        return ("the root process started no session process on tty2 within 5 s of the kill of "
+                "%s: %s" % (old, new))
+    if new == old:
+        return "the session process %s on tty2 still runs after its kill" % old
+    return None
+
+
+def check_screen(v, vm, work, caps, errors, log):
+    """The session-screen check (CHECKS)."""
+    def shot(name, why, want):
+        path = os.path.join(work, "%s-%s.ppm" % (SCREEN, name))
+        try:
+            return wait_stable(vm, path, settle=1.0, timeout=60, want=want), path
+        except RuntimeError as e:
+            raise RuntimeError("%s: %s" % (why, e))
+
+    try:
+        vm.type("clear\n")
+        before, _ = shot("before", "the shell's screen did not settle", not_blank)
+        vm.type("echo %s > /dev/ttyS1" % ECHOED)
+        shot("typed", "the typed line did not echo", lambda img: img.data != before.data)
+        vm.type("\n")
+        vm.wait_event(ECHOED, timeout=30)
+        for line in vm.ask("sixel-file"):
+            log("%s: %s" % (SCREEN, line))
+        vm.type("clear; cat /tmp/t3-sixel.six\n")
+        shot("sixel", "the sixel picture did not draw: fewer than %d%% of its %d red pixels"
+             % (SHOWN * 100, SIXEL_PIXELS),
+             lambda img: pixels_of(img, SIXEL_RGB) >= SHOWN * SIXEL_PIXELS)
+        for line in vm.ask("anim-file"):
+            log("%s: %s" % (SCREEN, line))
+        vm.type("clear; cat /tmp/t3-anim.kitty\n")
+        for name, rgb in ANIM_FRAMES:
+            shot(name, "the kitty animation did not play: its %s frame never showed %d pixels"
+                 % (name, ANIM_PIXELS),
+                 lambda img, rgb=rgb: pixels_of(img, rgb) >= ANIM_PIXELS)
+        vm.type("clear; seq 1 200\n")
+        shot("filled", "the shell did not fill the screen",
+             lambda img: drawn_below(img, TOP) > 0)
+        answer = vm.ask("kill-session")
+        for line in answer:
+            log("%s: %s" % (SCREEN, line))
+        why = judge_kill(answer)
+        if why:
+            raise RuntimeError(why)
+        _, path = shot("after-kill", "the screen did not come back empty after the kill: it "
+                       "shows more than its top %d rows" % TOP,
+                       lambda img: drawn_below(img, TOP) == 0)
+        vm.type("echo %s > /dev/ttyS1\n" % BACK)
+        vm.wait_event(BACK, timeout=30)
+        # session-restart counts its first kill as one that is not quick.
+        time.sleep(QUICK_MS / 1000 + 1)
+    except RuntimeError as e:
+        errors[SCREEN] = str(e)
+        return
+    caps[SCREEN] = path
 
 
 def probe_lines(answer, check):
@@ -333,4 +482,5 @@ def check_restart(v, vm, work, caps, errors, log):
     caps[RESTART] = None
 
 
-CHECK_RUNS = {STATUS: check_status, REACH: check_reach, RESTART: check_restart}
+CHECK_RUNS = {STATUS: check_status, SCREEN: check_screen, REACH: check_reach,
+              RESTART: check_restart}

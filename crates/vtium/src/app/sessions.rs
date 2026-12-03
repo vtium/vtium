@@ -133,13 +133,18 @@ impl App {
             return Ok(());
         };
         // The login picture is placed before the program starts, so a
-        // banner is in place before its first line.
+        // banner is in place before its first line. A session process
+        // takes it once it runs, before it reads the program's output.
         //
         // References:
         // - ADR-1100 D17, "When vtium places the picture": one placement
         //   for each login prompt.
+        #[cfg(feature = "session-processes")]
+        let by_session_process = self.broker.is_some() && self.root_helpers.is_some();
+        #[cfg(all(feature = "images", not(feature = "session-processes")))]
+        let by_session_process = false;
         #[cfg(feature = "images")]
-        if let Some(head) = self.heads.get_mut(h) {
+        if !by_session_process && let Some(head) = self.heads.get_mut(h) {
             head.place_login_image(id);
         }
         // Under the privilege split, vtium's root process starts the
@@ -149,10 +154,19 @@ impl App {
         // - ADR-1400 D4, "What the broker does": the broker makes the pty
         //   and starts `login` on it.
         #[cfg(feature = "split")]
-        let through_root = self.broker.clone().map(|courier| {
+        let through_root = match self.broker.clone().map(|courier| {
             let place = self.place(h, id);
             self.broker_session(&courier, h, id, size, place.display, truecolor)
-        });
+        }) {
+            Some(Ok(super::broker::Opened::Pty(pty))) => Some(Ok(*pty)),
+            // The console's session process holds the pty alone.
+            #[cfg(feature = "session-processes")]
+            Some(Ok(super::broker::Opened::Elsewhere(starter))) => {
+                return self.start_elsewhere(h, id, starter, truecolor);
+            }
+            Some(Err(e)) => Some(Err(e)),
+            None => None,
+        };
         #[cfg(not(feature = "split"))]
         let through_root = None;
         let spawned = if let Some(spawned) = through_root {
@@ -174,14 +188,74 @@ impl App {
             Pty::spawn(command, size, erase)
         };
         let mut pty = spawned.map_err(|e| format!("cannot start the session: {e}"))?;
-        self.watch(h, id, &mut pty)
-            .map_err(|e| format!("cannot watch the session's pty: {e}"))?;
+        // Once the console's session process runs, it reads the pty, and
+        // this process only holds it for the session's end.
+        #[cfg(feature = "session-processes")]
+        let remote = by_session_process
+            .then(|| self.session_process_of(h, id))
+            .flatten();
+        #[cfg(not(feature = "session-processes"))]
+        let remote: Option<()> = None;
+        if remote.is_none() {
+            self.watch(h, id, &mut pty)
+                .map_err(|e| format!("cannot watch the session's pty: {e}"))?;
+        }
         let pty_id = self.next_pty_id();
         if let Some(console) = self.heads.get_mut(h).and_then(|head| head.console_mut(id)) {
             console.pty_id = Some(pty_id);
             console.session.set_pty(Some(pty));
         }
+        #[cfg(feature = "session-processes")]
+        if let Some(remote) = remote {
+            if let Some(console) = self.heads.get_mut(h).and_then(|head| head.console_mut(id)) {
+                console.session.attach(remote);
+            }
+            self.watch_remote(h, id);
+            #[cfg(feature = "images")]
+            if let Some(head) = self.heads.get_mut(h) {
+                head.place_login_image(id);
+            }
+        }
         if let Some(head) = self.heads.get_mut(h) {
+            head.told_truecolor(id, truecolor);
+        }
+        Ok(())
+    }
+
+    /// Hands the session of head `h`'s console `id`, which the root
+    /// process opened on a pty that the console's session process holds
+    /// alone, to that process: the console attaches the process's socket
+    /// and holds `starter`, the root process, which hangs the session up
+    /// when the console lets it go. The loop then reads the socket, and
+    /// the login picture goes to the process last. With no session
+    /// process, nothing could read the session, so it is hung up and the
+    /// error says why.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "One process for each session": the session process
+    ///   holds the pty master, and the compositor none.
+    #[cfg(feature = "session-processes")]
+    fn start_elsewhere(
+        &mut self,
+        h: usize,
+        id: u64,
+        starter: Box<dyn vtium_platform::pty::Remote>,
+        truecolor: bool,
+    ) -> Result<(), String> {
+        let Some(remote) = self.session_process_of(h, id) else {
+            starter.hang_up();
+            return Err("cannot start the session: vtium's root process started no session process to read it".to_owned());
+        };
+        let pty_id = self.next_pty_id();
+        if let Some(console) = self.heads.get_mut(h).and_then(|head| head.console_mut(id)) {
+            console.pty_id = Some(pty_id);
+            console.session.runs_elsewhere(starter);
+            console.session.attach(remote);
+        }
+        self.watch_remote(h, id);
+        if let Some(head) = self.heads.get_mut(h) {
+            #[cfg(feature = "images")]
+            head.place_login_image(id);
             head.told_truecolor(id, truecolor);
         }
         Ok(())
@@ -193,6 +267,51 @@ impl App {
         pty.insert(&self.handle, move |app: &mut App| {
             app.heads.get_mut(h)?.console_mut(id)?.session.watched()
         })
+    }
+
+    /// Puts the socket of head `h`'s console `id`'s session process in the
+    /// loop, which reads what it sends as it comes. The watch ends with
+    /// the socket: when the process closes it, when the console goes, or
+    /// when a new process takes the console's session over.
+    #[cfg(feature = "session-processes")]
+    pub(super) fn watch_remote(&self, h: usize, id: u64) {
+        use vtium_platform::calloop::generic::Generic;
+        use vtium_platform::calloop::{Interest, Mode, PostAction};
+        let Some(session) = self
+            .heads
+            .get(h)
+            .and_then(|head| head.consoles().find(|c| c.id == id))
+            .map(|c| &c.session)
+        else {
+            return;
+        };
+        let generation = session.generation();
+        let socket = match session.remote_socket().map(|s| s.try_clone_to_owned()) {
+            Some(Ok(socket)) => socket,
+            Some(Err(e)) => {
+                log::warn!(target: "session", "vtium cannot watch a console's session process: {e}");
+                return;
+            }
+            None => return,
+        };
+        let watched = self.handle.insert_source(
+            Generic::new(socket, Interest::READ, Mode::Level),
+            move |_, _, app: &mut App| {
+                let session = app
+                    .heads
+                    .get_mut(h)
+                    .and_then(|head| head.console_mut(id))
+                    .map(|c| &mut c.session)
+                    .filter(|s| s.generation() == generation);
+                match session.and_then(crate::head::console::Session::read_remote) {
+                    Some(read) if !read.closed => Ok(PostAction::Continue),
+                    _ => Ok(PostAction::Remove),
+                }
+            },
+        );
+        if let Err(e) = watched {
+            log::warn!(target: "session", "vtium cannot watch a console's session process: {}", e.error);
+        }
     }
 
     /// Opens a console on head `h` at `now`, after the console it shows,
@@ -286,6 +405,9 @@ impl App {
             .into_iter()
             .flat_map(Head::consoles_mut)
             .filter_map(|c| {
+                // A session vtium took back from an earlier vtium. A
+                // console whose session runs in its session process holds
+                // no pty, and the root process reported its real status.
                 let adopted = c.session.pty().is_some_and(Pty::adopted);
                 c.session.take_exit().map(|status| (c.id, status, adopted))
             })
@@ -387,6 +509,10 @@ impl App {
         // Any console's BEL rings the VT under `bell`, a hidden console's as
         // well as the shown one's. The terminal takes OSC 50 only under
         // `allow-font-ops`.
+        // What the console's session process answered since: the
+        // notices of what the compositor refused, and the copies.
+        #[cfg(feature = "session-processes")]
+        head.session_answers(&mut self.selection);
         let mut bell = false;
         let mut font = None;
         let shown = head.console.id;

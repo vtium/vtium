@@ -72,6 +72,13 @@ struct Running {
     pid: Pid,
     pidfd: OwnedFd,
     serves: Serves,
+    /// For a console's image helper, the owner of the console's pty when
+    /// it started, from which its account was chosen. Only a session
+    /// process holds a helper for its session's life, so only a build with
+    /// session processes keeps it to stop the helper when the owner
+    /// changes ([`Helpers::stop_other_owners`]).
+    #[cfg(feature = "session-processes")]
+    owner: Option<u32>,
 }
 
 /// What the root process starts image helpers from: the program it opened
@@ -231,6 +238,8 @@ impl Helpers {
                     return Err(errno(libc::EAGAIN));
                 }
                 let child = sessions.child(console);
+                #[cfg(feature = "session-processes")]
+                let owner = vtium_platform::pty::slave_owner(master).ok();
                 let (started, pid, pidfd) =
                     self.start_image(master, child, *max_bytes, *largest_file, *file)?;
                 (self.wake)(pidfd.as_fd());
@@ -240,6 +249,8 @@ impl Helpers {
                         pid,
                         pidfd,
                         serves: Serves::Console(console.clone()),
+                        #[cfg(feature = "session-processes")]
+                        owner,
                     },
                 );
                 Ok(started)
@@ -254,7 +265,16 @@ impl Helpers {
                 }
                 let (started, pid, pidfd) = self.start_login_picture()?;
                 (self.wake)(pidfd.as_fd());
-                self.running.insert(id, Running { pid, pidfd, serves });
+                self.running.insert(
+                    id,
+                    Running {
+                        pid,
+                        pidfd,
+                        serves,
+                        #[cfg(feature = "session-processes")]
+                        owner: None,
+                    },
+                );
                 Ok(started)
             }
             Helper::Font => self.start_font(id),
@@ -431,6 +451,8 @@ impl Helpers {
                 pid,
                 pidfd,
                 serves: Serves::Fonts,
+                #[cfg(feature = "session-processes")]
+                owner: None,
             },
         );
         Ok(ours)
@@ -460,6 +482,56 @@ impl Helpers {
     /// started, so the picture is done or failed.
     pub fn stop_login_picture(&mut self, head: &super::protocol::Head) {
         self.stop_serving(&Serves::Login(head.clone()));
+    }
+
+    /// Stops each console's image helper whose console's pty has changed
+    /// owner since the helper started: someone logged in, so a helper of
+    /// the pre-login account would serve the user's pictures, or logged
+    /// out. A session process uses one helper until it ends and cannot
+    /// stop one for another account, so the root process stops it, and
+    /// the session process asks for the next, which starts as the account
+    /// the pty's owner now gives.
+    ///
+    /// References:
+    /// - ADR-1101 D2: the account comes from the pty's owner, which
+    ///   `login` changes.
+    /// - ADR-1400 D4, the later note of 2026-12-02 on the image helper's
+    ///   socket in a session process.
+    #[cfg(feature = "session-processes")]
+    pub fn stop_other_owners(&mut self, sessions: &Sessions) {
+        self.stop_owned_by_others(|console| {
+            sessions
+                .master(console)
+                .and_then(|master| vtium_platform::pty::slave_owner(master).ok())
+        });
+    }
+
+    /// [`Helpers::stop_other_owners`], with `owner` reading the owner of
+    /// a console's pty now.
+    #[cfg(feature = "session-processes")]
+    fn stop_owned_by_others(
+        &mut self,
+        owner: impl Fn(&super::protocol::ConsoleRef) -> Option<u32>,
+    ) {
+        let stale: Vec<u32> = self
+            .running
+            .iter()
+            .filter_map(|(&id, r)| {
+                let Serves::Console(console) = &r.serves else {
+                    return None;
+                };
+                let now = owner(console);
+                (r.owner.is_some() && now.is_some() && now != r.owner).then_some(id)
+            })
+            .collect();
+        for id in stale {
+            log::debug!(target: "broker", "the image helper {id}'s console has a new owner, so vtium's root process stops it");
+            self.stop(id);
+            // It is stopped once; its exit still comes.
+            if let Some(running) = self.running.get_mut(&id) {
+                running.owner = None;
+            }
+        }
     }
 
     fn stop_serving(&mut self, serves: &Serves) {
@@ -538,6 +610,70 @@ mod tests {
         match drawer.next_order().unwrap() {
             Got::Message(Ok(got)) => got,
             other => panic!("no order: {other:?}"),
+        }
+    }
+
+    /// A console's image helper that a session process holds is stopped
+    /// when the console's pty changes owner, as at a login, and only
+    /// then: a helper of a console whose owner stayed runs on, as do the
+    /// font helper and one whose console's owner cannot be read.
+    #[cfg(feature = "session-processes")]
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test bounds its wait for the stopped helper's exit"
+    )]
+    fn a_consoles_image_helper_stops_when_its_pty_changes_owner() {
+        let (_, wake) = super::super::sessions::tests::watching();
+        let mut helpers = Helpers::new(None, None, wake);
+        let mut children = Vec::new();
+        let mut run = |id: u32, serves: Serves, owner: Option<u32>| {
+            use std::os::unix::process::CommandExt;
+            let child = std::process::Command::new("/bin/sleep")
+                .arg("1000")
+                .process_group(0)
+                .spawn()
+                .unwrap();
+            let pid = Pid::from_raw(i32::try_from(child.id()).unwrap()).unwrap();
+            let pidfd = rustix::process::pidfd_open(pid, PidfdFlags::empty()).unwrap();
+            helpers.running.insert(
+                id,
+                Running {
+                    pid,
+                    pidfd,
+                    serves,
+                    owner,
+                },
+            );
+            children.push((id, child));
+        };
+        let left = console("left", 1);
+        let right = console("left", 2);
+        let gone = console("left", 3);
+        run(1, Serves::Console(left.clone()), Some(0));
+        run(2, Serves::Console(right.clone()), Some(0));
+        run(3, Serves::Console(gone.clone()), Some(0));
+        run(4, Serves::Fonts, None);
+        // the user logged in on left 1
+        helpers.stop_owned_by_others(|c| match c.console {
+            1 => Some(1000),
+            2 => Some(0),
+            _ => None,
+        });
+        let mut ended = Vec::new();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while ended.is_empty() && std::time::Instant::now() < until {
+            ended = helpers.reap();
+            std::thread::yield_now();
+        }
+        // a helper stopped beside it would have ended by now too
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        ended.extend(helpers.reap());
+        assert_eq!(ended, [(1, Status::Signal(9))]);
+        // the first was reaped through its pidfd
+        for (_, mut child) in children.into_iter().filter(|(id, _)| *id != 1) {
+            let _ = child.kill();
+            let _ = child.wait();
         }
     }
 

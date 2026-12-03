@@ -1,6 +1,11 @@
-# tier 3's showcase fonts scene, the built-in band: vtium's own GNU Unifont
-# at twice its 8x16 size, in a cell of 16x32.
+# tier 3's showcase fonts scene, the Unifont band: GNU Unifont at twice its
+# 8x16 size, in a cell of 16x32, from the file every vtium build installs,
+# without the private-use areas the unifont layer leaves out too (ADR-1204
+# D5). Unifont is the band's text font, so the frit names the file as its
+# first source: a frit's layer never sets its text font.
 name=showcase-unifont
 license=OFL-1.1
-source=builtin:unifont
+source=hex:/usr/share/vtium/fonts/unifont_all-17.0.03.hex
+cover=U+0000-U+DFFF
+cover=U+F900-U+EFFFF
 cell=16x32

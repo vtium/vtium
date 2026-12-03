@@ -10,18 +10,23 @@
 #   r draws the page again   b goes back one page   q quits; the pass resumes later
 #
 # A page that exits 77 says on screen why this build cannot show it, and is
-# recorded as skip. A page whose "# frits:" line names font sets (frits, in
+# recorded as skip. A page that exits 78 says on screen why it cannot show
+# although a review run should show it, and is recorded as no, a
+# regression, with a comment that starts "regression: " and gives the
+# reason (common.inc's cannot_show and regression). A page whose "# frits:" line names font sets (frits, in
 # sections/frits) is walked once in each: the walk switches the console to
 # the frit with OSC 50 before the page, checks with OSC 50's query that it
 # did, and switches back to the console's own font after. A page whose
 # "# font-switch:" line names a frit switches the console to it itself, part
 # way through the page, and the walk switches back after it. A frit whose
-# font files are missing, or that vtium does not switch to, makes the page a
-# skip that says why. The walk checks the switch back with OSC 50's query
-# too: when vtium does not return to the font it started in, the next page
-# that needs that font is a skip that says why, so no page is judged in the
-# wrong font. A page that exits 77 through common.inc's cannot_show gives its
-# reason to the record as well. Every answer rewrites the pass's record, a
+# font files are missing makes the page a skip that says why; a frit that
+# vtium does not switch to makes it a regression in a review run, which
+# stages the frits, and a skip in any other terminal. The walk checks the
+# switch back with OSC 50's query too: when vtium does not return to the font
+# it started in, the next page that needs that font is not judged in the
+# wrong font, and is recorded the same way. A page that exits 77 or 78
+# through common.inc gives its reason to the record as well. The record's
+# list counts the no answers, the regressions among them, and the skips. Every answer rewrites the pass's record, a
 # markdown file named after the pass in the passes directory: ACCEPT_DIR, else
 # $XDG_STATE_HOME/vtium/acceptance (~/.local/state/vtium/acceptance). The record
 # holds the build, the terminal, and each page's answer and comment; a pass
@@ -90,6 +95,15 @@ nopage=${ACCEPT_NOPAGE:-}
 noprompt=${ACCEPT_NOPROMPT:-$nopage}
 passes=${ACCEPT_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/vtium/acceptance}
 label=${ACCEPT_LABEL:-unlabelled}
+# A review run (run-vt.sh) names the vtium.conf it staged in
+# ACCEPT_VTIUM_CONF. There vtium should switch to each frit the run staged,
+# so a refused switch is a regression (status 78); in any other terminal it
+# is a skip (77).
+refused_status=77
+[ -z "${ACCEPT_VTIUM_CONF:-}" ] || refused_status=78
+# The start of the comment that marks a no as a regression: a page a review
+# run should show, and that could not show.
+regression_mark='regression: '
 check=
 case ${1:-} in --check | --frits) check=$1; shift ;; esac
 # The render path the pass judges, as the record names it (ADR-1501 D3).
@@ -269,9 +283,10 @@ footer_lines() {
 }
 
 # Draws page I; status is the page's exit status, 77 when this build cannot
-# show it.
+# show it, 78 when a review run should show it and it cannot (a regression).
 status=0
 unshown_why=
+unshown_status=
 why_file=
 draw_page() {
 	local frit=${frits[$1]} switch=${switches[$1]}
@@ -279,34 +294,41 @@ draw_page() {
 	unshown_why=
 	# ACCEPT_NOPROMPT draws a frit's page in the font the terminal has.
 	if [ -n "$frit" ] && [ -z "$noprompt" ]; then
-		switch_font "$frit" || unshown_why=$why
+		switch_font "$frit" || unshown_why=$why unshown_status=$why_status
 	else
-		restore_font || unshown_why=$why
+		restore_font || unshown_why=$why unshown_status=$why_status
 	fi
 	if [ -n "$switch" ] && [ -n "${missing[$switch]:-}" ]; then
 		unshown_why="the font set $switch needs files this machine lacks: ${missing[$switch]}"
+		unshown_status=77
 	fi
 	read_size
 	clear_screen
 	printf '\033[1m[%d/%d] %s\033[0m%s\n\n' $(($1 + 1)) ${#pages[@]} "$(entry_name "$1")" "$(small_mark)"
 	status=0
 	if [ -n "$unshown_why" ]; then
-		printf '  This build cannot show this page.\n  %s\n' "$unshown_why"
-		printf '  The page is recorded as skip, not as no.\n'
-		status=77
+		status=$unshown_status
+		if [ "$status" -eq 78 ]; then
+			printf '  A review run should show this page, and it cannot.\n  %s\n' "$unshown_why"
+			printf '  The page is recorded as no: a regression, not a skip.\n'
+		else
+			printf '  This build cannot show this page.\n  %s\n' "$unshown_why"
+			printf '  The page is recorded as skip, not as no.\n'
+		fi
 		return
 	fi
 	[ -z "$why_file" ] || : >"$why_file"
 	ACCEPT_TOP=3 ACCEPT_FRIT=$frit ACCEPT_WHY=$why_file bash "${pages[$1]}" || status=$?
 	# A page that cannot show itself says why in the file ACCEPT_WHY names
-	# (common.inc's cannot_show), and the record keeps that reason.
-	if [ "$status" -eq 77 ] && [ -s "$why_file" ]; then
+	# (common.inc's cannot_show and regression), and the record keeps that
+	# reason.
+	if { [ "$status" -eq 77 ] || [ "$status" -eq 78 ]; } && [ -s "$why_file" ]; then
 		unshown_why=$(<"$why_file")
 	fi
 	# The page switched the font set itself: the next page, or a redraw,
 	# gets the console's own font back first.
 	[ -z "$switch" ] || current=$switch
-	[ "$status" -eq 0 ] || [ "$status" -eq 77 ] ||
+	[ "$status" -eq 0 ] || [ "$status" -eq 77 ] || [ "$status" -eq 78 ] ||
 		printf '\n\033[31m(the page exited with status %d)\033[0m\n' "$status"
 }
 
@@ -339,8 +361,8 @@ query_font() {
 	printf '%s' "${r##*]50;}"
 }
 
-# The font files frit NAME names, a path a line: outline:, file: and bdf:
-# sources as they are, a kbd: source as the first file of its name in the
+# The font files frit NAME names, a path a line: outline:, file:, bdf: and
+# hex: sources as they are, a kbd: source as the first file of its name in the
 # console font folders, in the order the font helper searches them: kbd's
 # own folder, Debian's console-setup folder and the Red Hat family's folder
 # (CONSOLE_FONT_FOLDERS in crates/vtium/src/check/frits.rs). A kbd: source
@@ -349,7 +371,7 @@ query_font() {
 frit_files() {
 	local line value d s found
 	while IFS= read -r line || [ -n "$line" ]; do
-		[[ $line =~ ^source=(outline|file|bdf|kbd):(.+)$ ]] || continue
+		[[ $line =~ ^source=(outline|file|bdf|hex|kbd):(.+)$ ]] || continue
 		value=${BASH_REMATCH[2]}
 		if [ "${BASH_REMATCH[1]}" != kbd ]; then
 			printf '%s\n' "$value"
@@ -423,12 +445,15 @@ font_sums() {
 }
 
 # Switches the console to frit NAME and checks that it did; fails with why
-# set when its files are missing or vtium does not take it.
+# set when its files are missing or vtium does not take it, and why_status
+# set to the page status that failure gives (unshown_status).
 why=
+why_status=
 current=
 switch_font() {
 	if [ -n "${missing[$1]:-}" ]; then
 		why="the font set $1 needs files this machine lacks: ${missing[$1]}"
+		why_status=77
 		return 1
 	fi
 	[ "$current" = "$1" ] && return 0
@@ -439,6 +464,7 @@ switch_font() {
 	now=$(query_font)
 	if [ "$now" != "$1" ]; then
 		why="vtium did not switch to the font set $1: OSC 50 named '${now:-nothing}'"
+		why_status=$refused_status
 		return 1
 	fi
 	current=$1
@@ -446,9 +472,9 @@ switch_font() {
 
 # Switches the console back to the font it had when the walk started, and
 # checks with OSC 50's query that it did. When vtium refuses the switch, it
-# fails with why set, and current names the font the console stays in, so
-# the next page is a skip that says why and is never judged in the wrong
-# font.
+# fails with why and why_status set, and current names the font the console
+# stays in, so the next page says why it is not shown and is never judged in
+# the wrong font.
 restore_font() {
 	[ -n "$current" ] || return 0
 	if [ -n "$font_start" ]; then
@@ -459,6 +485,7 @@ restore_font() {
 		now=$(query_font)
 		if [ "$now" != "$font_start" ]; then
 			why="vtium did not switch back to the font it started in, $font_start: OSC 50 named '${now:-nothing}'"
+			why_status=$refused_status
 			current=${now:-$current}
 			return 1
 		fi
@@ -665,7 +692,10 @@ write_record() {
 		printf -- '- updated: %s\n' "$(date -Iseconds)"
 		[ -z "$only" ] || printf -- '- pages: %s\n' "$only"
 		[ -z "$shots" ] || printf -- '- shots: %s\n' "$(one_line "$(shots_line)")"
-		printf -- '- answered: %d of %d\n\n' "$n" ${#pages[@]}
+		printf -- '- answered: %d of %d\n' "$n" ${#pages[@]}
+		tally
+		printf -- '- no: %d, %d of them regressions: pages a review run should show and that could not show\n' "$no" "$regressions"
+		printf -- '- skip: %d\n\n' "$skips"
 		printf '| page | answer | comment |\n|---|---|---|\n'
 		for i in "${!pages[@]}"; do
 			printf '| %s | %s | %s |\n' "$(entry_id "$i")" "${answers[$i]:--}" "$(cell "${notes[$i]:-}")"
@@ -679,6 +709,24 @@ write_record() {
 		rm -f -- "$tmp"
 		recording='' why_not="writing $record failed"
 	}
+}
+
+# Counts the pass's answers: no, the regressions among them, and skips.
+no=0
+regressions=0
+skips=0
+tally() {
+	local i
+	no=0 regressions=0 skips=0
+	for i in "${!pages[@]}"; do
+		case ${answers[$i]:-} in
+		no)
+			no=$((no + 1))
+			[[ ${notes[$i]:-} != "$regression_mark"* ]] || regressions=$((regressions + 1))
+			;;
+		skip) skips=$((skips + 1)) ;;
+		esac
+	done
 }
 
 # Records ANSWER for page I with the comment typed for it.
@@ -833,7 +881,7 @@ ask() {
 	while :; do
 		read_size
 		draw_page "$i"
-		if [ "$status" -eq 77 ]; then
+		if [ "$status" -eq 77 ] || [ "$status" -eq 78 ]; then
 			unshown "$i"
 			return
 		fi
@@ -881,14 +929,25 @@ ask() {
 	done
 }
 
-# Page I said this build cannot show it: it is recorded as skip at once, with
-# that note, and any key goes on.
+# Page I said it cannot show: it is recorded at once, with its reason as the
+# note, and any key goes on. Status 77, a page this build or this terminal
+# cannot show, records skip; status 78, a page a review run should show,
+# records no, a regression, whose note starts with regression_mark.
 unshown() {
+	local answer=skip
 	note=${unshown_why:-this build cannot show this page}
-	rate "$1" skip
+	if [ "$status" -eq 78 ]; then
+		answer=no
+		note=$regression_mark${unshown_why:-a review run should show this page}
+	fi
+	rate "$1" "$answer"
 	printf '\n'
 	drain
-	prompt 'recorded as skip  any key: next page  b back  q quit'
+	if [ "$answer" = no ]; then
+		prompt 'recorded as no, a regression  any key: next page  b back  q quit'
+	else
+		prompt 'recorded as skip  any key: next page  b back  q quit'
+	fi
 	read_any_key
 	case $key in
 	b | B) [ "$1" -eq 0 ] && go=next || go=back ;;
@@ -927,6 +986,9 @@ summary() {
 		[ -n "${answers[$i]:-}" ] || left=$((left + 1))
 	done
 	echo
+	tally
+	printf '  no: %d, %d of them regressions (pages a review run should show and that could not show)\n' "$no" "$regressions"
+	printf '  skip: %d\n\n' "$skips"
 	if [ -n "$recording" ]; then
 		[ "$left" -eq 0 ] || printf '  %d pages still to answer: the next run offers to resume this pass.\n' "$left"
 		printf '  recorded in %s\n' "$record"
@@ -1050,7 +1112,7 @@ fi
 if [ -n "$noprompt" ]; then
 	for i in "${!pages[@]}"; do
 		draw_page "$i"
-		[ "$status" -eq 77 ] || {
+		[ "$status" -eq 77 ] || [ "$status" -eq 78 ] || {
 			footer_lines "$i"
 			printf '%s\n' "${foot[@]}"
 		}

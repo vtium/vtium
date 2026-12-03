@@ -56,16 +56,17 @@ impl App {
     }
 
     /// The font the configuration gives head `h` (ADR-1200 D9, ADR-1401
-    /// D3): the head's own font, else the frit `font-name` or vconsole
-    /// names, or the one-source frit made on the fly for a kbd name, a
-    /// path or vconsole's font, generated at run time (ADR-1301 D2); else
-    /// the built-in font, with one line naming the font and why. The font
-    /// draws in the cell the head's look states, the built-in font as a
-    /// frit does (ADR-1200 D7, ADR-1403 D5). With it comes the frit made
-    /// on the fly, where no frit bears the name, which OSC 50 switches
-    /// back to by that name ([`font::by_name`]). With no font named, vtium
-    /// draws the first default set it can use, `cullet-mono` and then
-    /// `terminus`, or `terminus` alone in the minspec build
+    /// D3): the head's own font, else the frit `font-name` names, or the
+    /// frit made on the fly for a kbd name or a path, generated at run time
+    /// (ADR-1301 D2); else the built-in font, with one line naming the
+    /// font and why. The font draws in the cell the head's look states,
+    /// the built-in font as a frit does (ADR-1200 D7, ADR-1403 D5). With it
+    /// comes the frit vtium made, where no frit bears the name, which OSC
+    /// 50 switches back to by that name ([`font::by_name`]). With no font
+    /// named, vtium draws the first default set it can use, `cullet-mono`
+    /// and then `terminus`, or `terminus` and then `cullet-mono` in the
+    /// minspec build, and where it can use none, the built-in font backed
+    /// by the `unifont` layer, [`font::BUILTIN_WITH_UNIFONT`]
     /// ([`font::frit_named`]). A head on a small display, its views' sizes
     /// and `adding` among them, draws the built-in font in place of the
     /// default sets, but only at the automatic height, where the head's
@@ -88,11 +89,7 @@ impl App {
                 name: name.clone(),
                 came: font::Came::Config,
             }),
-            None => font::wanted(
-                &self.head_config(h),
-                &font::read_text(&s.vconsole_conf),
-                &font::read_text(&s.kernel_cmdline),
-            ),
+            None => font::wanted(&self.head_config(h)),
         };
         let sizes = head.views.values().map(|v| v.size).chain(adding);
         let automatic = !head.sized() && look.is_none();
@@ -126,7 +123,10 @@ impl App {
                 return (Chosen::builtins(look), None);
             }
         };
-        let made = on_the_fly.then(|| frit.clone());
+        // the set made on the fly, and the unifont layer alone where no
+        // default set can be used, are in no file: OSC 50 switches back to
+        // either by the name its query reports from this copy
+        let made = (on_the_fly || frit.name == font::BUILTIN_WITH_UNIFONT).then(|| frit.clone());
         match Chosen::frit(frit, head.sized(), look).map(|chosen| (chosen, made)) {
             Ok((chosen, made)) => {
                 log::info!(
@@ -280,7 +280,7 @@ impl App {
     /// The name of the font set the shown head draws, as OSC 50's query
     /// reports it.
     pub fn font_name(&self) -> &str {
-        self.shown().map_or("unifont", |head| {
+        self.shown().map_or(font::BUILTIN_NAME, |head| {
             head.chosen().name(head.font_size, &self.locale)
         })
     }

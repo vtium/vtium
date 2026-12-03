@@ -8,7 +8,7 @@ use super::Case;
 use super::font_sets::scripts;
 use super::ink::AT_16_AND_32;
 use super::outline::outline;
-use crate::draw::{FontKind, InkFonts, Screen};
+use crate::draw::{Emoji, FontKind, InkFonts, Screen};
 
 /// The line size screens and the sized run screens.
 pub(super) const LINE_CASES: &[Case] = &[
@@ -316,7 +316,7 @@ const fn lines_cursor(
 
 /// The outline test font set's font, for the line size screens.
 const LINES_OUTLINE: FontKind = FontKind::Outline {
-    color: true,
+    emoji: Emoji::Color,
     spacing: None,
 };
 

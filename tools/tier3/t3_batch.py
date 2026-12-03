@@ -22,8 +22,10 @@ out of its batch.
 A variant whose fonts are all in the fresh-install list writes no batch
 file, so tier 3 keeps checking how vtium starts without one. Any other
 variant writes the fresh-install list, read from the run's install tree,
-followed by the fonts it draws beyond it. The guest's vconsole.conf names no
-FONT=, so the list holds no console font.
+followed by the fonts it draws beyond it. The list holds no console font,
+so a variant whose guest names one in vconsole.conf ("vconsole_font") must
+draw only fresh-install fonts: guest/setup refuses a guest with both, and
+`batch` stops the run before it boots one.
 
 References:
 - ADR-1205 D4: the batch, its file, and the list of a fresh install.
@@ -211,11 +213,18 @@ def batch(variant, conf_text, tar_path, tree_features=()):
     """The batch file `variant` installs: None when the list of a fresh
     install holds every font it draws, else that list, read from the
     install tree at `tar_path`, followed by the fonts it draws beyond it.
-    The tree's console is built with `tree_features`."""
+    The tree's console is built with `tree_features`. Stops the run when
+    the variant needs a batch file and its guest names a console font,
+    which guest/setup would refuse."""
     fresh = fresh_list(tar_path)
     extra = [f for f in variant_fonts(variant, conf_text, tree_features) if f not in fresh]
     if not extra:
         return None
+    if variant.get("vconsole_font"):
+        raise SystemExit("the variant's guest names the console font %s in vconsole.conf, "
+                         "which the batch file tier 3 writes leaves out, and it draws %s "
+                         "beyond the list of a fresh install"
+                         % (variant["vconsole_font"], ", ".join(extra)))
     lines = ["# Written by tier 3 (tools/tier3/t3_batch.py): the list of a fresh install,",
              "# then the fonts this variant draws beyond it."]
     return "\n".join(lines + fresh + extra) + "\n"

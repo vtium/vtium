@@ -404,8 +404,6 @@ fn no_fonts() -> Sources {
         frits: PathBuf::from("/nonexistent/vtium-test-frits"),
         trust: vtium::font::trust(),
         helper: None,
-        vconsole_conf: PathBuf::from("/dev/null"),
-        kernel_cmdline: PathBuf::from("/dev/null"),
     }
 }
 
@@ -4100,8 +4098,9 @@ fn pointer_char_draws_the_glyph_on_the_cell_under_the_pointer() {
     let other = frame(&mut h, 89, 81);
     assert!(a == b, "the same cell, the same frame");
     assert!(a != other, "another cell, another frame");
-    // the glyph's middle is white: unifont's '+' crosses at 4,9 of its cell
-    assert!(h.memory().white_at(88 + 4, 80 + 9));
+    // the glyph's middle is white: the built-in font's '+' crosses at 3,7
+    // of its 8x16 cell
+    assert!(h.memory().white_at(88 + 3, 80 + 7));
 }
 
 /// The arrow is drawn into the frame on every display, whatever
@@ -5442,8 +5441,8 @@ fn with_fonts(args: &[&str], fonts: Sources) -> Harness {
 #[test]
 fn a_320x240_display_draws_40_by_30_cells_of_8x8() {
     for (size, grid, cell, name) in [
-        ((320, 240), (40, 30), (8, 8), "unscii-8"),
-        ((640, 480), (80, 30), (8, 16), "unifont"),
+        ((320, 240), (40, 30), (8, 8), "vtium-builtin"),
+        ((640, 480), (80, 30), (8, 16), "vtium-builtin"),
     ] {
         let h = Harness::fonts(
             &["--font-size=0", "--login", "--", "/bin/sh", "-c", "read x"],
@@ -6409,7 +6408,7 @@ fn a_frit_with_an_unreadable_cell_leaves_the_built_in_font() {
     );
     logged();
     let h = with_fonts(&["--font-name=t"], fonts.clone());
-    assert_eq!(h.app.font_name(), "unifont");
+    assert_eq!(h.app.font_name(), "vtium-builtin");
     let lines = logged();
     assert!(
         lines
@@ -6798,12 +6797,11 @@ fn italic_and_bold_text_is_asked_for_in_its_style() {
 }
 
 // ADR-1200 D9: a path under `font-engine=psf` is a one-source frit with a
-// file: source, and vconsole's font, the kernel command line's over
-// vconsole.conf's, one with the vconsole source; a name outside D1's
-// characters, as a path is, goes to the helper as `generated`, a name it
-// takes, and the font keeps the name it was given
+// file: source; a name outside D1's characters, as a path is, goes to the
+// helper as `generated`, a name it takes, and the font keeps the name it
+// was given
 #[test]
-fn a_path_or_vconsoles_font_is_generated_as_a_one_source_frit() {
+fn a_path_is_generated_as_a_one_source_frit() {
     let path = "/usr/share/kbd/consolefonts/ter-v12n.psf.gz";
     let (_dir, fonts) = recording("path");
     let mut h = with_fonts(
@@ -6815,45 +6813,15 @@ fn a_path_or_vconsoles_font_is_generated_as_a_one_source_frit() {
         recorded(&mut h, &fonts, 1),
         [pair("generated", &format!("source=file:{path}\n"))]
     );
-    let (_dir, mut fonts) = recording("vconsole");
-    fonts.vconsole_conf = fonts.frits.join("vconsole.conf");
-    fonts.kernel_cmdline = fonts.frits.join("cmdline");
-    std::fs::write(&fonts.vconsole_conf, "FONT=lat9w-16\n").expect("vconsole.conf");
-    std::fs::write(&fonts.kernel_cmdline, "quiet\n").expect("cmdline");
-    let mut h = with_fonts(&[], fonts.clone());
-    assert_eq!(h.app.font_name(), "lat9w-16");
-    assert_eq!(
-        recorded(&mut h, &fonts, 1),
-        [pair("lat9w-16", "source=vconsole\n")]
-    );
-    drop(h);
-    for entry in std::fs::read_dir(&fonts.frits).expect("the directory") {
-        let path = entry.expect("an entry").path();
-        if path
-            .file_name()
-            .is_some_and(|n| n.to_string_lossy().starts_with("request."))
-        {
-            std::fs::remove_file(path).expect("the old request");
-        }
-    }
-    std::fs::write(&fonts.kernel_cmdline, "quiet vconsole.font=ter-v32n\n").expect("cmdline");
-    let mut h = with_fonts(&[], fonts.clone());
-    assert_eq!(h.app.font_name(), "ter-v32n");
-    assert_eq!(
-        recorded(&mut h, &fonts, 1),
-        [pair("ter-v32n", "source=vconsole\n")]
-    );
 }
 
-// ADR-1200 D9: a name a frit bears is that frit, vconsole's included, and
-// font-name wins over vconsole's font
+// ADR-1200 D9: a name a frit bears is that frit, and a kbd name no frit
+// bears is a kbd font
 #[test]
-fn a_name_a_frit_bears_is_the_frit_and_font_name_wins_over_vconsole() {
-    let (_dir, mut fonts) = recording("bears");
-    fonts.vconsole_conf = fonts.frits.join("vconsole.conf");
-    std::fs::write(&fonts.vconsole_conf, "FONT=t\n").expect("vconsole.conf");
+fn a_name_a_frit_bears_is_the_frit() {
+    let (_dir, fonts) = recording("bears");
     std::fs::write(fonts.frits.join("t.vtfrit"), "source=kbd:x\n").expect("the frit");
-    let mut h = with_fonts(&[], fonts.clone());
+    let mut h = with_fonts(&["--font-name=t"], fonts.clone());
     assert_eq!(h.app.font_name(), "t");
     assert_eq!(recorded(&mut h, &fonts, 1), [pair("t", "source=kbd:x\n")]);
     drop(h);
@@ -7051,11 +7019,15 @@ fn osc_50_switches_to_a_frit_and_its_helper_is_asked() {
         recorded(&mut h, &fonts, 1),
         [pair("t", "source=kbd:x\ncell=10x20\n")]
     );
-    let mut h = osc50(&["--font-size=8"], "\\033]50;unifont\\007", no_fonts());
-    assert_eq!(h.app.font_name(), "unifont");
-    assert_eq!(h.app.cells(), [(8, 16)]);
+    let mut h = osc50(
+        &["--font-size=8"],
+        "\\033]50;vtium-builtin\\007",
+        no_fonts(),
+    );
+    assert_eq!(h.app.font_name(), "vtium-builtin");
+    assert_eq!(h.app.cells(), [(8, 8)]);
     h.app.input_event(key(Mods::CTRL, 0x2d), h.at());
-    assert_eq!(h.app.cells(), [(8, 16)], "no Unscii-8 below it");
+    assert_eq!(h.app.cells(), [(8, 8)], "no strike below the 8x8");
 }
 
 // ADR-1200 D5: a switch from one frit to another starts a helper for the
@@ -7228,7 +7200,7 @@ fn osc_50_leaves_the_font_for_a_name_no_frit_bears_or_with_font_ops_off() {
             &fonts,
             &[("t", "source=kbd:x\n"), ("bad", "source=kbd:x\ncell=10\n")],
         );
-        assert_eq!(h.app.font_name(), "unscii-8", "{args:?} {script}");
+        assert_eq!(h.app.font_name(), "vtium-builtin", "{args:?} {script}");
         assert_eq!(h.app.cells(), [(8, 8)], "{args:?} {script}");
     }
 }
@@ -7290,7 +7262,7 @@ fn a_frit_others_can_change_is_not_read() {
             let h = with_fonts(&[&format!("--font-name={name}")], fonts);
             h.app.font_name().to_owned()
         });
-    assert_eq!(started, ["t", "unifont", "unifont"]);
+    assert_eq!(started, ["t", "vtium-builtin", "vtium-builtin"]);
     let lines = logged();
     for why in [&g, &o] {
         let line = format!("{why} vtium draws its built-in font instead.");
@@ -7331,7 +7303,7 @@ fn a_refused_frit_is_logged_once_at_the_start() {
         vtium::warn::warn(w);
     }
     let h = with_fonts(&args, fonts.clone());
-    assert_eq!(h.app.font_name(), "unifont");
+    assert_eq!(h.app.font_name(), "vtium-builtin");
     let lines = logged();
     let about: Vec<&String> = lines.iter().filter(|l| l.contains("g.vtfrit")).collect();
     let shown = file.display();
@@ -7412,37 +7384,36 @@ fn switches(lines: &[String]) -> Vec<&str> {
         .collect()
 }
 
-// ADR-1200 D5, D9: the name OSC 50's query reports for vconsole's font,
-// a frit vtium made on the fly, switches back to that font. A program
-// asks for the name, switches to unifont, and switches back by the name
-// it was told; the query then reports that name again, and the font
-// draws in its own 12x24 cell on the grid it started on, as the helper
-// tells the cell again for the frit made anew.
+// ADR-1200 D5, D9: the name OSC 50's query reports for a kbd font that
+// `font-name` names, a frit vtium made on the fly, switches back to that
+// font. A program asks for the name, switches to the built-in font, and
+// switches back by the name it was told; the query then reports that
+// name again, and the font draws in its own 12x24 cell on the grid it
+// started on, as the helper tells the cell again for the frit made anew.
 // covers: text.font-change
 #[test]
-fn osc_50_switches_back_to_vconsoles_font_by_the_name_its_query_reported() {
+fn osc_50_switches_back_to_a_kbd_font_by_the_name_its_query_reported() {
     let _wait = vtium::helper::CellWait::new(IN_TIME);
-    let (_dir, mut fonts, _go) = frit_fonts_of(
-        "osc50-vconsole",
+    let (_dir, fonts, _go) = frit_fonts_of(
+        "osc50-kbd",
         "source=kbd:x\n",
         &own_cell(12, 24),
         "cat \"$1\"; exec cat >/dev/null",
     );
-    fonts.vconsole_conf = fonts.frits.join("vconsole.conf");
-    std::fs::write(&fonts.vconsole_conf, "FONT=ter-124n\n").expect("vconsole.conf");
-    let start = with_fonts(&["--font-size=0"], fonts.clone());
+    let args = ["--font-size=0", "--font-name=ter-124n"];
+    let start = with_fonts(&args, fonts.clone());
     let started = (start.app.cells(), start.app.grid());
     assert_eq!(start.app.font_name(), "ter-124n");
     assert_eq!(started, (vec![(12, 24)], (26, 6)));
     drop(start);
     logged();
     let mut h = osc50(
-        &["--font-size=0"],
-        "\\033]50;?\\007\\033]50;unifont\\007\\033]50;ter-124n\\007\\033]50;?\\007",
+        &args,
+        "\\033]50;?\\007\\033]50;vtium-builtin\\007\\033]50;ter-124n\\007\\033]50;?\\007",
         fonts.clone(),
     );
     let lines = logged();
-    assert_eq!(switches(&lines), ["unifont", "ter-124n"], "{lines:?}");
+    assert_eq!(switches(&lines), ["vtium-builtin", "ter-124n"], "{lines:?}");
     assert_eq!(h.app.font_name(), "ter-124n");
     // The tty echoes both replies to `read`, wrapped across the grid's
     // lines.
@@ -7461,25 +7432,33 @@ fn osc_50_switches_back_to_vconsoles_font_by_the_name_its_query_reported() {
 
 // ADR-1200 D5, D7, D9: the name OSC 50 reports for every font a head
 // starts in switches back to it at the size it had: a kbd name, a frit
-// made on the fly; the kernel command line's vconsole font; and the
-// built-in font by the name its height gives it. A name no frit bears
-// that the configuration did not give stays refused, as
+// made on the fly; the built-in font by the name its height gives it;
+// and, with no default set installed and the unifont layer installed,
+// the set vtium-builtin+unifont, which is in no file. A name no frit
+// bears that the configuration did not give stays refused, as
 // osc_50_leaves_the_font_for_a_name_no_frit_bears_or_with_font_ops_off
 // checks.
 #[test]
 fn osc_50_switches_back_to_each_font_a_head_starts_in() {
-    let cases: [(&[&str], &str, &str); 4] = [
-        (&["--font-name=ter-v16n"], "", "ter-v16n"),
-        (&[], "quiet vconsole.font=ter-v32n\n", "ter-v32n"),
-        (&["--font-size=8"], "", "unscii-8"),
-        (&[], "", "unifont"),
+    let cases: [(&[&str], &str, bool); 4] = [
+        (&["--font-name=ter-v16n"], "ter-v16n", false),
+        (&["--font-size=8"], "vtium-builtin", false),
+        (&[], "vtium-builtin", false),
+        (&[], "vtium-builtin+unifont", true),
     ];
-    for (n, (args, cmdline, name)) in cases.into_iter().enumerate() {
+    for (n, (args, name, layer)) in cases.into_iter().enumerate() {
         let (_dir, mut fonts) = recording(&format!("osc50-back-{n}"));
-        fonts.kernel_cmdline = fonts.frits.join("cmdline");
-        std::fs::write(&fonts.kernel_cmdline, cmdline).expect("cmdline");
         std::fs::write(fonts.frits.join("t.vtfrit"), "source=kbd:x\ncell=10x20\n")
             .expect("the frit");
+        if layer {
+            std::fs::create_dir_all(fonts.frits.join("layers")).expect("the layers' folder");
+            std::fs::write(
+                fonts.frits.join("layers/unifont.vtlayer"),
+                "role=fallback\nsource=hex:/nonexistent/unifont.hex\n",
+            )
+            .expect("the layer");
+            fonts.trust = vtium::font::trust().below(&fonts.frits);
+        }
         let start = with_fonts(args, fonts.clone());
         assert_eq!(start.app.font_name(), name, "{args:?}");
         let started = (start.app.cells(), start.app.grid());
@@ -7625,7 +7604,7 @@ fn osc_50_switches_to_an_outline_font_by_its_path_and_draws_from_it() {
     let (_dir, fonts, paths, path, kinds) = a_qualifying_font("ttf", &dejavu(), "a.ttf", false);
     logged();
     let h = osc50(
-        &["--font-name=unifont", "--font-size=16", &paths],
+        &["--font-name=vtium-builtin", "--font-size=16", &paths],
         &format!("\\033]50;{path}\\007"),
         fonts,
     );
@@ -7659,7 +7638,7 @@ fn osc_50_switches_to_a_console_font_by_its_path_and_draws_from_it() {
         a_qualifying_font("psf", &terminus_psf(), "ter-v32n.psf.gz", false);
     logged();
     let mut h = osc50(
-        &["--font-name=unifont", "--font-size=0", &paths],
+        &["--font-name=vtium-builtin", "--font-size=0", &paths],
         &format!("\\033]50;{path}\\007"),
         fonts,
     );
@@ -7822,7 +7801,7 @@ fn osc_50_to_a_console_font_whose_cell_comes_late_draws_in_that_cell() {
         a_qualifying_font("psf-late", &terminus_psf(), "ter-v32n.psf.gz", true);
     logged();
     let mut h = osc50(
-        &["--font-name=unifont", "--font-size=0", &paths],
+        &["--font-name=vtium-builtin", "--font-size=0", &paths],
         &format!("\\033]50;{path}\\007"),
         fonts,
     );

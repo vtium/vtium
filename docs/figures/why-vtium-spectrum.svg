@@ -23,12 +23,12 @@
 <text x="72" y="282">40 x 30</text>
 <text x="72" y="300">5.8 MiB</text>
 <text x="196" y="246">an old monitor</text>
-<text x="196" y="264">8x16 cells</text>
-<text x="196" y="282">80 x 30</text>
+<text x="196" y="264">7x16 cells</text>
+<text x="196" y="282">91 x 30</text>
 <text x="196" y="300">7.8 MiB</text>
 <text x="310" y="246">a laptop</text>
-<text x="310" y="264">8x16 cells</text>
-<text x="310" y="282">170 x 48</text>
+<text x="310" y="264">8x19 cells</text>
+<text x="310" y="282">170 x 40</text>
 <text x="310" y="300">12.1 MiB</text>
 <text x="464" y="246">a desktop monitor</text>
 <text x="464" y="264">11x24 cells</text>
@@ -39,7 +39,7 @@
 </g>
 <text x="24" y="330" font-size="12" fill="#1f2933">MiB: vtium's peak memory with minspec, measured in a virtual machine with 512 MB</text>
 <rect x="24" y="344" width="352" height="28" fill="#3b8f5a"/>
-<text x="200" y="362" font-size="12" text-anchor="middle" fill="#ffffff">test card fonts: built-in Unscii-8, Unifont</text>
+<text x="200" y="362" font-size="12" text-anchor="middle" fill="#ffffff">test card fonts: built-in, cullet-mono</text>
 <rect x="384" y="344" width="464" height="28" fill="#2f6fb0"/>
 <text x="616" y="363" font-size="13" text-anchor="middle" fill="#ffffff">test card fonts: a frit of outline and color fonts</text>
 <rect x="24" y="380" width="824" height="28" fill="#ffffff" stroke="#1f2933" stroke-width="1.5"/>

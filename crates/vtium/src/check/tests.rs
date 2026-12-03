@@ -1709,18 +1709,19 @@ fn consoles_past_the_total_count_against_the_file() {
     assert_eq!(out.counted, [short(5, "b", 3), short(7, "c", 1)]);
 }
 
-// ADR-1401 D7, ADR-1302 D14: a look whose font set leaves everyday
-// letters of the locale's language to the squeeze is noted, outside the exit
+// ADR-1401 D7, ADR-1204 D1: a look whose font set leaves everyday
+// letters of the locale's language to the built-in font, which lacks
+// them and draws each as a hollow box, is noted, outside the exit
 // status, naming the look, the font set, the script, how many letters
 // and the installed font the glyph helper names. The stand-in answers
 // as the helper does: it refuses a frit it cannot read, covers what
 // the frit's sources hold, and names the font that covers the rest.
-// GNU Unifont, the built-in font at 8x16, draws Devanagari 16 pixels
-// wide, so it squeezes them. A font set that covers the locale's
-// script takes no note, and neither does the C locale
+// The built-in font holds no Devanagari. A font set that covers the
+// locale's script takes no note, and neither do the English and C
+// locales, whose letters the built-in font holds
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
-fn a_font_set_that_leaves_the_locales_script_to_the_squeeze_is_noted() {
+fn a_font_set_that_leaves_the_locales_script_to_the_hollow_box_is_noted() {
     let text = "version = 1\n[look big]\nfont-name = desk\n[head a]\nlook = big\n[rules]\ndisplay * -> a\n";
     let (_dir, file, trust) = heads_fixture("squeeze", text, 0o644);
     let f = file.display().to_string();
@@ -1758,28 +1759,21 @@ fn a_font_set_that_leaves_the_locales_script_to_the_squeeze_is_noted() {
         };
         conf_file(&file, false, &trust, &machine(true), &settings)
     };
-    let left = vtium_font::letters::of_locale("hi_IN")
-        .into_iter()
-        .filter(|&c| {
-            font::builtin_squeezes(
-                c,
-                vtium_font::Cell {
-                    width: 8,
-                    height: 16,
-                },
-                "hi_IN",
-            )
-        })
+    let hindi = vtium_font::letters::of_locale("hi_IN");
+    let left = hindi
+        .iter()
+        .filter(|&&c| !vtium_font::set::own::holds(c))
         .count();
-    // 67 of Hindi's exemplar characters are two cells wide in GNU Unifont
-    assert_eq!(left, 67);
+    // the built-in font holds none of Hindi's exemplar characters
+    assert_eq!(left, hindi.len());
+    assert!(left > 0);
     let out = check("hi_IN.UTF-8");
     assert!(out.counted.is_empty(), "{:?}", out.counted);
     let want = format!(
-        "{f}:3: Look \"big\": the font set desk has no glyph for {left} letters that the system's language writes in the Devanagari script. vtium draws those letters from its built-in font squeezed into their character cells, which keeps them whole but narrow. The installed font Noto Sans Devanagari covers them; add it to the font set with a source=font:Noto Sans Devanagari line."
+        "{f}:3: Look \"big\": the font set desk has no glyph for {left} letters that the system's language writes in the Devanagari script. vtium's built-in font has none of them either, so vtium draws each as a hollow box. The installed font Noto Sans Devanagari covers them; add it to the font set with a source=font:Noto Sans Devanagari line."
     );
     assert!(out.notes.contains(&want), "{:#?}", out.notes);
-    let squeezed = |out: &HeadCheck| out.notes.iter().any(|n| n.contains("squeezed"));
+    let squeezed = |out: &HeadCheck| out.notes.iter().any(|n| n.contains("hollow box"));
     assert!(!squeezed(&check("en_US.UTF-8")));
     assert!(!squeezed(&check("C")));
     std::fs::write(
@@ -3367,7 +3361,11 @@ fn each_font_set_is_asked_each_question_once() {
         }),
         Some(FontSources { ask: &sources }),
     );
-    let squeezed = out.stdout.iter().filter(|l| l.contains("squeezed")).count();
+    let squeezed = out
+        .stdout
+        .iter()
+        .filter(|l| l.contains("hollow box"))
+        .count();
     assert_eq!(squeezed, 2, "a note for each look: {:#?}", out.stdout);
     assert_eq!((covered.get(), lacked.get()), (1, 1));
 }
@@ -3721,7 +3719,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
     );
     // a kbd console font, by its name with or without its suffixes, a
     // built-in font and an installed font set are fonts vtium loads
-    for name in ["mine", "mine.psfu", "mine.psfu.gz", "unifont", "unscii-8"] {
+    for name in ["mine", "mine.psfu", "mine.psfu.gz", "vtium-builtin"] {
         assert_eq!(check("kbd-top", &top(name), &[]).0, 0, "{name}");
         assert_eq!(check("kbd-look", &look(name), &[]).0, 0, "{name}");
     }

@@ -15,7 +15,7 @@
 # shellcheck source=tools/vt/sections/common.inc
 . "$(dirname "$(readlink -f "$0")")/common.inc"
 kitty_shown || cannot_show "vtium was built without pictures: it does not answer a kitty query."
-helper_decodes || cannot_show "the image helper did not decode a PNG; vtium runs without one."
+helper_decodes || regression "The image helper did not decode a PNG: vtium runs without one, or the one it runs fails."
 top_row
 quads='iVBORw0KGgoAAAANSUhEUgAAAEAAAAAgCAIAAAAt/+nTAAAASElEQVR42u3PMQ0AIAwAMJTsRgQiEIsSbm5uJOBhyb4mNdB2IkrFGqWagICAgICAgICAgEA60Oct9XaUEhAQEBAQEBAQEBBI+1bKyJcPtOjvAAAAAElFTkSuQmCC'
 disc='iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAA4klEQVR42tWXUQcCURCF939HRESKiIiIiIiIiIiIiIj+0Pa9jbXr7u7dOzN2+V7OzJ1znu7OzbK+fflglofQMR0yPII05iOGdSDeeMyAhLQzn3BIgWbmU5oVqQ8wp1GRsPmCJgOqzZcUDSkHWFEwpBxgTcGQovkG0QEJsEVwQALsEByQAHsEByTAAcEBCXBEcEACnBAckABnBAeKd8EF0ZDyTXilYEg5wI2CIdV/xDtFA8I7wYMmReo3oieNijTbC180K9BuM35zKCHx74MPAzqQ5nX0ZVgEOu/EH8MD9O61/QduB+wfW8UumQAAAABJRU5ErkJggg=='

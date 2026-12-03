@@ -8,7 +8,9 @@ vtium takes its fonts from font set files, called frits. A frit is a short text 
 
 The console does not read any font file itself. Instead, it starts the font helper, `vtium-font-helper`. The font helper reads the frit's sources and turns them into ready-made glyphs, the images of the characters. It sends the console glyphs at the size of the console's character cell, the box on the screen that holds one character.
 
-When `font-name` is not set, vtium uses the console font that the system names. That name comes from `vconsole.font=` on the kernel command line, or from `FONT=` in `/etc/vconsole.conf`. When neither names a font, vtium uses the outline font set `cullet-mono`, which scales to any size and adds Nerd Fonts icons and color emoji. vtium cannot use `cullet-mono` when the set or its font files are missing, or when its fonts are not active. It then uses the font set `terminus`, bitmap Terminus in nine sizes from 12 to 32 pixels. The minspec build uses `terminus` from the start, because bitmap fonts render fastest. Every build installs both sets, with GNU Unifont for the characters that Terminus lacks.
+When `font-name` is not set, vtium uses the outline font set `cullet-mono`, which scales to any size and adds Nerd Fonts icons and color emoji. vtium cannot use `cullet-mono` when the set or its font files are missing, or when its fonts are not active. It then uses the font set `terminus`, bitmap Terminus in nine sizes from 12 to 32 pixels. The minspec build tries `terminus` first, because bitmap fonts render fastest, and `cullet-mono` after it. Every build installs both sets, with GNU Unifont for the characters that Terminus lacks. Only when vtium can use neither set does it fall back to its built-in font.
+
+vtium does not use the console font that `FONT=` in `/etc/vconsole.conf` names. To keep that font, name it in vtium.conf, for example `font-name=ter-v16n`.
 
 ## An outline font
 
@@ -27,7 +29,7 @@ Then set it in `/etc/vtium/vtium.conf`:
 font-name=monoid
 ```
 
-The font helper tries the sources in order. A later source supplies only the characters that the earlier sources do not have. The built-in Unifont and Unscii-8 supply every character that no source has.
+The font helper tries the sources in order. A later source supplies only the characters that the earlier sources do not have. vtium's built-in font draws each character that no source has and that its list holds, and every other character draws as a hollow box.
 
 The `name=` line gives the frit its name. Without it, the frit takes the file's name, here `monoid`. The `license=` line records the font's license.
 
@@ -239,7 +241,7 @@ Two of the tool's tabs work with fonts. The Fonts tab lists the font files on th
 To render text in a font you have not used yet, take these steps:
 
 1. Skip this step unless the font is in your own folder, such as `~/.local/share/fonts`. vtium cannot use such a font, because root does not own the file, so vtium-config installs it as a system font. In the Fonts tab, highlight the font's family or one of its styles and press Space. vtium-config shows what it copies into `/usr/local/share/fonts` and asks first. Press `y` to install the font and activate it in one step, and skip step 2. Save copies the files through sudo in step 4.
-2. In the Fonts tab, find the font's family in the tree. The tree goes from Bitmap or Outline to the class, such as Monospace, then to the family and its styles. Enter or Right opens a level, and `?` searches the names. Press Space on the family to activate every style of it, so that the console renders the family's own bold and italic. Press Space on one style to activate only that file. A font you installed and activated in step 1 is active already. Active fonts, below a divider at the end of the tree, lists every font vtium may use, with where its activation comes from.
+2. In the Fonts tab, find the font's family in the tree. The tree goes from Bitmap or Outline to the class, such as Monospace, then to the family and its styles. Enter or Right opens a level, and Ctrl+F searches the names. Press Space on the family to activate every style of it, so that the console renders the family's own bold and italic. Press Space on one style to activate only that file. A font you installed and activated in step 1 is active already. Active fonts, below a divider at the end of the tree, lists every font vtium may use, with where its activation comes from.
 3. In the Looks tab, highlight a font set and press `n` to open the form for a new font set. Press Enter on the text font's field and pick the font from the list, or pick Other… and type the font's family name, such as `JetBrains Mono`. Press Enter on the name to type it, then Enter on the form's last row to add the font set.
 4. Press Ctrl+S. Save shows a review of what it changes: the new font set, the fonts it activates, and the lines of `vtium.conf`. Press Ctrl+S again to save.
 5. Log out and back in, because the console reads the list of active fonts again at the next login. Then run `vtium config tui` again.
@@ -270,7 +272,7 @@ You can also run the tool in a terminal that is not vtium, such as a desktop ter
 
 ## Switching and zooming
 
-`vtium config use-frit NAME` switches the console it runs in to the frit NAME. NAME can also be a built-in font, `unifont` or `unscii-8`:
+`vtium config use-frit NAME` switches the console it runs in to the frit NAME. NAME can also be the built-in font, `vtium-builtin`:
 
 ```
 $ vtium config use-frit monoid

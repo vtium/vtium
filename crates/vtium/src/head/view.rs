@@ -24,7 +24,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use vtium_font::{Font, Missing, SpritePolicy};
 use vtium_platform::display::{DisplayId, Rect as DisplayRect, SwapError, Swapped, Token};
@@ -38,8 +38,93 @@ use crate::font::DisplayFace;
 use crate::head::DrawHook;
 use crate::pointer_file::Store as PointerFile;
 use crate::sync::{Draw, Wait};
-use crate::term::{Present, Snapshot};
+use crate::term::{Clock, Present, Snapshot};
 use crate::video::Video;
+
+/// What a view reads and tells of a pass of drawing: a session's
+/// [`Present`], or in a build with `session-processes` the pass over the
+/// screen a session process sent. Each method does what [`Present`]'s of
+/// the same name does.
+pub trait Presenting {
+    fn held(&self) -> bool;
+    fn keys(&self) -> u64;
+    fn pointer(&self) -> vtium_term::PointerShape;
+    #[cfg(feature = "scroll-pan")]
+    fn grid(&self) -> (usize, usize);
+    #[cfg(feature = "scroll-pan")]
+    fn ask_rows_above(&mut self, ask: &Rc<std::cell::Cell<usize>>);
+    fn draw_after_output(
+        &self,
+        holding: bool,
+        wait: &mut Wait,
+        after_key: bool,
+        now: Instant,
+        refresh: Option<Duration>,
+    ) -> Option<Draw>;
+    fn frame(&mut self) -> (Arc<Snapshot>, Age);
+    fn answered(&self) -> u64;
+    fn first_key_after(&self, seen: u64) -> Option<Instant>;
+    fn clock(&self) -> Clock;
+    fn echoed(&mut self, key: Option<Instant>, clock: &dyn Fn() -> Instant);
+    fn drawn(&mut self, wait: &mut Wait, start: Instant, end: Instant, presented: bool);
+}
+
+/// Implements [`Presenting`] for `$pass` through its own methods.
+macro_rules! presenting {
+    ($pass:ty) => {
+        impl Presenting for $pass {
+            fn held(&self) -> bool {
+                <$pass>::held(self)
+            }
+            fn keys(&self) -> u64 {
+                <$pass>::keys(self)
+            }
+            fn pointer(&self) -> vtium_term::PointerShape {
+                <$pass>::pointer(self)
+            }
+            #[cfg(feature = "scroll-pan")]
+            fn grid(&self) -> (usize, usize) {
+                <$pass>::grid(self)
+            }
+            #[cfg(feature = "scroll-pan")]
+            fn ask_rows_above(&mut self, ask: &Rc<std::cell::Cell<usize>>) {
+                <$pass>::ask_rows_above(self, ask);
+            }
+            fn draw_after_output(
+                &self,
+                holding: bool,
+                wait: &mut Wait,
+                after_key: bool,
+                now: Instant,
+                refresh: Option<Duration>,
+            ) -> Option<Draw> {
+                <$pass>::draw_after_output(self, holding, wait, after_key, now, refresh)
+            }
+            fn frame(&mut self) -> (Arc<Snapshot>, Age) {
+                <$pass>::frame(self)
+            }
+            fn answered(&self) -> u64 {
+                <$pass>::answered(self)
+            }
+            fn first_key_after(&self, seen: u64) -> Option<Instant> {
+                <$pass>::first_key_after(self, seen)
+            }
+            fn clock(&self) -> Clock {
+                <$pass>::clock(self)
+            }
+            fn echoed(&mut self, key: Option<Instant>, clock: &dyn Fn() -> Instant) {
+                <$pass>::echoed(self, key, clock);
+            }
+            fn drawn(&mut self, wait: &mut Wait, start: Instant, end: Instant, presented: bool) {
+                <$pass>::drawn(self, wait, start, end, presented);
+            }
+        }
+    };
+}
+
+presenting!(Present<'_>);
+#[cfg(feature = "session-processes")]
+presenting!(crate::head::console::Pass<'_>);
 
 mod overlay;
 mod scroll;
@@ -1366,7 +1451,7 @@ impl View {
     /// in force when the flip ends keeps the frame for its own end.
     pub fn draws(
         &mut self,
-        present: &Present<'_>,
+        present: &impl Presenting,
         video: &dyn Video,
         asked: bool,
         frame_end: bool,
@@ -1427,7 +1512,7 @@ impl View {
     pub fn prepare(
         &mut self,
         key: &(PathBuf, DisplayId),
-        present: &mut Present<'_>,
+        present: &mut impl Presenting,
         video: &mut dyn Video,
         state: &DrawState,
         hook: Option<&DrawHook>,
@@ -1607,7 +1692,7 @@ impl View {
     /// a key the term's output answered since this view's last frame was
     /// taken, or one whose echo the display still owes. The view then
     /// remembers the keys this frame answers.
-    fn take_echo(&mut self, present: &Present<'_>) -> Option<Instant> {
+    fn take_echo(&mut self, present: &impl Presenting) -> Option<Instant> {
         let seen = self.answered.replace(present.answered());
         let new = seen.and_then(|a| present.first_key_after(a));
         earliest(self.echo_owed.take(), new)
@@ -1638,7 +1723,7 @@ impl View {
     pub fn present(
         &mut self,
         composed: Composed,
-        present: &mut Present<'_>,
+        present: &mut impl Presenting,
         video: &mut dyn Video,
         awake: bool,
         clock: &dyn Fn() -> Instant,
@@ -1781,7 +1866,7 @@ impl View {
     /// draw pending, so the swap of that draw sends whatever the display
     /// still holds and no frame is lost. A kept frame that carries a key's echo
     /// presents the echo when the commit sends it, which `present` records.
-    pub fn send_kept(&mut self, present: &mut Present<'_>, video: &mut dyn Video) -> Presented {
+    pub fn send_kept(&mut self, present: &mut impl Presenting, video: &mut dyn Video) -> Presented {
         if self.lost {
             self.drop_kept();
         }
@@ -1823,7 +1908,7 @@ impl View {
     /// frame was queued.
     pub fn draw(
         &mut self,
-        present: &mut Present<'_>,
+        present: &mut impl Presenting,
         video: &mut dyn Video,
         state: &DrawState,
         clock: &dyn Fn() -> Instant,

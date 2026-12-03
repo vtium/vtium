@@ -54,8 +54,23 @@ pub use vtium_settings::keys::{FRIT_SIZE_MAX, FRIT_SIZE_MIN};
 /// `-14` and `-16` do.
 pub const CP_SIZES: [u32; 3] = [8, 14, 16];
 
-/// Set names a frit may not take: the built-in sets'.
-pub const RESERVED: [&str; 2] = ["unifont", "unscii-8"];
+/// Set names a frit may not take: the built-in font's, which `font-name`
+/// and OSC 50 name it by.
+///
+/// References:
+/// - ADR-1204 D1: the built-in font and its name.
+pub const RESERVED: [&str; 1] = [vtium_font::set::own::SET_NAME];
+
+/// The names a `builtin:` source takes: the built-in font's own, which
+/// draws the strike that fits the cell, then `unifont` and `unscii-8`,
+/// which frits wrote before GNU Unifont and Unscii-8 left the binary and
+/// which now draw the built-in font's 8×16 and 8×8 strikes
+/// ([`crate::font::Font::from_builtin`],
+/// [`crate::font::Font::builtin_strikes`]).
+///
+/// References:
+/// - ADR-1204 D1: the built-in font is the only font compiled in.
+pub const BUILTIN_SOURCES: [&str; 3] = [vtium_font::set::own::SET_NAME, "unifont", "unscii-8"];
 
 /// Why a frit was refused: its file, the line from 1 (0 for the whole
 /// file) and the reason.

@@ -196,7 +196,7 @@ fn psf_fonts_match_their_digests() {
 
 // unifont's glyphs, each at its own width, and every page of plane 0 and a
 // sample beyond drawn through `Font::glyph`, at 1 and 2 times 16
-#[cfg(feature = "unifont")]
+#[cfg(feature = "test-unifont")]
 // covers: text.psf
 #[test]
 fn unifont_matches_its_digests() {

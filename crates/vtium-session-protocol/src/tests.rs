@@ -35,6 +35,7 @@ fn frame() -> Frame {
         hints: 2,
         bytes: 1000,
         above_bytes: 500,
+        cursor_blink_ms: Some(u16::MAX),
     }
 }
 
@@ -246,8 +247,18 @@ fn to_session_all() -> Vec<ToSession> {
             points: None,
         },
         ToSession::Offer(offer()),
-        ToSession::ImageHelper { started: true },
-        ToSession::ImageHelper { started: false },
+        ToSession::ImageHelper {
+            started: true,
+            files: true,
+        },
+        ToSession::ImageHelper {
+            started: true,
+            files: false,
+        },
+        ToSession::ImageHelper {
+            started: false,
+            files: false,
+        },
         ToSession::LoginPicture(login_picture()),
         ToSession::LoginPicture(LoginPicture {
             prompt_row: None,
@@ -484,6 +495,24 @@ fn every_field_a_session_process_sends_is_bounded() {
     let most = u32::from(ROWS_MAX) * slot;
     bound(d, all_rows, 49, &le32(most), &le32(most + 1), "row bytes");
     bound(d, f, 53, &le32(0), &le32(1), "rows above's bytes");
+    // a program sets the cursor's blink interval from 50 ms to 65535 ms,
+    // as the Linux console takes it, and 0 says it set none
+    bound(d, f, 57, &le16(u16::MAX), &le16(1), "cursor blink interval");
+    bound(
+        d,
+        f,
+        57,
+        &le16(CURSOR_BLINK_MS_MIN),
+        &le16(49),
+        "cursor blink interval",
+    );
+    assert!(matches!(
+        d(&patch(f, 57, &le16(0))),
+        Ok(FromSession::Frame(Frame {
+            cursor_blink_ms: None,
+            ..
+        }))
+    ));
     bound(
         d,
         to_three,
@@ -861,8 +890,20 @@ fn every_field_the_compositor_sends_is_bounded() {
     );
     bound(d, off, 18, &le32(1), &le32(0), "cell height");
 
-    let helper = ToSession::ImageHelper { started: false }.encode();
+    let helper = ToSession::ImageHelper {
+        started: true,
+        files: false,
+    }
+    .encode();
     bound(d, helper, 4, &[1], &[2], "image helper started");
+    bound(d, helper, 5, &[1], &[2], "image helper files");
+    // a helper that may read files is one that started
+    let none = ToSession::ImageHelper {
+        started: false,
+        files: false,
+    }
+    .encode();
+    bound(d, none, 5, &[0], &[1], "image helper files");
 
     let login = ToSession::LoginPicture(login_picture()).encode();
     bound(
@@ -1042,8 +1083,14 @@ fn each_message_carries_exactly_the_descriptors_its_kind_names() {
         recolor: Recolor::Now,
     }));
     assert!(carries(ToSession::LoginPicture(login_picture())));
-    assert!(carries(ToSession::ImageHelper { started: true }));
-    assert!(!carries(ToSession::ImageHelper { started: false }));
+    assert!(carries(ToSession::ImageHelper {
+        started: true,
+        files: false
+    }));
+    assert!(!carries(ToSession::ImageHelper {
+        started: false,
+        files: false
+    }));
     assert!(carries(ToSession::FontName { bytes: 1 }));
     assert!(!carries(ToSession::FontName { bytes: 0 }));
     assert!(carries(ToSession::Trial {

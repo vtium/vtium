@@ -19,7 +19,9 @@
 //! ([`set`], ADR-1200), the form the helper's glyphs reach the console in;
 //! PSF fonts, with
 //! the `psf` feature, which only vtium-config enables, so the console
-//! parses no font file (ADR-1200 D6); the built-in unifont, itself a set; and the sprites that draw box
+//! parses no font file (ADR-1200 D6); vtium's built-in font, itself a
+//! set ([`set::own`]); GNU Unifont for the tests and the tools, with the
+//! `test-unifont` feature; and the sprites that draw box
 //! drawing, block elements, Braille, sextants, octants and the rest of
 //! Symbols for Legacy Computing's block shapes to fill their cell.
 //! Outline fonts with shaping and fallback come later, behind a feature,
@@ -27,7 +29,7 @@
 //!
 //! ```
 //! use vtium_font::{Face, Font, Style, Width};
-//! # #[cfg(feature = "unifont")] {
+//! # #[cfg(feature = "test-unifont")] {
 //! let font = Font::new(vtium_font::Unifont::new(16));
 //! assert_eq!((font.cell().width, font.cell().height), (8, 16));
 //! let a = font.glyph(&['A'], Width::Narrow, Style::default()).unwrap();
@@ -90,7 +92,7 @@ mod sha256;
 pub mod spacing;
 pub mod sprite;
 pub mod syllable;
-#[cfg(feature = "unifont")]
+#[cfg(feature = "test-unifont")]
 mod unifont;
 
 pub use bounds::{
@@ -109,5 +111,5 @@ pub use psf::{Psf, PsfError};
 pub use reach::{REACH_CELLS, REACH_ROWS};
 pub use script::{Kind, Origin, SCRIPT_SCALE, Script, Variant};
 pub use sha256::{Sha256, hex as sha256_hex};
-#[cfg(feature = "unifont")]
+#[cfg(feature = "test-unifont")]
 pub use unifont::Unifont;

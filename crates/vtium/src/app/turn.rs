@@ -122,6 +122,8 @@ impl App {
         for head in &mut self.heads {
             head.image_turn(now, self.image_helpers.as_ref(), &self.handle);
         }
+        #[cfg(all(feature = "images", feature = "session-processes"))]
+        self.image_helper_asks();
         if let Some(order) = self.order.take() {
             self.outside_order(order, now);
         }

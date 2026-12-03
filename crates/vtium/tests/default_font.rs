@@ -1,18 +1,19 @@
 //! The font vtium draws when no font is named: the first default set it
-//! can use, `cullet-mono` and then `terminus`, or `terminus` alone in the
-//! minspec build, where it is installed; the built-in font on a small
-//! display at the automatic height; and the built-in font with one log
-//! line for each default set where none is installed. Each test boots the
-//! seat on the fake VT with one display in memory, with no vtium.conf, no
-//! vconsole font and no kernel command line. A test runs in each build,
-//! and expects that build's default sets, `vtium::font::DEFAULT_SETS`.
+//! can use, `cullet-mono` and then `terminus`, or `terminus` and then
+//! `cullet-mono` in the minspec build, where it is installed, whatever
+//! console font vconsole.conf names; the built-in font on a small display
+//! at the automatic height; and the built-in font with one log line for
+//! each default set where none is installed. Each test boots the seat on
+//! the fake VT with one display in memory, with no vtium.conf and no
+//! kernel command line. A test runs in each build, and expects that
+//! build's default sets, `vtium::font::DEFAULT_SETS`.
 //!
 //! References:
-//! - ADR-1204 D2: the order in which vtium chooses a font, with the
-//!   default sets after vconsole's font and before the built-in font, the
-//!   fallback from `cullet-mono` to `terminus`, and the built-in font's
-//!   8×8 strike on a display where the small-display rule picks 8-pixel
-//!   rows.
+//! - ADR-1204 D2, amended 2026-12-02: the order in which vtium chooses a
+//!   font, with the default sets straight after `font-name` and before
+//!   the built-in font, vconsole's font left out, the fallback from one
+//!   default set to the other, and the built-in font's 8×8 strike on a
+//!   display where the small-display rule picks 8-pixel rows.
 
 #[path = "common/scratch.rs"]
 mod scratch;
@@ -124,14 +125,12 @@ impl Video for Memory {
     }
 }
 
-/// The font sets in `frits`, and no vconsole font.
+/// The font sets in `frits`.
 fn sources(frits: &Path) -> Sources {
     Sources {
         frits: frits.to_path_buf(),
         trust: vtium::font::trust().below(frits),
         helper: None,
-        vconsole_conf: PathBuf::from("/dev/null"),
-        kernel_cmdline: PathBuf::from("/dev/null"),
     }
 }
 
@@ -175,17 +174,49 @@ fn boot_with(w: u32, h: u32, frits: &Path, more: &[&str]) -> (Loop<App>, App, Ve
     (lp, app, lines)
 }
 
-/// A frits' directory holding the catalog's `terminus` set, which names a
-/// font file that is not there.
+/// A frits' directory holding the catalog's `terminus` set, which names
+/// one font file in the directory's `fonts` folder, written there and
+/// active.
 fn with_terminus(name: &str) -> Scratch {
     let dir = Scratch::new(name);
     std::fs::create_dir_all(dir.join("console")).expect("the folder");
+    let fonts = dir.join("fonts");
+    std::fs::create_dir_all(&fonts).expect("the fonts' folder");
+    std::fs::write(fonts.join("ter-u16n.bdf.gz"), b"a font").expect("the font");
     std::fs::write(
         dir.join("console/terminus.vtfrit"),
-        "source=bdf:/nonexistent/ter-u16n.bdf.gz\n",
+        format!("source=bdf:{}/ter-u16n.bdf.gz\n", fonts.display()),
     )
     .expect("the set");
+    activate(&dir);
     dir
+}
+
+/// Loads the console's gate from the list of a fresh install, with
+/// `dir`'s `fonts` folder as the package's fonts and `dir`'s
+/// `vconsole.conf` as the system's, so each font file in that folder is
+/// active, and so is the console font vconsole.conf names.
+fn activate(dir: &Scratch) {
+    let trust = vtium::font::trust().below(dir);
+    let places = vtium_settings::batch::Places {
+        file: dir.join("batch.conf"),
+        vconsole_conf: dir.join("vconsole.conf"),
+        cmdline: PathBuf::from("/dev/null"),
+        fonts: dir.join("fonts"),
+        ..vtium_settings::batch::Places::system()
+    };
+    vtium::font::load_batch(
+        &places,
+        &trust,
+        vtium_settings::cullet::Rule::new(trust.clone()),
+    );
+}
+
+/// Writes `dir`'s vconsole.conf, which names the console font `ter-124n`
+/// as a system's `/etc/vconsole.conf` does, and activates it.
+fn with_vconsole_font(dir: &Scratch) {
+    std::fs::write(dir.join("vconsole.conf"), "FONT=ter-124n\n").expect("vconsole.conf");
+    activate(dir);
 }
 
 /// Adds to `dir` the catalog's `cullet-mono` set, which names Cullet
@@ -207,19 +238,7 @@ fn with_cullet_mono(dir: &Scratch, faces: &[&str]) {
         ),
     )
     .expect("the set");
-    let trust = vtium::font::trust().below(dir);
-    let places = vtium_settings::batch::Places {
-        file: dir.join("batch.conf"),
-        vconsole_conf: PathBuf::from("/dev/null"),
-        cmdline: PathBuf::from("/dev/null"),
-        fonts,
-        ..vtium_settings::batch::Places::system()
-    };
-    vtium::font::load_batch(
-        &places,
-        &trust,
-        vtium_settings::cullet::Rule::new(trust.clone()),
-    );
+    activate(dir);
 }
 
 /// The lines that name a default set.
@@ -244,15 +263,15 @@ fn with_no_font_named_an_ordinary_display_draws_the_first_default_set() {
 
 /// With no font named, and a `cullet-mono` set whose bold face is
 /// missing, vtium logs one line that says so and draws `terminus`. The
-/// minspec build draws `terminus` and never tries `cullet-mono`.
+/// minspec build draws `terminus` first, and never gets to
+/// `cullet-mono`.
 #[test]
 fn with_a_face_of_cullet_mono_missing_vtium_falls_back_to_terminus() {
     let dir = with_terminus("default-font-fallback");
     with_cullet_mono(&dir, &["CulletMono-Regular.ttf"]);
     let (_lp, app, lines) = boot(640, 480, &dir);
     assert_eq!(app.font_name(), "terminus");
-    let expected: Vec<String> = DEFAULT_SETS
-        .contains(&"cullet-mono")
+    let expected: Vec<String> = (DEFAULT_SETS[0] == "cullet-mono")
         .then(|| {
             format!(
                 "No font is named, and the default font set cullet-mono cannot be used: its font file {}/CulletMono-Bold.ttf is missing. vtium uses the font set terminus instead.",
@@ -272,7 +291,7 @@ fn with_no_font_named_a_small_display_draws_the_built_in_8x8_strike() {
     let dir = with_terminus("default-font-small");
     with_cullet_mono(&dir, &["CulletMono-Regular.ttf", "CulletMono-Bold.ttf"]);
     let (_lp, app, lines) = boot(320, 240, &dir);
-    assert_eq!(app.font_name(), "unscii-8");
+    assert_eq!(app.font_name(), "vtium-builtin");
     assert_eq!(about_default(&lines), Vec::<&String>::new(), "{lines:?}");
 }
 
@@ -293,17 +312,90 @@ fn with_a_font_size_a_small_display_draws_the_first_default_set() {
 fn with_no_default_set_installed_vtium_logs_why_and_draws_the_built_in_font() {
     let dir = Scratch::new("default-font-none");
     let (_lp, app, lines) = boot(640, 480, &dir);
-    assert_eq!(app.font_name(), "unifont");
-    let mut expected: Vec<&str> = Vec::new();
-    if DEFAULT_SETS.contains(&"cullet-mono") {
-        expected.push(
-            "No font is named, and the default font set cullet-mono is not installed. vtium uses the font set terminus instead.",
-        );
-    }
-    expected.push(
-        "No font is named, and the default font set terminus is not installed. vtium draws its built-in font instead.",
-    );
-    assert_eq!(about_default(&lines), expected, "{lines:?}");
+    assert_eq!(app.font_name(), "vtium-builtin");
+    let [first, last] = DEFAULT_SETS else {
+        panic!("two default sets: {DEFAULT_SETS:?}");
+    };
+    let expected = [
+        format!(
+            "No font is named, and the default font set {first} is not installed. vtium uses the font set {last} instead."
+        ),
+        format!(
+            "No font is named, and the default font set {last} is not installed. vtium draws its built-in font instead."
+        ),
+    ];
+    assert_eq!(about_default(&lines), expected.each_ref(), "{lines:?}");
+}
+
+/// With no default set installed and the `unifont` layer installed, vtium
+/// logs the same lines, the last ending in GNU Unifont: the built-in font
+/// draws the text, and Unifont each character the built-in font lacks.
+/// The font is the set `vtium-builtin+unifont`, which the line names, and
+/// not the built-in font, whose name means the font compiled in alone.
+///
+/// References:
+/// - ADR-1204 D2: Unifont, then the built-in font, where no set can be
+///   used.
+#[test]
+fn with_no_default_set_installed_the_unifont_layer_backs_the_built_in_font() {
+    let dir = Scratch::new("default-font-unifont");
+    std::fs::create_dir_all(dir.join("layers")).expect("the layers' folder");
+    std::fs::write(
+        dir.join("layers/unifont.vtlayer"),
+        "role=fallback\nsource=hex:/nonexistent/unifont.hex\n",
+    )
+    .expect("the layer");
+    let (_lp, app, lines) = boot(640, 480, &dir);
+    assert_eq!(app.font_name(), "vtium-builtin+unifont");
+    let [first, last] = DEFAULT_SETS else {
+        panic!("two default sets: {DEFAULT_SETS:?}");
+    };
+    let expected = [
+        format!(
+            "No font is named, and the default font set {first} is not installed. vtium uses the font set {last} instead."
+        ),
+        format!(
+            "No font is named, and the default font set {last} is not installed. vtium draws its built-in font instead, and GNU Unifont for the characters the built-in font lacks, as the font set vtium-builtin+unifont."
+        ),
+    ];
+    assert_eq!(about_default(&lines), expected.each_ref(), "{lines:?}");
+}
+
+/// With vconsole.conf naming the console font `ter-124n` and no font
+/// named, vtium draws the first default set, `cullet-mono`, or `terminus`
+/// in the minspec build: vconsole's font is not part of the order.
+///
+/// References:
+/// - ADR-1204 D2, amended 2026-12-02: vconsole's `FONT=` leaves the order.
+#[test]
+fn with_vconsoles_font_set_and_no_font_named_vtium_draws_the_first_default_set() {
+    let dir = with_terminus("default-font-vconsole");
+    with_cullet_mono(&dir, &["CulletMono-Regular.ttf", "CulletMono-Bold.ttf"]);
+    with_vconsole_font(&dir);
+    let (_lp, app, lines) = boot(640, 480, &dir);
+    assert_eq!(app.font_name(), DEFAULT_SETS[0]);
+    assert_eq!(about_default(&lines), Vec::<&String>::new(), "{lines:?}");
+}
+
+/// With vconsole.conf naming `ter-124n`, no font named and Cullet Mono's
+/// faces missing, vtium draws `terminus`, not vconsole's font.
+#[test]
+fn with_vconsoles_font_set_and_cullet_mono_missing_vtium_draws_terminus() {
+    let dir = with_terminus("default-font-vconsole-terminus");
+    with_cullet_mono(&dir, &[]);
+    with_vconsole_font(&dir);
+    let (_lp, app, _) = boot(640, 480, &dir);
+    assert_eq!(app.font_name(), "terminus");
+}
+
+/// With vconsole.conf naming `ter-124n`, no font named and no font set or
+/// font file installed, vtium draws its built-in font, not vconsole's.
+#[test]
+fn with_vconsoles_font_set_and_no_font_files_vtium_draws_its_built_in_font() {
+    let dir = Scratch::new("default-font-vconsole-none");
+    with_vconsole_font(&dir);
+    let (_lp, app, _) = boot(640, 480, &dir);
+    assert_eq!(app.font_name(), "vtium-builtin");
 }
 
 /// The log lines this thread wrote since the last call.

@@ -94,7 +94,10 @@ endef
 # the release build of vtium-font-helper unless named: make vt-install
 # installs it, and the review runs copy it into /run/vtium-vt/ and run vtium
 # with --font-helper naming the copy, so each run starts the helper built
-# with it.
+# with it. vtium-config, VTIUM_CONFIG_BIN, is the release build of
+# vtium-config unless named: the review runs copy it beside the font helper
+# as /run/vtium-vt/vtium-config, which the acceptance pass's pages that walk
+# vtium-config's TUI run.
 # With images in FEATURES, make vt-install's console also starts its image
 # helper at VTIUM_DEV_IMAGE, and the helper make vt-install installs there,
 # VTIUM_IMAGE_BIN, is the release build of vtium-image unless named.
@@ -119,6 +122,9 @@ endif
 ifneq ($(filter environment%,$(origin VTIUM_HELPER_BIN)),)
 $(error VTIUM_HELPER_BIN is set in the environment; the vt targets give it to vtium, which starts it from root, so name it on make's command line: make $(firstword $(MAKECMDGOALS)) VTIUM_HELPER_BIN=PATH)
 endif
+ifneq ($(filter environment%,$(origin VTIUM_CONFIG_BIN)),)
+$(error VTIUM_CONFIG_BIN is set in the environment; the vt targets copy it into root's /run/vtium-vt, so name it on make's command line: make $(firstword $(MAKECMDGOALS)) VTIUM_CONFIG_BIN=PATH)
+endif
 ifneq ($(filter environment%,$(origin VTIUM_IMAGE_BIN)),)
 $(error VTIUM_IMAGE_BIN is set in the environment; make vt-install installs it for vtium, which starts it from root, so name it on make's command line: make $(firstword $(MAKECMDGOALS)) VTIUM_IMAGE_BIN=PATH)
 endif
@@ -139,11 +145,16 @@ endif
 ifeq ($(origin VTIUM_HELPER_BIN),undefined)
 VTIUM_HELPER_BIN := $(FONT_HELPER_RELEASE)
 endif
+ifeq ($(origin VTIUM_CONFIG_BIN),undefined)
+VTIUM_CONFIG_BIN := $(CONFIG_RELEASE)
+endif
 ifeq ($(origin VTIUM_IMAGE_BIN),undefined)
 VTIUM_IMAGE_BIN := $(IMAGE_RELEASE)
 endif
 vt_build := $(if $(filter $(VTIUM_MINSPEC),$(VTIUM_BIN)),minspec)
+# config-release builds both vtium-font-helper and vtium-config.
 vt_helper_build := $(if $(filter $(FONT_HELPER_RELEASE),$(VTIUM_HELPER_BIN)),config-release)
+vt_config_build := $(if $(filter $(CONFIG_RELEASE),$(VTIUM_CONFIG_BIN)),config-release)
 # These two read IMAGES, from FEATURES, below, so they expand where they are
 # used.
 vt_image_build = $(if $(and $(IMAGES),$(filter $(IMAGE_RELEASE),$(VTIUM_IMAGE_BIN))),image-release)
@@ -266,7 +277,8 @@ endef
 FEATURES :=
 # The acceptance pass shows every page by default (ADR-1501 D5): make
 # vt-accept builds the console with images, bidi, filters, scroll-pan, and
-# split, the features of the packaged console, and with smooth-scroll, so a
+# session-processes, which builds split too, the features of the packaged
+# console, and with smooth-scroll, so a
 # tour's configuration can turn smooth scrolling on, unless make's command line
 # names FEATURES, so make vt-accept FEATURES= is a pass of the minspec build. A
 # binary named with VTIUM_BIN is run as it is, so its features are the ones
@@ -312,7 +324,7 @@ ifneq ($(origin FEATURES),command line)
 ifeq ($(filter $(VTIUM_MINSPEC),$(VTIUM_BIN)),)
 FEATURES := $(if $(shell grep -qaF -- '$(VT_IMAGES_MARKER)' '$(VTIUM_BIN)' 2>/dev/null && echo images),images)
 else
-FEATURES := images bidi filters scroll-pan split smooth-scroll$(if $(filter gpu,$(RENDER_PATH)), gpu)
+FEATURES := images bidi filters scroll-pan session-processes smooth-scroll$(if $(filter gpu,$(RENDER_PATH)), gpu)
 endif
 else
 ifeq ($(RENDER_PATH),gpu)
@@ -368,11 +380,14 @@ VTIUM_INSTALL := crates/vtium/install
 # with commas or spaces, as cargo's --features does (comma, above).
 IMAGES := $(filter images,$(subst $(comma), ,$(FEATURES)))
 # A console built with split runs as a root process and a drawing process
-# that runs as the account vtium (ADR-1400 D4). So with split in FEATURES,
-# make install and make install-tree stage the sysusers file vtium-split.conf,
-# from which systemd-sysusers makes the accounts vtium and vtium-session, and
-# only then. A minspec build leaves the split out and needs neither account.
-SPLIT := $(filter split,$(subst $(comma), ,$(FEATURES)))
+# that runs as the account vtium (ADR-1400 D4), and one built with
+# session-processes, which builds split too, also runs a session process for
+# each console as the account vtium-session. So with split or
+# session-processes in FEATURES, make install and make install-tree stage
+# the sysusers file vtium-split.conf, from which systemd-sysusers makes the
+# accounts vtium and vtium-session, and only then. A minspec build leaves
+# the split out and needs neither account.
+SPLIT := $(filter split session-processes,$(subst $(comma), ,$(FEATURES)))
 # A console built with filters draws a vtlook's filters, and reads the
 # shader files of its spatial filters from /usr/share/vtium/shaders. So with
 # filters in FEATURES, make install and make install-tree stage those files,
@@ -1072,6 +1087,7 @@ fuzz: ## Run each fuzz target for 60 s, or FUZZ_TIME=N, and append a row per tar
 # copies the kernel's DRM state beside the log.
 $(VT_GOALS): export VTIUM_VT_BIN = $(value VTIUM_BIN)
 $(VT_GOALS): export VTIUM_VT_HELPER = $(value VTIUM_HELPER_BIN)
+$(VT_GOALS): export VTIUM_VT_CONFIG_TOOL = $(value VTIUM_CONFIG_BIN)
 $(VT_GOALS): export VTIUM_VT_NR = $(value VT)
 $(VT_GOALS): export VTIUM_VT_ARGS = $(value DEMO_ARGS)
 $(VT_GOALS): export VTIUM_VT_DRY_RUN = $(value DRY_RUN)
@@ -1099,19 +1115,19 @@ vt-accept: export VTIUM_VT_RENDER_PATH = $(value RENDER_PATH)
 vt-accept: export VTIUM_VT_LOOK = $(value LOOK)
 vt-accept: export VTIUM_VT_PAGES = $(value PAGES)
 vt-accept: export VTIUM_VT_SHOTS = $(value SHOTS)
-vt-accept: $(vt_build) $(vt_helper_build) $(vt_image_build) ## Run the acceptance pass on the development VT or a free VT, with pictures and bidi unless FEATURES is named, on the CPU path or the GPU path, every page answered and the pass recorded, then print the pass; LOOK runs it with that vtlook, which the record names; PAGES walks only those pages, and the record says the pass is not a full pass; SHOTS=1 saves a PNG of each page's screen beside the record (RENDER_PATH=cpu|gpu, LOOK=crt, PAGES='51 56-glyph-fit', SHOTS=1, VT=N, FEATURES='...', DEMO_ARGS='...', DRY_RUN=1, VT_DEBUG=1)
+vt-accept: $(vt_build) $(vt_helper_build) $(vt_config_build) $(vt_image_build) ## Run the acceptance pass on the development VT or a free VT, with pictures and bidi unless FEATURES is named, on the CPU path or the GPU path, every page answered and the pass recorded, then print the pass; LOOK runs it with that vtlook, which the record names; PAGES walks only those pages, and the record says the pass is not a full pass; SHOTS=1 saves a PNG of each page's screen beside the record (RENDER_PATH=cpu|gpu, LOOK=crt, PAGES='51 56-glyph-fit', SHOTS=1, VT=N, FEATURES='...', DEMO_ARGS='...', DRY_RUN=1, VT_DEBUG=1)
 	tools/vt/vt.sh
 
 .PHONY: vt-login
 vt-login: export VTIUM_VT_SESSION = login
 vt-login: export VTIUM_VT_CONF = $(value CONF)
-vt-login: $(vt_build) $(vt_helper_build) $(vt_image_build) ## Run vtium with a login prompt on the development VT or a free VT, until the first logout, with the image helper when FEATURES has images and CONF in place of the review's vtium.conf when named (VT=N, CONF=PATH, FEATURES='...', DEMO_ARGS='...', VT_DEBUG=1)
+vt-login: $(vt_build) $(vt_helper_build) $(vt_config_build) $(vt_image_build) ## Run vtium with a login prompt on the development VT or a free VT, until the first logout, with the image helper when FEATURES has images and CONF in place of the review's vtium.conf when named (VT=N, CONF=PATH, FEATURES='...', DEMO_ARGS='...', VT_DEBUG=1)
 	tools/vt/vt.sh
 
 .PHONY: vt-shell
 vt-shell: export VTIUM_VT_SESSION = shell
 vt-shell: export VTIUM_VT_CONF = $(value CONF)
-vt-shell: $(vt_build) $(vt_helper_build) $(vt_image_build) ## Run your login shell, as you, in vtium on the development VT or a free VT; exit it to end the run; with the image helper when FEATURES has images and CONF in place of the review's vtium.conf when named (VT=N, CONF=PATH, FEATURES='...', DEMO_ARGS='...', VT_DEBUG=1)
+vt-shell: $(vt_build) $(vt_helper_build) $(vt_config_build) $(vt_image_build) ## Run your login shell, as you, in vtium on the development VT or a free VT; exit it to end the run; with the image helper when FEATURES has images and CONF in place of the review's vtium.conf when named (VT=N, CONF=PATH, FEATURES='...', DEMO_ARGS='...', VT_DEBUG=1)
 	tools/vt/vt.sh
 
 # Without GUIDE it fails before the build, naming the guides.
@@ -1125,7 +1141,7 @@ vt-check: export VTIUM_VT_SESSION = guide
 vt-check: export VTIUM_VT_GUIDE = $(value GUIDE)
 vt-check: export VTIUM_VT_STEPS = $(value GUIDE_STEPS)
 vt-check: export VTIUM_VT_CONF = $(value CONF)
-vt-check: $(vt_build) $(vt_helper_build) $(vt_image_build) ## Run a guide's checks on the development VT or a free VT, with the image helper when FEATURES has images and CONF in place of the review's vtium.conf when named; the operator answers (GUIDE=NAME, GUIDE_STEPS='2 3', CONF=PATH, FEATURES='...', VT_DEBUG=1)
+vt-check: $(vt_build) $(vt_helper_build) $(vt_config_build) $(vt_image_build) ## Run a guide's checks on the development VT or a free VT, with the image helper when FEATURES has images and CONF in place of the review's vtium.conf when named; the operator answers (GUIDE=NAME, GUIDE_STEPS='2 3', CONF=PATH, FEATURES='...', VT_DEBUG=1)
 	tools/vt/vt.sh
 
 # What the display shows now, as a PNG at its own size (tools/vt/shot.sh):
@@ -1229,8 +1245,12 @@ tier2-fonts: ## Fetch tier 2's pinned outline fonts and its pinned Adwaita curso
 
 # The demonstration set (vtium/vtium#142): the test card drawn for each
 # display profile into docs/specimens/, and judged against what is committed.
-# The outline profiles draw the glyphs vtium-config's engine generates from the pinned fonts
-# specimens-fonts fetches into $XDG_CACHE_HOME/vtium/specimens/fonts.
+# The profiles drawn from font sets draw the glyphs vtium-config's engine
+# generates from the pinned fonts specimens-fonts keeps in
+# $XDG_CACHE_HOME/vtium/specimens/fonts. The profiles a default install
+# draws take Cullet Mono's faces, which specimens-fonts copies there from
+# what make cullet-mono builds, and builds when neither has them.
+SPECIMENS_FONTS = $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/vtium/specimens/fonts
 .PHONY: specimens specimens-check specimens-fonts
 specimens: ## Draw the test card for each display profile into docs/specimens (REVIEW=DIR copies each collage there)
 	cargo build --release -p vtium-specimens -p vtium-config --bins
@@ -1240,9 +1260,10 @@ specimens-check: ## Draw the specimens again: an accepted profile that moved fai
 	cargo build --release -p vtium-specimens -p vtium-config --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/specimens check --helper $(or $(CARGO_TARGET_DIR),target)/release/vtium-config
 
-specimens-fonts: ## Fetch the outline profiles' pinned fonts into the cache, checking each SHA-256
+specimens-fonts: ## Fetch the profiles' pinned fonts into the cache, checking each SHA-256, with Cullet Mono's faces copied from make cullet-mono, which runs when neither the cache nor its folder has them
 	cargo build --release -p vtium-specimens --bins
-	$(or $(CARGO_TARGET_DIR),target)/release/specimens fetch-fonts
+	@for f in $(CULLET_MONO_FACES); do [ -f $(SPECIMENS_FONTS)/$$f ] || [ -f $(CULLET_MONO_OUT)/$$f ] || exit 1; done || $(MAKE) cullet-mono
+	$(or $(CARGO_TARGET_DIR),target)/release/specimens fetch-fonts --cullet-mono $(CULLET_MONO_OUT)
 
 # Cullet Mono, vtium's outline Terminus with Nerd Fonts' icons, built from
 # the sources that tools/cullet-mono/pins.tsv pins. Not a gate: it needs

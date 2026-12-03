@@ -34,8 +34,8 @@
 //! remote takes the new socket, empties the mirror, and sends the new
 //! process everything the compositor sent the old one that sets its
 //! state: the settings, the font's name and trial, the picture offer,
-//! the rows above, the display's size, the grid, focus and whether the
-//! console shows.
+//! the rows above, the display's size, the grid, focus, whether the
+//! console shows and the cell under the pointer.
 //!
 //! The compositor keeps a copy of each picture's pixels on its own heap,
 //! as the session process keeps one in its store, so a console's
@@ -92,6 +92,8 @@ pub struct Remote {
     /// The link under the pointer in the newest frame, by the number the
     /// rows' link tables give it.
     hovered: Option<u16>,
+    /// What the newest frame says of the program's modes.
+    modes: Modes,
     /// A frame came since the last `Drawn`.
     undrawn: bool,
     /// A display owes the finished frame of a synchronized update.
@@ -144,7 +146,24 @@ struct Sent {
     size: Option<protocol::Grid>,
     focus: Option<bool>,
     shown: Option<bool>,
+    /// The cell under the pointer and Ctrl, as the head last sent them.
+    hover: Option<protocol::Hover>,
     overlay: Option<(usize, String)>,
+}
+
+/// What the newest frame says of the program's modes, which the
+/// compositor decides its own gestures by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Modes {
+    /// The alternate screen shows.
+    pub alternate: bool,
+    /// The pointer events the program asked to be reported.
+    pub tracking: vtium_term::MouseTracking,
+    /// The program asked that Shift reach its mouse reports.
+    pub captures_shift: bool,
+    /// The length of each phase of the cursor's blink that the program
+    /// set with `CSI 16 ; n ]`, in milliseconds, or none.
+    pub cursor_blink_ms: Option<u16>,
 }
 
 /// The answer to a copy: what it asked for and the text.
@@ -188,6 +207,7 @@ impl Remote {
             keys: 0,
             answered: 0,
             hovered: None,
+            modes: Modes::default(),
             undrawn: false,
             owed: false,
             sent: Sent::default(),
@@ -224,6 +244,7 @@ impl Remote {
         self.keys = 0;
         self.answered = 0;
         self.hovered = None;
+        self.modes = Modes::default();
         self.undrawn = false;
         self.owed = false;
         self.closed = false;
@@ -233,7 +254,9 @@ impl Remote {
     /// Sends the session process everything in [`Sent`], in the order a
     /// session's start sends it: the settings, the font's name and trial,
     /// the picture offer, the rows above, the display's size before the
-    /// grid it goes with, then focus and whether the console shows.
+    /// grid it goes with, then focus and whether the console shows, and
+    /// the cell under the pointer, so the new process names the link
+    /// there.
     fn send_state(&mut self) {
         if let Some(record) = self.sent.settings.clone() {
             self.send_settings(&record, Recolor::Now);
@@ -271,12 +294,18 @@ impl Remote {
         if let Some(shown) = self.sent.shown {
             self.send(&ToSession::Shown(shown));
         }
+        if let Some(hover) = self.sent.hover {
+            self.send(&ToSession::Hover(hover));
+        }
     }
 
-    /// A mirror for `layout`, which keeps the rows above the displays ask
-    /// for and the compositor's overlay row.
+    /// An empty mirror for `layout`, which keeps the rows above the
+    /// displays ask for and the compositor's overlay row. The mirror
+    /// starts again on its own damage clock, so every display that drew
+    /// the old screen reads each position as changed and draws the new
+    /// screen whole.
     fn new_mirror(&mut self, layout: protocol::Layout) {
-        self.mirror = Mirror::new(layout);
+        self.mirror.start_again(layout);
         #[cfg(feature = "scroll-pan")]
         self.mirror.ask_rows_above(usize::from(self.sent.reach));
         self.mirror.set_overlay(self.sent.overlay.clone());
@@ -287,9 +316,36 @@ impl Remote {
         &mut self.mirror
     }
 
+    /// The compositor's copy of the console's screen, to read.
+    pub fn screen(&self) -> &Mirror {
+        &self.mirror
+    }
+
+    /// What the newest frame says of the program's modes.
+    pub fn modes(&self) -> Modes {
+        self.modes
+    }
+
+    /// The socket to the session process, which the loop watches.
+    pub fn socket(&self) -> std::os::fd::BorrowedFd<'_> {
+        self.link.as_fd()
+    }
+
+    /// Whether the session process asked for setBackground or
+    /// setForeground, and the head has not taken it yet.
+    pub fn display_requested(&self) -> bool {
+        self.asked.display.is_some()
+    }
+
     /// The keys the newest frame answers.
     pub fn answered(&self) -> u64 {
         self.answered
+    }
+
+    /// The number of the link under the pointer in the newest frame, by
+    /// which a copy names it.
+    pub fn hovered(&self) -> Option<u16> {
+        self.hovered
     }
 
     /// The notices the remote's refusals show, each once.
@@ -318,7 +374,11 @@ impl Remote {
                     return read;
                 }
                 Err(e) => {
-                    log::warn!(target: "session", "vtium cannot read from a console's session process, so it stops reading it: {e}");
+                    if ended(&e) {
+                        log::debug!(target: "session", "a console's session process has ended, so vtium stops reading it: {e}");
+                    } else {
+                        log::warn!(target: "session", "vtium cannot read from a console's session process, so it stops reading it: {e}");
+                    }
                     self.closed = true;
                     read.closed = true;
                     return read;
@@ -450,6 +510,12 @@ impl Remote {
             .map_err(|r| format!("a frame: {r}"))?;
         self.answered = frame.answered;
         self.hovered = frame.hovered;
+        self.modes = Modes {
+            alternate: frame.alternate,
+            tracking: tracking_from(frame.tracking),
+            captures_shift: frame.captures_shift,
+            cursor_blink_ms: frame.cursor_blink_ms,
+        };
         Ok(())
     }
 
@@ -743,7 +809,9 @@ impl Remote {
             Input::Report(report) => self.send(&ToSession::Pointer(pointer_to(&report))),
             Input::Hover { at, ctrl } => {
                 let at = at.map(|(c, r)| (n16(c), n16(r)));
-                self.send(&ToSession::Hover(protocol::Hover { at, ctrl }));
+                let hover = protocol::Hover { at, ctrl };
+                self.sent.hover = Some(hover);
+                self.send(&ToSession::Hover(hover));
             }
             Input::Select(select) => self.send(&ToSession::Select(select_to(select))),
             Input::Wheel { up, lines } => self.send(&ToSession::Wheel {
@@ -820,13 +888,6 @@ impl Remote {
     /// record is kept for a new session process.
     ///
     /// [`Local`]: crate::term::Local
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the head sends a console's settings to its session process once vtium draws every console from one"
-        )
-    )]
     pub(crate) fn take_settings(&mut self, settings: &Settings, recolor: Recolor) {
         let record = record(settings);
         self.send_settings(&record, recolor);
@@ -863,8 +924,15 @@ impl Remote {
         self.mirror.set_overlay(overlay);
     }
 
+    /// The overlay row the screen shows, and its text.
+    pub fn overlay(&self) -> Option<&(usize, String)> {
+        self.sent.overlay.as_ref()
+    }
+
     /// What the head's displays allow the console's pictures, and the
     /// budget the remote holds their copies to.
+    /// The head gives it at each image turn, and only an offer that
+    /// differs from the last crosses.
     #[cfg(feature = "images")]
     pub fn offer(&mut self, offer: &crate::term::Offer) {
         let offer = protocol::Offer {
@@ -874,16 +942,28 @@ impl Remote {
             cell_width: offer.cell.0.clamp(1, protocol::CELL_MAX),
             cell_height: offer.cell.1.clamp(1, protocol::CELL_MAX),
         };
+        if self.sent.offer == Some(offer) {
+            return;
+        }
         self.sent.offer = Some(offer);
         self.send(&ToSession::Offer(offer));
     }
 
-    /// Hands the session process the socket of the image helper the
-    /// broker started for it, or says that none started.
+    /// The budget of the console's pictures, as the newest offer gives
+    /// it: 0 before any.
     #[cfg(feature = "images")]
-    pub fn image_helper(&mut self, socket: Option<OwnedFd>) {
+    pub fn budget(&self) -> u64 {
+        self.sent.offer.map_or(0, |o| o.limit)
+    }
+
+    /// Hands the session process the socket of the image helper the
+    /// broker started for it, and whether the helper may read a file that
+    /// a picture names (`files`), or says that none started.
+    #[cfg(feature = "images")]
+    pub fn image_helper(&mut self, socket: Option<OwnedFd>, files: bool) {
         let message = ToSession::ImageHelper {
             started: socket.is_some(),
+            files: files && socket.is_some(),
         };
         self.send_with(&message, socket.as_ref().map(AsFd::as_fd));
     }
@@ -935,6 +1015,9 @@ impl Remote {
     /// Sends `message` with `fd`. The socket never blocks, so a session
     /// process that reads nothing loses the message, which the journal
     /// records.
+    ///
+    /// A send that finds the session process ended ([`ended`]) counts the
+    /// socket closed, and the remote sends nothing more.
     fn send_with(&mut self, message: &ToSession, fd: Option<std::os::fd::BorrowedFd<'_>>) {
         if self.closed {
             return;
@@ -944,12 +1027,30 @@ impl Remote {
                 io::ErrorKind::WouldBlock => {
                     log::warn!(target: "session", "a console's session process reads nothing, so vtium drops a message to it")
                 }
+                _ if ended(&e) => {
+                    log::debug!(target: "session", "a console's session process has ended, so vtium sends it nothing more: {e}");
+                    self.closed = true;
+                }
                 _ => {
                     log::warn!(target: "session", "vtium cannot send to a console's session process: {e}");
                 }
             }
         }
     }
+}
+
+/// Whether `e`, from the socket to a session process, says the process
+/// has ended: the socket's other end closed, with or without messages it
+/// never read. vtium's root process ends a session process when the
+/// console's program exits, and reports that exit to the compositor a
+/// moment later, so the compositor may still send or read in between; and
+/// when a session process dies, the root process logs its end and starts
+/// it again. So the remote leaves no line in the journal for it.
+fn ended(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
+    )
 }
 
 /// The record of the terminal's settings that crosses the socket.
@@ -1181,6 +1282,18 @@ fn select_to(select: Select) -> protocol::Select {
 
 /// The number a row's link table gives `link`, which the rows carry in
 /// 16 bits.
+fn tracking_from(t: protocol::MouseTracking) -> vtium_term::MouseTracking {
+    use protocol::MouseTracking as P;
+    use vtium_term::MouseTracking as T;
+    match t {
+        P::Off => T::Off,
+        P::X10 => T::X10,
+        P::Normal => T::Normal,
+        P::Button => T::Button,
+        P::Any => T::Any,
+    }
+}
+
 fn link_to(link: LinkId) -> Option<u16> {
     u16::try_from(link.get()).ok()
 }
@@ -1296,4 +1409,4 @@ impl super::mirror::Pictures for Held {
     clippy::arithmetic_side_effects,
     reason = "a test fails by panicking"
 )]
-mod tests;
+pub(crate) mod tests;

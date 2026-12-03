@@ -9,11 +9,11 @@
 use crate::fields::{read_points, write_points};
 use crate::wire::{In, Out};
 use crate::{
-    ABOVE_MAX, Asked, Blank, CELL_MAX, COLUMNS_MAX, CopyWhat, Cursor, DisplayRequest, Extent,
-    FONT_NAME_BYTES_MAX, Grid, HINTS_MAX, HintStep, Hover, Key, Layout, LoginPicture,
-    MouseTracking, NOTE_BYTES_MAX, Offer, PASTE_BYTES_MAX, PICTURE_BYTES_MAX, PICTURE_SIDE_MAX,
-    PLACEMENTS_MAX, Pointer, PointerShape, ROWS_MAX, Recolor, Refusal, SIZE, Select, Settings,
-    TextKind, VIEW_SCROLL_MAX,
+    ABOVE_MAX, Asked, Blank, CELL_MAX, COLUMNS_MAX, CURSOR_BLINK_MS_MIN, CopyWhat, Cursor,
+    DisplayRequest, Extent, FONT_NAME_BYTES_MAX, Grid, HINTS_MAX, HintStep, Hover, Key, Layout,
+    LoginPicture, MouseTracking, NOTE_BYTES_MAX, Offer, PASTE_BYTES_MAX, PICTURE_BYTES_MAX,
+    PICTURE_SIDE_MAX, PLACEMENTS_MAX, Pointer, PointerShape, ROWS_MAX, Recolor, Refusal, SIZE,
+    Select, Settings, TextKind, VIEW_SCROLL_MAX,
 };
 
 /// What a session process sends the compositor. The compositor trusts no
@@ -54,13 +54,14 @@ pub enum FromSession {
 
 /// One frame, in one message: the changed rows, the cursor, what of the
 /// screen file's other areas to read again, and what the compositor
-/// decides from the program's modes. Its 53 bytes past the kind are:
+/// decides from the program's modes. Its bytes past the kind are:
 /// `first` and `end` (two `u16`s), the cursor (12 bytes), `reverse`,
 /// `palette`, `placements` (a `u16`), `hovered` (a flag and a `u16`),
 /// `pointer`, `tracking`, `captures_shift`, `alternate` (a byte each),
 /// `answered` (a `u64`), then `above`, `above_first`, `above_end`,
 /// `above_placements` and `hints` (five `u16`s), then `bytes` and
-/// `above_bytes` (two `u32`s).
+/// `above_bytes` (two `u32`s), then `cursor_blink_ms` (a `u16`, 0 for
+/// none). That makes 55 bytes past the kind.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Frame {
     /// The first changed row.
@@ -118,6 +119,11 @@ pub struct Frame {
     /// another from the slot of row `above_first` above the screen: at
     /// most the slots of the rows from `above_first` to `above_end`.
     pub above_bytes: u32,
+    /// The length of each phase of the cursor's blink that the program
+    /// set with the Linux console's `CSI 16 ; n ]`, in milliseconds, from
+    /// [`CURSOR_BLINK_MS_MIN`] to 65535; `None` while it set none, and
+    /// the cursor blinks at the `blink` key's pace.
+    pub cursor_blink_ms: Option<u16>,
 }
 
 /// The most bytes the records of `rows` rows take: as many slots of the
@@ -225,7 +231,13 @@ pub enum ToSession {
     /// image helper the broker started for the console, which comes with
     /// the message when `started`. Not started, no helper can start, and
     /// the session process offers no picture that only the helper decodes.
-    ImageHelper { started: bool },
+    /// `files` says whether the helper may read a file that a picture
+    /// names: the broker starts it for files once someone has logged in,
+    /// and for inline bytes alone before, as vtium in one process refuses
+    /// a file before login. A session process refuses a picture that
+    /// reads a file on a helper started for inline bytes alone. `files`
+    /// is false when no helper started.
+    ImageHelper { started: bool, files: bool },
     /// The login picture, whose pixels come with the message in a sealed
     /// memory file of [`LoginPicture::bytes`] bytes.
     LoginPicture(LoginPicture),
@@ -337,6 +349,7 @@ impl FromSession {
                 o.u16(f.hints);
                 o.u32(f.bytes);
                 o.u32(f.above_bytes);
+                o.u16(f.cursor_blink_ms.unwrap_or(0));
             }
             FromSession::Picture { id, width, height } => {
                 o = Out::message(PICTURE);
@@ -417,6 +430,12 @@ impl FromSession {
                 if u64::from(above_bytes) > span_max(above_end.saturating_sub(above_first)) {
                     return Err(Refusal::Field("rows above's bytes"));
                 }
+                // 0 says the program set no interval
+                let cursor_blink_ms = match r.u16("cursor blink interval")? {
+                    0 => None,
+                    ms if ms >= CURSOR_BLINK_MS_MIN => Some(ms),
+                    _ => return Err(Refusal::Field("cursor blink interval")),
+                };
                 FromSession::Frame(Frame {
                     first,
                     end,
@@ -437,6 +456,7 @@ impl FromSession {
                     hints,
                     bytes,
                     above_bytes,
+                    cursor_blink_ms,
                 })
             }
             PICTURE => {
@@ -480,7 +500,7 @@ impl ToSession {
             ToSession::Pty
             | ToSession::Settings { .. }
             | ToSession::LoginPicture(_)
-            | ToSession::ImageHelper { started: true } => true,
+            | ToSession::ImageHelper { started: true, .. } => true,
             ToSession::Paste { bytes }
             | ToSession::FontName { bytes }
             | ToSession::Trial { bytes, .. }
@@ -569,9 +589,10 @@ impl ToSession {
                 o = Out::message(OFFER);
                 offer.write(&mut o);
             }
-            ToSession::ImageHelper { started } => {
+            ToSession::ImageHelper { started, files } => {
                 o = Out::message(IMAGE_HELPER);
                 o.bool(*started);
+                o.bool(*files);
             }
             ToSession::LoginPicture(picture) => {
                 o = Out::message(LOGIN_PICTURE);
@@ -654,9 +675,14 @@ impl ToSession {
                 ToSession::Trial { bytes, points }
             }
             OFFER => ToSession::Offer(Offer::read(&mut r)?),
-            IMAGE_HELPER => ToSession::ImageHelper {
-                started: r.bool("image helper started")?,
-            },
+            IMAGE_HELPER => {
+                let started = r.bool("image helper started")?;
+                let files = r.bool("image helper files")?;
+                if files && !started {
+                    return Err(Refusal::Field("image helper files"));
+                }
+                ToSession::ImageHelper { started, files }
+            }
             LOGIN_PICTURE => ToSession::LoginPicture(LoginPicture::read(&mut r)?),
             RESET => ToSession::Reset,
             PROMPT => ToSession::Prompt {

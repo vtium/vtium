@@ -236,7 +236,7 @@ pub(super) fn font_not_found(
 /// font family under `font-engine=freetype` or `pango`, which the font
 /// helper looks up among the installed fonts.
 pub(super) fn font_name_not_found(config: &Config, settings: &Settings) -> Option<String> {
-    let wanted = font::wanted(config, "", "").filter(|w| w.came == font::Came::Config)?;
+    let wanted = font::wanted(config).filter(|w| w.came == font::Came::Config)?;
     if font_found(&wanted.name, settings) {
         return None;
     }
@@ -274,7 +274,7 @@ pub(super) fn named_frit(
     frits: &Path,
     draft: &DraftFrits,
 ) -> Option<(String, Found)> {
-    let wanted = font::wanted(config, "", "").filter(|w| w.came == font::Came::Config)?;
+    let wanted = font::wanted(config).filter(|w| w.came == font::Came::Config)?;
     let found = draft.find(frits, &wanted.name)?;
     Some((wanted.name, found))
 }
@@ -423,14 +423,18 @@ pub(super) fn look_frits(out: &mut HeadCheck, path: &Path, parsed: &Parsed, sett
 
 /// The note on a look, `look`, whose font set `name` at `file` leaves
 /// everyday letters of the system locale's language, CLDR's main exemplar
-/// characters, to the squeeze (ADR-1401 D7, ADR-1302 D14): the letters the
-/// built-in fonts draw squeezed in the font set's cell, of those the font
-/// set does not cover, as the glyph helper answers. The note names the
-/// script they are written in, and an installed font that covers them
+/// characters, to the built-in font, which lacks them and draws each as a
+/// hollow box: the letters outside the built-in font's list, of those the
+/// font set does not cover, as the glyph helper answers. The note names
+/// the script they are written in, and an installed font that covers them
 /// where the helper finds one. `None` when the locale's language is not in
-/// the table, when the built-in fonts squeeze none of its letters, when
-/// the font set covers every such letter, or when the helper cannot
-/// answer.
+/// the table, when the built-in font holds all of its letters, when the
+/// font set covers every such letter, or when the helper cannot answer.
+///
+/// References:
+/// - ADR-1204 D1: the built-in font's list, and the hollow box for every
+///   other character.
+/// - ADR-1401 D7: the note on a look's font set.
 fn squeeze_note(
     look: &str,
     name: &str,
@@ -441,22 +445,15 @@ fn squeeze_note(
     let script = vtium_font::letters::script_of(sq.locale)?;
     // the layers' sentences are frit_layers' to report, so none is logged
     let (frit, _) = helper::FritText::read_noting(file, settings.frits, &settings.trust).ok()?;
-    let cell = font::frit_cell(&frit.text)
-        .ok()
-        .flatten()
-        .unwrap_or(vtium_font::Cell {
-            width: 8,
-            height: 16,
-        });
-    let squeezed: Vec<u32> = vtium_font::letters::of_locale(sq.locale)
+    let boxed: Vec<u32> = vtium_font::letters::of_locale(sq.locale)
         .into_iter()
-        .filter(|&c| font::builtin_squeezes(c, cell, sq.locale))
+        .filter(|&c| !vtium_font::set::own::holds(c))
         .map(u32::from)
         .collect();
-    if squeezed.is_empty() {
+    if boxed.is_empty() {
         return None;
     }
-    let (covered, installed) = (sq.ask)(&frit, &squeezed).ok()?;
-    let left = squeezed.iter().filter(|c| !covered.contains(c)).count();
+    let (covered, installed) = (sq.ask)(&frit, &boxed).ok()?;
+    let left = boxed.iter().filter(|c| !covered.contains(c)).count();
     (left > 0).then(|| words::squeezed_script(look, name, (script, left), installed.as_deref()))
 }

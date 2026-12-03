@@ -1,0 +1,420 @@
+//! A console whose session runs in a session process, against the
+//! stand-in session process of the remote's tests: what the head draws,
+//! sends and shows through [`Session`] once its remote is attached.
+
+use std::rc::Rc;
+use std::time::Instant;
+
+use vtium_session_protocol::{self as protocol, FromSession, ToSession};
+use vtium_term::{Key, KeyEvent, Mods};
+
+use super::*;
+use crate::head::Head;
+use crate::head::remote::tests::{CELL, Stand, assert_draws_alike, feed, stand};
+
+/// The grid of every test, 80 by 64 pixels in `CELL`.
+const GRID: (usize, usize) = (10, 4);
+
+/// A session on a terminal of the default configuration, of `GRID`,
+/// whose program has not started.
+#[expect(clippy::disallowed_methods, reason = "a test's clock is the host's")]
+fn session() -> Session {
+    let config = crate::config::load(&[], &mut |_: &std::path::Path| Ok(None)).config;
+    let term = crate::head::terminal(&config, GRID, 0, Rc::new(Instant::now));
+    let mut session = Session::new(Local::new(term));
+    session.input(Input::Size {
+        cell: CELL,
+        display: (80, 64),
+    });
+    session.input(Input::Resize {
+        cols: GRID.0,
+        rows: GRID.1,
+    });
+    session
+}
+
+/// A head of the default configuration whose shown console's session
+/// runs in the stand-in session process that comes with it.
+#[expect(clippy::disallowed_methods, reason = "a test's clock is the host's")]
+fn remote_head() -> (Head, Stand) {
+    let config = crate::config::load(&[], &mut |_: &std::path::Path| Ok(None)).config;
+    let term = crate::head::terminal(&config, GRID, 0, Rc::new(Instant::now));
+    let mut head = Head::new("h", &config, Vec::new(), term);
+    head.console.session.input(Input::Resize {
+        cols: GRID.0,
+        rows: GRID.1,
+    });
+    let (stand, link) = stand(GRID.0, GRID.1, 0);
+    head.console.session.attach(Remote::new(link));
+    (head, stand)
+}
+
+/// The stand-in's screen file and a frame of its terminal, which `session`
+/// reads.
+fn sends_frame(stand: &mut Stand, session: &mut Session, answered: u64) {
+    stand.screen();
+    stand.frame(answered);
+    let read = session.read_remote().unwrap();
+    assert_eq!((read.frames, read.refused), (1, 0), "the frame is taken");
+}
+
+// The head draws a console whose session runs in a session process from
+// the frames that process sends, as it draws a console whose terminal
+// runs in this process from the same bytes. The process is first sent
+// the console's settings, and only then its grid, as it takes nothing
+// before them; a frame read marks the screen changed for the turn, and
+// the turn's end tells the process that the frame was drawn.
+//
+// References:
+// - ADR-1400 D4, "One process for each session": the compositor draws what the session process sends.
+#[test]
+fn a_remote_console_draws_what_a_local_console_draws_for_the_same_bytes() {
+    let bytes = "\x1b[1;31mred\x1b[0m \u{4e2d}\r\n\x1b]8;;x:a\x1b\\link\x1b]8;;\x1b\\\r\n\x1b[7mrev\x1b[2;5H";
+    let mut local = session();
+    feed(&mut local.term_mut().terminal, bytes);
+    let mut remote = session();
+    let config = crate::config::load(&[], &mut |_: &std::path::Path| Ok(None)).config;
+    let settings = crate::head::terminal_settings(
+        &config,
+        crate::term::Scrollback::default(),
+        vtium_term::Palette::default(),
+    );
+    remote.take_settings(settings, Recolor::Now);
+    let (mut stand, link) = stand(GRID.0, GRID.1, 0);
+    remote.attach(Remote::new(link));
+    let told = stand.told();
+    assert!(
+        matches!(told.first(), Some(ToSession::Settings { .. })),
+        "the settings come first: {told:?}"
+    );
+    assert!(
+        told.contains(&ToSession::Size(protocol::Grid {
+            cols: 10,
+            rows: 4,
+            cell_width: CELL.0,
+            cell_height: CELL.1,
+        })),
+        "the grid follows: {told:?}"
+    );
+    assert!(!remote.changed(), "nothing came yet");
+    feed(&mut stand.terminal, bytes);
+    sends_frame(&mut stand, &mut remote, 0);
+    assert!(remote.changed(), "the frame changed the screen");
+    let (want, _) = local.present().frame();
+    let mut pass = remote.present();
+    let (got, _) = pass.frame();
+    pass.finish(false);
+    assert_draws_alike(&want, &got, "the frame");
+    assert_eq!(got.cursor.row, 1, "the cursor");
+    assert_eq!(got.cursor.col, 4, "the cursor");
+    remote.turn_end(true);
+    assert_eq!(stand.told(), [ToSession::Drawn { owed: false }]);
+    assert!(!remote.changed(), "the turn ended");
+    // a frame the glyph asks read is the one the displays draw
+    let shown = remote.frame_shown();
+    assert_eq!(
+        shown.cells(0).count(),
+        want.frame(Age::NEVER).cells(0).count()
+    );
+}
+
+// A key typed at the head crosses to the session process as its key
+// message, and the head counts it as taken at once: the key's window
+// opens and the cursor's blink starts again. Its release crosses too,
+// and is not counted.
+//
+// References:
+// - ADR-1400 D4, the later note of 2026-12-02 on the input: a key crosses after the keymap.
+#[test]
+fn a_key_typed_at_the_head_reaches_the_session_process() {
+    let (mut head, stand) = remote_head();
+    let _ = stand.told();
+    let press = Key::press(0x61, 0x61, Mods::empty(), Some('a'));
+    let answer = head.console.session.input(Input::Key(&press));
+    assert!(answer.took, "the compositor takes the key it sends");
+    assert_eq!(head.console.session.keys(), 1, "the key's window opens");
+    let release = Key {
+        event: KeyEvent::Release,
+        ..press
+    };
+    assert!(!head.console.session.input(Input::Key(&release)).took);
+    assert_eq!(head.console.session.keys(), 1, "a release opens no window");
+    let keys: Vec<_> = stand
+        .told()
+        .into_iter()
+        .filter_map(|m| match m {
+            ToSession::Key(key) => Some(key),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(keys.len(), 2, "the press and the release cross: {keys:?}");
+    assert_eq!(keys[0].text, Some('a'));
+}
+
+// A notice the session process's message raises shows on the head: a
+// picture past the protocol's bound is refused, and the person who sent
+// it is told.
+//
+// References:
+// - ADR-1400 D4, the note of 2026-12-02 on the protocol's bounds: each refusal with a notice.
+#[test]
+fn a_notice_the_session_process_raises_shows_on_the_head() {
+    let (mut head, stand) = remote_head();
+    let file = protocol::write_sealed("picture", &[0; 4]).unwrap();
+    let past = FromSession::Picture {
+        id: 1,
+        width: 16384,
+        height: 8193,
+    };
+    stand.send(&past, Some(std::os::fd::AsFd::as_fd(&file)));
+    let read = head.console.session.read_remote().unwrap();
+    assert_eq!(read.refused, 1);
+    let mut selection = None;
+    head.session_answers(&mut selection);
+    assert_eq!(head.notice(), Some(crate::notice::PICTURE_TOO_LARGE));
+}
+
+// A copy the head asks of a session process is answered later, and the
+// answer goes to the seat's selection buffer; an empty answer copies
+// nothing.
+//
+// References:
+// - ADR-1400 D4, "One process for each session": a copy crosses as `Copy`, and its text comes back.
+#[test]
+fn a_copy_s_answer_reaches_the_selection_buffer() {
+    let (mut head, stand) = remote_head();
+    let _ = stand.told();
+    assert_eq!(head.console.session.copy(Copy::Selection), None);
+    let Some(ToSession::Copy { id, .. }) = stand.told().into_iter().last() else {
+        panic!("the copy crosses");
+    };
+    stand.text(protocol::TextKind::Copied(id), b"copied");
+    head.console.session.read_remote();
+    let mut selection = Some(b"before".to_vec());
+    head.session_answers(&mut selection);
+    assert_eq!(selection.as_deref(), Some(&b"copied"[..]));
+    head.console.session.copy(Copy::Selection);
+    let Some(ToSession::Copy { id, .. }) = stand.told().into_iter().last() else {
+        panic!("the copy crosses");
+    };
+    stand.text(protocol::TextKind::Copied(id), b"");
+    head.console.session.read_remote();
+    head.session_answers(&mut selection);
+    assert_eq!(selection.as_deref(), Some(&b"copied"[..]), "nothing copied");
+}
+
+/// Acts on what the compositor sent the stand-in, as a session process
+/// acts on it: the pointer, vtium's note and the steps of link hints
+/// reach its terminal, and a copy of a link is answered with the link's
+/// address.
+fn serve(stand: &mut Stand) {
+    for (message, fd) in stand.messages() {
+        let screen = stand.terminal.screen_mut();
+        match message {
+            ToSession::Hover(hover) => {
+                let at = hover.at.map(|(c, r)| (usize::from(c), usize::from(r)));
+                screen.set_pointer(at, hover.ctrl);
+            }
+            ToSession::Note { bytes } => {
+                let note = fd.map(|f| protocol::read_sealed(f, u64::from(bytes)).unwrap());
+                screen.set_overlay_note(note.map(|n| String::from_utf8(n).unwrap()));
+            }
+            ToSession::Hints(protocol::HintStep::Start) => {
+                let links = screen.view_links();
+                let labels = crate::hints::labels(links.len());
+                screen.set_link_hints(links.into_iter().zip(labels).collect());
+            }
+            ToSession::Hints(protocol::HintStep::End) => screen.set_link_hints(Vec::new()),
+            ToSession::Copy {
+                id,
+                what: protocol::CopyWhat::Link(link),
+            } => {
+                let link = vtium_term::LinkId::new(u32::from(link));
+                let address = screen.link_uri(link).unwrap_or_default().to_owned();
+                stand.text(protocol::TextKind::Copied(id), address.as_bytes());
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A console in this process and one in the stand-in session process,
+/// both fed `bytes`, and the stand-in.
+fn both(bytes: &str) -> (Session, Session, Stand) {
+    let mut local = session();
+    feed(&mut local.term_mut().terminal, bytes);
+    let mut remote = session();
+    let (mut stand, link) = stand(GRID.0, GRID.1, 0);
+    remote.attach(Remote::new(link));
+    feed(&mut stand.terminal, bytes);
+    serve(&mut stand);
+    sends_frame(&mut stand, &mut remote, 0);
+    (local, remote, stand)
+}
+
+/// The overlay row the displays draw for `session`, and its text.
+fn overlay_of(session: &mut Session) -> Option<(usize, String)> {
+    let mut pass = session.present();
+    let (snapshot, _) = pass.frame();
+    pass.finish(false);
+    snapshot.overlay.clone()
+}
+
+/// Gives each console the inputs `inputs` makes, lets the stand-in and
+/// the compositor answer each other for a few rounds, and checks that
+/// both consoles draw the overlay row `want`.
+fn step(
+    consoles: &mut (Session, Session, Stand),
+    inputs: &dyn Fn() -> Vec<Input<'static>>,
+    want: Option<(usize, &str)>,
+) {
+    let (local, remote, stand) = consoles;
+    for input in inputs() {
+        local.input(input);
+    }
+    for input in inputs() {
+        remote.input(input);
+    }
+    for _ in 0..3 {
+        serve(stand);
+        stand.frame(0);
+        remote.read_remote().unwrap();
+    }
+    let want = want.map(|(row, text)| (row, text.to_owned()));
+    assert_eq!(overlay_of(local), want, "the local console's row");
+    assert_eq!(overlay_of(remote), want, "the remote console's row");
+}
+
+fn hover(col: usize, row: usize, ctrl: bool) -> Vec<Input<'static>> {
+    vec![Input::Hover {
+        at: Some((col, row)),
+        ctrl,
+    }]
+}
+
+// A console in a session process draws the overlay row that a console in
+// this process draws for the same bytes and the same pointer. While Ctrl
+// is held over a link, the link's address shows on the bottom row, or on
+// the top row while the pointer is on the bottom row. vtium's note shows
+// in place of an address, and while link hints are on, it goes where no
+// label lies, or nowhere when labels lie on both the top and the bottom
+// rows. The compositor makes the row itself, since a frame carries none.
+//
+// References:
+// - ADR-1002, section 4: the overlay row and the pointer.
+// - ADR-1002, section 7: where the line of link hints goes.
+// - ADR-1400 D4, the later note of 2026-12-02 on the overlay row and the blink: the compositor makes the row.
+#[test]
+fn a_remote_console_draws_the_overlay_row_a_local_console_draws() {
+    // a link on the top row and one on the bottom row
+    let bytes =
+        "\x1b]8;;x:one\x1b\\one\x1b]8;;\x1b\\\r\nplain\r\n\r\n\x1b]8;;x:two\x1b\\two\x1b]8;;\x1b\\";
+    let consoles = &mut both(bytes);
+    step(consoles, &|| hover(1, 0, false), None);
+    step(consoles, &|| hover(1, 0, true), Some((3, "x:one")));
+    step(consoles, &|| hover(1, 3, true), Some((0, "x:two")));
+    step(consoles, &|| hover(5, 1, true), None);
+    step(consoles, &|| hover(1, 0, true), Some((3, "x:one")));
+    let note = || vec![Input::Note(Some("a note".to_owned()))];
+    step(consoles, &note, Some((3, "a note")));
+    step(consoles, &|| hover(5, 3, true), Some((0, "a note")));
+    step(consoles, &|| vec![Input::Note(None)], None);
+    // labels on the top and the bottom rows leave the hint line no row
+    let hints = || {
+        vec![
+            Input::Hints(Hints::Start),
+            Input::Note(Some(crate::notice::LINK_HINTS.to_owned())),
+        ]
+    };
+    step(consoles, &hints, None);
+    let end = || vec![Input::Hints(Hints::End), Input::Note(None)];
+    step(consoles, &end, None);
+    step(consoles, &|| hover(0, 3, true), Some((0, "x:two")));
+    // a label on the bottom row alone puts the hint line on the top row
+    let consoles = &mut both("plain\r\n\r\n\r\n\x1b]8;;x:low\x1b\\low\x1b]8;;\x1b\\");
+    step(consoles, &hints, Some((0, crate::notice::LINK_HINTS)));
+    step(consoles, &end, None);
+}
+
+// The overlay row of a console in a session process draws as soon as
+// what it shows is known: vtium's note at once, and a link's address when
+// the copy's answer comes, after the frame that names the link. Until
+// then it shows no address, not even the last link's.
+//
+// References:
+// - ADR-1400 D4, the later note of 2026-12-02 on the overlay row and the blink: the compositor makes the row.
+#[test]
+fn a_remote_console_s_overlay_row_draws_once_it_is_known() {
+    let bytes = "\x1b]8;;x:one\x1b\\one\x1b]8;;\x1b\\ \x1b]8;;x:two\x1b\\two\x1b]8;;\x1b\\";
+    let (_, mut remote, mut stand) = both(bytes);
+    remote.turn_end(true);
+    remote.input(Input::Hover {
+        at: Some((1, 0)),
+        ctrl: true,
+    });
+    serve(&mut stand);
+    stand.frame(0);
+    remote.read_remote().unwrap();
+    assert_eq!(
+        overlay_of(&mut remote),
+        None,
+        "the address is not known yet"
+    );
+    remote.turn_end(true);
+    serve(&mut stand);
+    let read = remote.read_remote().unwrap();
+    assert_eq!(read.frames, 0, "only the copy's answer came");
+    assert!(remote.changed(), "the address draws the screen again");
+    assert_eq!(overlay_of(&mut remote), Some((3, "x:one".to_owned())));
+    // over another link, the old address goes with the frame that names
+    // the new link, and the new address shows once it comes
+    remote.input(Input::Hover {
+        at: Some((5, 0)),
+        ctrl: true,
+    });
+    serve(&mut stand);
+    stand.frame(0);
+    remote.read_remote().unwrap();
+    assert_eq!(overlay_of(&mut remote), None, "no other link's address");
+    serve(&mut stand);
+    remote.read_remote().unwrap();
+    assert_eq!(overlay_of(&mut remote), Some((3, "x:two".to_owned())));
+    remote.turn_end(true);
+    remote.input(Input::Note(Some("now".to_owned())));
+    assert!(remote.changed(), "the note draws the screen again");
+    assert_eq!(overlay_of(&mut remote), Some((3, "now".to_owned())));
+}
+
+// A program's `CSI 16 ; n ]` sets the cursor's blink interval of a
+// console in a session process, as it sets it in this process: the frame
+// carries the interval, and the compositor's cursor timer, the timers it
+// arms when the console activates and a key's restart of the blink take
+// it. A reset returns it to the `blink` key's 500 ms.
+//
+// References:
+// - ADR-1400 D4, the later note of 2026-12-02 on the overlay row and the blink: a frame carries the interval.
+#[test]
+fn a_programs_blink_interval_reaches_a_remote_console() {
+    let (mut local, mut remote, mut stand) = both("\x1b[?12h");
+    let ms = Duration::from_millis;
+    assert_eq!(remote.cursor_blink(true).1, ms(500), "the blink key's pace");
+    let cursor = |s: &Session| s.blink_timers().find(|(t, _)| *t == Timer::Cursor);
+    for bytes in ["\x1b[16;250]", "\x1b[16;1000]", "\x1bc\x1b[?12h"] {
+        feed(&mut local.term_mut().terminal, bytes);
+        feed(&mut stand.terminal, bytes);
+        stand.frame(0);
+        remote.read_remote().unwrap();
+        let want = local.cursor_blink(true);
+        assert_eq!(remote.cursor_blink(true), want, "after {bytes:?}");
+        assert_eq!(cursor(&remote), cursor(&local), "after {bytes:?}");
+        let press = Key::press(0x61, 0x61, Mods::empty(), Some('a'));
+        let blink = remote.input(Input::Key(&press)).blink;
+        assert!(blink.is_some(), "the cursor blinks after {bytes:?}");
+        assert_eq!(
+            blink,
+            local.input(Input::Key(&press)).blink,
+            "after {bytes:?}"
+        );
+    }
+    assert_eq!(remote.cursor_blink(true).1, ms(500), "a reset");
+}

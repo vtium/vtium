@@ -7,12 +7,12 @@ use rustix::pty::OpenptFlags;
 use vtium::head::mirror::Mirror;
 use vtium::term::{Input, Snapshot};
 use vtium_session_protocol::{
-    BlinkText, ClusterWidth, FromSession, Got, Grid, Link, Palette, Recolor, Rgb, ScreenFile,
-    Settings, TextDirection, ToSession, write_sealed,
+    FromSession, Got, Grid, Layout, Link, Recolor, ScreenFile, Settings, ToSession, write_sealed,
 };
 use vtium_term::{Age, Key, Mods};
 
 use crate::broker::start::{Account, Program};
+use crate::session_process::tests::record;
 
 /// The grid the stand-in compositor sets.
 const GRID: Grid = Grid {
@@ -22,55 +22,71 @@ const GRID: Grid = Grid {
     cell_height: 16,
 };
 
-/// The settings record the stand-in compositor sends: vtium.conf's
-/// defaults, with a palette whose colors differ from each other.
-fn record() -> Settings {
-    let mut palette = Palette::default();
-    for (i, c) in palette.colors.iter_mut().enumerate() {
-        let n = u8::try_from(i).unwrap();
-        *c = Rgb {
-            r: n,
-            g: n.wrapping_mul(3),
-            b: n.wrapping_mul(7),
+/// The pictures the stand-in compositor holds, by the session process's
+/// id, each as a placement of the whole picture, as the compositor holds
+/// them.
+#[cfg(feature = "images")]
+#[derive(Default)]
+struct Held(std::collections::BTreeMap<u32, vtium_image::FramePlacement>);
+
+#[cfg(feature = "images")]
+impl Held {
+    /// Holds picture `id` of `width` by `height` pixels from `bytes`, four
+    /// a pixel, little-endian.
+    fn add(&mut self, id: u32, width: u32, height: u32, bytes: &[u8]) {
+        let pixels: Vec<u32> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| u32::from_le_bytes(*p))
+            .collect();
+        let key = u64::from(id);
+        let placement = vtium_image::FramePlacement {
+            key: vtium_image::PlacementKey::new(key),
+            image: vtium_image::ImageKey::new(key),
+            row: 0,
+            col: 0,
+            cols: 0,
+            rows: 0,
+            x: 0,
+            y: 0,
+            width,
+            height,
+            src_x: 0,
+            src_y: 0,
+            src_width: width,
+            src_height: height,
+            crop_x: 0,
+            crop_y: 0,
+            crop_width: width,
+            crop_height: height,
+            offset_x: 0,
+            offset_y: 0,
+            drawn_width: u64::from(width),
+            drawn_height: u64::from(height),
+            cell_width: 1,
+            cell_height: 1,
+            z: 0,
+            layer: vtium_image::Layer::AboveText,
+            kind: "picture",
+            image_width: width,
+            image_height: height,
+            opaque: true,
+            pixels: vtium_image::Pixels::new(pixels),
+            revision: key,
+            frame: 1,
+            pixel_revision: key,
+            animation: None,
+            relative: false,
         };
-    }
-    palette.fg = Rgb {
-        r: 200,
-        g: 200,
-        b: 200,
-    };
-    Settings {
-        scrollback_cap: 100,
-        scrollback_lines: 100,
-        scrollback_bytes: 1 << 20,
-        scrollback_bytes_set: false,
-        backspace_delete: true,
-        blink: false,
-        blink_text: BlinkText::Partial,
-        font_ops: false,
-        window_ops: false,
-        display_ops: false,
-        text_direction: TextDirection::Ltr,
-        cluster_width: ClusterWidth::Double,
-        sync_timeout_ms: 200,
-        graphic_width: 1000,
-        graphic_height: 1000,
-        registers: 256,
-        private_registers: true,
-        palette,
-        term: "vtium".to_owned(),
+        self.0.insert(id, placement);
     }
 }
 
-/// The compositor's place, with no picture: the frames these tests send
-/// place none.
 #[cfg(feature = "images")]
-struct NoPictures;
-
-#[cfg(feature = "images")]
-impl vtium::head::mirror::Pictures for NoPictures {
-    fn picture(&self, _: u32) -> Option<&vtium_image::FramePlacement> {
-        None
+impl vtium::head::mirror::Pictures for Held {
+    fn picture(&self, id: u32) -> Option<&vtium_image::FramePlacement> {
+        self.0.get(&id)
     }
 }
 
@@ -86,6 +102,14 @@ struct Harness {
     mirror: Option<Mirror>,
     /// The stand-in answers each frame with `Drawn`.
     answer: bool,
+    /// Each picture the session process sent: its size and its bytes.
+    pictures: Vec<(u32, u32, Vec<u8>)>,
+    /// The pictures the session process sent and has not dropped, which
+    /// its frames place.
+    #[cfg(feature = "images")]
+    held: Held,
+    /// The layout of each screen file the session process sent.
+    screens: Vec<Layout>,
 }
 
 impl Harness {
@@ -139,20 +163,13 @@ impl Harness {
             screen: None,
             mirror: None,
             answer: true,
+            pictures: Vec::new(),
+            #[cfg(feature = "images")]
+            held: Held::default(),
+            screens: Vec::new(),
         };
-        harness.until(|_, m| matches!(m, FromSession::Screen { .. }));
-        for message in Input::size_messages(
-            (usize::from(GRID.cols), usize::from(GRID.rows)),
-            (GRID.cell_width, GRID.cell_height),
-            (192, 96),
-        )
-        .unwrap()
-        {
-            harness.link.send_to_session(&message, None).unwrap();
-        }
-        harness.until(|_, m| {
-            matches!(m, FromSession::Screen { layout } if layout.cols == GRID.cols && layout.rows == GRID.rows)
-        });
+        // the compositor's order: the settings, the display's size and the
+        // grid, whether the console shows
         let bytes = settings.encode();
         let file = write_sealed("record", &bytes).unwrap();
         harness
@@ -165,7 +182,17 @@ impl Harness {
                 Some(file.as_fd()),
             )
             .unwrap();
+        for message in Input::size_messages(
+            (usize::from(GRID.cols), usize::from(GRID.rows)),
+            (GRID.cell_width, GRID.cell_height),
+            (192, 96),
+        )
+        .unwrap()
+        {
+            harness.link.send_to_session(&message, None).unwrap();
+        }
         harness.send(&ToSession::Shown(true));
+        harness.until(|_, m| matches!(m, FromSession::Screen { .. }));
         harness
     }
 
@@ -241,6 +268,7 @@ impl Harness {
     fn take(&mut self, message: &FromSession, fd: Option<OwnedFd>) {
         match *message {
             FromSession::Screen { layout } => {
+                self.screens.push(layout);
                 self.screen = Some(ScreenFile::open(fd.unwrap(), layout).unwrap());
                 self.mirror = Some(Mirror::new(layout));
             }
@@ -253,12 +281,25 @@ impl Harness {
                         file,
                         &frame,
                         #[cfg(feature = "images")]
-                        &NoPictures,
+                        &self.held,
                     )
                     .unwrap();
                 if self.answer {
                     self.send(&ToSession::Drawn { owed: false });
                 }
+            }
+            FromSession::Picture { id, width, height } => {
+                let bytes = u64::from(width) * u64::from(height) * 4;
+                let pixels = vtium_session_protocol::read_sealed(fd.unwrap(), bytes).unwrap();
+                #[cfg(feature = "images")]
+                self.held.add(id, width, height, &pixels);
+                #[cfg(not(feature = "images"))]
+                let _ = id;
+                self.pictures.push((width, height, pixels));
+            }
+            #[cfg(feature = "images")]
+            FromSession::PictureGone { id } => {
+                assert!(self.held.0.remove(&id).is_some(), "picture {id} was sent");
             }
             _ => {}
         }
@@ -357,6 +398,29 @@ fn a_session_process_draws_what_one_process_draws_for_the_same_output() {
         last.is_none()
     });
     assert_eq!(last, None);
+}
+
+// A session process sends its first screen file only once the compositor
+// set the console's grid, and lays it out for that grid, though its pty
+// holds another: the compositor refuses a screen file for any grid but
+// the one it set. The compositor sends the settings first, then the grid.
+//
+// References:
+// - ADR-1400 D4, the later note of 2026-12-02 on a restarted session process: the first screen file waits for the compositor's grid.
+#[test]
+fn a_session_process_lays_its_first_screen_file_out_for_the_grid_it_is_sent() {
+    let mut harness = Harness::start();
+    harness.output(b"first\r\n");
+    harness.until(|_, m| matches!(m, FromSession::Frame(_)));
+    let grid = Layout {
+        cols: GRID.cols,
+        rows: GRID.rows,
+    };
+    assert_eq!(
+        harness.screens,
+        [grid],
+        "one screen file, for the grid sent"
+    );
 }
 
 // ADR-1400 D4, "One process for each session": a key crosses to the
@@ -460,6 +524,44 @@ fn a_synchronized_update_sends_its_screen_at_its_end() {
     });
 }
 
+// A program's `CSI 16 ; n ]` changes no cell, and the session process
+// still sends a frame for it, which carries the cursor's new blink
+// interval to the compositor; a reset takes the interval away again.
+//
+// References:
+// - ADR-1400 D4, the later note of 2026-12-02 on the overlay row and the blink: a frame carries the interval.
+#[test]
+fn a_blink_interval_alone_sends_a_frame_that_carries_it() {
+    let mut harness = Harness::start();
+    harness.output(b"\x1b[5n");
+    harness.frames_until_parsed();
+    harness.output(b"\x1b[16;250]");
+    harness.until(|_, m| matches!(m, FromSession::Frame(f) if f.cursor_blink_ms == Some(250)));
+    harness.output(b"\x1bc");
+    harness.until(|_, m| matches!(m, FromSession::Frame(f) if f.cursor_blink_ms.is_none()));
+}
+
+// A program that turns on mouse tracking or asks that Shift reach its
+// mouse reports changes no cell, and the session process still sends a
+// frame that carries the mode, so the compositor routes the pointer's
+// events to the program before the program draws anything.
+//
+// References:
+// - ADR-1400 D4, the later note of 2026-12-02 on a restarted session process: a frame goes when a flag it carries changed.
+#[test]
+fn a_mode_change_alone_sends_a_frame_that_carries_it() {
+    use vtium_session_protocol::MouseTracking;
+    let mut harness = Harness::start();
+    harness.output(b"\x1b[5n");
+    harness.frames_until_parsed();
+    harness.output(b"\x1b[?1000h");
+    harness.until(|_, m| matches!(m, FromSession::Frame(f) if f.tracking == MouseTracking::Normal));
+    harness.output(b"\x1b[>1s");
+    harness.until(|_, m| matches!(m, FromSession::Frame(f) if f.captures_shift));
+    harness.output(b"\x1b[?1000l");
+    harness.until(|_, m| matches!(m, FromSession::Frame(f) if f.tracking == MouseTracking::Off));
+}
+
 // A font request keeps the program's output back until the compositor's
 // `Answered`, so a query that follows it is answered after the
 // compositor carried the request out.
@@ -500,4 +602,187 @@ fn a_font_request_holds_the_output_until_it_is_answered() {
     );
     harness.send(&ToSession::Answered(vtium_session_protocol::Asked::Font));
     harness.program_reads(b"\x1b[0n");
+}
+
+/// The real image helper, as the workspace's build leaves it beside the
+/// test binaries.
+#[cfg(feature = "images")]
+fn image_helper() -> vtium_platform::image_helper::Program {
+    let exe = std::env::current_exe().unwrap();
+    let path = exe
+        .parent()
+        .and_then(std::path::Path::parent)
+        .unwrap()
+        .join("vtium-image");
+    assert!(
+        path.exists(),
+        "{} is not built: cargo build -p vtium-image-helper",
+        path.display()
+    );
+    vtium_platform::image_helper::Program::open(&path).unwrap()
+}
+
+// ADR-1400 D4, "One process for each session": a session process talks to
+// its console's image helper. Under its own filter, a session process
+// whose program sends a PNG, which only the helper decodes, asks the
+// compositor for a helper, takes the socket of a real helper that the
+// compositor passes on, and sends the decoded picture before the frame
+// that places it. The program reads kitty's OK.
+#[cfg(feature = "images")]
+#[test]
+fn a_session_process_decodes_a_png_through_the_image_helper_it_was_passed() {
+    if let Some(why) = vtium_testscript::qemu_without_seccomp() {
+        eprintln!("skipped: {why}");
+        return;
+    }
+    let mut harness = Harness::start();
+    harness.send(&ToSession::Offer(vtium_session_protocol::Offer {
+        limit: 1 << 20,
+        sixel: false,
+        kitty: true,
+        cell_width: GRID.cell_width,
+        cell_height: GRID.cell_height,
+    }));
+    // a PNG of two opaque pixels, red and then green
+    harness.output(b"\x1b_Ga=T,f=100,i=1;iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8DwHwQBEPgD/U6VwW8AAAAASUVORK5CYII=\x1b\\");
+    harness.until(|_, m| matches!(m, FromSession::ImageHelper));
+    let me = vtium_platform::image_helper::Account {
+        uid: rustix::process::getuid().as_raw(),
+        gid: rustix::process::getgid().as_raw(),
+        groups: None,
+    };
+    let helper =
+        vtium_platform::image_helper::start(&image_helper(), &me, 1 << 20, 1 << 20, None).unwrap();
+    harness
+        .link
+        .send_to_session(
+            &ToSession::ImageHelper {
+                started: true,
+                files: false,
+            },
+            Some(helper.socket.as_fd()),
+        )
+        .unwrap();
+    drop(helper.socket);
+    harness.until(|h, _| !h.pictures.is_empty());
+    let red = 0xffff_0000_u32.to_le_bytes();
+    let green = 0xff00_ff00_u32.to_le_bytes();
+    assert_eq!(
+        harness.pictures,
+        [(2, 1, [red, green].concat())],
+        "the decoded picture"
+    );
+    harness.program_reads(b"\x1b_Gi=1;OK\x1b\\");
+}
+
+/// The pictures a kitty program and an iTerm2 program are offered, with
+/// the image helper's socket passed on when one asks.
+#[cfg(feature = "images")]
+const OFFER: vtium_session_protocol::Offer = vtium_session_protocol::Offer {
+    limit: 1 << 20,
+    sixel: true,
+    kitty: true,
+    cell_width: GRID.cell_width,
+    cell_height: GRID.cell_height,
+};
+
+#[cfg(feature = "images")]
+const RED: u32 = 0xffff_0000;
+#[cfg(feature = "images")]
+const GREEN: u32 = 0xff00_ff00;
+#[cfg(feature = "images")]
+const BLUE: u32 = 0xff00_00ff;
+
+/// Reads the session process's frames until the picture they place has
+/// shown `colors` in turn, each told by its first pixel. The wait is
+/// bounded, so a picture that stays on one frame fails the test.
+#[cfg(feature = "images")]
+fn shows_in_turn(harness: &mut Harness, colors: &[u32]) {
+    let mut shown: Vec<u32> = Vec::new();
+    harness.until(|h, m| {
+        if !matches!(m, FromSession::Frame(_)) {
+            return false;
+        }
+        let snapshot = h.mirrored().unwrap();
+        let frame = snapshot.frame(Age::NEVER);
+        if let Some(p) = frame.placements().first()
+            && shown.last() != p.pixels.as_slice().first()
+        {
+            shown.extend(p.pixels.as_slice().first());
+        }
+        shown.windows(colors.len()).any(|w| w == colors)
+    });
+}
+
+// A kitty animation plays in a session process, as in a vtium that runs
+// as one process. The session's clock learns the picture from the frame
+// that places it, wakes the loop at each frame's gap and moves the
+// animation on, and each frame the session process sends then places the
+// picture of the frame the clock chose. The compositor draws red, green
+// and blue in turn, and red again as the animation loops. The program
+// sends what VT page 71 sends, with shorter gaps.
+//
+// References:
+// - ADR-1102 D3: the clock plays the images the last frame placed, and the loop wakes for its next frame.
+// - ADR-1400 D4, "One process for each session": the session process runs its console's terminal.
+// covers: image.kitty-animation
+#[cfg(feature = "images")]
+#[test]
+fn a_kitty_animation_plays_in_a_session_process() {
+    let mut harness = Harness::start();
+    harness.send(&ToSession::Offer(OFFER));
+    harness.output(
+        concat!(
+            "\x1b_Ga=T,i=1,q=2,f=24,s=2,v=1;/wAA/wAA\x1b\\",
+            "\x1b_Ga=f,i=1,q=2,f=24,s=2,v=1,z=50;AP8AAP8A\x1b\\",
+            "\x1b_Ga=f,i=1,q=2,f=24,s=2,v=1,z=50;AAD/AAD/\x1b\\",
+            "\x1b_Ga=a,i=1,q=2,r=1,z=50\x1b\\",
+            "\x1b_Ga=a,i=1,q=2,s=3,v=1\x1b\\",
+        )
+        .as_bytes(),
+    );
+    shows_in_turn(&mut harness, &[RED, GREEN, BLUE, RED]);
+}
+
+// An iTerm2 program's animated GIF plays in a session process too. The
+// image helper decodes its frames, the store keeps them as it keeps a
+// kitty animation's, and the same clock plays them: red and blue in turn,
+// 50 ms each, for ever.
+//
+// References:
+// - ADR-1103 D2: an iTerm2 picture's animated GIF, kept as a kitty animation is.
+// - ADR-1102 D3: the clock plays the images the last frame placed.
+#[cfg(feature = "images")]
+#[test]
+fn an_animated_gif_plays_in_a_session_process() {
+    if let Some(why) = vtium_testscript::qemu_without_seccomp() {
+        eprintln!("skipped: {why}");
+        return;
+    }
+    let mut harness = Harness::start();
+    harness.send(&ToSession::Offer(OFFER));
+    // a GIF of two frames of 2 by 1 pixels, red and then blue, 50 ms each,
+    // that loops for ever
+    let gif = "R0lGODlhAgABAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQEBQAAACwAAAAAAgABAAAIBQABAAgIACH5BAQFAAAALAAAAAACAAEAgQAA/wAAAAAAAAAAAAgFAAEACAgAOw==";
+    harness.output(format!("\x1b]1337;File=inline=1;size=109:{gif}\x07").as_bytes());
+    harness.until(|_, m| matches!(m, FromSession::ImageHelper));
+    let me = vtium_platform::image_helper::Account {
+        uid: rustix::process::getuid().as_raw(),
+        gid: rustix::process::getgid().as_raw(),
+        groups: None,
+    };
+    let helper =
+        vtium_platform::image_helper::start(&image_helper(), &me, 1 << 20, 1 << 20, None).unwrap();
+    harness
+        .link
+        .send_to_session(
+            &ToSession::ImageHelper {
+                started: true,
+                files: false,
+            },
+            Some(helper.socket.as_fd()),
+        )
+        .unwrap();
+    drop(helper.socket);
+    shows_in_turn(&mut harness, &[RED, BLUE, RED, BLUE]);
 }

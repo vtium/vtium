@@ -13,6 +13,9 @@
 #   VTIUM_VT_BIN      the vtium binary, which run-vt.sh runs as root
 #   VTIUM_VT_HELPER   the glyph helper built with it, which run-vt.sh copies
 #                     into /run/vtium-vt/ and names with --font-helper
+#   VTIUM_VT_CONFIG_TOOL  vtium-config built with it, which run-vt.sh copies
+#                     beside the glyph helper for the acceptance pass's
+#                     pages that walk vtium-config's TUI
 #   VTIUM_VT_IMAGE    with a binary that has pictures, the image helper built
 #                     with it, which run-vt.sh copies beside the glyph helper
 #                     and names with --image-helper
@@ -175,6 +178,12 @@ if [ -n "$helper" ]; then
 	helper=$(readlink -m -- "$helper")
 	[ -f "$helper" ] && [ -x "$helper" ] || die "no glyph helper at $helper: build it first (make config-release)"
 	helper_arg=(--helper="$helper")
+fi
+config_tool=${VTIUM_VT_CONFIG_TOOL:-}
+if [ -n "$config_tool" ]; then
+	config_tool=$(readlink -m -- "$config_tool")
+	[ -f "$config_tool" ] && [ -x "$config_tool" ] || die "no vtium-config at $config_tool: build it first (make config-release)"
+	helper_arg+=(--config-tool="$config_tool")
 fi
 image=${VTIUM_VT_IMAGE:-}
 if [ -n "$image" ]; then

@@ -22,7 +22,7 @@ use vtium_render::Orientation;
 use vtium_render::filter::{Fixed, Given};
 
 use super::{Case, GpuOnly, Judge};
-use crate::draw::{FontKind, Screen};
+use crate::draw::{Emoji, FontKind, Screen};
 
 /// The screen the color filters' cases draw, 40 by 6 cells in unifont: a
 /// line of text, the sixteen ANSI background colors, a line of colored
@@ -167,7 +167,7 @@ const fn card(name: &'static str, desc: &'static str, look: Option<&'static [u8]
         arrow: Some(CARD_TIP),
         vtlook: look,
         font: FontKind::Outline {
-            color: false,
+            emoji: Emoji::Nothing,
             spacing: None,
         },
         ..Screen::new(name, desc, CARD, 48, 14)

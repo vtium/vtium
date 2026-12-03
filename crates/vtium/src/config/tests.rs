@@ -51,13 +51,8 @@ fn tier3_guest_configurations() {
         (TIER3_2D, None, Some("tier3-text"), 16, false),
         (TIER3_FONT32, None, Some("tier3-text"), 32, false),
         (TIER3_GL, None, Some("tier3-text"), 16, true),
-        (
-            TIER3_MIN_PSF,
-            Some("psf"),
-            Some("/usr/share/kbd/consolefonts/default8x16.psfu.gz"),
-            0,
-            false,
-        ),
+        // the frit frits/default8x16.vtfrit, which the variant installs
+        (TIER3_MIN_PSF, Some("psf"), Some("default8x16"), 0, false),
         // no font-name: vconsole's font, else the built-ins (ADR-1200 D9)
         (TIER3_MIN, None, None, 0, false),
     ];

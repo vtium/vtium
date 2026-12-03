@@ -392,19 +392,22 @@ VARIANTS["split-direct"] = dict(SEAT, tree_features=["split"],
                                         "drawer-kill"],
                                 agent=True, probe=True)
 # split-sessions runs split-direct's machine on a console built with
-# session-processes too (t3.build_features, "features"), which runs one
-# session process for each console as the account vtium-session (ADR-1400
-# D4, the third slice). It logs in, draws its screens and switches to tty3
-# and back as 2d-potato-min does, judged by its goldens; the switch starts
-# vtium on tty3 too, so two consoles run on two VTs. Its checks
-# (t3_sessions.CHECKS) read each session process's confinement from /proc,
-# have the probe make tty2's session process call kill on tty3's and
-# connect outside its domain through ptrace, and kill tty2's session process
-# until vtium stops starting it again. The variant runs only when named.
+# session-processes and images too (t3.build_features, "features"), which
+# runs one session process for each console as the account vtium-session
+# and draws each console from it (ADR-1400 D4, the third slice). It logs
+# in, draws its screens and switches to tty3 and back as 2d-potato-min
+# does, judged by its goldens; the switch starts vtium on tty3 too, so two
+# consoles run on two VTs. Its checks (t3_sessions.CHECKS) read each session
+# process's confinement and the drawing process's descriptors from /proc,
+# type into tty2's shell, draw a sixel picture and play a kitty animation
+# there and kill its session process once, have the probe make tty2's
+# session process call kill on tty3's and connect outside its domain
+# through ptrace, and kill tty2's session process until vtium stops
+# starting it again. The variant runs only when named.
 VARIANTS["split-sessions"] = dict(SEAT, tree_features=["split"],
-                                  features="session-processes,split",
-                                  checks=[t3_sessions.STATUS, t3_sessions.REACH,
-                                          t3_sessions.RESTART],
+                                  features="images,session-processes,split",
+                                  checks=[t3_sessions.STATUS, t3_sessions.SCREEN,
+                                          t3_sessions.REACH, t3_sessions.RESTART],
                                   agent=True, probe=True)
 # reload-direct runs the minspec tree, built without split, in direct mode,
 # so vtium runs as one process as root and listens on its control socket
@@ -735,7 +738,7 @@ VARIANTS.update({
                                    "edid=on",
                             second={"device": "video0", "head": 1, "size": (640, 480)},
                             heads="tools/tier3/guest/heads/two-heads.conf", policy="open",
-                            frits=["desk.vtfrit", "panel.vtfrit"],
+                            frits=["vtium-test-8x16.vtfrit", "desk.vtfrit", "panel.vtfrit"],
                             screens=["cjk"], checks=["two-heads"]),
     "heads-off": dict(HEAD_VARIANT, heads="docs/heads/off.conf", policy="closed",
                       renderer=None, login=False, checks=["no-login", "getty-fallback"],
@@ -1134,7 +1137,8 @@ def build_disc(variant, work, impl):
     `helper-held` file if its helper never answers, tier 3's vtlooks
     (guest/looks) in looks if it draws them, a `removed-frits` file that
     names the shipped frits its guest removes if it removes any, a
-    `pointer` file if it
+    `vconsole-font` file that names the console font its guest's
+    vconsole.conf names if it names one, a `pointer` file if it
     reads the DRM state for the pointer case, the showcase's fonts in showcase-fonts and its
     pictures and palettes in screens/showcase (t3_showcase) if it draws the
     showcase, a `no-udev` file if it runs without a udev daemon, the
@@ -1216,6 +1220,9 @@ def build_disc(variant, work, impl):
     if VARIANTS[variant].get("removed_frits"):
         with open(os.path.join(disc, "removed-frits"), "w") as f:
             f.write("".join(name + "\n" for name in VARIANTS[variant]["removed_frits"]))
+    if VARIANTS[variant].get("vconsole_font"):
+        with open(os.path.join(disc, "vconsole-font"), "w") as f:
+            f.write(VARIANTS[variant]["vconsole_font"] + "\n")
     if VARIANTS[variant].get("helper") == "held":
         open(os.path.join(disc, "helper-held"), "w").close()
     if VARIANTS[variant].get("pointer"):

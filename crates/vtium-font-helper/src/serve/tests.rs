@@ -72,6 +72,16 @@ fn frit(text: &str) -> FritText {
     }
 }
 
+/// A source line for GNU Unifont, read from the tree's `unifont.hex`: the
+/// font of wide coverage the fill's tests draw, which vtium compiles no
+/// copy of.
+fn tree_unifont() -> String {
+    format!(
+        "source=hex:{}/../vtium-font/data/unifont.hex\n",
+        env!("CARGO_MANIFEST_DIR")
+    )
+}
+
 const CELL: Cell = Cell {
     width: 8,
     height: 16,
@@ -1725,6 +1735,28 @@ fn a_layers_source_never_sets_the_cell() {
     assert!(why.contains("no source of its own left"), "{why}");
 }
 
+// A layer's bitmap font whose cell is larger than the text font's, such
+// as the `unifont` layer's 8x16 behind an 8x8 console font, leaves the
+// text font's own cell as it is. The layer's font draws nothing in that
+// cell, as a bitmap font draws nothing in any cell it does not fit, and
+// the frit keeps the cell its text font gives.
+//
+// References:
+// - ADR-1204 D5: a layer's font never sets the cell.
+// - ADR-1204 D2: a font set vtium makes on the fly ends in the `unifont`
+//   layer, behind a console font of any size.
+#[test]
+fn a_layers_larger_bitmap_font_leaves_the_text_fonts_cell() {
+    let (own, _dir) = psf_frit("own-layer-larger", &[Ok((8, 8))]);
+    let set = layered(
+        &format!("{}layer=unifont\n", own.text),
+        "unifont",
+        &format!("role=fallback\n{}", tree_unifont()),
+    );
+    let frames = run(&[query(set)]);
+    assert_eq!(frames, [(FRAME_OWN_CELL, cell_bytes(8, 8))]);
+}
+
 // With the text font missing, the built-in font draws the text in the
 // text font's place. The helper leaves each character the built-in
 // font holds to the console, which draws it from the built-in font, and
@@ -1741,16 +1773,13 @@ fn the_built_in_font_draws_the_text_in_place_of_a_missing_text_font() {
     let ttf = dir.join("mono.ttf");
     std::fs::write(&ttf, super::ttf::test_mono().build()).unwrap();
     let symbols = format!("role=symbols\nsource=outline:{}\n", ttf.display());
-    // an 8-pixel cell draws the built-in Unscii-8, which holds no Han
+    // an 8-pixel cell draws the built-in font's 8x8 strike, which holds
+    // no Han
     let cell = Cell {
         width: 8,
         height: 8,
     };
-    let built_in = SetFace::new(
-        vtium_font::set::builtin(vtium_font::set::builtin_name(cell.height, "")).unwrap(),
-        cell.height,
-    )
-    .unwrap();
+    let built_in = vtium_font::set::own::face(cell).unwrap();
     let chars = ['A', 'W', '\u{4e00}'];
     assert_eq!(chars.map(|c| built_in.has_glyph(c)), [true, true, false]);
     let missing = layered("source=font:Nonesuch Mono\nlayer=sym\n", "sym", &symbols);
@@ -1945,18 +1974,16 @@ fn a_missing_text_font_leaves_a_to_the_built_in_font_in_any_order() {
     }
 }
 
-// In a zh, ja or ko locale the console draws Unifont as its built-in
-// font at every height, so a set whose text font is missing leaves Han
-// to the console even in an 8-pixel cell, where Unscii-8, which holds
-// no Han, would otherwise be the built-in font. The helper picks the
-// built-in font from the locale the console passes it.
+// The built-in font is the same in every locale, and it holds no Han, so
+// a set whose text font is missing draws Han from its own layer in an
+// 8-pixel cell in every locale, a zh, ja or ko one among them.
 //
 // References:
-// - ADR-1200 D7: the built-in font for a cell height and locale.
+// - ADR-1204 D1: the built-in font, the same in every locale.
 // - ADR-1204 D5: the built-in font draws the text when the set's text
 //   font is missing.
 #[test]
-fn the_built_in_font_follows_the_consoles_locale() {
+fn the_built_in_font_is_the_same_in_every_locale() {
     let dir = scratch("built-in-locale");
     let ttf = dir.join("mono.ttf");
     std::fs::write(&ttf, super::ttf::test_mono().build()).unwrap();
@@ -1984,10 +2011,14 @@ fn the_built_in_font_follows_the_consoles_locale() {
             .filter(|&c| face.has_glyph(c))
             .collect::<Vec<char>>()
     };
-    assert_eq!(drawn("C"), ['\u{4e00}']);
-    assert_eq!(drawn("en_US.UTF-8"), ['\u{4e00}']);
-    for cjk in ["ja_JP.UTF-8", "zh_CN.UTF-8", "ko_KR.UTF-8"] {
-        assert!(drawn(cjk).is_empty(), "{cjk}");
+    for locale in [
+        "C",
+        "en_US.UTF-8",
+        "ja_JP.UTF-8",
+        "zh_CN.UTF-8",
+        "ko_KR.UTF-8",
+    ] {
+        assert_eq!(drawn(locale), ['\u{4e00}'], "{locale}");
     }
 }
 
@@ -2882,6 +2913,42 @@ fn a_bitmap_source_draws_its_strike_for_each_cell_centred() {
     assert!(drawn_chars(&struck, cell(8, 8), &['A']).is_empty());
 }
 
+// `builtin:vtium-builtin`, the spelling a user writes for the built-in
+// font, draws the strike that fits the frit's cell, as the console's
+// built-in font does: the 8×8 strike in an 8×8 cell, the 8×16 strike in
+// an 8×16 cell and the 16×32 strike in a 16×32 cell.
+//
+// References:
+// - ADR-1204 D1: the built-in font's 8×8, 8×16 and 16×32 strikes.
+// - ADR-1204 D2: each cell draws the tallest strike that fits it.
+#[test]
+fn the_built_in_source_draws_the_strike_that_fits_the_cell() {
+    for (width, height) in [(8, 8), (8, 16), (16, 32)] {
+        let at = Cell { width, height };
+        let set = frit(&format!(
+            "cell={width}x{height}\nsource=builtin:vtium-builtin\n"
+        ));
+        let (rows, _) = spaced_rows(&set, at, Band::NONE, &['A']);
+        let face = vtium_font::set::own::face(at).unwrap();
+        assert_eq!(face.cell(), at, "the strike's own cell");
+        let own = face.draw(&['A'], Style::default()).unwrap();
+        let want: Vec<Vec<u8>> = (0..height)
+            .map(|y| {
+                (0..width)
+                    .map(|x| {
+                        let lit = own
+                            .pixel(x, y)
+                            .and_then(|p| p.first())
+                            .is_some_and(|&a| a >= 0x80);
+                        if lit { 255 } else { 0 }
+                    })
+                    .collect()
+            })
+            .collect();
+        assert_eq!(rows[0], want, "A in {at:?}");
+    }
+}
+
 // A strike whose file has another SHA-256 than the sha256= line after
 // it gives still draws, and the helper reports it under the strike's
 // own line and spelling. A strike whose hash matches is not reported.
@@ -3362,7 +3429,7 @@ fn an_ask_is_answered_whole_with_only_what_it_names() {
 
 #[test]
 fn a_fill_draws_the_screen_then_latin_and_box_then_the_rest_once() {
-    let frit = frit("source=builtin:unscii-8\n");
+    let frit = frit(&tree_unifont());
     let fill = ServeRequest {
         cluster_width: Default::default(),
         held: vec![(0x42, 0x42)],
@@ -3379,13 +3446,13 @@ fn a_fill_draws_the_screen_then_latin_and_box_then_the_rest_once() {
     assert!(faces.iter().all(|f| f.0 == FRAME_FILL));
     let first = &faces[0].1;
     // the screen's α, then Latin and box drawing, then the rest in
-    // codepoint order: Unscii-8's last, U+1FBF9, comes later
+    // codepoint order: Unifont's 中 comes later
     for c in ['α', 'A', 'é', '─', '█'] {
         assert!(first.has_glyph(c), "{c}");
     }
-    assert!(!first.has_glyph('\u{1fbf9}'));
+    assert!(!first.has_glyph('中'));
     // every glyph once, and none the console holds
-    for c in ['A', 'α', 'β', '─', '\u{1fbf9}'] {
+    for c in ['A', 'α', 'β', '─', '中'] {
         assert_eq!(faces.iter().filter(|f| f.1.has_glyph(c)).count(), 1, "{c}");
     }
     assert!(faces.iter().all(|f| !f.1.has_glyph('B')));
@@ -3400,7 +3467,7 @@ fn a_fill_draws_the_screen_then_latin_and_box_then_the_rest_once() {
 //   tier gains.
 #[test]
 fn a_fills_first_batch_holds_punctuation_arrows_and_geometric_shapes() {
-    let frit = frit("source=builtin:unscii-8\n");
+    let frit = frit(&tree_unifont());
     let frames = run(&[request(FILL, frit, &[])]);
     assert_eq!(frames.last().map(|f| f.0), Some(FRAME_FILLED));
     let faces = faces(&frames);
@@ -3418,7 +3485,7 @@ fn a_fills_first_batch_holds_punctuation_arrows_and_geometric_shapes() {
         .filter_map(char::from_u32)
         .filter(|&c| faces.iter().any(|f| f.1.has_glyph(c)))
         .collect();
-    // Unscii-8 draws many characters of each range
+    // Unifont draws many characters of each range
     for c in ['—', '…', '‰', '←', '■', '▶', '●'] {
         assert!(covered.contains(&c), "{c}");
     }
@@ -3435,7 +3502,7 @@ fn a_fills_first_batch_holds_punctuation_arrows_and_geometric_shapes() {
 fn an_ask_waits_at_most_one_batch_of_a_fill() {
     // unifont's coverage is some sixty batches; an ask sent behind the
     // fill is answered after at most one of them
-    let frit = frit("source=builtin:unifont\n");
+    let frit = frit(&tree_unifont());
     let frames = run(&[
         request(FILL, frit.clone(), &[]),
         request(ASK, frit, &['中']),
@@ -3532,10 +3599,10 @@ fn a_stop_is_answered_between_the_fill_it_ends_and_the_next() {
 fn a_frit_whose_text_changes_is_read_again() {
     let frames = run(&[
         request(ASK, frit("source=builtin:unscii-8\n"), &['中']),
-        request(ASK, frit("source=builtin:unifont\n"), &['中']),
+        request(ASK, frit(&tree_unifont()), &['中']),
     ]);
     let kinds: Vec<u32> = frames.iter().map(|f| f.0).collect();
-    // Unscii-8 lacks 中 and unifont has it
+    // the built-in font lacks 中 and unifont has it
     assert_eq!(kinds, [FRAME_DONE, FRAME_GLYPHS, FRAME_DONE]);
 }
 

@@ -35,9 +35,8 @@ pub struct Paths {
     pub vconsole_conf: PathBuf,
     pub kernel_cmdline: PathBuf,
     /// The console's locale, in `LANG`'s form, which the console passes
-    /// with `--locale` when it starts the helper. It picks the built-in
-    /// font that draws the text of a set whose text font is missing, as
-    /// the console picks its own ([`vtium_font::set::builtin_name`]).
+    /// with `--locale` when it starts the helper. The built-in font is the
+    /// same in every locale, so the locale chooses nothing now.
     pub locale: String,
 }
 
@@ -310,9 +309,6 @@ pub struct Engine {
     /// layers. Then the built-in font draws the text in the text font's
     /// place ([`Engine::built_in_at`]), and the frit has no own cell.
     text_left_out: Option<TextOut>,
-    /// The console's locale ([`Paths::locale`]), which picks the built-in
-    /// font that stands in for a missing text font.
-    locale: String,
     /// The frit's `render=` lines, by the line of the source each is for
     /// ([`Engine::draws_as_bitmap`]).
     render: Vec<RenderLine>,
@@ -550,7 +546,8 @@ struct Report<'a> {
 }
 
 /// The strikes that `source`'s `strike=` lines name, read and parsed,
-/// each a [`Loaded::Bitmap`]. A strike this machine does not have is left
+/// each a [`Loaded::Bitmap`], after the built-in font's other strikes for
+/// a `builtin:vtium-builtin` source ([`Font::builtin_strikes`]). A strike this machine does not have is left
 /// out and reported as a missing font is: a warning that the console logs
 /// once a boot, and a missing font in the answer to a sources query, under
 /// the strike's own line and spelling. A strike that is here and is
@@ -569,6 +566,16 @@ fn strike_fonts(
     report: &mut Report<'_>,
 ) -> Vec<Loaded> {
     let mut fonts = Vec::new();
+    if let crate::frit::Origin::Builtin(name) = &source.origin {
+        match Font::builtin_strikes(name) {
+            Ok(strikes) => fonts.extend(strikes.into_iter().map(Loaded::Bitmap)),
+            Err(e) => report.warnings.push(format!(
+                "{}: source={}: {e}. Because of this error, vtium draws only the strike of its own cell.",
+                frit.at(source.line),
+                source.spelling
+            )),
+        }
+    }
     for strike in &source.strikes {
         let file = Source {
             spelling: strike.spelling.clone(),
@@ -998,7 +1005,6 @@ impl Engine {
             strikes,
             cell: frit.cell,
             text_left_out,
-            locale: paths.locale.clone(),
             render: frit.render,
             first_is_bitmap: std::cell::Cell::new(None),
         })
@@ -1061,19 +1067,18 @@ impl Engine {
         self.sources.iter().position(|(s, _)| own_regular(s))
     }
 
-    /// The built-in font that the console draws in a cell `cell` high, when
-    /// it draws the text in place of the frit's missing text font; else
-    /// `None`. It is the one the console picks, by the cell's height and
-    /// the console's locale ([`vtium_font::set::builtin_name`]), which the
-    /// console passes the helper as it starts it.
+    /// The built-in font that the console draws in a cell `cell`, when it
+    /// draws the text in place of the frit's missing text font; else
+    /// `None`. It is the strike the console picks for the cell, at the
+    /// largest whole multiple that fits ([`vtium_font::set::own::face`]).
     ///
     /// References:
     /// - ADR-1204 D5 and D7: the built-in font draws the text when the
     ///   set's text font is missing.
-    fn built_in_at(&self, cell: Cell) -> Option<vtium_font::set::SetFace> {
+    /// - ADR-1204 D1: which strike draws which cell.
+    fn built_in_at(&self, cell: Cell) -> Option<vtium_font::set::own::OwnFace> {
         self.text_left_out.as_ref()?;
-        let name = vtium_font::set::builtin_name(cell.height, &self.locale);
-        vtium_font::set::SetFace::new(vtium_font::set::builtin(name)?, cell.height)
+        vtium_font::set::own::face(cell)
     }
 
     /// Records that the frit's first source is a bitmap font, or is not,

@@ -34,9 +34,9 @@ The console's font.
 .IP
 The value is the name of a font set (a frit file, \fBNAME.vtfrit\fR in \fB/etc/vtium/fonts\fR). It can also be the name of a kbd console font, or the absolute path of a font file, such as a PSF, BDF or TrueType font; vtium then uses that one font.
 .IP
-When unset, vtium uses vconsole.conf's font, else the font set \fBcullet\-mono\fR, then \fBterminus\fR. If vtium cannot find the font, it uses its built-in font and logs why.
+When unset, vtium uses the font set \fBcullet\-mono\fR (outline), else \fBterminus\fR (bitmap). If vtium cannot find the font, it uses its built-in font and logs why.
 .IP
-vtium uses \fBterminus\fR when it cannot use \fBcullet\-mono\fR, and the minspec build, the smallest build, uses \fBterminus\fR alone.
+vtium does not read the console font that vconsole.conf names. To use that font, name it here. The minspec build, the smallest build, tries \fBterminus\fR first and \fBcullet\-mono\fR after it. Where vtium can use neither set and GNU Unifont is installed, Unifont draws the characters the built-in font lacks, and the font is named \fBvtium\-builtin+unifont\fR.
 .IP
 It takes text: at most 4095 bytes, with no control character. Default: unset.
 .IP

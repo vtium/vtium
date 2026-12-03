@@ -39,9 +39,10 @@ prompt="${esc}[30;44m vt ${esc}[34;42m${right}${esc}[30m src ${esc}[32;49m${righ
 
 # Succeeds when the font set the walk switched to (ACCEPT_FRIT) gives U+E0B0
 # to a font of its own, with a cover= line whose range holds U+E0B0, as
-# glyph-fit-default does for Monoid Nerd Font. In any other font set, U+E0B0
-# falls through to the built-in unifont, whose Private Use Area holds
-# unrelated letters, so the Powerline sample could never look right there.
+# glyph-fit-default does for Monoid Nerd Font. In any other font set, no font
+# draws U+E0B0: the tour's frits give Unifont only cover= ranges outside the
+# Private Use Area, and the built-in font does not hold it. So U+E0B0 draws as
+# a hollow box, and the Powerline sample could never look right there.
 powerline_font() {
 	local file line range
 	file=$(dirname "$(readlink -f "$0")")/frits/${ACCEPT_FRIT:-}.vtfrit

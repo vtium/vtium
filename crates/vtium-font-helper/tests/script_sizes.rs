@@ -149,11 +149,15 @@ fn psf_glyph(font: &[u8], c: char) -> Glyph {
 }
 
 // D3, D11: unifont at 2x and 3x in a frit gives the helper's script glyphs
-// as the console draws its own unifont's, from unifont at 1x and 2x
+// as vtium-font draws unifont's own, from unifont at 1x and 2x: the frit
+// reads GNU Unifont from the tree's unifont.hex
 // covers: sgr.script
 #[test]
 fn the_helper_draws_unifonts_smaller_multiples_as_the_console_does() {
-    let e = engine("source=builtin:unifont\n");
+    let e = engine(&format!(
+        "source=hex:{}/../vtium-font/data/unifont.hex\n",
+        env!("CARGO_MANIFEST_DIR")
+    ));
     for k in [2u32, 3] {
         let cell = Cell {
             width: 8 * k,

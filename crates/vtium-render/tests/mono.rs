@@ -177,12 +177,21 @@ impl vtium_font::Face for ColorFace {
     }
 }
 
-/// A character unifont has no glyph for.
+/// A character the built-in font's list leaves out.
 fn lacks() -> char {
     ['\u{10fffd}', '\u{e0080}', '\u{f0000}']
         .into_iter()
-        .find(|&c| !vtium_font::Face::has_glyph(&vtium_font::Unifont::new(16), c))
-        .unwrap_or_else(|| panic!("a character unifont lacks"))
+        .find(|&c| !vtium_font::set::own::holds(c))
+        .unwrap_or_else(|| panic!("a character the built-in font lacks"))
+}
+
+/// The built-in font at its 8×16 strike.
+fn builtin() -> vtium_font::Font<vtium_font::set::own::OwnFace> {
+    let cell = vtium_font::Cell {
+        width: 8,
+        height: 16,
+    };
+    vtium_font::Font::new(vtium_font::set::own::face(cell).expect("the built-in font"))
 }
 
 fn color_glyphs(depth: Depth) -> Canvas {
@@ -212,13 +221,13 @@ fn color_glyphs(depth: Depth) -> Canvas {
 }
 
 // the operator's decision on vtium/vtium#135: a color glyph on a 1-bit
-// display is the built-in unifont's bitmap of the character, and where
-// unifont has none, its silhouette
+// display is the built-in font's bitmap of the character, and where the
+// built-in font has none, its silhouette
 #[test]
-fn a_color_glyph_draws_as_unifonts_bitmap_or_its_silhouette() {
+fn a_color_glyph_draws_as_the_builtin_fonts_bitmap_or_its_silhouette() {
     let mut u = Screen::new(1, 1, rgb("c0c0c0"), rgb(BG));
     u.text(0, 0, "A", style(rgb("c0c0c0"), rgb(BG)));
-    let mut r = Renderer::new(unifont(), 8, 16, one());
+    let mut r = Renderer::new(builtin(), 8, 16, one());
     let mut want = Canvas::new(8, 16, 0);
     let state = DrawState {
         background: u.palette.bg(),
@@ -234,7 +243,7 @@ fn a_color_glyph_draws_as_unifonts_bitmap_or_its_silhouette() {
         .flat_map(|y| (0..8).map(move |x| (x, y)))
         .map(|(x, y)| want.pixel(x, y))
         .collect();
-    assert_eq!(a, b, "unifont's A");
+    assert_eq!(a, b, "the built-in font's A");
     assert!((0..16).all(|y| (8..16).all(|x| c.pixel(x, y) == Some(WHITE))));
     let color = color_glyphs(Depth::Color);
     assert_eq!(color.pixel(0, 0), Some(0xff_0000));
@@ -254,12 +263,13 @@ fn a_gray_display_draws_as_a_color_one() {
         false,
     );
     assert_eq!(gray, color);
-    // the one gray exception: a color glyph is unifont's bitmap, in the
-    // cell's own colors, and where unifont has none it draws in color
+    // the one gray exception: a color glyph is the built-in font's bitmap,
+    // in the cell's own colors, and where the built-in font has none it
+    // draws in color
     let g = color_glyphs(Depth::Gray(16));
     let mut u = Screen::new(1, 1, rgb("c0c0c0"), rgb(BG));
     u.text(0, 0, "A", style(rgb("c0c0c0"), rgb(BG)));
-    let mut r = Renderer::new(unifont(), 8, 16, Config::default());
+    let mut r = Renderer::new(builtin(), 8, 16, Config::default());
     let mut want = Canvas::new(8, 16, 0);
     let state = DrawState {
         background: u.palette.bg(),

@@ -95,10 +95,10 @@ split = ["dep:vtium-broker-protocol", "vtium-platform/split", "vtium-platform/pa
 # confines itself in a landlock domain of its own, with the scopes that
 # keep its signals and abstract unix sockets in that domain, and a seccomp
 # filter, and the root process starts it again when it dies, within the
-# console's respawn count. With it, vtium splits only on a kernel at its
-# floor, landlock ABI 6. The drawing process still draws every session in
-# process until it becomes the compositor, so only tier 3's split variants
-# name the feature; the packaged builds leave it out.
+# console's respawn count. The session process alone holds the console's
+# pty master: the drawing process draws the screen the session process
+# sends. With it, vtium splits only on a kernel at its floor, landlock ABI
+# 6. The packaged builds name it, in place of split.
 #
 # References:
 # - ADR-1400 D4, "One process for each session" and "The kernel floor".
@@ -164,8 +164,9 @@ seccompiler = { version = "=0.5.0", optional = true }
 
 [dev-dependencies]
 # How many chunks a font set holds in memory, which the deferred store's
-# tests read.
-vtium-font = { workspace = true, features = ["test-hooks"] }
+# tests read, and GNU Unifont, which the tests of the drawing draw with
+# and the console compiles no copy of (ADR-1204 D1).
+vtium-font = { workspace = true, features = ["test-hooks", "test-unifont"] }
 # The image store's count of its images, which the image tests read.
 vtium-image = { workspace = true, features = ["test-hooks"] }
 # The App hooks that the tests under tests/ drive the console through.

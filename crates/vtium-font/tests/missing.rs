@@ -134,7 +134,7 @@ fn the_unscaled_glyph_of_a_character_the_face_claims_is_the_missing_glyph() {
 }
 
 // glyph_unscaled says the same as drawn, at the face's scale
-#[cfg(feature = "unifont")]
+#[cfg(feature = "test-unifont")]
 #[test]
 fn the_unscaled_glyph_says_which_is_the_missing_glyph() {
     let font = Font::new(vtium_font::Unifont::new(32));

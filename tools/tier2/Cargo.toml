@@ -22,7 +22,7 @@ workspace = true
 vtium-term = { workspace = true, features = ["images", "bidi"] }
 # the small displays draw their PSF fonts through the PSF loader, which the
 # console leaves out
-vtium-font = { workspace = true, features = ["psf"] }
+vtium-font = { workspace = true, features = ["psf", "test-unifont"] }
 # the screens drawn with a vtlook's color filters look each pixel up in
 # their color table (ADR-1304 D2), and each screen is shown by the pan and
 # the copy too (ADR-1310 D6)

@@ -1,3 +1,5 @@
-# tier 3's 2d-potato-min-psf set: kbd's default 8x16 alone, the font that
-# variant's goldens show.
+# tier 3's 2d-potato-min-psf set: kbd's default 8x16, the font that
+# variant's goldens show, then the unifont layer the guest installs for the
+# characters it lacks (ADR-1204 D5).
 source=file:/usr/share/kbd/consolefonts/default8x16.psfu.gz
+layer=unifont

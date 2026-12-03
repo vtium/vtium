@@ -8,7 +8,7 @@
 # that logind starts no console there when the VT is switched to. See
 # docs/vt-review.md.
 #
-#   sudo tools/vt/run-vt.sh --bin=PATH [--helper=PATH] [--image=PATH] [--dry-run] [--label=TEXT] [--features=TEXT]
+#   sudo tools/vt/run-vt.sh --bin=PATH [--helper=PATH] [--config-tool=PATH] [--image=PATH] [--dry-run] [--label=TEXT] [--features=TEXT]
 #        [--render-path=gpu|cpu] [--look=NAME] [--pages=LIST] [--passes=DIR] [--shots=DIR] [--debug=DIR] [--login |
 #        --guide=FILE [--steps=LIST] | --shell [--transcript=FILE]] [--config=FILE] [N] [-- vtium-option...]
 #
@@ -62,6 +62,11 @@
 # /run/vtium-vt/, a directory only root can write, and runs vtium with
 # --font-helper naming the copy, so a review run starts the helper built with
 # it and never the packaged one or the development install's (ADR-1500 D4).
+# --config-tool names vtium-config, the configuration tool built with the
+# binary, held to the same rules and copied beside the helper as
+# /run/vtium-vt/vtium-config. vtium never starts it: the acceptance pass's
+# pages that walk vtium-config's TUI run that copy, as the user, with the
+# staged vtium and frits (tools/vt/sections/common.inc's looks_tui).
 # --image names the image helper vtium-image built with a binary that has
 # pictures, held to the same rules and copied beside it, and the run gives
 # vtium --image-helper naming the copy, so the acceptance pass's helper pages
@@ -110,7 +115,7 @@ set -euo pipefail
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
 usage() {
-	sed -n '8,9s/^# \{0,1\}//p' "$0" >&2
+	sed -n '11,13s/^# \{0,1\}//p' "$0" >&2
 	exit 2
 }
 
@@ -123,6 +128,7 @@ dry=
 vt=
 bin=
 helper=
+config_tool=
 image=
 label=
 features=
@@ -144,6 +150,7 @@ while [ $# -gt 0 ]; do
 	--dry-run) dry=1 ;;
 	--bin=*) bin=${1#*=} ;;
 	--helper=*) helper=${1#*=}; [ -n "$helper" ] || die "--helper needs the glyph helper's path" ;;
+	--config-tool=*) config_tool=${1#*=}; [ -n "$config_tool" ] || die "--config-tool needs vtium-config's path" ;;
 	--image=*) image=${1#*=}; [ -n "$image" ] || die "--image needs the image helper's path" ;;
 	--label=*) label=${1#*=} ;;
 	--features=*) features=${1#*=} ;;
@@ -406,7 +413,7 @@ fi
 # bounding set and no-new-privs are left alone: sudo works in the shell.
 drop=("$setpriv" --reuid="$uid" --regid="$gid" --init-groups --inh-caps=-all --reset-env)
 
-# vtium, the glyph helper, the image helper, the frits, the review's
+# vtium, the glyph helper, vtium-config, the image helper, the frits, the review's
 # vtium.conf and the terminfo source that root runs, copies or compiles are
 # first read as the user, so the user's own permissions decide what is read:
 # a symlink to a file the user may not read, or a second hard link to one,
@@ -481,6 +488,16 @@ if [ -n "$helper" ]; then
 	check_file "$helper" "vtium, as root, would start it"
 	helper_src=$fetched
 fi
+# So is vtium-config, which the acceptance pass's pages run as the user from
+# the copy in root's directory.
+if [ -n "$config_tool" ]; then
+	config_tool=$(readlink -m -- "$config_tool")
+	[ -f "$config_tool" ] && [ -x "$config_tool" ] || die "no vtium-config at $config_tool: build it first (make config-release)"
+	fetch "$config_tool" || die "$user cannot read vtium-config $config_tool"
+	[ "$fkind" = file ] || die "$config_tool is a symlink; the run copies only the file it checked"
+	check_file "$config_tool" "the acceptance pass would run it"
+	config_tool_src=$fetched
+fi
 # So is the image helper, which vtium, as root, starts as the session's user.
 if [ -n "$image" ]; then
 	image=$(readlink -m -- "$image")
@@ -499,10 +516,16 @@ fi
 # which could name a file the user may not read, such as /etc/shadow. OSC 50
 # names a frit by its file name, so a system frit with the name of one of the
 # acceptance pass's is refused: the walk would judge whichever was copied last.
+# The system's sets sit at the top of its frits directory and in the
+# category folders under it, and its layers in layers/ (ADR-1204 D3, D5).
+# The run keeps each one's place under the staged directory, so a set's
+# layer= lines and the default set (cullet-mono, terminus) read as they do
+# from /etc/vtium/fonts.
 frit_files=()
 frit_srcs=()
+frit_dests=()
 declare -A frit_from=()
-for f in "$system_frits"/*.vtfrit "$here"/sections/frits/*.vtfrit; do
+for f in "$system_frits"/*.vtfrit "$system_frits"/*/*.vtfrit "$system_frits"/layers/*.vtlayer "$here"/sections/frits/*.vtfrit; do
 	[ -e "$f" ] || [ -L "$f" ] || continue
 	[ ! -L "$f" ] || die "$f is a symlink; the run copies only a frit that is a file of its own"
 	[ -f "$f" ] || die "$f is not a regular file; the run copies only a frit that is a file of its own"
@@ -520,6 +543,10 @@ for f in "$system_frits"/*.vtfrit "$here"/sections/frits/*.vtfrit; do
 	frit_from[${f##*/}]=$f
 	frit_files+=("$f")
 	frit_srcs+=("$fetched")
+	case $f in
+	"$system_frits"/*) frit_dests+=("${f#"$system_frits"/}") ;;
+	*) frit_dests+=("${f##*/}") ;;
+	esac
 done
 # The review's vtium.conf, which root copies into a directory of root's for
 # vtium to read, is held to the frits' rules: a regular file of root's or the
@@ -988,7 +1015,7 @@ if [ -n "$login" ]; then
 fi
 cmd=("$stage/vtium" --vt="tty$vt" --no-switchvt --configdir "$stage/config" "${once[@]}" "${helper_opt[@]}"
 	"${term_opt[@]}" "${debug_opt[@]}" "${extra[@]}" --login -- "${login_argv[@]}")
-# The helper's copy, the terminfo entry, the frits and the configuration, in
+# The helpers' copies, vtium-config's, the terminfo entry, the frits and the configuration, in
 # a directory of root's alone, made fresh for this run and removed when it
 # ends. tic makes the entry's directory and file under the umask, and the
 # caller's may be 077, which would leave the entry unreadable to the session
@@ -1000,10 +1027,15 @@ stage_made=1
 	act install -d -m 0755 "${own[@]}" -- "$stage" "$stage/terminfo" "$stage/frits" "$stage/config"
 	copy "$config_mode" "$config_copy" "$config_src" "$stage/config/vtium.conf"
 	for i in "${!frit_files[@]}"; do
-		copy 0644 "${frit_srcs[i]}" "${frit_files[i]}" "$stage/frits/${frit_files[i]##*/}"
+		case ${frit_dests[i]} in
+		*/*) [ -d "$stage/frits/${frit_dests[i]%/*}" ] ||
+			act install -d -m 0755 "${own[@]}" -- "$stage/frits/${frit_dests[i]%/*}" ;;
+		esac
+		copy 0644 "${frit_srcs[i]}" "${frit_files[i]}" "$stage/frits/${frit_dests[i]}"
 	done
 	copy 0755 "$bin_src" "$bin" "$stage/vtium"
 	[ -z "$helper" ] || copy 0755 "$helper_src" "$helper" "$stage/vtium-font-helper"
+	[ -z "$config_tool" ] || copy 0755 "$config_tool_src" "$config_tool" "$stage/vtium-config"
 	[ -z "$image" ] || copy 0755 "$image_src" "$image" "$stage/vtium-image"
 	show tic -x -e xterm-vtium -o "$stage/terminfo" "$terminfo_src"
 	[ -n "$dry" ] || tic -x -e xterm-vtium -o "$stage/terminfo" "$terminfo_copy"

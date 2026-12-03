@@ -4,7 +4,7 @@
 //! ```text
 //! specimens draw [--review DIR]
 //! specimens check
-//! specimens fetch-fonts
+//! specimens fetch-fonts --cullet-mono DIR
 //! specimens card PROFILE [PAGE]
 //! ```
 //!
@@ -12,10 +12,12 @@
 //! `--review` copies each drawn profile's collage, or its one screen, to
 //! `DIR/PROFILE.png`. `check` draws the same files and compares them with
 //! what is committed; it exits 0 when no accepted profile moved, 1 when
-//! one did, and 2 when it cannot run. Both generate the desktop frit's and
-//! the tiny5 frit's glyphs through vtium-config's engine from the fonts
-//! `fetch-fonts` keeps in the cache, and skip the profiles drawn from them,
-//! saying why, without them.
+//! one did, and 2 when it cannot run. Both generate the default set's, the
+//! desktop frit's and the tiny5 frit's glyphs through vtium-config's engine
+//! from the fonts `fetch-fonts` keeps in the cache, and skip the profiles
+//! drawn from them, saying why, without them. `fetch-fonts` copies Cullet
+//! Mono's faces from the folder `--cullet-mono DIR` names, which `make
+//! cullet-mono` writes.
 //! Both still take `--helper PATH`, which the Makefile passes, and ignore
 //! it. `card`
 //! writes a page of the card's bytes to standard output, for `cat` on a VT
@@ -35,7 +37,7 @@ const HERE: &str = env!("CARGO_MANIFEST_DIR");
 fn usage() -> ExitCode {
     eprintln!(
         "usage: specimens draw [--review DIR]\n       specimens check\n       \
-         specimens fetch-fonts\n       specimens card PROFILE [PAGE]"
+         specimens fetch-fonts --cullet-mono DIR\n       specimens card PROFILE [PAGE]"
     );
     ExitCode::from(2)
 }
@@ -67,15 +69,19 @@ fn options(args: &[String]) -> Option<Options> {
 }
 
 fn sources() -> Sources {
+    // each cell once, though several profiles draw in it
     let cells = |pick: fn(Glyphs) -> bool| -> Vec<Cell> {
-        PROFILES
-            .iter()
-            .filter(|p| pick(p.glyphs))
-            .map(|p| Cell {
+        let mut cells: Vec<Cell> = Vec::new();
+        for p in PROFILES.iter().filter(|p| pick(p.glyphs)) {
+            let cell = Cell {
                 width: p.cell.0,
                 height: p.cell.1,
-            })
-            .collect()
+            };
+            if !cells.contains(&cell) {
+                cells.push(cell);
+            }
+        }
+        cells
     };
     // the clusters the card shows on the pages of the profiles drawn from
     // a frit, which the helper is asked for whole, as the console asks
@@ -83,16 +89,20 @@ fn sources() -> Sources {
         let profiles: Vec<_> = PROFILES.iter().filter(|p| pick(p.glyphs)).collect();
         draw::clusters_shown(&profiles)
     };
+    let default_cells = cells(|g| matches!(g, Glyphs::Default { .. }));
     let desktop_cells = cells(|g| matches!(g, Glyphs::Desktop { .. }));
     let tiny5_cells = cells(|g| matches!(g, Glyphs::Tiny5 { .. }));
     // this binary is the judge that cargo test names, so it never names
     // another: a set it cannot generate fails every accepted profile drawn
     // from it
+    let default = shown(|g| matches!(g, Glyphs::Default { .. }))
+        .and_then(|k| fonts::default_install(&fonts::cache_dir(), &default_cells, &k));
     let desktop = shown(|g| matches!(g, Glyphs::Desktop { .. }))
         .and_then(|k| fonts::desktop(&fonts::cache_dir(), &desktop_cells, &k));
     let tiny5 = shown(|g| matches!(g, Glyphs::Tiny5 { .. }))
         .and_then(|k| fonts::tiny5(&fonts::cache_dir(), &tiny5_cells, &k));
     Sources {
+        default: default.map_err(Absent::Failed),
         desktop: desktop.map_err(Absent::Failed),
         tiny5: tiny5.map_err(Absent::Failed),
     }
@@ -112,19 +122,21 @@ fn main() -> ExitCode {
             Some(o) if o.review.is_none() => check_all(),
             _ => usage(),
         },
-        ("fetch-fonts", []) => match fonts::fetch(&fonts::cache_dir()) {
-            Ok(()) => {
-                println!(
-                    "specimens: the pinned fonts are in {}",
-                    fonts::cache_dir().display()
-                );
-                ExitCode::SUCCESS
+        ("fetch-fonts", [flag, built]) if flag == "--cullet-mono" => {
+            match fonts::fetch(&fonts::cache_dir(), Path::new(built)) {
+                Ok(()) => {
+                    println!(
+                        "specimens: the pinned fonts are in {}",
+                        fonts::cache_dir().display()
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("specimens: {e}");
+                    ExitCode::FAILURE
+                }
             }
-            Err(e) => {
-                eprintln!("specimens: {e}");
-                ExitCode::FAILURE
-            }
-        },
+        }
         ("card", [name]) => print_card(name, "1"),
         ("card", [name, page]) => print_card(name, page),
         _ => usage(),

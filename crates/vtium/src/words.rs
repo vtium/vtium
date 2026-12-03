@@ -47,6 +47,16 @@ pub fn default_set_file_inactive(set: &str, path: &str) -> String {
     )
 }
 
+/// The start's journal line when vtium cannot use the last default font
+/// set, for `why`, and the `unifont` layer is installed: the built-in font
+/// draws the text, and GNU Unifont each character the built-in font
+/// lacks, as the font set `set`, the name OSC 50's query reports.
+pub fn default_set_fallback_layer(why: &str, set: &str) -> String {
+    format!(
+        "{why} vtium draws its built-in font instead, and GNU Unifont for the characters the built-in font lacks, as the font set {set}."
+    )
+}
+
 /// The start's journal line when vtium cannot use one default font set,
 /// for `why`, and tries the next one, `next`.
 pub fn default_set_next(why: &str, next: &str) -> String {

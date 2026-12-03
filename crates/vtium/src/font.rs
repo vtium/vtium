@@ -2,13 +2,16 @@
 //! height, its zoom steps and the automatic size, with the lookup's
 //! fallback.
 //!
-//! The font is `font-name`, else vconsole's (ADR-1200 D9), else the
-//! default sets in turn, `cullet-mono` and then `terminus`, or `terminus`
-//! alone in the minspec build, where they are installed (ADR-1204 D2,
-//! [`DEFAULT_SETS`]). A name is a
-//! frit's (`NAME.vtfrit` in the frits' directory), else a kbd name, a path
-//! or vconsole's font becomes a one-source frit made on the fly
-//! ([`frit_named`]). A frit is generated at run time (ADR-1301 D2), in
+//! The font is `font-name` (ADR-1200 D9), else the default sets in turn,
+//! `cullet-mono` and then `terminus`, or `terminus` and then
+//! `cullet-mono` in the minspec build, where they are installed (ADR-1204
+//! D2, [`DEFAULT_SETS`]); vconsole's font is not in the order. A name is a
+//! frit's (`NAME.vtfrit` in the frits' directory), else a kbd name or a
+//! path becomes a frit made on the fly, which holds that one font and
+//! then the `unifont` layer where its file is installed ([`frit_named`],
+//! ADR-1204 D2). Where no default set can be used, the `unifont` layer
+//! alone backs the built-in font, as the set [`BUILTIN_WITH_UNIFONT`]. A
+//! frit is generated at run time (ADR-1301 D2), in
 //! the cell it states ([`frit_cell`], #145), else the cell its first
 //! source gives, which the helper tells at the height the console draws
 //! at, before the first frame and at each zoom of an outline frit: a
@@ -17,10 +20,11 @@
 //! display's: the
 //! built-in font draws in that cell at once, and the helper's glyphs
 //! replace it, character by character, as they arrive ([`Chosen::Frit`],
-//! [`crate::deferred`], [`crate::helper`]). The built-ins are Unscii-8
-//! for cells under 16 pixels and unifont from 16, but in a zh, ja or ko
-//! locale, which Unscii-8 does not cover (D7). OSC 50 switches among the
-//! frits, the built-ins, the head's frit made on the fly and the fonts
+//! [`crate::deferred`], [`crate::helper`]). The built-in font, the only
+//! font compiled into vtium, draws at the strike that fits the cell, and
+//! every character outside its list as a hollow box (ADR-1204 D1). OSC 50
+//! switches among the frits, the built-in font, the head's frit made on
+//! the fly and the fonts
 //! root installed and trusts, given by their paths, while vtium runs, each
 //! by the name its query reports ([`by_name`], D5).
 //!
@@ -30,7 +34,6 @@
 //! that font stays, so a font that cannot be found never holds the start
 //! in a loop.
 
-use vtium_font::set::builtin_name;
 use vtium_font::sprite::Range;
 use vtium_font::{Cell, Face, Missing, Source, SpritePolicy};
 
@@ -56,8 +59,8 @@ pub use frits::{
     other_case_warning, points_to_pixels, quoted, refusal, trust, whole_height, with_layers,
 };
 pub use named::{
-    builtin_named, by_name, default_frit, font_folders, frit_named, qualifying, trusted_folder,
-    wanted,
+    BUILTIN_WITH_UNIFONT, FALLBACK_LAYER, builtin_named, by_name, default_frit, font_folders,
+    frit_named, qualifying, trusted_folder, wanted,
 };
 
 /// Each sprite range and the key that sets its source alone.
@@ -199,16 +202,17 @@ pub fn default_set_fits(sizes: impl IntoIterator<Item = (u32, u32)>) -> bool {
 
 /// The font sets vtium tries in turn when no font is named, each from the
 /// catalog's `console` folder, before its built-in font. The build chooses
-/// them ([`default_sets`]): `cullet-mono`, the outline Terminus with Nerd
-/// Fonts' icons, and then `terminus`, bitmap Terminus at every strike from
-/// 12 to 32 pixels; or `terminus` alone in the minspec build, which draws
-/// bitmaps for speed. Every vtium build installs both sets and their font
-/// files.
+/// their order ([`default_sets`]): `cullet-mono`, the outline Terminus
+/// with Nerd Fonts' icons, and then `terminus`, bitmap Terminus at every
+/// strike from 12 to 32 pixels; or, in the minspec build, which draws
+/// bitmaps for speed, `terminus` and then `cullet-mono`. Every vtium build
+/// installs both sets and their font files.
 ///
 /// References:
 /// - ADR-1204 D2, amended 2026-12-02: the default sets come after the font
-///   that a head's look, `font-name` or vconsole names, and before the
-///   built-in font, and the minspec build keeps `terminus`.
+///   that a head's look or `font-name` names, and before the built-in
+///   font; vconsole's `FONT=` is not in the order; and the minspec build
+///   draws `terminus` first.
 pub const DEFAULT_SETS: &[&str] = default_sets(
     option_env!("VTIUM_DEFAULT_FONT"),
     on_top_of_minspec(&crate::video::FEATURES_ON_TOP),
@@ -224,16 +228,17 @@ pub const DEFAULT_SET: &str = match DEFAULT_SETS {
 /// The default sets of a build ([`DEFAULT_SETS`]). `named` is the set the
 /// build names with `VTIUM_DEFAULT_FONT`, which make's `DEFAULT_FONT`
 /// passes: `cullet-mono` gives `cullet-mono` and then `terminus`, and
-/// `terminus` gives `terminus` alone. A build that names none takes the
-/// rule by features: `cullet-mono` first when `on_top`, that is when the
-/// build adds any feature on top of minspec, and `terminus` alone in the
-/// minspec build. So `cargo build --profile minspec`, which turns on no
-/// feature, gives `terminus`. Any other name stops the build, which
-/// evaluates this while it compiles.
+/// `terminus` gives `terminus` and then `cullet-mono`. A build that names
+/// none takes the rule by features: `cullet-mono` first when `on_top`,
+/// that is when the build adds any feature on top of minspec, and
+/// `terminus` first in the minspec build. So `cargo build --profile
+/// minspec`, which turns on no feature, gives `terminus` first. Any other
+/// name stops the build, which evaluates this while it compiles.
 ///
 /// References:
 /// - ADR-1204 D2, amended 2026-12-02: `cullet-mono` then `terminus`, and
-///   the build setting that keeps `terminus` in the minspec build.
+///   the build setting that puts `terminus` first in the minspec build,
+///   with `cullet-mono` after it where its files are missing.
 /// - ADR-1500 D8: a default the build compiles in, named by a make
 ///   variable, as `HWACCEL` and `DISPLAY_BUFFERS` are.
 #[expect(
@@ -242,13 +247,13 @@ pub const DEFAULT_SET: &str = match DEFAULT_SETS {
 )]
 pub const fn default_sets(named: Option<&str>, on_top: bool) -> &'static [&'static str] {
     const OUTLINE_FIRST: &[&str] = &["cullet-mono", "terminus"];
-    const BITMAP_ONLY: &[&str] = &["terminus"];
+    const BITMAP_FIRST: &[&str] = &["terminus", "cullet-mono"];
     match named {
         None if on_top => OUTLINE_FIRST,
-        None => BITMAP_ONLY,
+        None => BITMAP_FIRST,
         Some(name) => match name.as_bytes() {
             b"cullet-mono" => OUTLINE_FIRST,
-            b"terminus" => BITMAP_ONLY,
+            b"terminus" => BITMAP_FIRST,
             _ => panic!("VTIUM_DEFAULT_FONT is cullet-mono or terminus"),
         },
     }
@@ -272,60 +277,44 @@ pub use crate::config::keys::{FRIT_CELL_MAX, FRIT_CELL_MIN};
 /// draws it (ADR-1401 D2).
 pub type DisplayFace = Box<dyn Face + Send>;
 
-/// The built-in strike that draws in `cell` (#145, ADR-1200 D7), and the
-/// height it draws at. With no `name`, it is unifont at the largest whole
-/// factor whose cell fits in `cell`; where even unifont's 8x16 does not
-/// fit, it is the smaller strike, Unscii-8 at 8x8, but unifont in a zh, ja
-/// or ko locale. The built-in that `name` names keeps its own strike, at
-/// the largest whole factor whose cell fits, at least once. The face cuts
-/// a strike that does not fit ([`DeferredFace`]).
-fn builtin_strike(name: Option<&'static str>, cell: Cell, locale: &str) -> (&'static str, u32) {
-    let factor = |w: u32, h: u32| {
-        let across = cell.width.checked_div(w).unwrap_or(0);
-        across.min(cell.height.checked_div(h).unwrap_or(0))
-    };
-    let height = match name {
-        Some("unscii-8") => factor(8, 8).max(1).saturating_mul(8),
-        Some(_) => factor(8, 16).max(1).saturating_mul(16),
-        None => match factor(8, 16) {
-            0 => 8,
-            k => k.saturating_mul(16),
+/// The name the built-in font goes by in `font-name`, in OSC 50 and in
+/// vtium-config: its name in its sets' provenance.
+///
+/// References:
+/// - ADR-1204 D1: the built-in font and its name.
+pub const BUILTIN_NAME: &str = vtium_font::set::own::SET_NAME;
+
+/// The cell the built-in font draws in at `height` when it draws in its
+/// own cell, the font vtium falls back to: 8×8 under 16 pixels, and from
+/// 16 the largest whole multiple of 8×16 that fits. Its glyphs draw at the
+/// strike that fits that cell, centred where the strike's whole multiple
+/// is smaller ([`builtin_in`]).
+///
+/// References:
+/// - ADR-1200 D17: the cell, and the heights a zoom steps through.
+/// - ADR-1204 D1: which strike draws which cell.
+pub(super) fn builtin_cell(height: u32) -> Cell {
+    match height / 16 {
+        0 => Cell {
+            width: 8,
+            height: 8,
         },
-    };
-    (name.unwrap_or_else(|| builtin_name(height, locale)), height)
-}
-
-/// Whether a built-in glyph `drawn` pixels wide, in a cluster of
-/// `cells` cells of `cell`, is squeezed to fit them, the last step of the
-/// fallback (ADR-1302 D14): when it is exactly twice their width, or
-/// wider than them and 2 pixels more.
-pub fn squeezed(drawn: u32, cell: Cell, cells: u32) -> bool {
-    let w = cell.width.saturating_mul(cells);
-    drawn == w.saturating_mul(2) || drawn > w.saturating_add(2)
-}
-
-/// Whether the built-in fonts, drawing in `cell` under `locale`, squeeze
-/// `c` to fit its cells ([`squeezed`]); false where they lack it.
-pub fn builtin_squeezes(c: char, cell: Cell, locale: &str) -> bool {
-    let Some(face) = builtin_in(None, cell, locale) else {
-        return false;
-    };
-    let cells = u32::from(vtium_term::cluster_width(&[c]).max(1));
-    face.has_glyph(c)
-        && face
-            .draw(&[c], vtium_font::Style::default())
-            .is_some_and(|g| squeezed(g.width(), cell, cells))
-}
-
-/// The built-in face that draws in `cell`: the strike
-/// [`builtin_strike`] chooses, at its height.
-fn builtin_in(name: Option<&'static str>, cell: Cell, locale: &str) -> Option<DisplayFace> {
-    let (strike, height) = builtin_strike(name, cell, locale);
-    Chosen::Builtin {
-        name: Some(strike),
-        cell: None,
+        k => Cell {
+            width: k.saturating_mul(8),
+            height: k.saturating_mul(16),
+        },
     }
-    .face(height, locale)
+}
+
+/// The built-in font's face that draws in `cell`: the strike that fits
+/// it, at the largest whole multiple that fits, whose own cell the caller
+/// fits to `cell` where the two differ ([`DeferredFace`]).
+///
+/// References:
+/// - ADR-1204 D1: which strike draws which cell.
+fn builtin_in(cell: Cell) -> Option<DisplayFace> {
+    let face = vtium_font::set::own::face(cell)?;
+    Some(Box::new(face))
 }
 
 #[cfg(test)]

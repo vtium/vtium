@@ -4,7 +4,9 @@
 # (yes, no, unsure, skip, or - for none yet) and comment.
 #
 #   feedback.sh [--dir DIR] [PASS]          one pass: its build, then each page's
-#                                           answer and comment (default: the newest)
+#                                           answer and comment (default: the newest),
+#                                           then the pages answered no, each
+#                                           regression marked, and the skips
 #   feedback.sh [--dir DIR] --list          every pass, oldest first
 #   feedback.sh [--dir DIR] --compare A B   the pages whose answer differs from
 #                                           pass A to pass B, warning first when they
@@ -42,7 +44,7 @@
 set -euo pipefail
 
 usage() {
-	sed -n '6,21s/^# \{0,1\}//p' "$0" >&2
+	sed -n '6,27s/^# \{0,1\}//p' "$0" >&2
 	exit 2
 }
 
@@ -246,10 +248,12 @@ show)
 		printf "%-24s  %s\n", $1, $2
 		if ($3 != "") lines("", $3)
 		if ($2 == "-") left[++nl] = $1
+		if ($2 == "no") nos[++nn] = $1 (index($3, "regression: ") == 1 ? " (regression)" : "")
 		if ($2 == "skip") skipped[++ns] = $1
 	}
 	END {
 		if (nl) { printf "\nstill to answer\n"; for (i = 1; i <= nl; i++) printf "  %s\n", left[i] }
+		if (nn) { printf "\nno\n"; for (i = 1; i <= nn; i++) printf "  %s\n", nos[i] }
 		if (ns) { printf "\nskipped\n"; for (i = 1; i <= ns; i++) printf "  %s\n", skipped[i] }
 	}'
 	echo "record    $f"

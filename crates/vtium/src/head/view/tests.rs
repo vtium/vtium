@@ -1117,6 +1117,81 @@ fn a_frame_that_changed_nothing_presents_nothing() {
     assert!(!video.out);
 }
 
+/// A session of the view's grid whose program runs in the stand-in
+/// session process that comes with it, sized as `view` lays it out.
+#[cfg(feature = "session-processes")]
+fn remote_session() -> (
+    crate::head::console::Session,
+    crate::head::remote::tests::Stand,
+) {
+    use crate::head::remote::{Remote, tests::stand};
+    let config = crate::config::load(&[], &mut |_: &std::path::Path| Ok(None)).config;
+    let term = crate::head::terminal(&config, (4, 2), 0, Rc::new(Instant::now));
+    let mut session = crate::head::console::Session::new(crate::term::Local::new(term));
+    session.input(crate::term::Input::Size {
+        cell: (8, 16),
+        display: SIZE,
+    });
+    session.input(crate::term::Input::Resize { cols: 4, rows: 2 });
+    let (stand, link) = stand(4, 2, 0);
+    session.attach(Remote::new(link));
+    (session, stand)
+}
+
+/// `stand` writes `bytes` to its terminal, then its screen file and a
+/// frame, which `session` reads.
+#[cfg(feature = "session-processes")]
+fn remote_frame(
+    session: &mut crate::head::console::Session,
+    stand: &mut crate::head::remote::tests::Stand,
+    bytes: &str,
+) {
+    crate::head::remote::tests::feed(&mut stand.terminal, bytes);
+    stand.screen();
+    stand.frame(0);
+    let read = session.read_remote().unwrap();
+    assert_eq!((read.frames, read.refused), (1, 0), "the frame is taken");
+}
+
+// A console's session process that starts again shows an empty screen,
+// and a display that drew the old process's screen draws the new one
+// whole: none of the old process's rows stays on it, though the new
+// process's frame names only the rows its program wrote. The display ends
+// up as a display that never drew the old screen draws the new one.
+//
+// References:
+// - ADR-1400 D4, "When the drawer dies": a new session process shows an empty screen.
+#[cfg(feature = "session-processes")]
+#[test]
+fn a_restarted_session_process_s_screen_draws_whole() {
+    let (_, mut shown) = view();
+    let mut video = Screen::new();
+    let (mut session, mut old) = remote_session();
+    remote_frame(&mut session, &mut old, "ABCD\r\nEFGH");
+    let state = DrawState::default();
+    shown.draw(&mut session.present(), &mut video, &state, &Instant::now);
+    session.turn_end(true);
+    let before = video.copy();
+    // the new process, whose program wrote a prompt on the top row
+    let (mut new, link) = crate::head::remote::tests::stand(4, 2, 0);
+    session.restarted(|remote| remote.restart(link));
+    remote_frame(&mut session, &mut new, "$ ");
+    shown.draw(&mut session.present(), &mut video, &state, &Instant::now);
+    session.turn_end(true);
+    let (_, mut fresh) = view();
+    let mut clean = Screen::new();
+    fresh.draw(&mut session.present(), &mut clean, &state, &Instant::now);
+    assert!(
+        changed(&clean.copy(), &before).iter().any(|&(_, y)| y > 17),
+        "the old screen's second row differs from the new screen's"
+    );
+    assert_eq!(
+        changed(&clean.copy(), &video.copy()),
+        [],
+        "the display shows the new screen as a display that never drew the old one"
+    );
+}
+
 // A zoom or a rotation keeps the display's depth, which the device
 // gave when the view was made.
 #[test]

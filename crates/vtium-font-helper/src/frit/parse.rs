@@ -20,10 +20,10 @@ use vtium_font::sprite::Range;
 use super::layers::{ignored_warning, layer_file, layer_why, places, read_layer};
 use super::needs::{cover, merged, need, need_misplaced};
 use super::{
-    Antialias, CP_SIZES, Cover, FRIT_BYTES_MAX, FRIT_CELL_MAX, FRIT_CELL_MIN, FRIT_LINE_MAX,
-    FRIT_SIZE_MAX, FRIT_SIZE_MIN, FRIT_SOURCES_MAX, Frit, FritError, GLYPH_SOURCE_RANGES, Hinting,
-    IGNORED, Needs, Origin, Place, RESERVED, Render, RenderLine, ScriptSource, SetFit, Source,
-    parse_cell, place_in, style, valid_name,
+    Antialias, BUILTIN_SOURCES, CP_SIZES, Cover, FRIT_BYTES_MAX, FRIT_CELL_MAX, FRIT_CELL_MIN,
+    FRIT_LINE_MAX, FRIT_SIZE_MAX, FRIT_SIZE_MIN, FRIT_SOURCES_MAX, Frit, FritError,
+    GLYPH_SOURCE_RANGES, Hinting, IGNORED, Needs, Origin, Place, RESERVED, Render, RenderLine,
+    ScriptSource, SetFit, Source, parse_cell, place_in, style, valid_name,
 };
 
 /// The range `glyph-source-<range>=` names by `name`, or `None` for a name
@@ -817,8 +817,8 @@ fn origin(value: &str) -> Result<Origin, String> {
             .filter(|&vt| (1..=63).contains(&vt) && !rest.starts_with('0'))
             .map(Origin::Console)
             .ok_or_else(|| "console: takes a VT number from 1 to 63".to_owned()),
-        "builtin" if RESERVED.contains(&rest) => Ok(Origin::Builtin(rest.to_owned())),
-        "builtin" => Err("builtin: takes unifont or unscii-8".to_owned()),
+        "builtin" if BUILTIN_SOURCES.contains(&rest) => Ok(Origin::Builtin(rest.to_owned())),
+        "builtin" => Err("builtin: takes vtium-builtin, unifont or unscii-8".to_owned()),
         _ => Err(format!(
             "source={value} is not one of font:, kbd:, file:, bdf:, hex:, outline:, vconsole, console: or builtin:"
         )),

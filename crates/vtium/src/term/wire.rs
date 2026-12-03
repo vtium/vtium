@@ -96,6 +96,41 @@ pub struct Encoder {
     pub(crate) converted: usize,
 }
 
+/// The flags of a frame that a program can change with no cell changed:
+/// the pointer's shape, the pointer events it asked for, whether Shift
+/// reaches its mouse reports, the alternate screen, reverse video and the
+/// cursor's blink interval. A session process sends a frame when any of
+/// them changed since the last frame, so a program that turns mouse
+/// tracking on, and draws nothing, still gets the clicks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Flags {
+    pub pointer: protocol::PointerShape,
+    pub tracking: protocol::MouseTracking,
+    pub captures_shift: bool,
+    pub alternate: bool,
+    pub reverse: bool,
+    /// The interval the program set with `CSI 16 ; n ]`, in milliseconds,
+    /// which vtium-term keeps within 50 to 65535.
+    pub cursor_blink_ms: Option<u16>,
+}
+
+impl Flags {
+    /// The flags `terminal` holds now.
+    pub fn of(terminal: &Terminal) -> Flags {
+        let screen = terminal.screen();
+        Flags {
+            pointer: pointer_to(terminal.pointer_shape()),
+            tracking: tracking_to(terminal.mouse_tracking()),
+            captures_shift: terminal.mouse_captures_shift(),
+            alternate: screen.alternate(),
+            reverse: screen.reverse_video(),
+            cursor_blink_ms: terminal
+                .cursor_blink_ms()
+                .and_then(|ms| u16::try_from(ms).ok()),
+        }
+    }
+}
+
 /// The record a frame wrote for one row of the screen, and what it was
 /// written from.
 #[derive(Default)]
@@ -153,15 +188,25 @@ impl Encoder {
     /// Writes `terminal`'s frame into the screen file: the rows that
     /// changed since the last frame, the palette when it changed, the
     /// placements, the rows above the screen and the labels of link
-    /// hints. Gives the frame message that names them, whose `answered`
-    /// the session sets. `picture` names the id of the picture each
-    /// placement shows, as the session's table of pictures holds it.
+    /// hints. The message carries the terminal's [`Flags`] too. Gives the
+    /// frame message that names them, whose `answered` the session sets.
+    ///
+    /// With images, the session's animation `clock` learns the images the
+    /// frame places, as a display's snapshot tells it in a vtium that runs
+    /// as one process, and each animated picture shows the frame the clock
+    /// chose. `picture` names the id of the picture each placement shows,
+    /// as the session's table of pictures holds it.
     ///
     /// Refuses a terminal whose grid is not the file's, and writes nothing
     /// then: the session makes a new screen file for each grid.
+    ///
+    /// References:
+    /// - ADR-1102 D3: the clock plays the images the last snapshot listed.
+    /// - ADR-1400 D4, "One process for each session": the session process runs its console's terminal, and with it the terminal's timers.
     pub fn write(
         &mut self,
         terminal: &mut Terminal,
+        #[cfg(feature = "images")] clock: Option<&mut crate::animation::AnimationClock>,
         #[cfg(feature = "images")] picture: &mut dyn FnMut(&vtium_image::FramePlacement) -> u32,
     ) -> io::Result<Frame> {
         let layout = self.writer.layout();
@@ -182,12 +227,9 @@ impl Encoder {
         };
         #[cfg(feature = "scroll-pan")]
         terminal.screen_mut().set_reach(reach);
-        let pointer = pointer_to(terminal.pointer_shape());
-        let tracking = tracking_to(terminal.mouse_tracking());
-        let captures_shift = terminal.mouse_captures_shift();
+        let flags = Flags::of(terminal);
         let palette = terminal.palette().clone();
         let screen = terminal.screen();
-        let alternate = screen.alternate();
         #[cfg(not(feature = "scroll-pan"))]
         let frame = screen.frame(&palette, self.since);
         #[cfg(feature = "scroll-pan")]
@@ -270,20 +312,21 @@ impl Encoder {
         let (above, above_bytes) = (0, 0);
         #[cfg(feature = "images")]
         let (placements, above_placements) = {
-            let on_screen: Vec<_> = frame
-                .placements()
-                .iter()
-                .map(|p| placement_to(p, picture(p)))
-                .collect::<io::Result<_>>()?;
-            let placements = self.writer.write_placements(&on_screen)?;
+            let mut shown = frame.placements().to_vec();
+            #[cfg(feature = "scroll-pan")]
+            let mut beyond = frame.placements_beyond().to_vec();
+            #[cfg(not(feature = "scroll-pan"))]
+            let mut beyond = Vec::new();
+            if let Some(clock) = clock {
+                super::present::show_animated(clock, &mut shown, &mut beyond, screen.images());
+            }
+            let mut to = |p: &vtium_image::FramePlacement| placement_to(p, picture(p));
+            let written: Vec<_> = shown.iter().map(&mut to).collect::<io::Result<_>>()?;
+            let placements = self.writer.write_placements(&written)?;
             #[cfg(feature = "scroll-pan")]
             let above_placements = {
-                let beyond: Vec<_> = frame
-                    .placements_beyond()
-                    .iter()
-                    .map(|p| placement_to(p, picture(p)))
-                    .collect::<io::Result<_>>()?;
-                self.writer.write_placements_above(&beyond)?
+                let written: Vec<_> = beyond.iter().map(&mut to).collect::<io::Result<_>>()?;
+                self.writer.write_placements_above(&written)?
             };
             #[cfg(not(feature = "scroll-pan"))]
             let above_placements = 0;
@@ -306,7 +349,7 @@ impl Encoder {
             first: n16(first, "row")?,
             end: n16(end, "row")?,
             cursor: cursor_to(frame.cursor(), rows)?,
-            reverse: frame.reverse(),
+            reverse: flags.reverse,
             palette: palette_changed,
             placements,
             hovered: frame
@@ -318,10 +361,10 @@ impl Encoder {
                     )
                 })
                 .transpose()?,
-            pointer,
-            tracking,
-            captures_shift,
-            alternate,
+            pointer: flags.pointer,
+            tracking: flags.tracking,
+            captures_shift: flags.captures_shift,
+            alternate: flags.alternate,
             answered: 0,
             above,
             above_first: 0,
@@ -330,6 +373,7 @@ impl Encoder {
             hints,
             bytes,
             above_bytes,
+            cursor_blink_ms: flags.cursor_blink_ms,
         };
         drop(frame);
         self.palette = Some(wire_palette);

@@ -103,6 +103,8 @@ A page that this build cannot show, such as a pictures page under a build withou
 
 > Edited 2026-11-12: the maintainer's CPU walk of 2026-11-12 recorded the reflow page's skip with the general comment only, so the record did not say why the page skipped. The page's own reason now reaches the record. The sentence read: "The walk records it as skip, with the comment "this build cannot show this page", and any key goes on." The earlier text is in git at ff4b109c.
 
+> Note 2026-12-02: the maintainer decided that a page a review run fails to set up counts as a regression (decision 241 of the steering log: "we should count the auto skipped tests as regressions too"). The Looks pages had recorded skip for days because the review run no longer staged `vtium-config`. A page that cannot show because the build leaves its feature out, such as a pictures page under a build without pictures, still exits 77 through `cannot_show` and records skip. A page that cannot show because the review run did not provide what it needs, a staged program, a staged file or the runtime directory, exits 78 through `common.inc`'s `regression`, and the walk records it as no, with the comment `regression:` and the page's reason. The record and the summary count the no answers, the regressions among them, and the skips. Outside a review run, `regression` records skip. So the sentence "Such a page is never recorded as no." holds only for a page the build cannot show.
+
 ### D2: the pages
 
 A page is one file, `tools/vt/sections/NN-name.sh`. `NN` orders the pages and `name` is what the title page lists and what `accept.sh name` runs alone. A page:

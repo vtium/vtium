@@ -136,6 +136,17 @@ impl DeferredFace {
     fn draw_across(&self, cluster: &[char], variant: Variant, cells: u32) -> Option<Glyph> {
         match cluster {
             [] => None,
+            // the missing glyph across a wide character's cells: the
+            // store's, else the built-in font's hollow box as wide as them
+            // (ADR-1204 D1)
+            &[vtium_font::REPLACEMENT] if cells > 1 && variant.script == Script::Baseline => {
+                let c = vtium_font::REPLACEMENT;
+                let held = lock(&self.generated).draw(self.at(), &[c], variant);
+                held.or_else(|| {
+                    let fit = self.fits.fit(u32::from(c), variant.style);
+                    self.fit(self.builtin.draw_cells(&[c], variant.style, cells)?, fit)
+                })
+            }
             &[c] => self.single(c, variant),
             _ => {
                 let held = lock(&self.generated).draw(self.at(), cluster, variant);

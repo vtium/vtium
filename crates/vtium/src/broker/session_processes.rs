@@ -321,7 +321,46 @@ mod tests {
         }
     }
 
-    /// The layout of the screen file that the session process at the
+    /// Starts the session process at the other end of `end` as the
+    /// compositor does, with the settings and then the grid `grid`, and
+    /// gives the layout of the screen file it sends, waiting for it. The
+    /// process then runs the console's terminal on its pty, and sets the
+    /// pty to the grid.
+    fn sized(end: &Link, grid: SessionGrid) -> Layout {
+        let bytes = crate::session_process::tests::record().encode();
+        let file = vtium_session_protocol::write_sealed("record", &bytes).unwrap();
+        let settings = ToSession::Settings {
+            bytes: u32::try_from(bytes.len()).unwrap(),
+            recolor: vtium_session_protocol::Recolor::Now,
+        };
+        end.send_to_session(&settings, Some(file.as_fd())).unwrap();
+        end.send_to_session(&ToSession::Size(grid), None).unwrap();
+        screen(end)
+    }
+
+    /// Checks that the pty whose master is `master` has `grid`'s columns
+    /// and rows, which only the session process that holds the pty sets.
+    /// The process sets the pty's size before it sends the screen file
+    /// for the grid, so the check follows [`sized`] or [`screen`].
+    fn pty_takes(master: std::os::fd::BorrowedFd<'_>, grid: SessionGrid) {
+        let size = rustix::termios::tcgetwinsize(master).unwrap();
+        assert_eq!(
+            (size.ws_col, size.ws_row),
+            (grid.cols, grid.rows),
+            "the console's pty has the grid the session process was sent"
+        );
+    }
+
+    /// The grid a stand-in compositor sets for the console, which differs
+    /// from the pty's.
+    const SET: SessionGrid = SessionGrid {
+        cols: 120,
+        rows: 40,
+        cell_width: 8,
+        cell_height: 16,
+    };
+
+    /// The layout of the next screen file that the session process at the
     /// other end of `end` sends, waiting for it.
     fn screen(end: &Link) -> Layout {
         for _ in 0..200 {
@@ -341,7 +380,9 @@ mod tests {
                 ))) => {
                     return layout;
                 }
-                vtium_session_protocol::Got::Nothing => {}
+                // a running session's frames and requests come between
+                vtium_session_protocol::Got::Nothing
+                | vtium_session_protocol::Got::Message(Ok((_, None))) => {}
                 other => panic!("the session process sent {other:?}, not its screen"),
             }
         }
@@ -364,11 +405,11 @@ mod tests {
     // ADR-1400 D4, "One process for each session": the drawing process
     // asks for a console's session process once the console's session is
     // open, and gets its end of the process's socket. The process takes
-    // the console's pty master from the root process, so its first
-    // screen file has the pty's grid, and it sends a new one for each
-    // grid the drawing process sets.
+    // the console's pty master from the root process, so the grid the
+    // drawing process sets reaches the console's pty, and it sends a
+    // screen file for each grid the drawing process sets.
     #[test]
-    fn a_session_process_starts_on_its_consoles_pty_and_sends_its_screen_first() {
+    fn a_session_process_starts_on_its_consoles_pty_and_sends_a_screen_file_for_each_grid() {
         let (mut jobs, _) = jobs(conf("sleep 1000", "exit 0", WIDE));
         let (_, wake) = watching();
         jobs.processes.session_processes =
@@ -399,7 +440,17 @@ mod tests {
             truecolor: false,
         };
         jobs.serve(open, &mut out).unwrap();
-        assert!(matches!(next(&drawer).0, Order::Pty { opened: Ok(()), .. }));
+        // the session process holds the master alone
+        let (order, fd) = next(&drawer);
+        assert_eq!(
+            order,
+            Order::Pty {
+                console: left.clone(),
+                opened: Ok(()),
+                master: false,
+            }
+        );
+        assert!(fd.is_none(), "the drawing process got the pty's master");
 
         jobs.serve(start(), &mut out).unwrap();
         let (order, end) = next(&drawer);
@@ -412,13 +463,14 @@ mod tests {
         );
         let end = Link::passed(end.unwrap()).unwrap();
         assert_eq!(
-            screen(&end),
+            sized(&end, SET),
             Layout {
-                cols: GRID.cols,
-                rows: GRID.rows
+                cols: SET.cols,
+                rows: SET.rows
             },
-            "the first screen file has the pty's grid"
+            "the first screen file has the grid the drawing process set"
         );
+        pty_takes(jobs.processes.sessions.master(&left).unwrap(), SET);
         // a second one for the same console is refused
         jobs.serve(start(), &mut out).unwrap();
         assert_eq!(
@@ -429,19 +481,19 @@ mod tests {
             }
         );
         let grid = SessionGrid {
-            cols: 120,
-            rows: 40,
-            cell_width: 8,
-            cell_height: 16,
+            cols: 100,
+            rows: 30,
+            ..SET
         };
         end.send_to_session(&ToSession::Size(grid), None).unwrap();
         assert_eq!(
             screen(&end),
             Layout {
-                cols: 120,
-                rows: 40
+                cols: 100,
+                rows: 30
             }
         );
+        pty_takes(jobs.processes.sessions.master(&left).unwrap(), grid);
 
         // the session closes, and its session process goes with it
         let pidfd = jobs
@@ -489,7 +541,7 @@ mod tests {
         let end = processes
             .start(&left, sessions.master(&left).unwrap(), ms(0))
             .unwrap();
-        screen(&Link::passed(end).unwrap());
+        sized(&Link::passed(end).unwrap(), SET);
         let kill = |processes: &SessionProcesses| {
             let pidfd = processes.pidfd(&left).unwrap();
             rustix::process::pidfd_send_signal(pidfd, Signal::KILL).unwrap();
@@ -508,14 +560,19 @@ mod tests {
                 "death {death}"
             );
             let end = Link::passed(end.unwrap()).unwrap();
+            let grid = SessionGrid {
+                cols: SET.cols + u16::try_from(death).unwrap(),
+                ..SET
+            };
             assert_eq!(
-                screen(&end),
+                sized(&end, grid),
                 Layout {
-                    cols: GRID.cols,
-                    rows: GRID.rows
+                    cols: grid.cols,
+                    rows: grid.rows
                 },
-                "the restarted process has the same pty, death {death}"
+                "death {death}"
             );
+            pty_takes(sessions.master(&left).unwrap(), grid);
         }
         kill(&processes);
         processes.reap(ms(100), |c| sessions.master(c));

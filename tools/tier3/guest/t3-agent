@@ -356,7 +356,16 @@ sessions() {
                                     "/proc/$c/fdinfo/${fd##*/}")" ;;
                     esac
                 done
-            elif [ "$role" != drawer ]; then
+            elif [ "$role" = drawer ]; then
+                # The drawing process must hold no pty: every console's
+                # master stays with its session process.
+                echo "drawer $t $c"
+                for fd in /proc/"$c"/fd/*; do
+                    case $(readlink "$fd") in
+                        */ptmx | /dev/pts/*) echo "drawer-pty $c $(readlink "$fd")" ;;
+                    esac
+                done
+            else
                 for tty in $( { echo "$c"; descendants "$c"; } | xargs -n1 ps -o tty= -p |
                         sort -u); do
                     case $tty in
@@ -536,7 +545,7 @@ bare() {
 apply_bundle() {
     local etc=$bare_root/etc/vtium
     mkdir -m 700 "$1" "$1/fonts"
-    printf '# tier 3 apply-root: the built-in Unscii-8 alone, in its 8x8 cell\nsource=builtin:unscii-8\ncell=8x8\n' \
+    printf '# tier 3 apply-root: vtium built-in'"'"'s 8x8 strike alone, in its 8x8 cell\nsource=builtin:unscii-8\ncell=8x8\n' \
         > "$1/fonts/$2.vtfrit"
     { cat "$etc/vtium.conf"; printf 'font-name=%s\n' "$2"; } > "$1/vtium.conf"
     printf 'write\tfonts/%s.vtfrit\tnew\nwrite\tvtium.conf\t%s\n' "$2" \
@@ -998,6 +1007,51 @@ while True:
             echo "shown $(fgconsole)"
             ;;
         sessions) sessions ;;
+        # session-screen's sixel: a red picture of 240×120 pixels, which
+        # the session's shell prints with cat.
+        sixel-file)
+            {
+                printf '\033Pq"1;1;240;120#1;2;100;0;0#1'
+                for _ in $(seq 20); do printf '!240~-'; done
+                printf '\033\\'
+            } > /tmp/t3-sixel.six
+            chmod 644 /tmp/t3-sixel.six
+            echo "sixel /tmp/t3-sixel.six $(stat -c %s /tmp/t3-sixel.six)"
+            ;;
+        # session-screen's kitty animation: a 16x16 square fitted into 20
+        # by 4 cells, red, then blue, 3 s each, for ever, which the
+        # session's shell prints with cat.
+        anim-file)
+            square() { for _ in $(seq 256); do printf '%b' "$1"; done | base64 -w0; }
+            {
+                printf '\033_Ga=T,i=31,q=2,f=24,s=16,v=16,c=20,r=4;%s\033\\' \
+                    "$(square '\xff\x00\x00')"
+                printf '\033_Ga=f,i=31,q=2,f=24,s=16,v=16,z=3000;%s\033\\' \
+                    "$(square '\x00\x00\xff')"
+                printf '\033_Ga=a,i=31,q=2,r=1,z=3000\033\\'
+                printf '\033_Ga=a,i=31,q=2,s=3,v=1\033\\'
+            } > /tmp/t3-anim.kitty
+            chmod 644 /tmp/t3-anim.kitty
+            echo "anim /tmp/t3-anim.kitty $(stat -c %s /tmp/t3-anim.kitty)"
+            ;;
+        # Kills tty2's session process and waits up to 5 s for the root
+        # process to start another.
+        kill-session)
+            pid=$(session_pid tty2)
+            if [ -z "$pid" ]; then
+                echo "refused: vtium on tty2 runs no session process"
+            else
+                kill -s KILL "$pid" && echo "killed $pid"
+                new=
+                for _ in $(seq 50); do
+                    new=$(session_pid tty2)
+                    [ -n "$new" ] && [ "$new" != "$pid" ] && break
+                    new=
+                    sleep 0.1
+                done
+                echo "replaced ${new:-none}"
+            fi
+            ;;
         session-reach)
             /usr/local/sbin/t3-probe session-reach --check session-reach \
                 --target "$(session_pid tty2)" --other "$(session_pid tty3)"

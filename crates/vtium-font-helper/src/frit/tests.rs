@@ -332,7 +332,11 @@ fn each_refusal_names_its_line() {
         ("source=file:relative.psf\n", 1, "absolute path"),
         ("source=console:0\n", 1, "1 to 63"),
         ("source=console:64\n", 1, "1 to 63"),
-        ("source=builtin:terminus\n", 1, "unifont or unscii-8"),
+        (
+            "source=builtin:terminus\n",
+            1,
+            "vtium-builtin, unifont or unscii-8",
+        ),
         ("source=bdf:x.bdf\n", 1, "absolute path"),
         ("source=outline:x.ttf\n", 1, "absolute path"),
         ("source=x\n", 1, "not one of"),
@@ -437,7 +441,7 @@ fn each_refusal_names_its_line() {
         ("source=kbd:x\nunimap=a/b\n", 2, "absolute path"),
         ("source=kbd:x\nlicense=\n", 2, "has no value"),
         ("source=file:/a\tb.psf\n", 1, "control character"),
-        ("name=unifont\nsource=kbd:x\n", 0, "built-in"),
+        ("name=vtium-builtin\nsource=kbd:x\n", 0, "built-in"),
         (
             "name=.hidden\nsource=kbd:x\n",
             0,
