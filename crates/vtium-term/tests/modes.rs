@@ -546,17 +546,79 @@ fn mode_2027_reset_gives_each_codepoint_its_own_cell_under_either_cluster_width(
     }
 }
 
+// ctlseqs, DECSCLM: set (`CSI ? 4 h`) asks for smooth scroll and reset
+// (`CSI ? 4 l`) for jump scroll. The host's `smooth-scroll` sets the state
+// a console starts in, DECRQM answers 1 while the console slides and 2
+// while it jumps, and DECSTR and RIS return the state to the host's
+// setting, as they return the cursor's style. XTSAVE and XTRESTORE keep it
+// as they keep the other modes. The mode changes nothing on the screen.
+//
+// References:
+// - ADR-1310 D8: the start from vtium.conf, DECSCLM after it, the resets and the answers.
+// covers: DEC-4
+#[cfg(feature = "smooth-scroll")]
+#[test]
+fn decsclm_switches_the_slide_and_resets_to_the_configured_state() {
+    let answer = |on: bool| if on { 1 } else { 2 };
+    for host in [false, true] {
+        let mut t = term(6, 3, b"ab");
+        t.set_smooth_scroll(host);
+        assert_eq!(t.smooth_scroll(), host, "host {host}");
+        assert_eq!(rqm(&mut t, true, 4), answer(host), "host {host}");
+        let screen = rows(t.screen());
+        toggles(&mut t, true, 4);
+        assert!(!t.smooth_scroll(), "host {host}, reset");
+        t.input(b"\x1b[?4h");
+        assert!(t.smooth_scroll(), "host {host}, set");
+        assert_eq!(rows(t.screen()), screen, "host {host}: the screen moved");
+        for (reset, name) in [
+            (&b"\x1b[?4l\x1b[!p"[..], "DECSTR"),
+            (b"\x1b[?4h\x1b[!p", "DECSTR"),
+            (b"\x1b[?4l\x1bc", "RIS"),
+            (b"\x1b[?4h\x1bc", "RIS"),
+        ] {
+            t.input(reset);
+            assert_eq!(t.smooth_scroll(), host, "host {host}, {name}");
+            assert_eq!(rqm(&mut t, true, 4), answer(host), "host {host}, {name}");
+        }
+        // XTSAVE keeps the state, and XTRESTORE brings it back
+        t.input(b"\x1b[?4s");
+        t.input(if host { b"\x1b[?4l" } else { b"\x1b[?4h" });
+        assert_eq!(t.smooth_scroll(), !host, "host {host}, after XTSAVE");
+        t.input(b"\x1b[?4r");
+        assert_eq!(t.smooth_scroll(), host, "host {host}, XTRESTORE");
+    }
+}
+
+// ctlseqs, DECSCLM, in a build without the smooth-scroll feature: the
+// console has no slide to switch, so DECRQM answers 4, permanently reset,
+// and SM and RM change nothing, as before vtium could slide.
+//
+// References:
+// - ADR-1310 D8: a build without `smooth-scroll` answers DECRQM as before.
+// covers: DEC-4
+#[cfg(not(feature = "smooth-scroll"))]
+#[test]
+fn decsclm_without_smooth_scroll_answers_permanently_reset() {
+    let mut t = term(6, 3, b"ab\x1b[1;31m");
+    let before = format!("{t:?}");
+    for bytes in [&b"\x1b[?4h"[..], b"\x1b[?4l"] {
+        t.input(bytes);
+        assert_eq!(rqm(&mut t, true, 4), 4);
+        assert_eq!(format!("{t:?}"), before);
+    }
+}
+
 // ADR-1000, "The target set": an ignored or refused mode answers DECRQM
 // with its fixed default, 3 for DECANM and 4 for the rest, and SM and RM
 // change nothing.
-// covers: ANSI-2, DEC-2, DEC-3, DEC-4, DEC-18, DEC-19, DEC-42, DEC-1001
+// covers: ANSI-2, DEC-2, DEC-3, DEC-18, DEC-19, DEC-42, DEC-1001
 #[test]
 fn ignored_and_refused_modes_answer_their_fixed_state_and_change_nothing() {
-    let rows: [(bool, u32, u8); 8] = [
+    let rows: [(bool, u32, u8); 7] = [
         (false, 2, 4),
         (true, 2, 3),
         (true, 3, 4),
-        (true, 4, 4),
         (true, 18, 4),
         (true, 19, 4),
         (true, 42, 4),
