@@ -80,6 +80,16 @@ pub enum FontKind {
     /// a script ask with, drawn as the console draws a frit's script
     /// glyphs as they arrive.
     ScriptSource { font: TestFont, small: TestFont },
+    /// GNU Unifont, read from the tree's unifont.hex, from a frit naming
+    /// it alone, as tools/vt's `script-unifont` frit does, at 16k pixels,
+    /// which draws it at the whole multiple `k` in cells of 8k by 16k, as
+    /// the console holds it once the helper has answered for what the
+    /// screen shows in each style and script ([`crate::fonts::chosen_frit`]):
+    /// each superscript and subscript glyph the one the helper drew for
+    /// its variant (ADR-1202 D3, D7, D11). The in-process unifont of
+    /// [`FontKind::UnifontAt`] draws the same screen, so its goldens judge
+    /// this one too.
+    HelperUnifontAt(u32),
     /// The vitrified set [`crate::colorset`] builds, unifont's ASCII in a
     /// 1-bit strike and color glyphs in an RGBA strike at 8x16, drawn for
     /// cells `height` pixels high (vtium/vtium#23).
@@ -927,6 +937,15 @@ pub fn draw_on(screen: &Screen, painter: &mut impl Paint) -> Result<Image, Strin
             let face = font.generate_scripts(small)?;
             draw_with(screen, || Font::new(face.clone()), p)
         }
+        FontKind::HelperUnifontAt(k) => {
+            // GNU Unifont, which vtium compiles no copy of, comes from the
+            // tree's unifont.hex
+            let text = format!(
+                "source=hex:{}/../../crates/vtium-font/data/unifont.hex\n",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            draw_held(screen, ("script-unifont", text), 16 * k, p)
+        }
         FontKind::Builtin => {
             let cell = Cell {
                 width: 8,
@@ -1207,6 +1226,28 @@ pub fn shown(screen: &Screen, cell: Cell) -> Result<Vec<Shown>, String> {
     }
     vtium::deferred::settle(&mut all);
     Ok(all)
+}
+
+/// `screen` drawn in the frit `name` of `text` at `height` pixels, as the
+/// console holds it once the helper has answered for what the screen
+/// shows in each style and script ([`crate::fonts::chosen_frit`]): each
+/// superscript and subscript glyph is the one the helper drew for the
+/// cell's variant, from the set the store holds for that variant
+/// (ADR-1202 D11).
+fn draw_held(
+    screen: &Screen,
+    (name, text): (&str, String),
+    height: u32,
+    painter: &mut impl Paint,
+) -> Result<Image, String> {
+    let dir = crate::fonts::cache_dir();
+    let chosen = crate::fonts::chosen_frit((name, text), &dir, height, |cell| shown(screen, cell))?;
+    crate::fonts::face_at(&chosen, height)?;
+    draw_with(
+        screen,
+        || Font::new(crate::fonts::face_at(&chosen, height).expect("a face, as it was before")),
+        painter,
+    )
 }
 
 fn draw_with<F: Face>(
