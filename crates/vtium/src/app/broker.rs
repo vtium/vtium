@@ -139,10 +139,9 @@ pub struct RootHelpers {
     courier: Rc<Courier>,
     next: Cell<u32>,
     waiting: RefCell<BTreeMap<u32, mpsc::Sender<ExitStatus>>>,
-    /// This process's end of each console's session process's socket.
-    /// The drawing process holds it, so the session process runs, and
-    /// reads nothing from it yet: it keeps every console's terminal in
-    /// its own process until it becomes the compositor.
+    /// This process's end of each console's session process's socket,
+    /// from its start until the console takes it, and while a console
+    /// whose session runs in this process has one.
     #[cfg(feature = "session-processes")]
     session_ends: RefCell<BTreeMap<ConsoleRef, OwnedFd>>,
 }
@@ -186,6 +185,12 @@ impl RootHelpers {
                 log::warn!(target: "broker", "vtium cannot ask its root process for a session process: {e}")
             }
         }
+    }
+
+    /// Takes this process's end of `console`'s session process's socket.
+    #[cfg(feature = "session-processes")]
+    fn take_session_end(&self, console: &ConsoleRef) -> Option<OwnedFd> {
+        self.session_ends.borrow_mut().remove(console)
     }
 
     /// The root process started `console`'s session process again, with
@@ -715,6 +720,69 @@ impl App {
         Pty::passed(master, Box::new(starter))
     }
 
+    /// The compositor's side of the session process the root process
+    /// started for head `h`'s console `id`, once it started one.
+    #[cfg(feature = "session-processes")]
+    pub(super) fn session_process_of(
+        &self,
+        h: usize,
+        id: u64,
+    ) -> Option<crate::head::remote::Remote> {
+        let head = self.heads.get(h)?.name();
+        let console = console_ref(head, id).ok()?;
+        let end = self.root_helpers.as_ref()?.take_session_end(&console)?;
+        match vtium_session_protocol::Link::passed(end) {
+            Ok(link) => Some(crate::head::remote::Remote::new(link)),
+            Err(e) => {
+                log::warn!(target: "broker", "head {head} console {id}: vtium cannot use the socket of the console's session process, so the console's terminal runs in this process: {e}");
+                None
+            }
+        }
+    }
+
+    /// Answers each console's session process that asked for an image
+    /// helper: the root process starts one for the console, as the account
+    /// it chooses for pictures a program sends inline, and its socket goes
+    /// to the session process. With no root process, or when none starts,
+    /// the answer says so, and the session process offers no picture that
+    /// only the helper decodes.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "What the broker does": the broker starts each image helper at the drawer's request and chooses its user.
+    #[cfg(all(feature = "session-processes", feature = "images"))]
+    pub(super) fn image_helper_asks(&mut self) {
+        use vtium_broker_protocol::IMAGE_BYTES_MAX;
+        let root = self.root_helpers.clone();
+        for head in &mut self.heads {
+            let name = head.name().to_owned();
+            for console in head.consoles_mut() {
+                let id = console.id;
+                let Some(remote) = console.session.remote_mut() else {
+                    continue;
+                };
+                if !remote.take_image_helper_ask() {
+                    continue;
+                }
+                let budget = remote.budget().clamp(1, IMAGE_BYTES_MAX);
+                let socket = root.as_ref().and_then(|root| {
+                    let console = console_ref(&name, id).ok()?;
+                    let kind = Helper::Image {
+                        console,
+                        max_bytes: budget,
+                        largest_file: budget,
+                        file: false,
+                    };
+                    root.start(kind)
+                        .inspect_err(|e| log::warn!(target: "broker", "head {name} console {id}: vtium's root process starts no image helper for the console's session process: {e}"))
+                        .ok()
+                });
+                // The session process holds the helper's socket, and the
+                // helper ends when that closes.
+                remote.image_helper(socket.map(|launched| launched.socket));
+            }
+        }
+    }
+
     /// Asks the root process to run the power key `key`, which vtium.conf
     /// binds. Returns `false` when this vtium runs as one process.
     pub(super) fn broker_power(&self, key: crate::power::PowerKey) -> bool {
@@ -810,15 +878,23 @@ impl App {
     /// - ADR-1400 D4, "When the drawer dies": a new session process starts on the same master, with an empty screen.
     #[cfg(feature = "session-processes")]
     fn session_process_again(&mut self, console: ConsoleRef, end: Option<OwnedFd>) {
-        let remote = self
+        let h = self
             .heads
-            .iter_mut()
-            .find(|h| h.name() == console.head.as_str())
+            .iter()
+            .position(|h| h.name() == console.head.as_str());
+        let session = h
+            .and_then(|h| self.heads.get_mut(h))
             .and_then(|h| h.console_mut(console.console))
-            .and_then(|c| c.remote.as_mut());
-        match (remote, end) {
-            (Some(remote), Some(end)) => match vtium_session_protocol::Link::passed(end) {
-                Ok(link) => remote.restart(link),
+            .map(|c| &mut c.session)
+            .filter(|s| s.remote().is_some());
+        match (session, end) {
+            (Some(session), Some(end)) => match vtium_session_protocol::Link::passed(end) {
+                Ok(link) => {
+                    session.restarted(|remote| remote.restart(link));
+                    if let Some(h) = h {
+                        self.watch_remote(h, console.console);
+                    }
+                }
                 Err(e) => log::warn!(
                     target: "broker",
                     "head {} console {}: vtium cannot use the socket of the console's new session process: {e}",
@@ -1920,15 +1996,15 @@ mod tests {
         app.start();
         shown(&mut app);
         let (old, _old_session) = SessionLink::pair().unwrap();
-        let mut remote = crate::head::remote::Remote::new(old);
-        remote.input(crate::term::Input::Size {
+        let head = app.heads.first_mut().unwrap();
+        let id = head.console.id;
+        let session = &mut head.console.session;
+        session.attach(crate::head::remote::Remote::new(old));
+        session.input(crate::term::Input::Size {
             cell: (8, 16),
             display: (80, 64),
         });
-        remote.input(crate::term::Input::Resize { cols: 10, rows: 4 });
-        let head = app.heads.first_mut().unwrap();
-        let id = head.console.id;
-        head.console.remote = Some(remote);
+        session.input(crate::term::Input::Resize { cols: 10, rows: 4 });
         let (new, session) = SessionLink::pair().unwrap();
         let end = new.as_fd().try_clone_to_owned().unwrap();
         drop(new);

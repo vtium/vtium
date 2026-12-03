@@ -14,13 +14,13 @@ use crate::term::wire::Encoder;
 use crate::term::{Local, Snapshot};
 
 /// The cell every test's grid is drawn in.
-const CELL: (u32, u32) = (8, 16);
+pub(crate) const CELL: (u32, u32) = (8, 16);
 
 /// A stand-in for a console's session process: its terminal, the
 /// encoder that writes its screen file, and its end of the socket.
-struct Stand {
-    link: Link,
-    terminal: Terminal,
+pub(crate) struct Stand {
+    pub(crate) link: Link,
+    pub(crate) terminal: Terminal,
     encoder: Option<Encoder>,
     /// The pictures sent, by the store's names for them: the id each was
     /// sent under is its place in the list, from 1.
@@ -31,7 +31,7 @@ struct Stand {
 /// A session process of `cols` by `rows` that keeps `scrollback` lines,
 /// and the compositor's side of it, which has sent it the grid.
 fn pair(cols: usize, rows: usize, scrollback: usize) -> (Stand, Remote) {
-    let (compositor, session) = Link::pair().unwrap();
+    let (stand, compositor) = stand(cols, rows, scrollback);
     let mut remote = Remote::new(compositor);
     remote.input(Input::Size {
         cell: CELL,
@@ -41,6 +41,13 @@ fn pair(cols: usize, rows: usize, scrollback: usize) -> (Stand, Remote) {
         ),
     });
     remote.input(Input::Resize { cols, rows });
+    (stand, remote)
+}
+
+/// A session process of `cols` by `rows` that keeps `scrollback` lines,
+/// and the compositor's end of its socket.
+pub(crate) fn stand(cols: usize, rows: usize, scrollback: usize) -> (Stand, Link) {
+    let (compositor, session) = Link::pair().unwrap();
     let mut terminal = Terminal::new(cols, rows, scrollback);
     terminal.screen_mut().set_scrollback_max(scrollback);
     let stand = Stand {
@@ -50,12 +57,12 @@ fn pair(cols: usize, rows: usize, scrollback: usize) -> (Stand, Remote) {
         #[cfg(feature = "images")]
         sent: Vec::new(),
     };
-    (stand, remote)
+    (stand, compositor)
 }
 
 impl Stand {
     /// The messages the compositor sent, each with its descriptor.
-    fn messages(&self) -> Vec<(ToSession, Option<OwnedFd>)> {
+    pub(crate) fn messages(&self) -> Vec<(ToSession, Option<OwnedFd>)> {
         let mut out = Vec::new();
         loop {
             match self.link.next_to_session().unwrap() {
@@ -66,17 +73,17 @@ impl Stand {
     }
 
     /// The messages the compositor sent, without their descriptors.
-    fn told(&self) -> Vec<ToSession> {
+    pub(crate) fn told(&self) -> Vec<ToSession> {
         self.messages().into_iter().map(|(m, _)| m).collect()
     }
 
-    fn send(&self, message: &FromSession, fd: Option<std::os::fd::BorrowedFd<'_>>) {
+    pub(crate) fn send(&self, message: &FromSession, fd: Option<std::os::fd::BorrowedFd<'_>>) {
         self.link.send_from_session(message, fd).unwrap();
     }
 
     /// A new screen file for the terminal's grid, sent as the first
     /// message after a size.
-    fn screen(&mut self) {
+    pub(crate) fn screen(&mut self) {
         let s = self.terminal.screen();
         let layout = protocol::Layout {
             cols: u16::try_from(s.cols()).unwrap(),
@@ -89,7 +96,7 @@ impl Stand {
 
     /// The terminal's frame, written into the screen file and sent, after
     /// the pixels of each picture it places that was not sent yet.
-    fn frame(&mut self, answered: u64) -> protocol::Frame {
+    pub(crate) fn frame(&mut self, answered: u64) -> protocol::Frame {
         let encoder = self.encoder.as_mut().unwrap();
         #[cfg(feature = "images")]
         let mut new = Vec::new();
@@ -130,7 +137,7 @@ impl Stand {
     }
 
     /// Sends a text of `kind` in a sealed memory file.
-    fn text(&self, kind: protocol::TextKind, bytes: &[u8]) {
+    pub(crate) fn text(&self, kind: protocol::TextKind, bytes: &[u8]) {
         let message = FromSession::Text {
             kind,
             bytes: u32::try_from(bytes.len()).unwrap(),
@@ -153,7 +160,7 @@ fn read(remote: &mut Remote) -> (usize, usize) {
 }
 
 /// Feeds `bytes` to `term` as its program's output.
-fn feed(term: &mut Terminal, bytes: &str) {
+pub(crate) fn feed(term: &mut Terminal, bytes: &str) {
     let mut bytes = bytes.as_bytes();
     while !bytes.is_empty() {
         let taken = term.input(bytes);
@@ -180,7 +187,7 @@ fn drawn(p: &vtium_image::FramePlacement) -> vtium_image::FramePlacement {
 
 /// Holds the frame `got` gives to the one `want` gives: every cell the
 /// renderer reads, and each value of the frame beside the cells.
-fn assert_draws_alike(want: &Snapshot, got: &Snapshot, what: &str) {
+pub(crate) fn assert_draws_alike(want: &Snapshot, got: &Snapshot, what: &str) {
     let (want, got) = (want.frame(Age::NEVER), got.frame(Age::NEVER));
     assert_eq!(want.rows(), got.rows(), "{what}: rows");
     for row in 0..want.rows() {

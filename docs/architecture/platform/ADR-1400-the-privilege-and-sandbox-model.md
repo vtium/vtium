@@ -682,6 +682,17 @@ The maintainer decided the three parts of the third slice below on 2026-11-30 (`
 >
 > A frame in which every row is new, a screenful scrolled at every frame, converts and checks every row as before. It adds 14.7% at 1920×1080 and 13.0% at 1366×768 with 8×16 cells, by the frames, where it added about 23% to 25%. The encode and the decode there are about 0.11 and 0.16 ms at 1920×1080. Timers on the machine the measurement was built on put about a third of them in vtium-term's own taking apart and building of each line. On the machine the measurement was built on, in memory, the split adds 2.4% to 3.0% at 8×16 cells and 1.4% to 1.5% at 16×32.
 
+> Note 2026-12-02, later, on the routing: the card that routes the head through the session processes settles what this note says. In a build with `session-processes` that runs under the broker, the compositor draws each console from its session process. It takes the process's end of the socket when the console's session starts, and sends the console's settings first, since a session process takes nothing else before them. Then it sends the font's name, the trial, the display's size, the grid, focus and whether the console shows, and then the login picture. From then on each input, request, answer and setting goes to the session process, and the displays draw the mirror. The loop reads the process's socket as it reads a pty. The drawer no longer reads the pty or sets its size, and holds it only for the session's end until the broker stops passing it.
+>
+> The compositor keeps what only it uses: the blink phases of the cursor and the text, the pacing of frames, and the keys' send times for the key-to-present figure. A session process answers some inputs only in a later frame, so the compositor answers them itself:
+>
+> - A key press or repeat is taken as it is sent, so `pointer-hide-while-typing` hides the pointer at once. The session process still drops a repeat while its program turned auto-repeat off.
+> - The cursor's blink starts again at each key, from the compositor's phases and whether the newest frame's cursor blinks. The interval that `CSI 16 ; n ]` sets does not cross, so the cursor blinks at the interval of the `blink` key.
+> - A copy's text comes later and goes to the selection buffer then, and an empty answer leaves the buffer as it was. Ctrl and the right button on a command's output select it at once, and the copy follows.
+> - Link hints start at once. When the next frame labels no link, the compositor ends them and says so.
+>
+> `Answered` goes out at the end of the turn that carried the request out, after the messages that carried it. `Drawn` goes out at the end of each turn that read a frame, even a refused one, so a refused frame never stalls a session process. Its `owed` is false, because a session process holds a synchronized update itself and sends its frame at the end. The compositor holds a console's pictures to `image-storage-limit`, the budget of its newest offer, and to nothing before the first offer. A restarted session process also gets the font's name, the trial, the offer and the rows above. When a session process asks for an image helper, the broker starts one for pictures a program sends inline, and the session process holds its socket. The overlay row does not cross yet, so the hovered link's address and vtium's notes there do not show for a console in a session process.
+
 #### What the drawer can no longer do
 
 - open or read a file as root;

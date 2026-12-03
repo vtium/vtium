@@ -1169,7 +1169,13 @@ impl Head {
         if grid != self.grid {
             self.grid = grid;
             let size = self.pty_size();
-            if let Some(pty) = self.console.session.pty_mut()
+            // A session process sizes the pty it reads itself.
+            #[cfg(feature = "session-processes")]
+            let own = self.console.session.remote().is_none();
+            #[cfg(not(feature = "session-processes"))]
+            let own = true;
+            if own
+                && let Some(pty) = self.console.session.pty_mut()
                 && let Err(e) = pty.resize(size)
             {
                 log::warn!("cannot resize the pty: {e}");

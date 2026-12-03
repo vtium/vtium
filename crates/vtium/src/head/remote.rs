@@ -92,6 +92,8 @@ pub struct Remote {
     /// The link under the pointer in the newest frame, by the number the
     /// rows' link tables give it.
     hovered: Option<u16>,
+    /// What the newest frame says of the program's modes.
+    modes: Modes,
     /// A frame came since the last `Drawn`.
     undrawn: bool,
     /// A display owes the finished frame of a synchronized update.
@@ -147,6 +149,18 @@ struct Sent {
     overlay: Option<(usize, String)>,
 }
 
+/// What the newest frame says of the program's modes, which the
+/// compositor decides its own gestures by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Modes {
+    /// The alternate screen shows.
+    pub alternate: bool,
+    /// The pointer events the program asked to be reported.
+    pub tracking: vtium_term::MouseTracking,
+    /// The program asked that Shift reach its mouse reports.
+    pub captures_shift: bool,
+}
+
 /// The answer to a copy: what it asked for and the text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Copied {
@@ -188,6 +202,7 @@ impl Remote {
             keys: 0,
             answered: 0,
             hovered: None,
+            modes: Modes::default(),
             undrawn: false,
             owed: false,
             sent: Sent::default(),
@@ -224,6 +239,7 @@ impl Remote {
         self.keys = 0;
         self.answered = 0;
         self.hovered = None;
+        self.modes = Modes::default();
         self.undrawn = false;
         self.owed = false;
         self.closed = false;
@@ -285,6 +301,27 @@ impl Remote {
     /// The compositor's copy of the console's screen.
     pub fn mirror(&mut self) -> &mut Mirror {
         &mut self.mirror
+    }
+
+    /// The compositor's copy of the console's screen, to read.
+    pub fn screen(&self) -> &Mirror {
+        &self.mirror
+    }
+
+    /// What the newest frame says of the program's modes.
+    pub fn modes(&self) -> Modes {
+        self.modes
+    }
+
+    /// The socket to the session process, which the loop watches.
+    pub fn socket(&self) -> std::os::fd::BorrowedFd<'_> {
+        self.link.as_fd()
+    }
+
+    /// Whether the session process asked for setBackground or
+    /// setForeground, and the head has not taken it yet.
+    pub fn display_requested(&self) -> bool {
+        self.asked.display.is_some()
     }
 
     /// The keys the newest frame answers.
@@ -450,6 +487,11 @@ impl Remote {
             .map_err(|r| format!("a frame: {r}"))?;
         self.answered = frame.answered;
         self.hovered = frame.hovered;
+        self.modes = Modes {
+            alternate: frame.alternate,
+            tracking: tracking_from(frame.tracking),
+            captures_shift: frame.captures_shift,
+        };
         Ok(())
     }
 
@@ -820,13 +862,6 @@ impl Remote {
     /// record is kept for a new session process.
     ///
     /// [`Local`]: crate::term::Local
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the head sends a console's settings to its session process once vtium draws every console from one"
-        )
-    )]
     pub(crate) fn take_settings(&mut self, settings: &Settings, recolor: Recolor) {
         let record = record(settings);
         self.send_settings(&record, recolor);
@@ -865,6 +900,8 @@ impl Remote {
 
     /// What the head's displays allow the console's pictures, and the
     /// budget the remote holds their copies to.
+    /// The head gives it at each image turn, and only an offer that
+    /// differs from the last crosses.
     #[cfg(feature = "images")]
     pub fn offer(&mut self, offer: &crate::term::Offer) {
         let offer = protocol::Offer {
@@ -874,8 +911,18 @@ impl Remote {
             cell_width: offer.cell.0.clamp(1, protocol::CELL_MAX),
             cell_height: offer.cell.1.clamp(1, protocol::CELL_MAX),
         };
+        if self.sent.offer == Some(offer) {
+            return;
+        }
         self.sent.offer = Some(offer);
         self.send(&ToSession::Offer(offer));
+    }
+
+    /// The budget of the console's pictures, as the newest offer gives
+    /// it: 0 before any.
+    #[cfg(feature = "images")]
+    pub fn budget(&self) -> u64 {
+        self.sent.offer.map_or(0, |o| o.limit)
     }
 
     /// Hands the session process the socket of the image helper the
@@ -1181,6 +1228,18 @@ fn select_to(select: Select) -> protocol::Select {
 
 /// The number a row's link table gives `link`, which the rows carry in
 /// 16 bits.
+fn tracking_from(t: protocol::MouseTracking) -> vtium_term::MouseTracking {
+    use protocol::MouseTracking as P;
+    use vtium_term::MouseTracking as T;
+    match t {
+        P::Off => T::Off,
+        P::X10 => T::X10,
+        P::Normal => T::Normal,
+        P::Button => T::Button,
+        P::Any => T::Any,
+    }
+}
+
 fn link_to(link: LinkId) -> Option<u16> {
     u16::try_from(link.get()).ok()
 }
@@ -1296,4 +1355,4 @@ impl super::mirror::Pictures for Held {
     clippy::arithmetic_side_effects,
     reason = "a test fails by panicking"
 )]
-mod tests;
+pub(crate) mod tests;
