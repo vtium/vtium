@@ -325,7 +325,10 @@ impl Harness {
 
     /// What reaches the program in 300 ms, and the frames the session
     /// process sends meanwhile, which the stand-in leaves unanswered.
-    #[expect(clippy::disallowed_methods, reason = "a test waits on the host's clock")]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test waits on the host's clock"
+    )]
     fn quiet(&mut self) -> (Vec<u8>, usize) {
         let end = std::time::Instant::now() + std::time::Duration::from_millis(300);
         let (mut read, mut frames) = (Vec::new(), 0);
@@ -557,7 +560,10 @@ fn a_synchronized_update_sends_its_screen_at_its_end() {
 // References:
 // - ADR-1401 D2, the later note of 2026-12-03: every finished frame of a synchronized update is drawn under session processes too.
 #[test]
-#[expect(clippy::disallowed_methods, reason = "a test waits on the host's clock")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test waits on the host's clock"
+)]
 fn a_finished_frame_holds_the_output_after_it_until_no_display_owes_it() {
     let mut harness = Harness::start_with(&Settings {
         sync_timeout_ms: 10_000,
