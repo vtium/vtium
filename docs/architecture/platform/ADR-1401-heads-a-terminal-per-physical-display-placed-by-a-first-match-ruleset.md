@@ -765,6 +765,8 @@ A head's render thread draws each frame straight into the buffer the display wil
 > - **One timer per hold.** `sync-timeout` stays a limit on each hold. It guards a hold that never ends. With the stop, a stream of back-to-back holds shows every frame, so the stream needs no limit of its own.
 > - **Scrolling and selection wait for the hold.** While a hold is in force, vtium draws a scroll or a selection when the hold ends or times out, so the person never sees a half-written frame. The wait is usually a few milliseconds and at most `sync-timeout`.
 
+> Note 2026-12-03, on the privilege split's third slice (ADR-1400 D4): in a build with the feature `session-processes`, which the packaged builds name, each console's terminal runs in a session process of its own, and the compositor draws the console. There the compositor keeps a copy of the finished frame: its mirror of the console's screen, which it builds from the rows the session process writes, and which its displays draw from. The stop at a frame's end moves into the session process. After a synchronized update ends, the session process parses no more of its program's output until the compositor's `Drawn` comes back. The compositor sends `Drawn` at the end of the turn that copied the frame into its mirror, and says in it that no display owes the frame, so the stop ends when the mirror holds the frame, not when each display has taken it. A display still waiting for its flip draws from the mirror when the flip ends. In a vtium that runs as one process, the bullets above hold as written. D2's first bullet also holds under the split: a display is a head inside the compositor, never a process of its own.
+
 The steps of one frame, from the loop to the render thread and back:
 
 ```mermaid
@@ -1613,6 +1615,8 @@ flowchart TD
 > Edited 2026-11-05: ADR-1403 extended the trust check to the whole of vtium.conf, with an exception for a vtium that runs unprivileged (ADR-1403 D3). The bullet began: "The head file, the profiles and the frits route input", said "and the shipped default runs instead (D7)", and ended: "The console reads no file that a user supplies."
 
 > Note 2026-11-18: ADR-1205, accepted on this date, sets a trust rule for resource files: the font files, color maps and shaders a look draws from (ADR-1205 D4). A resource can be activated only from a root-owned folder that neither the group nor others can write, on a filesystem that stays mounted, with no symbolic link on the way. That rule sits beside this decision, which keeps its scope: vtium.conf and the frits.
+
+> Note 2026-12-03, on the privilege split's third slice (ADR-1400 D4): in a build with the feature `session-processes`, which the packaged builds name, each console's output is parsed in a session process of its own. There a panic that a program provokes with crafted output ends that console's session process, and the other consoles run on. The root process starts the session process again on the same pty, with an empty screen, within the console's respawn count, so the program keeps running. A crash that a session process provokes in the compositor, through the messages it sends, still ends the compositor, and the root process then puts the VT back and exits, as ADR-1400 D4 says ("When the drawer dies"). The compositor checks each message before it uses it. In a vtium that runs as one process, the bullet on panics holds as written.
 
 ### D11: how it is judged
 

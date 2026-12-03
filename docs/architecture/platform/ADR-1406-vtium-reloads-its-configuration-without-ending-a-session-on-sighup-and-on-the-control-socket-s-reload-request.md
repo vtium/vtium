@@ -219,8 +219,12 @@ A head rebuilt sets modes on a DRM master that vtium already holds while its VT 
 ### D8: where the reload runs
 
 - **Under the privilege split** (ADR-1400 D4), the root process is the unit's main process, so it receives SIGHUP, and it answers the control socket. It reads vtium.conf and the batch once and decides by ADR-1401 D7 whether the file applies. It reads the next-session keys again for its own configuration, and writes or removes the closed marker. It then sends the drawing process a reload order, carrying the same bytes it read, so both processes apply one version of the file. The drawing process applies the in-place keys and rebuilds heads, and answers the root process with the keys that wait. The broker protocol gains that order and that answer, as it has `Order::Blank` and `Order::Wake`. The drawing process ignores SIGHUP and reloads only on the root process's order.
-- **In one process,** with a seat manager or in the minspec build, the same process reads, decides, marks and applies.
+- **In one process,** as in the minspec build or on `vtium-seat@.service`, the same process reads, decides, marks and applies.
 - **A vtium run by hand** as an ordinary user has no `/run/vtium` and no control socket. SIGHUP is its only trigger.
+
+> Edited 2026-12-03: the privilege split's second slice is built, so vtium splits under seatd and under logind on the split's seat unit, and runs as one process in seat mode only in a logind session of its own (ADR-1400 D4, "When vtium runs as one process"). The bullet on one process read "with a seat manager or in the minspec build".
+>
+> Note 2026-12-03, on the session processes: in a build with the feature `session-processes`, which the packaged builds name, each console's terminal runs in a session process of its own, which reads no file. The compositor, the drawing process of the bullet above, applies the reload and sends each console's session process the new settings record, as ADR-1400 D4 decides.
 
 ### D9: vtium-config's Save and restore
 

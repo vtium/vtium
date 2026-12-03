@@ -10,7 +10,7 @@ The crate gives three things:
 
 Each helper carries these reasons to vtium in its own wire format, beside reasons of its own, such as the setting `helper-sandbox=off`. So each helper maps `MissingFilters` and `MissingLandlock` to its own numbers, and the crate knows nothing of either wire.
 
-The crate depends on no other vtium crate, only on rustix and landlock, at the versions the helpers already build. The image helper links nothing of vtium's beyond vtium-image, and the processes of the privilege split will link this crate too. The crate forbids unsafe code.
+The crate depends on no other vtium crate, only on rustix and landlock, at the versions the helpers already build. The image helper links nothing of vtium's beyond vtium-image. The console links the crate with its feature `session-processes`, for the landlock domain each session process enters. The crate forbids unsafe code.
 
 | Path | What it is |
 |---|---|

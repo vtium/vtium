@@ -71,6 +71,12 @@ a restart ends no session	crates/vtium/install/vtium@.service	KillMode=process
 the holder's socket, which only root may open	crates/vtium/src/survive/hold.rs	socket_path
 vtium.enable=0 exits before vtium.conf	crates/vtium/src/kernel.rs	off_at_start
 a shared-memory object is removed by any program in the session	crates/vtium-image-helper/src/files.rs	Identity
-under the split, the root process passes every session's pty master to the drawing process	crates/vtium/src/broker/sessions.rs	Sessions::open
+each console's session process runs as the account vtium-session	crates/vtium/src/broker/start.rs	SESSION_ACCOUNT
+the account vtium-session, which the package creates	crates/vtium/install/vtium-split.conf	u vtium-session
+a session process locks itself into a sandbox that opens no file and keeps its signals inside it	crates/vtium/src/session_process.rs	confine
+the root process starts a crashed session process again, and the program keeps running	crates/vtium/src/broker/session_processes.rs	SessionProcesses::reap
+the drawing process checks each screen a session process sends before it draws it	crates/vtium/src/head/remote.rs	Remote
+the session processes need landlock ABI 6, of Linux 6.12	crates/vtium-platform/src/landlock.rs	FLOOR_ABI
+below the floor a packaged vtium runs as one process and logs the line that names the landlock version	crates/vtium/src/broker/words.rs	below_floor
 under the split, the drawing process reads every keyboard, through the devices the root process opens for it	crates/vtium/src/broker/devices.rs	Devices::serve
 a panic ends the whole process, so output that crashes the drawing process stops every head on its VT	Cargo.toml	panic = "abort"
