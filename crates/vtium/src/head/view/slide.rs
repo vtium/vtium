@@ -14,7 +14,8 @@
 //!
 //! A display slides only while its console's scrolls slide and the
 //! display's path draws the row slot, which shows the lag: the GPU path
-//! does, at any depth but 1 bit, and the CPU path does not yet. A
+//! does, at any depth but 1 bit, and on the CPU path the pan and the copy
+//! do, by moving the window they show; the `redraw` way does not. A
 //! console's scrolls slide while its DECSCLM is set. The console's
 //! `smooth-scroll` sets the state it starts in, and a program changes it
 //! with DECSCLM. While it is reset, which a program asks for with
@@ -32,6 +33,7 @@
 //! - ADR-1310 D3: the person's scroll, the hold and the pacing by flips.
 //! - ADR-1310 D4, "Proposed, requirements": a display whose path does not draw the effect draws without it.
 //! - ADR-1310 D5: the row slot on the GPU path, which draws the lag.
+//! - ADR-1310 D6: the row slot on the CPU path, by the pan, and by the copy where the driver refuses the pan.
 //! - ADR-1310 D8: DECSCLM switches the slide, from the start `smooth-scroll` sets.
 
 use std::time::Instant;
@@ -39,6 +41,27 @@ use std::time::Instant;
 use crate::slide::{Pacing, Slide, Source};
 
 use super::{Job, View};
+
+/// Whether `job` is drawn on the CPU path by the pan or the copy, which
+/// draw the row slot by moving the window they show. The GPU path draws
+/// only frames of the `redraw` way, and the `redraw` way on the CPU path
+/// has no ring of drawn rows to slide, so its display jumps.
+///
+/// References:
+/// - ADR-1310 D6: the row slot on the CPU path, by the pan, and by the copy where the driver refuses the pan.
+/// - ADR-1310 D4, "Proposed, requirements": a display whose path does not draw the effect draws without it.
+#[cfg(feature = "scroll-pan")]
+fn cpu_slot(job: &Job) -> bool {
+    let renderer = &job.drawing.renderer;
+    let (way, unfit) = super::scroll::Way::of(job.scroll, &job.token, renderer, job.orientation);
+    !unfit && way != super::scroll::Way::Redraw
+}
+
+/// A build without `scroll-pan` has no ring of drawn rows on the CPU path.
+#[cfg(not(feature = "scroll-pan"))]
+fn cpu_slot(_: &Job) -> bool {
+    false
+}
 
 /// The moves of the view through the scrollback that the person asked
 /// for on a head, counted since the head started.
@@ -83,13 +106,10 @@ impl View {
     pub fn slide_frame(&mut self, job: &mut Job, input: SlideInput, now: Instant) -> bool {
         let before = self.slide_lag();
         let pacing = input.pacing;
-        if !(job.snapshot.smooth && self.row_slot) {
+        if !(job.snapshot.smooth && (self.row_slot || cpu_slot(job))) {
             self.slide = None;
             self.seen = None;
-            #[cfg(feature = "gpu")]
-            {
-                job.slide = None;
-            }
+            job.slide = None;
             return before != 0;
         }
         let frame = job.snapshot.frame(job.since);
@@ -132,10 +152,7 @@ impl View {
             }
         }
         slide.frame(now);
-        #[cfg(feature = "gpu")]
-        {
-            job.slide = Some(self.slide_lag());
-        }
+        job.slide = Some(self.slide_lag());
         self.slide_lag() != before
     }
 

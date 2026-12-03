@@ -34,8 +34,13 @@ fn seat(t0: Instant, row_slot: bool) -> (Loop<App>, App) {
 
 /// [`seat`], with head `a`'s `smooth-scroll` set to `key`.
 fn seat_keyed(t0: Instant, row_slot: bool, key: &str) -> (Loop<App>, App) {
-    let smooth = format!("--smooth-scroll={key}");
-    let (mut lp, mut app) = seat_with(&[&smooth, "--blink-text=off"], Some(ONE_HEAD), no_fonts());
+    seat_args(t0, row_slot, &[&format!("--smooth-scroll={key}")])
+}
+
+/// [`seat`], with `args` on the command line.
+fn seat_args(t0: Instant, row_slot: bool, args: &[&str]) -> (Loop<App>, App) {
+    let args: Vec<&str> = args.iter().copied().chain(["--blink-text=off"]).collect();
+    let (mut lp, mut app) = seat_with(&args, Some(ONE_HEAD), no_fonts());
     let mut video = Still::new(&[(1, "A")]);
     video.refresh_mhz = Some(60_000);
     app.add_video(PathBuf::from("/dev/mem0"), Box::new(video));
@@ -52,7 +57,7 @@ fn seat_keyed(t0: Instant, row_slot: bool, key: &str) -> (Loop<App>, App) {
         .session
         .term_mut()
         .terminal
-        .input(text.as_bytes());
+        .input(format!("\x1b[?25l{text}").as_bytes());
     head.draw_now = true;
     step(&mut lp, &mut app, t0);
     flip(&mut app);
@@ -178,14 +183,17 @@ fn a_slide_whose_flip_does_not_come_asks_again_a_refresh_later() {
 
 // A display whose path does not draw the row slot does not slide: the
 // new line shows at once, as with smooth scrolling off, the pointer maps
-// as at rest, and the display asks for no frame of a slide.
+// as at rest, and the display asks for no frame of a slide. On the CPU
+// path, a display that draws a scroll the `redraw` way keeps no ring of
+// drawn rows, so it does not draw the row slot.
 //
 // References:
 // - ADR-1310 D4, "Proposed, requirements": a display whose path does not support an effect draws without it.
+// - ADR-1310 D6: the row slot on the CPU path is the pan's and the copy's.
 #[test]
 fn a_display_without_the_row_slot_does_not_slide() {
     let t0 = Instant::now();
-    let (mut lp, mut app) = seat(t0, false);
+    let (mut lp, mut app) = seat_args(t0, false, &["--smooth-scroll=on", "--scroll-draw=redraw"]);
     let start = HZ60 * 60;
     print_line(&mut app);
     step(&mut lp, &mut app, at(t0, start));
@@ -460,6 +468,72 @@ fn a_new_line_slides_on_the_gpu_path() {
     );
 }
 
+/// Steps the slide of the line `print` writes through its frames on a
+/// display at 60 Hz, from `start`: the lag of its first frame, the picture
+/// before the line, the picture in its first frame and the picture at rest
+/// after the slide.
+fn slide_pictures(
+    lp: &mut Loop<App>,
+    app: &mut App,
+    (t0, start): (Instant, u64),
+    print: &mut dyn FnMut(&mut Loop<App>, &mut App),
+) -> (i64, Vec<u8>, Vec<u8>, Vec<u8>) {
+    let before = still(app).held();
+    print(lp, app);
+    step(lp, app, at(t0, start));
+    let (lag, _) = lags(app);
+    let slid = still(app).held();
+    for n in 1..4u64 {
+        flip(app);
+        step(lp, app, at(t0, start + n * HZ60));
+    }
+    assert_eq!(lags(app), (0, 0), "the slide ends");
+    (lag, before, slid, still(app).held())
+}
+
+/// Checks that `slid`, the picture `lag` lines into a one-line slide on a
+/// display 160 pixels wide whose rows are 8 lines high, is the picture at
+/// rest moved down by the lag, with the bottom of the line that left the
+/// top above it.
+#[expect(clippy::indexing_slicing, reason = "a test fails by panicking")]
+fn moved_by(lag: i64, (before, slid, rest): (&[u8], &[u8], &[u8])) {
+    let line = before.len() / 160;
+    assert_ne!(rest, before, "the line came in");
+    let lag = usize::try_from(lag).unwrap();
+    assert!(
+        slid[lag * line..] == rest[..rest.len() - lag * line],
+        "the screen moved down by the lag"
+    );
+    assert!(
+        slid[..lag * line] == before[(8 - lag) * line..8 * line],
+        "the line that left the screen"
+    );
+}
+
+// A display on the CPU path draws the row slot where it draws a scroll by
+// the pan or the copy, so a new line slides there with no help from the
+// test. This display's buffers are the screen's size, as where the driver
+// refuses the pan, so the copy copies the window moved by the lag: the
+// frame in the middle of the slide shows the screen at rest moved down by
+// the lag, and the line that left the top in the lines above.
+//
+// References:
+// - ADR-1310 D6: the row slot on the CPU path, by the copy where the driver refuses the pan.
+// - ADR-1310 D4, "Proposed, requirements": smooth scrolling runs where its path draws it.
+#[cfg(feature = "scroll-pan")]
+#[test]
+fn a_new_line_slides_on_the_cpu_path() {
+    let t0 = Instant::now();
+    let (mut lp, mut app) = seat(t0, false);
+    assert_eq!(row(&app), 8);
+    let (lag, before, slid, rest) =
+        slide_pictures(&mut lp, &mut app, (t0, HZ60 * 60), &mut |_, app| {
+            print_line(app)
+        });
+    assert_eq!(lag, 5, "the display slides");
+    moved_by(lag, (&before, &slid, &rest));
+}
+
 /// [`seat`] with head `a`'s shown console run by a stand-in session
 /// process: its terminal made from the settings record the console sends,
 /// as a session process makes its own, and every frame of it read off its
@@ -467,7 +541,7 @@ fn a_new_line_slides_on_the_gpu_path() {
 /// once.
 #[cfg(feature = "session-processes")]
 #[expect(clippy::panic, reason = "a test fails by panicking")]
-fn seat_remote(t0: Instant) -> (Loop<App>, App, crate::head::remote::tests::Stand) {
+fn seat_remote(t0: Instant, row_slot: bool) -> (Loop<App>, App, crate::head::remote::tests::Stand) {
     use std::os::fd::AsFd;
     use std::rc::Rc;
 
@@ -484,8 +558,10 @@ fn seat_remote(t0: Instant) -> (Loop<App>, App, crate::head::remote::tests::Stan
     shown_at(&mut app, t0);
     settle(&mut lp, &mut app, t0);
     let head = app.heads.first_mut().unwrap();
-    for view in head.views.values_mut() {
-        view.draw_row_slot();
+    if row_slot {
+        for view in head.views.values_mut() {
+            view.draw_row_slot();
+        }
     }
     let (grid, id) = (head.grid, head.console.id);
     let (mut stand, link) = crate::head::remote::tests::stand(grid.0, grid.1, 0);
@@ -505,6 +581,7 @@ fn seat_remote(t0: Instant) -> (Loop<App>, App, crate::head::remote::tests::Stan
     );
     app.watch_remote(0, id);
     let text: String = (0..100).map(|n| format!("\r\nline {n}")).collect();
+    let text = format!("\x1b[?25l{text}");
     stand.screen();
     remote_output(&mut lp, &mut app, &mut stand, &text);
     step(&mut lp, &mut app, t0);
@@ -546,7 +623,7 @@ fn remote_output(
 #[test]
 fn a_new_line_in_a_session_process_slides_and_jump_scroll_jumps() {
     let t0 = Instant::now();
-    let (mut lp, mut app, mut stand) = seat_remote(t0);
+    let (mut lp, mut app, mut stand) = seat_remote(t0, true);
     let start = HZ60 * 60;
     remote_output(&mut lp, &mut app, &mut stand, "\r\nthe next line");
     step(&mut lp, &mut app, at(t0, start));
@@ -563,4 +640,25 @@ fn a_new_line_in_a_session_process_slides_and_jump_scroll_jumps() {
     remote_output(&mut lp, &mut app, &mut stand, "\r\nanother line");
     step(&mut lp, &mut app, at(t0, start + 5 * HZ60));
     assert_eq!(lags(&app), (0, 0), "the head jumps the line");
+}
+
+// A console whose session runs in a session process slides on the CPU
+// path as a console in this process does: the frame names its moves, so
+// the copy moves the window it copies, and the frame in the middle of the
+// slide shows the screen at rest moved down by the lag.
+//
+// References:
+// - ADR-1310 D6: the row slot on the CPU path.
+// - ADR-1400 D4, the note of 2026-12-03 on the scroll record: each frame names its moves and the rows that changed in place.
+#[cfg(all(feature = "session-processes", feature = "scroll-pan"))]
+#[test]
+fn a_new_line_in_a_session_process_slides_on_the_cpu_path() {
+    let t0 = Instant::now();
+    let (mut lp, mut app, mut stand) = seat_remote(t0, false);
+    let (lag, before, slid, rest) =
+        slide_pictures(&mut lp, &mut app, (t0, HZ60 * 60), &mut |lp, app| {
+            remote_output(lp, app, &mut stand, "\r\nthe next line");
+        });
+    assert_eq!(lag, 5, "the display slides");
+    moved_by(lag, (&before, &slid, &rest));
 }
