@@ -605,7 +605,10 @@ pub(super) struct Needs {
 /// names the font set, the font and the version the set asks for, then the
 /// font's page where the set gives `url=`, then the help page on
 /// installing fonts. A font this machine has and the helper refused to
-/// read is a note that says why. A source that names the system's font
+/// read is a note that says why. A family that several font files hold
+/// in the style vtium draws is a note that names the file vtium draws and
+/// the others, because the name could mean any of them and vtium still
+/// draws one. A source that names the system's font
 /// rather than a font of its own gets no line. When the
 /// helper gives no answer, as when it cannot start, stalls or cannot read
 /// the font set, one note says so and why, so the check never passes in
@@ -648,6 +651,18 @@ pub(super) fn font_needs(name: &str, file: &Path, settings: &Settings) -> Needs 
         let Some((font, named)) = font_of(spelling) else {
             continue;
         };
+        // a family that several font files hold: the file vtium draws
+        // comes first, then the others, a tab apart
+        if kind == "shares" {
+            let mut files = value.split('\t');
+            let took = files.next().unwrap_or_default();
+            let others: Vec<&str> = files.collect();
+            if !others.is_empty() {
+                out.notes
+                    .push(words::family_shared(name, font, took, &others));
+            }
+            continue;
+        }
         // a font this machine has and cannot read is no font to install:
         // a note that says why, with no page
         if kind == "refused" {

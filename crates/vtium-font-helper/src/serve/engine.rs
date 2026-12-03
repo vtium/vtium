@@ -280,6 +280,10 @@ pub struct Engine {
     /// The fonts that differ from what their sources need, each as a
     /// sources query answers it ([`crate::needs`]).
     differs: Vec<crate::needs::Differs>,
+    /// Each `font:` source that draws from an outline font file: its line
+    /// in the frit's own text, its spelling and the family it names, which
+    /// [`Engine::shared`] looks for in other files.
+    families: Vec<(usize, String, String)>,
     /// Each outline source's baseline at a cell's height, by its place in
     /// `sources` and the height (ADR-1302 D3): found once, from the
     /// source's printable ASCII, so every request draws it on one
@@ -762,6 +766,7 @@ impl Engine {
         // text font's own reason reaches the answer to a cell query
         let mut out_why = BTreeMap::new();
         let mut differs = Vec::new();
+        let mut families = Vec::new();
         for (i, source) in frit.sources.iter().enumerate() {
             if u32::try_from(i)
                 .ok()
@@ -845,6 +850,11 @@ impl Engine {
             }
             match loaded {
                 Ok(l) => {
+                    if let (crate::frit::Origin::Font(family), Loaded::Outline { .. }) =
+                        (&source.origin, &l)
+                    {
+                        families.push((own_line, source.spelling.clone(), family.clone()));
+                    }
                     differs.extend(crate::needs::differences(
                         source,
                         (version.as_deref(), hash.as_deref()),
@@ -999,6 +1009,7 @@ impl Engine {
             warnings,
             left_out,
             differs,
+            families,
             baselines: RefCell::default(),
             hinting: frit.hinting,
             smaller,
@@ -1130,6 +1141,27 @@ impl Engine {
     /// its `sha256=`.
     pub fn differs(&self) -> &[crate::needs::Differs] {
         &self.differs
+    }
+
+    /// Each `font:` source that draws from an outline font file whose
+    /// family other files under `dirs` hold in the same style, with the
+    /// file it draws from and those others, as
+    /// [`crate::sources::shared_family`] finds them through `gate`. It
+    /// opens every outline font file under `dirs`, so only a sources
+    /// query asks.
+    pub fn shared(&self, dirs: &[PathBuf], gate: &Gate) -> Vec<crate::needs::Shared> {
+        self.families
+            .iter()
+            .filter_map(|(line, spelling, family)| {
+                let (took, others) = crate::sources::shared_family(family, dirs, gate)?;
+                Some(crate::needs::Shared {
+                    line: *line,
+                    spelling: spelling.clone(),
+                    took,
+                    others,
+                })
+            })
+            .collect()
     }
 
     /// Every codepoint the frit's sources give, sorted.

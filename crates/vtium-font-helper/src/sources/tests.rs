@@ -644,6 +644,82 @@ fn a_family_search_at_its_cap_names_a_face_of_another_style_it_found() {
     );
 }
 
+// A family that several files hold in the style vtium draws gives the
+// file the search takes and the others, in the search's order. Two files
+// of one family, neither Regular, as Atascii-Basic.ttf and
+// Atascii-Mono.ttf are, share it, and the first by path is the one drawn.
+// A Regular face beside them is the one drawn, and the others are only
+// the files with a Regular face, so a Bold or Italic file of the family
+// is none of them. A family one file holds is shared by none.
+#[test]
+fn a_family_several_files_hold_names_the_file_taken_and_the_others() {
+    let t = Tree::new("outline-shared");
+    t.file("a/Atascii-Mono.ttf", &outline_font("Atascii", "Mono"));
+    t.file("a/Atascii-Basic.ttf", &outline_font("Atascii", "Basic"));
+    t.file("a/Alone.ttf", &outline_font("Alone", "Regular"));
+    t.file("a/Alone-Bold.ttf", &outline_font("Alone", "Bold"));
+    let root = fs::canonicalize(&t.0).unwrap();
+    let shared = |family: &str, dirs: &[&str]| {
+        let dirs: Vec<PathBuf> = dirs.iter().map(|d| t.0.join(d)).collect();
+        shared_family(family, &dirs, &Gate::Open).map(|(took, others)| {
+            let rel = |p: &Path| p.strip_prefix(&root).unwrap().display().to_string();
+            (
+                rel(&took),
+                others.iter().map(|p| rel(p)).collect::<Vec<_>>(),
+            )
+        })
+    };
+    let took = |family: &str, dirs: &[&str]| found_outline(&t, family, dirs).unwrap().unwrap();
+    assert_eq!(
+        shared("atascii", &["a"]),
+        Some((
+            "a/Atascii-Basic.ttf".to_owned(),
+            vec!["a/Atascii-Mono.ttf".to_owned()]
+        ))
+    );
+    assert_eq!(took("atascii", &["a"]), "a/Atascii-Basic.ttf");
+    assert_eq!(shared("Alone", &["a"]), None);
+    assert_eq!(shared("Gone", &["a"]), None);
+    // a Regular face is drawn, and only the other Regular faces share it
+    t.file("b/z.ttf", &outline_font("Atascii", "Regular"));
+    t.file("c/Atascii-Regular.ttf", &outline_font("Atascii", "Regular"));
+    assert_eq!(
+        shared("Atascii", &["a", "b", "c"]),
+        Some((
+            "c/Atascii-Regular.ttf".to_owned(),
+            vec!["b/z.ttf".to_owned()]
+        ))
+    );
+    assert_eq!(took("Atascii", &["a", "b", "c"]), "c/Atascii-Regular.ttf");
+    // the same font in two folders
+    t.file("b/Alone.ttf", &outline_font("Alone", "Regular"));
+    assert_eq!(
+        shared("Alone", &["a", "b"]),
+        Some(("a/Alone.ttf".to_owned(), vec!["b/Alone.ttf".to_owned()]))
+    );
+}
+
+// Through an active gate, only the fonts the batch lists share a family,
+// as only they can draw.
+//
+// References:
+// - ADR-1205 D4: a font draws only while the batch lists it and it passes the trust rule.
+#[test]
+fn only_active_fonts_share_a_family() {
+    let t = Tree::new("gate-shared");
+    let basic = t.file("a/Atascii-Basic.ttf", &outline_font("Atascii", "Basic"));
+    let mono = t.file("a/Atascii-Mono.ttf", &outline_font("Atascii", "Mono"));
+    let dirs = [t.0.join("a")];
+    assert_eq!(
+        shared_family("Atascii", &dirs, &active(&t, &[&basic])),
+        None
+    );
+    assert_eq!(
+        shared_family("Atascii", &dirs, &active(&t, &[&basic, &mono])),
+        Some((basic, vec![mono]))
+    );
+}
+
 // The search and the rasteriser decide by one predicate, so a family
 // stored only in another language is found and then taken.
 #[test]

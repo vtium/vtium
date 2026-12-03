@@ -857,6 +857,58 @@ fn a_font_that_fails_its_check_is_missing_and_the_next_source_draws() {
     );
 }
 
+// A sources query names each font: source whose family several font
+// files hold in the style it draws, with the file it draws from first,
+// the one the source loaded. A set whose family one file holds gets no
+// such line. Two copies of the fixture font, whose face is DejaVu Sans
+// Mono's Book and no Regular, stand for Atascii-Basic.ttf and
+// Atascii-Mono.ttf.
+//
+// References:
+// - ADR-1500 D8: how a font: source finds its file among the installed
+//   outline fonts.
+#[test]
+fn a_sources_query_names_a_family_that_several_files_hold() {
+    let dir = scratch("shared-family");
+    let font = std::fs::read(fixture_font()).unwrap();
+    let paths = Paths {
+        kbd_dirs: Vec::new(),
+        font_dirs: vec![dir.to_path_buf()],
+        ..Paths::default()
+    };
+    let answer = |text: &str| {
+        let mut out = Vec::new();
+        let bytes = sources_query(frit(text)).encode();
+        assert_eq!(
+            serve(
+                std::io::Cursor::new(bytes),
+                &mut out,
+                &paths,
+                Duration::from_secs(5)
+            ),
+            0
+        );
+        frames(&out)
+            .into_iter()
+            .find(|(k, _)| *k == FRAME_SOURCES)
+            .map(|(_, p)| String::from_utf8(p).unwrap())
+            .unwrap()
+    };
+    let text = "source=builtin:unscii-8\nsource=font:DejaVu Sans Mono\n";
+    std::fs::write(dir.join("b.ttf"), &font).unwrap();
+    assert_eq!(answer(text), "");
+    std::fs::write(dir.join("a.ttf"), &font).unwrap();
+    let real = std::fs::canonicalize(&*dir).unwrap();
+    assert_eq!(
+        answer(text),
+        format!(
+            "shares\t2\tfont:DejaVu Sans Mono\t{}\t{}",
+            real.join("a.ttf").display(),
+            real.join("b.ttf").display()
+        )
+    );
+}
+
 // A set whose every font is missing draws nothing, and its read still
 // finds what a set with one font left finds: the sources query answers
 // a line that says the set draws nothing and why, then a line for each

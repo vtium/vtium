@@ -3531,6 +3531,76 @@ fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
     );
 }
 
+// A font: name that several font files hold in the style vtium draws is
+// a note that names the file vtium draws and the others, as the font
+// helper's sources query answers them, and leaves the status at 0, since
+// vtium still draws a font of that name. A shares line that names no
+// other file says nothing.
+//
+// References:
+// - ADR-1500 D8: how a font: source finds its file among the installed
+//   outline fonts.
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn a_family_several_font_files_hold_is_a_note_naming_the_file_drawn() {
+    let text = "font-name=desk\nversion = 1\n[head a]\n[rules]\ndisplay * -> a\n";
+    let (_dir, file, _) = heads_fixture("family-shared", text, 0o644);
+    let frits = file.with_file_name("frits");
+    std::fs::create_dir_all(&frits).unwrap();
+    std::fs::write(frits.join("desk.vtfrit"), "source=font:atascii\n").unwrap();
+    let host = Host {
+        conf_file: file.with_file_name("absent.conf"),
+        udev_control: file.clone(),
+        roots: nowhere(),
+        frits: frits.clone(),
+        frit_trust: font::trust().below(file.parent().unwrap()),
+        systemd_root: PathBuf::from("/nonexistent/vtium/root"),
+        console_fonts: Vec::new(),
+        batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+    };
+    let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", file.to_str().unwrap()]
+        .iter()
+        .map(OsString::from)
+        .collect();
+    let check = |answer: &'static str| {
+        let ask = move |_: &helper::FritText| Ok(answer.to_owned());
+        outcome_with(
+            &config::load(&args, &mut config::read_bytes),
+            &host,
+            None,
+            Some(FontSources { ask: &ask }),
+        )
+    };
+    let (basic, mono, more) = (
+        "/usr/share/fonts/atascii/Atascii-Basic.ttf",
+        "/usr/share/fonts/atascii/Atascii-Mono.ttf",
+        "/usr/local/share/fonts/Atascii-Wide.ttf",
+    );
+    let two = check(
+        "shares\t1\tfont:atascii\t/usr/share/fonts/atascii/Atascii-Basic.ttf\t/usr/share/fonts/atascii/Atascii-Mono.ttf",
+    );
+    assert_eq!((two.status, two.stderr.clone()), (0, Vec::<String>::new()));
+    let said = words::family_shared("desk", "atascii", basic, &[mono]);
+    assert!(two.stdout.contains(&said), "{:#?}", two.stdout);
+    assert!(
+        said.contains(basic) && said.contains(mono) && said.contains("2 font files"),
+        "{said}"
+    );
+    let three = check(
+        "shares\t1\tfont:atascii\t/usr/share/fonts/atascii/Atascii-Basic.ttf\t/usr/share/fonts/atascii/Atascii-Mono.ttf\t/usr/local/share/fonts/Atascii-Wide.ttf",
+    );
+    let said = words::family_shared("desk", "atascii", basic, &[mono, more]);
+    assert!(three.stdout.contains(&said), "{:#?}", three.stdout);
+    assert!(said.contains(&format!("{mono}, and {more}")), "{said}");
+    let alone = check("shares\t1\tfont:atascii\t/usr/share/fonts/atascii/Atascii-Basic.ttf");
+    assert!(
+        !alone.stdout.iter().any(|l| l.contains("Atascii-Basic")),
+        "{:#?}",
+        alone.stdout
+    );
+}
+
 // When every problem check-config finds is a font that a font set
 // needs and this machine lacks, it exits with a status of its own, so
 // vtium-config can install the file without reading the warnings'

@@ -907,6 +907,26 @@ pub fn font_file_refused(
     )
 }
 
+/// The note on the font `family` that the font set `set` names by its
+/// family, when several font files hold that family in the style vtium
+/// draws, so the name could mean any of them: `took` is the file vtium
+/// draws, and `others` the other files, in the order vtium searches them.
+/// The note says how to name one file alone.
+pub fn family_shared(set: &str, family: &str, took: &str, others: &[&str]) -> String {
+    let n = others.len().saturating_add(1);
+    let others = match others {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [rest @ .., last] => {
+            let rest = rest.join(", ");
+            format!("{rest}, and {last}")
+        }
+    };
+    format!(
+        "Font set {set} names the font {family}, and {n} font files hold a font of that name. vtium draws {took}, and not {others}. To draw another of them, write source=outline: followed by that file's path in the font set."
+    )
+}
+
 /// The note on the font `font` that the font set `set` needs, whose file
 /// `path` is not active, with how to activate it: a font is active while
 /// the batch, `b`, lists its path.

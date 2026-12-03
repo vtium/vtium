@@ -650,6 +650,8 @@ impl Work<'_> {
                 };
             }
             SOURCES => {
+                let dirs = self.paths.font_dirs.clone();
+                let gate = self.gate.clone();
                 return match self.read(&request.frit) {
                     // a frit that reads and has no source left names its
                     // fonts as a frit with some left does, after the line
@@ -672,6 +674,10 @@ impl Work<'_> {
                         for note in engine.script_notes() {
                             reason(out, FRAME_WARNING, &note)?;
                         }
+                        // the font: sources whose family other files hold
+                        // too, which only a sources query looks for, as it
+                        // opens every outline font file
+                        let shared = engine.shared(&dirs, &gate);
                         let lines: Vec<String> = engine
                             .left_out()
                             .iter()
@@ -682,6 +688,7 @@ impl Work<'_> {
                                     .iter()
                                     .map(crate::needs::Differs::line_text),
                             )
+                            .chain(shared.iter().map(crate::needs::Shared::line_text))
                             .collect();
                         write_frame(out, FRAME_SOURCES, lines.join("\n").as_bytes())
                     }
