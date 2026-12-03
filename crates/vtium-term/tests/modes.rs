@@ -968,7 +968,9 @@ const BIDI_MODES: [(bool, u32); 4] = [(false, 8), (true, 1243), (true, 2500), (t
 /// The supported rows of `docs/modes.tsv`, which the mode table generates:
 /// whether each is a DEC private mode, and its number. A build without
 /// images has no rows for sixel's modes, and a build without the bidi
-/// feature none for the bidi modes, so it leaves them out.
+/// feature none for the bidi modes, so it leaves them out. A build without
+/// the smooth-scroll feature answers DECSCLM's fixed state, so it leaves
+/// DECSCLM out too.
 fn supported_modes() -> Vec<(bool, u32)> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/modes.tsv");
     let tsv = std::fs::read_to_string(path).unwrap();
@@ -980,6 +982,7 @@ fn supported_modes() -> Vec<(bool, u32)> {
         .map(|l| l.split('\t').collect::<Vec<_>>())
         .filter(|r| r[status] == "supported")
         .filter(|r| cfg!(feature = "images") || r[host] != "offers sixel")
+        .filter(|r| cfg!(feature = "smooth-scroll") || r[host] != "slides by it")
         .map(|r| (r[kind] == "DEC", r[number].parse().unwrap()))
         .filter(|m| cfg!(feature = "bidi") || !BIDI_MODES.contains(m))
         .collect();
