@@ -306,6 +306,37 @@ fn with_no_default_set_installed_vtium_logs_why_and_draws_the_built_in_font() {
     assert_eq!(about_default(&lines), expected, "{lines:?}");
 }
 
+/// With no default set installed and the `unifont` layer installed, vtium
+/// logs the same lines, the last ending in GNU Unifont: the built-in font
+/// draws the text, and Unifont each character the built-in font lacks.
+/// The font keeps the built-in font's name.
+///
+/// References:
+/// - ADR-1204 D2: Unifont, then the built-in font, where no set can be
+///   used.
+#[test]
+fn with_no_default_set_installed_the_unifont_layer_backs_the_built_in_font() {
+    let dir = Scratch::new("default-font-unifont");
+    std::fs::create_dir_all(dir.join("layers")).expect("the layers' folder");
+    std::fs::write(
+        dir.join("layers/unifont.vtlayer"),
+        "role=fallback\nsource=hex:/nonexistent/unifont.hex\n",
+    )
+    .expect("the layer");
+    let (_lp, app, lines) = boot(640, 480, &dir);
+    assert_eq!(app.font_name(), "vtium-builtin");
+    let mut expected: Vec<&str> = Vec::new();
+    if DEFAULT_SETS.contains(&"cullet-mono") {
+        expected.push(
+            "No font is named, and the default font set cullet-mono is not installed. vtium uses the font set terminus instead.",
+        );
+    }
+    expected.push(
+        "No font is named, and the default font set terminus is not installed. vtium draws its built-in font instead, and GNU Unifont for the characters the built-in font lacks.",
+    );
+    assert_eq!(about_default(&lines), expected, "{lines:?}");
+}
+
 /// The log lines this thread wrote since the last call.
 fn logged() -> Vec<String> {
     use std::cell::RefCell;

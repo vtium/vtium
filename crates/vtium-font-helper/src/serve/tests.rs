@@ -1735,6 +1735,28 @@ fn a_layers_source_never_sets_the_cell() {
     assert!(why.contains("no source of its own left"), "{why}");
 }
 
+// A layer's bitmap font whose cell is larger than the text font's, such
+// as the `unifont` layer's 8x16 behind an 8x8 console font, leaves the
+// text font's own cell as it is. The layer's font draws nothing in that
+// cell, as a bitmap font draws nothing in any cell it does not fit, and
+// the frit keeps the cell its text font gives.
+//
+// References:
+// - ADR-1204 D5: a layer's font never sets the cell.
+// - ADR-1204 D2: a font set vtium makes on the fly ends in the `unifont`
+//   layer, behind a console font of any size.
+#[test]
+fn a_layers_larger_bitmap_font_leaves_the_text_fonts_cell() {
+    let (own, _dir) = psf_frit("own-layer-larger", &[Ok((8, 8))]);
+    let set = layered(
+        &format!("{}layer=unifont\n", own.text),
+        "unifont",
+        &format!("role=fallback\n{}", tree_unifont()),
+    );
+    let frames = run(&[query(set)]);
+    assert_eq!(frames, [(FRAME_OWN_CELL, cell_bytes(8, 8))]);
+}
+
 // With the text font missing, the built-in font draws the text in the
 // text font's place. The helper leaves each character the built-in
 // font holds to the console, which draws it from the built-in font, and

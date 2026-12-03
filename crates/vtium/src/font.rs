@@ -7,8 +7,9 @@
 //! alone in the minspec build, where they are installed (ADR-1204 D2,
 //! [`DEFAULT_SETS`]). A name is a
 //! frit's (`NAME.vtfrit` in the frits' directory), else a kbd name, a path
-//! or vconsole's font becomes a one-source frit made on the fly
-//! ([`frit_named`]). A frit is generated at run time (ADR-1301 D2), in
+//! or vconsole's font becomes a frit made on the fly, which holds that one
+//! font and then the `unifont` layer where its file is installed
+//! ([`frit_named`], ADR-1204 D2). A frit is generated at run time (ADR-1301 D2), in
 //! the cell it states ([`frit_cell`], #145), else the cell its first
 //! source gives, which the helper tells at the height the console draws
 //! at, before the first frame and at each zoom of an outline frit: a
@@ -56,8 +57,8 @@ pub use frits::{
     other_case_warning, points_to_pixels, quoted, refusal, trust, whole_height, with_layers,
 };
 pub use named::{
-    builtin_named, by_name, default_frit, font_folders, frit_named, qualifying, trusted_folder,
-    wanted,
+    FALLBACK_LAYER, builtin_named, by_name, default_frit, font_folders, frit_named, qualifying,
+    trusted_folder, wanted,
 };
 
 /// Each sprite range and the key that sets its source alone.

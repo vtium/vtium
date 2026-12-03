@@ -73,9 +73,12 @@ impl Engine {
     /// console with no font named. A text font that has failed as it drew is left out for the
     /// engine's life, as it is for glyphs, and the frit's next own regular
     /// source sets the cell. A layer's source never sets it. A bitmap first
-    /// source gives its own cell, once every later bitmap source's cell
-    /// fits in it, so each draws at a whole factor (the operator,
-    /// 2026-10-28). An outline first source gives the cell `height` pixels
+    /// source gives its own cell, once every later bitmap source of the
+    /// frit's own has a cell that fits in it, so each draws at a whole
+    /// factor (the operator, 2026-10-28). A layer's bitmap source whose
+    /// cell does not fit draws nothing there and leaves the cell as it is,
+    /// so the `unifont` layer's 8x16 font may end a set whose text font is
+    /// 8x8. An outline first source gives the cell `height` pixels
     /// high that the W rule gives it (the maintainer, 2026-11-01); the
     /// console names the height, and at a height of 0 there is none. An outline
     /// source whose W rule fails fails as a source that fails to draw does.
@@ -166,7 +169,13 @@ impl Engine {
         if self.struck_bitmap(first_at) && height > 0 {
             return Ok(OwnCell::Bitmap(cell));
         }
-        for (_, (source, loaded)) in self.sources.iter().enumerate().skip(first_at + 1) {
+        // a layer's source never sets the cell, nor keeps the frit from it
+        let own_later = self
+            .sources
+            .iter()
+            .skip(first_at + 1)
+            .filter(|(source, _)| source.layer.is_none());
+        for (source, loaded) in own_later {
             match loaded {
                 Loaded::Bitmap(font)
                     if font.cell.width > cell.width || font.cell.height > cell.height =>
