@@ -615,7 +615,7 @@ impl<F: Face> Font<F> {
             None => {
                 let g = self
                     .missing_glyph(first, width)
-                    .or_else(|| self.face.draw(&[REPLACEMENT], style))
+                    .or_else(|| self.face.draw_cells(&[REPLACEMENT], style, cells))
                     .or_else(|| self.face.draw(&['?'], style))
                     .or_else(|| self.face.last_resort(style))?;
                 (g, true)
@@ -846,10 +846,16 @@ impl<F: Face> Font<F> {
             return drawn();
         }
         let missing = own.is_none();
-        let glyph = own
-            .or_else(|| self.face.draw_unscaled(&[REPLACEMENT], style))
-            .or_else(|| self.face.draw_unscaled(&['?'], style))
-            .or_else(|| self.face.last_resort_unscaled(style));
+        // a face that holds U+25A1 and draws it at the cell's own size
+        // only, as the built-in font draws its hollow box, gives it at its
+        // drawn size, never `?` in its place
+        let glyph = own.or_else(|| match self.face.has_glyph(REPLACEMENT) {
+            true => self.face.draw_unscaled(&[REPLACEMENT], style),
+            false => self
+                .face
+                .draw_unscaled(&['?'], style)
+                .or_else(|| self.face.last_resort_unscaled(style)),
+        });
         match glyph {
             // a glyph wider than its cells is squeezed in the screen's
             // pixels (ADR-1302 D14), so it comes at its drawn size

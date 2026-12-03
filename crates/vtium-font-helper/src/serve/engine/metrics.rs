@@ -429,7 +429,9 @@ impl Engine {
     /// baseline at that height. A layer's source is never the first.
     fn first_drawn(&self, cell: Cell) -> Option<FirstDrawn<'_>> {
         if let Some(face) = self.built_in_at(cell) {
-            return Some(FirstDrawn::BuiltIn(Loaded::Bitmap(built_in_metrics(&face))));
+            return Some(FirstDrawn::BuiltIn(Loaded::Bitmap(built_in_metrics(
+                face.set_face(),
+            ))));
         }
         let first = self.text_font()?;
         let (_, own) = self.sources.get(first)?;

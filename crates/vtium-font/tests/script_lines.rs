@@ -2,7 +2,7 @@
 //! each script, from the face's own source, placed where the script
 //! glyph's own box lies.
 
-#![cfg(feature = "unifont")]
+#![cfg(feature = "test-unifont")]
 #![expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,

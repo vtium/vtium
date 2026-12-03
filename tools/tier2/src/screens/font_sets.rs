@@ -116,7 +116,7 @@ pub(super) const MERGED_CASES: &[Case] = &[
     },
 ];
 
-/// The `bitmap-outline` screens: ASCII from the built-in GNU Unifont, a
+/// The `bitmap-outline` screens: ASCII from GNU Unifont, read from the tree's .hex file, a
 /// bitmap font, and around it characters that only the outline fonts
 /// behind it hold: accented Latin and symbols from DejaVu Sans Mono,
 /// Hebrew, CJK and color emoji, in bold and in reverse too, and the box
@@ -131,7 +131,7 @@ const BITMAP_OUTLINE: &[u8] = concat!(
 )
 .as_bytes();
 
-const BITMAP_OUTLINE_DESC: &str = "A font set whose first source is the built-in GNU Unifont, limited to ASCII, with outline fonts behind it: DejaVu Sans Mono, Noto Sans Hebrew, Noto Sans Arabic, Noto Sans CJK SC and Noto Color Emoji. No source has a render= line, so each outline source draws 1-bit, as a bitmap font's glyphs draw (ADR-1200 D1). 40 by 6 cells at 16 and 32 pixels. The first row is ASCII from Unifont. The second row has accented Latin letters and symbols from DejaVu Sans Mono, the third Hebrew, Chinese and two color emoji, the fourth bold and reversed text, and the last two rows box drawing and blocks, which vtium draws itself. Correct: every pixel of every glyph from an outline font is fully lit or fully dark, with no grey edge, so the outline glyphs look like Unifont's own. Each glyph keeps its strokes and dots, none broken away. The emoji keep their color. The box lines and blocks fill their cells and join.";
+const BITMAP_OUTLINE_DESC: &str = "A font set whose first source is GNU Unifont, read from the tree's .hex file and limited to ASCII, with outline fonts behind it: DejaVu Sans Mono, Noto Sans Hebrew, Noto Sans Arabic, Noto Sans CJK SC and Noto Color Emoji. No source has a render= line, so each outline source draws 1-bit, as a bitmap font's glyphs draw (ADR-1200 D1). 40 by 6 cells at 16 and 32 pixels. The first row is ASCII from Unifont. The second row has accented Latin letters and symbols from DejaVu Sans Mono, the third Hebrew, Chinese and two color emoji, the fourth bold and reversed text, and the last two rows box drawing and blocks, which vtium draws itself. Correct: every pixel of every glyph from an outline font is fully lit or fully dark, with no grey edge, so the outline glyphs look like Unifont's own. Each glyph keeps its strokes and dots, none broken away. The emoji keep their color. The box lines and blocks fill their cells and join.";
 
 const BITMAP_OUTLINE_SMOOTH_DESC: &str = "The bitmap-outline screen with a render=smooth line under each outline source of the font set, which overrides the 1-bit default (ADR-1200 D1). Correct: Unifont's ASCII stays 1-bit, and the glyphs from the outline fonts are antialiased, with grey pixels along their edges, as an outline font draws behind an outline first source. The emoji keep their color, and the box lines and blocks are as in bitmap-outline.";
 

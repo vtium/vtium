@@ -3,3 +3,12 @@
 # and may go undrawn where its set cannot be built; a row goes when the
 # operator accepts the profile, which then fails on a moved pixel.
 320x240-tiny5	moves under ADR-1310 D10 (the grid flush to the bottom), card B8c; redrawn once after the row above lands, for the maintainer's one picture sheet
+320x240-1bit	moves under ADR-1204 card 5b: with no font installed vtium draws its built-in font, vtium-builtin, and each character outside its list as a hollow box; redrawn on 2026-12-02 from feat/a14-builtin-5b, for the maintainer's picture sheet
+320x240	moves under ADR-1204 card 5b: with no font installed vtium draws its built-in font, vtium-builtin, and each character outside its list as a hollow box; redrawn on 2026-12-02 from feat/a14-builtin-5b, for the maintainer's picture sheet
+320x240-gray4	moves under ADR-1204 card 5b: with no font installed vtium draws its built-in font, vtium-builtin, and each character outside its list as a hollow box; redrawn on 2026-12-02 from feat/a14-builtin-5b, for the maintainer's picture sheet
+320x240-gray16	moves under ADR-1204 card 5b: with no font installed vtium draws its built-in font, vtium-builtin, and each character outside its list as a hollow box; redrawn on 2026-12-02 from feat/a14-builtin-5b, for the maintainer's picture sheet
+480x320	moves under ADR-1204 card 5b: with no font installed vtium draws its built-in font, vtium-builtin, and each character outside its list as a hollow box; redrawn on 2026-12-02 from feat/a14-builtin-5b, for the maintainer's picture sheet
+640x480	moves under ADR-1204 card 5b: with no font installed vtium draws its built-in font, vtium-builtin, and each character outside its list as a hollow box; redrawn on 2026-12-02 from feat/a14-builtin-5b, for the maintainer's picture sheet
+640x480-gray16	moves under ADR-1204 card 5b: with no font installed vtium draws its built-in font, vtium-builtin, and each character outside its list as a hollow box; redrawn on 2026-12-02 from feat/a14-builtin-5b, for the maintainer's picture sheet
+800x480	moves under ADR-1204 card 5b: with no font installed vtium draws its built-in font, vtium-builtin, and each character outside its list as a hollow box; redrawn on 2026-12-02 from feat/a14-builtin-5b, for the maintainer's picture sheet
+1366x768	moves under ADR-1204 card 5b: with no font installed vtium draws its built-in font, vtium-builtin, and each character outside its list as a hollow box; redrawn on 2026-12-02 from feat/a14-builtin-5b, for the maintainer's picture sheet

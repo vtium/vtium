@@ -39,7 +39,7 @@ The figure follows a Linux machine from power on. The left column shows the kern
 
 Several things make vtium suit this early stage of the boot:
 
-- **It shows text at once.** vtium carries three bitmap fonts inside its own program: Unscii-8, Unifont, and a small font of its own cut from Unscii-8 and Terminus. It draws its first screen with them. Meanwhile, its font helper reads the fonts that its frit names. A frit is a font set file, a short text file that lists fonts in order.
+- **It shows text at once.** vtium carries a small bitmap font inside its own program, cut from Unscii-8 and Terminus. It draws its first screen with it. Meanwhile, its font helper reads the fonts that its frit names. A frit is a font set file, a short text file that lists fonts in order.
 - **It never leaves a dead screen.** When vtium cannot start, for example because no display appears, it exits with a failure. With systemd, vtium's unit then starts a getty on that VT. It starts none when vtium.conf sets `policy = closed`, or when the getty would stop another program, such as a display manager. Under another init system, the line that starts vtium in that init's configuration decides what happens next.
 - **It follows displays as they arrive.** vtium also starts drawing on a display that is plugged in after it starts.
 

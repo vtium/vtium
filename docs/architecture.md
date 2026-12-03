@@ -23,7 +23,7 @@ vtium (binary)
 │   │   └── vtium-image   the image store, its rules, the handler trait, the decode types (feature `images`)
 │   │       └── vtium-parse
 │   ├── vtium-image  (feature `images`): the placements of the pictures it draws
-│   └── vtium-font   glyphs: the built-in Unifont and Unscii-8, the glyph chunk format, sprites
+│   └── vtium-font   glyphs: the built-in font, the glyph chunk format, sprites
 └── vtium-image      (feature `images`): the image helper's requests and replies, the `auto` budget, animation
 
 vtium-config (binary)   the configuration tool and the glyph helper: the drafts, the Flow view, and `serve`, which runs the font helper

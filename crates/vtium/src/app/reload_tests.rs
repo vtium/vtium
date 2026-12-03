@@ -261,7 +261,7 @@ fn a_font_a_program_switched_to_and_a_trial_stay_through_a_reload() {
     let t = Instant::now();
     app.term_mut()
         .unwrap()
-        .parse(b"\x1b]50;unscii-8\x07", &mut |_| {});
+        .parse(b"\x1b]50;vtium-builtin\x07", &mut |_| {});
     app.turn(t);
     let head = app.heads.first().unwrap();
     assert!(head.switched.is_some(), "the program switched the font");
@@ -276,17 +276,21 @@ fn a_font_a_program_switched_to_and_a_trial_stay_through_a_reload() {
     // ends the switch, and the font on screen stays
     conf(
         &dir,
-        "font-name = unscii-8\nfont-size = 16\nallow-font-ops\n",
+        "font-name = vtium-builtin\nfont-size = 16\nallow-font-ops\n",
     );
     assert_eq!(app.reload(), Ok(Vec::new()));
     let head = app.heads.first().unwrap();
     assert!(head.switched.is_none(), "the switch ends");
     assert_eq!(head.chosen().name(size, "C"), font.name(size, "C"));
     assert_eq!(head.font_size, size);
-    // a trial runs, and a reload leaves it as it is
+    // a trial runs, and a reload leaves it as it is: the configuration
+    // names no font again, so the built-in font the trial names is
+    // another font than the one configured
+    conf(&dir, "font-size = 16\nallow-font-ops\n");
+    assert_eq!(app.reload(), Ok(Vec::new()));
     app.term_mut()
         .unwrap()
-        .parse(b"\x1b]50;trial:20:unifont\x07", &mut |_| {});
+        .parse(b"\x1b]50;trial:20:vtium-builtin\x07", &mut |_| {});
     app.turn(t);
     let head = app.heads.first().unwrap();
     assert!(head.trial.is_some(), "the trial runs");
@@ -295,7 +299,7 @@ fn a_font_a_program_switched_to_and_a_trial_stay_through_a_reload() {
     // would end a plain switch, and the trial goes on as it was
     conf(
         &dir,
-        "font-name = unifont\nfont-size = 20\nallow-font-ops\n",
+        "font-name = vtium-builtin\nfont-size = 20\nallow-font-ops\n",
     );
     assert_eq!(app.reload(), Ok(Vec::new()));
     let head = app.heads.first().unwrap();

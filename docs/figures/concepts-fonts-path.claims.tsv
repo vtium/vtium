@@ -33,9 +33,9 @@ vtium reads the batch with both lists	crates/vtium-settings/src/batch.rs	Batch::
 vtium reads the look's frit, once the frit passes the ownership check that vtium.conf passes	crates/vtium/src/font/frits.rs	frit_text
 the frit: root owns it, and vtium reads it only after the ownership check	crates/vtium/src/font/frits.rs	trust
 vtium, the console, as root, starts the font helper	crates/vtium/src/helper/launcher.rs	Launcher::process
-the built-in fonts, Unifont and Unscii-8, compiled into vtium	crates/vtium-font/src/set/builtin.rs	builtin
-Unscii-8 draws character cells under 16 pixels high	crates/vtium-font/src/set/builtin.rs	builtin_name
-the built-in fonts draw the first frame, and each character the store lacks	crates/vtium/src/deferred/face.rs	DeferredFace
+the built-in font, vtium-builtin, compiled into vtium	crates/vtium-font/src/set/own.rs	face
+the built-in font draws a hollow box for each character it lacks	crates/vtium-font/src/set/own.rs	OwnFace
+the built-in font draws the first frame, and each character the store lacks	crates/vtium/src/deferred/face.rs	DeferredFace
 the glyph store, in vtium's memory; nothing goes to disk	crates/vtium/src/deferred/store.rs	Generated
 the glyph store's limit, set by the machine's memory	crates/vtium/src/deferred/store.rs	store_limit
 a full store makes room only for a request for characters on the screen	crates/vtium/src/deferred/store.rs	Generated::make_room

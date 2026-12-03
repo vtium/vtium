@@ -227,7 +227,7 @@ fn a_mask_stays_a_mask() {
     }
 }
 
-#[cfg(feature = "unifont")]
+#[cfg(feature = "test-unifont")]
 mod unifont {
     use super::*;
     use vtium_font::{REPLACEMENT, Unifont};
@@ -421,7 +421,7 @@ fn inked_columns(g: &Glyph, y: usize) -> Vec<usize> {
 // screen columns into one, so each of the font's columns becomes one
 // screen column, the stem column 14 alone and the top stroke columns 12
 // to 15, over rows twice as tall
-#[cfg(feature = "unifont")]
+#[cfg(feature = "test-unifont")]
 #[test]
 fn unifont_vowel_sign_aa_keeps_its_stem_in_one_cell() {
     for scale in [1usize, 2] {
@@ -450,7 +450,7 @@ fn unifont_vowel_sign_aa_keeps_its_stem_in_one_cell() {
 // pixels wide. In a 17-pixel cell it is squeezed to 19 pixels, the cell
 // and 1 screen pixel more on each side, by OR pooling: one bit, and its
 // stem and top stroke kept. In a 16-pixel cell it squeezes 2:1, as above
-#[cfg(feature = "unifont")]
+#[cfg(feature = "test-unifont")]
 #[test]
 fn a_glyph_at_a_whole_scale_is_squeezed_in_screen_pixels() {
     let font = Font::new(vtium_font::Unifont::new(32));
@@ -484,7 +484,7 @@ fn a_glyph_at_a_whole_scale_is_squeezed_in_screen_pixels() {
 // that lean when it is squeezed 2:1 into one 8-pixel cell: its lean
 // squeezes with its columns and reaches past the cell's right edge, so
 // none of its ink is cut
-#[cfg(feature = "unifont")]
+#[cfg(feature = "test-unifont")]
 #[test]
 fn an_italic_unifont_letter_squeezed_into_one_cell_keeps_its_lean() {
     let font = Font::new(vtium_font::Unifont::new(16));
@@ -511,7 +511,7 @@ fn an_italic_unifont_letter_squeezed_into_one_cell_keeps_its_lean() {
     assert_eq!(past(&narrow, 8), 1, "the lean, squeezed, past the cell");
 }
 
-#[cfg(feature = "unifont")]
+#[cfg(feature = "test-unifont")]
 #[test]
 fn a_unifont_glyph_is_handed_over_at_scale_1() {
     for scale in [1, 2, 4] {

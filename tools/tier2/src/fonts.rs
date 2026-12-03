@@ -745,7 +745,7 @@ pub fn check_proportional(dir: &Path) -> Result<(), String> {
 }
 
 /// The bitmap-first frit's text, its outline sources the fonts in `dir`.
-/// The built-in GNU Unifont comes first, limited to ASCII by its `cover=`
+/// GNU Unifont, read from the tree's unifont.hex, comes first, limited to ASCII by its `cover=`
 /// line, so it is a bitmap first source that sets the 8x16 cell. Each
 /// regular font of the test frit follows with its `cover=` lines, the
 /// color emoji font included, and with a `render=smooth` line under it
@@ -756,7 +756,12 @@ pub fn check_proportional(dir: &Path) -> Result<(), String> {
 /// - ADR-1200 D1, the `render=` row: the default behind a bitmap first
 ///   source and its override.
 pub fn bitmap_frit_text(dir: &Path, smooth: bool) -> String {
-    let mut text = String::from("source=builtin:unifont\ncover=ascii\n");
+    // GNU Unifont, which vtium compiles no copy of, from the tree's
+    // unifont.hex
+    let mut text = format!(
+        "source=hex:{}/../../crates/vtium-font/data/unifont.hex\ncover=ascii\n",
+        env!("CARGO_MANIFEST_DIR")
+    );
     for font in FONTS.iter().filter(|f| f.style.line().is_none()) {
         text.push_str(&format!(
             "source=outline:{}\n",

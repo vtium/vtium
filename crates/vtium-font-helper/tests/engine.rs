@@ -371,7 +371,9 @@ fn a_fallback_fills_what_the_first_source_lacks_on_its_baseline() {
     // U+2588 is the first source's; U+2580 comes from Unscii-8; 'a' is
     // outside cover=
     assert!(face.has_glyph('█') && face.has_glyph('▀') && !face.has_glyph('a'));
-    let unscii = vtium_font::set::builtin("unscii-8").expect("unscii-8");
+    // builtin:unscii-8 draws the built-in font's 8x8 strike, cut from
+    // Unscii-8
+    let unscii = Arc::clone(vtium_font::set::own::strike(0).expect("the 8x8 strike"));
     let theirs = SetFace::new(unscii, 8)
         .expect("a face")
         .draw_unscaled(&['▀'], Style::default())
@@ -466,8 +468,9 @@ fn psf2_inked(glyphs: &[(char, std::ops::Range<u32>)]) -> Vec<u8> {
 // a later bitmap source stands on the first source's baseline, and the ink
 // that this raises past the cell goes to its ink box, which the renderer
 // draws into the row above. Here the first source, a PSF font, has its
-// baseline on row 12, and unifont, the later source, has its baseline on
-// its row 14, so each of unifont's glyphs rises 2 rows: ư (U+01B0), whose
+// baseline on row 12, and unifont, the later source, a .hex font of two of
+// GNU Unifont's glyphs read from the tree's data/unifont.hex, has its
+// baseline on its row 14, so each of unifont's glyphs rises 2 rows: ư (U+01B0), whose
 // ink starts at unifont's row 4, stays inside its cell, and ẳ (U+1EB3),
 // whose hook starts at unifont's row 0, ends on the row of the first
 // source's a with the top 2 rows of its hook, whole, in its box above the
@@ -480,16 +483,27 @@ fn a_later_bitmap_source_stands_on_the_first_sources_baseline() {
         gzip(&psf2_inked(&[('H', 4..12), ('a', 6..12)])),
     )
     .expect("font");
-    let frit = "source=kbd:tvn\nsource=builtin:unifont\n";
-    let engine = w.engine(frit).expect("the frit loads");
+    let tree = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../vtium-font/data/unifont.hex"
+    ))
+    .expect("the tree's unifont.hex");
+    let lines: String = tree
+        .lines()
+        .filter(|l| l.starts_with("01B0:") || l.starts_with("1EB3:"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let hex = w.path("fonts/two.hex");
+    fs::write(&hex, lines).expect("the hex font");
+    let frit = format!("source=kbd:tvn\nsource=hex:{}\n", hex.display());
+    let engine = w.engine(&frit).expect("the frit loads");
     let rows_of = |pixels: &[u8], width: usize| -> Vec<usize> {
         (0..pixels.len() / width)
             .filter(|&y| pixels[y * width..(y + 1) * width].iter().any(|&p| p != 0))
             .collect()
     };
     let span = |rows: Vec<usize>| (rows.first().copied(), rows.last().copied());
-    let unifont = SetFace::new(vtium_font::set::builtin("unifont").expect("unifont"), 16)
-        .expect("a face")
+    let unifont = vtium_font::Unifont::new(16)
         .draw_unscaled(&['ẳ'], Style::default())
         .expect("unifont's ẳ");
     for k in [1usize, 2] {

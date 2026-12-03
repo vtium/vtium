@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use vtium::font::DisplayFace;
-use vtium_font::set::{Set, SetFace, builtin};
+use vtium_font::set::own::OwnFace;
+use vtium_font::set::{Set, SetFace};
 use vtium_font::sprite::Range;
 use vtium_font::{Cell, Decorations, Face, Font, Glyph, RangeCoverage, SpritePolicy, Style};
 use vtium_render::{Canvas, Config, DrawState, Renderer};
@@ -119,9 +120,19 @@ pub fn skipped<'a>(profile: &Profile, sources: &'a Sources) -> Option<&'a Absent
 
 /// The font `profile` draws with.
 pub fn font(profile: &Profile, sources: &Sources) -> Result<Font<CardFace>, String> {
-    let set = match profile.glyphs {
-        Glyphs::Builtin { set, .. } => {
-            builtin(set).ok_or_else(|| format!("no built-in set {set} in this build"))?
+    match profile.glyphs {
+        // the built-in font at the strike that fits the profile's cell,
+        // which draws a hollow box for each character it lacks
+        Glyphs::Builtin { .. } => {
+            let (width, height) = profile.cell;
+            let own = vtium_font::set::own::face(Cell { width, height })
+                .ok_or("the built-in font has no strike for the cell")?;
+            Ok(Font::new(CardFace {
+                base: own.set_face().clone(),
+                clusters: Vec::new(),
+                console: None,
+                own: Some(own),
+            }))
         }
         glyphs @ (Glyphs::Desktop { .. } | Glyphs::Tiny5 { .. }) => {
             let (width, height) = profile.cell;
@@ -155,20 +166,14 @@ pub fn font(profile: &Profile, sources: &Sources) -> Result<Font<CardFace>, Stri
                 Glyphs::Desktop { .. } => Some(std::rc::Rc::new(console_face(at, height)?)),
                 _ => None,
             };
-            return Ok(Font::new(CardFace {
+            Ok(Font::new(CardFace {
                 base,
                 clusters,
                 console,
-            }));
+                own: None,
+            }))
         }
-    };
-    let base = SetFace::new(set, profile.glyphs.height())
-        .ok_or_else(|| format!("the set {} has no strikes", profile.glyphs.set()))?;
-    Ok(Font::new(CardFace {
-        base,
-        clusters: Vec::new(),
-        console: None,
-    }))
+    }
 }
 
 /// The face the console draws an outline frit through at `height`, its
@@ -245,6 +250,9 @@ pub struct CardFace {
     /// ([`console_face`]): a cluster of more than one character draws
     /// through it.
     console: Option<std::rc::Rc<DisplayFace>>,
+    /// The built-in font, for a profile that draws it: it draws each single
+    /// character, a hollow box among them for each character it lacks.
+    own: Option<OwnFace>,
 }
 
 impl std::fmt::Debug for CardFace {
@@ -293,7 +301,10 @@ impl Face for CardFace {
     }
 
     fn has_glyph(&self, c: char) -> bool {
-        self.base.has_glyph(c)
+        match &self.own {
+            Some(own) => own.has_glyph(c),
+            None => self.base.has_glyph(c),
+        }
     }
 
     fn coverage(&self, range: Range) -> RangeCoverage {
@@ -310,7 +321,10 @@ impl Face for CardFace {
 
     fn draw_cells(&self, cluster: &[char], style: Style, cells: u32) -> Option<Glyph> {
         match (cluster, &self.console) {
-            ([_] | [], _) => self.base.draw(cluster, style),
+            ([_] | [], _) => match &self.own {
+                Some(own) => own.draw_cells(cluster, style, cells),
+                None => self.base.draw(cluster, style),
+            },
             (_, Some(console)) => console.draw_cells(cluster, style, cells),
             (_, None) => self
                 .whole(cluster, style)
@@ -338,7 +352,10 @@ impl Face for CardFace {
     // so a cluster's glyph is already unscaled
     fn draw_unscaled(&self, cluster: &[char], style: Style) -> Option<Glyph> {
         match (cluster, &self.console) {
-            ([_] | [], _) => self.base.draw_unscaled(cluster, style),
+            ([_] | [], _) => match &self.own {
+                Some(own) => own.draw_unscaled(cluster, style),
+                None => self.base.draw_unscaled(cluster, style),
+            },
             (_, Some(console)) => console.draw(cluster, style),
             (_, None) => self
                 .whole(cluster, style)
@@ -564,6 +581,7 @@ mod tests {
             base: set(regular, 10, &['\u{2764}'], &[]),
             clusters: vec![(regular, set(regular, 20, &[], &[&vs16]))],
             console: None,
+            own: None,
         };
         let shade = |g: vtium_font::Glyph| (g.width(), g.pixels()[0]);
         assert_eq!(face.draw(&vs16, regular).map(shade), Some((16, 21)));
@@ -617,6 +635,7 @@ mod tests {
             base: SetFace::new(Arc::clone(&at.set), 20).unwrap(),
             clusters: vec![(Style::default(), part_face)],
             console: Some(std::rc::Rc::new(console_face(at, 20).unwrap())),
+            own: None,
         };
         let drawn = face.draw(&cluster, Style::default()).unwrap();
         assert_eq!(drawn.width(), part.width());

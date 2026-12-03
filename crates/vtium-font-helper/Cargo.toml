@@ -108,8 +108,9 @@ test-hooks = []
 [dev-dependencies]
 # The crate's own test hooks, for its integration tests.
 vtium-font-helper = { path = ".", features = ["test-hooks"] }
-# The tests read gzipped fonts back with the PSF loader.
-vtium-font = { workspace = true, features = ["psf", "gzip"] }
+# The tests read gzipped fonts back with the PSF loader, and draw GNU
+# Unifont, which vtium compiles no copy of (ADR-1204 D1).
+vtium-font = { workspace = true, features = ["psf", "gzip", "test-unifont"] }
 # The xz encoder, for the tests' fixtures only.
 lzma-rust2 = { version = "=0.24.0", default-features = false, features = ["std", "xz", "encoder"] }
 # The TrueType test font writer the tests build their outline fonts with,

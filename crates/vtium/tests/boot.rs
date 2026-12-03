@@ -4100,8 +4100,9 @@ fn pointer_char_draws_the_glyph_on_the_cell_under_the_pointer() {
     let other = frame(&mut h, 89, 81);
     assert!(a == b, "the same cell, the same frame");
     assert!(a != other, "another cell, another frame");
-    // the glyph's middle is white: unifont's '+' crosses at 4,9 of its cell
-    assert!(h.memory().white_at(88 + 4, 80 + 9));
+    // the glyph's middle is white: the built-in font's '+' crosses at 3,7
+    // of its 8x16 cell
+    assert!(h.memory().white_at(88 + 3, 80 + 7));
 }
 
 /// The arrow is drawn into the frame on every display, whatever
@@ -5442,8 +5443,8 @@ fn with_fonts(args: &[&str], fonts: Sources) -> Harness {
 #[test]
 fn a_320x240_display_draws_40_by_30_cells_of_8x8() {
     for (size, grid, cell, name) in [
-        ((320, 240), (40, 30), (8, 8), "unscii-8"),
-        ((640, 480), (80, 30), (8, 16), "unifont"),
+        ((320, 240), (40, 30), (8, 8), "vtium-builtin"),
+        ((640, 480), (80, 30), (8, 16), "vtium-builtin"),
     ] {
         let h = Harness::fonts(
             &["--font-size=0", "--login", "--", "/bin/sh", "-c", "read x"],
@@ -6409,7 +6410,7 @@ fn a_frit_with_an_unreadable_cell_leaves_the_built_in_font() {
     );
     logged();
     let h = with_fonts(&["--font-name=t"], fonts.clone());
-    assert_eq!(h.app.font_name(), "unifont");
+    assert_eq!(h.app.font_name(), "vtium-builtin");
     let lines = logged();
     assert!(
         lines
@@ -7051,11 +7052,15 @@ fn osc_50_switches_to_a_frit_and_its_helper_is_asked() {
         recorded(&mut h, &fonts, 1),
         [pair("t", "source=kbd:x\ncell=10x20\n")]
     );
-    let mut h = osc50(&["--font-size=8"], "\\033]50;unifont\\007", no_fonts());
-    assert_eq!(h.app.font_name(), "unifont");
-    assert_eq!(h.app.cells(), [(8, 16)]);
+    let mut h = osc50(
+        &["--font-size=8"],
+        "\\033]50;vtium-builtin\\007",
+        no_fonts(),
+    );
+    assert_eq!(h.app.font_name(), "vtium-builtin");
+    assert_eq!(h.app.cells(), [(8, 8)]);
     h.app.input_event(key(Mods::CTRL, 0x2d), h.at());
-    assert_eq!(h.app.cells(), [(8, 16)], "no Unscii-8 below it");
+    assert_eq!(h.app.cells(), [(8, 8)], "no strike below the 8x8");
 }
 
 // ADR-1200 D5: a switch from one frit to another starts a helper for the
@@ -7228,7 +7233,7 @@ fn osc_50_leaves_the_font_for_a_name_no_frit_bears_or_with_font_ops_off() {
             &fonts,
             &[("t", "source=kbd:x\n"), ("bad", "source=kbd:x\ncell=10\n")],
         );
-        assert_eq!(h.app.font_name(), "unscii-8", "{args:?} {script}");
+        assert_eq!(h.app.font_name(), "vtium-builtin", "{args:?} {script}");
         assert_eq!(h.app.cells(), [(8, 8)], "{args:?} {script}");
     }
 }
@@ -7290,7 +7295,7 @@ fn a_frit_others_can_change_is_not_read() {
             let h = with_fonts(&[&format!("--font-name={name}")], fonts);
             h.app.font_name().to_owned()
         });
-    assert_eq!(started, ["t", "unifont", "unifont"]);
+    assert_eq!(started, ["t", "vtium-builtin", "vtium-builtin"]);
     let lines = logged();
     for why in [&g, &o] {
         let line = format!("{why} vtium draws its built-in font instead.");
@@ -7331,7 +7336,7 @@ fn a_refused_frit_is_logged_once_at_the_start() {
         vtium::warn::warn(w);
     }
     let h = with_fonts(&args, fonts.clone());
-    assert_eq!(h.app.font_name(), "unifont");
+    assert_eq!(h.app.font_name(), "vtium-builtin");
     let lines = logged();
     let about: Vec<&String> = lines.iter().filter(|l| l.contains("g.vtfrit")).collect();
     let shown = file.display();
@@ -7438,11 +7443,11 @@ fn osc_50_switches_back_to_vconsoles_font_by_the_name_its_query_reported() {
     logged();
     let mut h = osc50(
         &["--font-size=0"],
-        "\\033]50;?\\007\\033]50;unifont\\007\\033]50;ter-124n\\007\\033]50;?\\007",
+        "\\033]50;?\\007\\033]50;vtium-builtin\\007\\033]50;ter-124n\\007\\033]50;?\\007",
         fonts.clone(),
     );
     let lines = logged();
-    assert_eq!(switches(&lines), ["unifont", "ter-124n"], "{lines:?}");
+    assert_eq!(switches(&lines), ["vtium-builtin", "ter-124n"], "{lines:?}");
     assert_eq!(h.app.font_name(), "ter-124n");
     // The tty echoes both replies to `read`, wrapped across the grid's
     // lines.
@@ -7471,8 +7476,8 @@ fn osc_50_switches_back_to_each_font_a_head_starts_in() {
     let cases: [(&[&str], &str, &str); 4] = [
         (&["--font-name=ter-v16n"], "", "ter-v16n"),
         (&[], "quiet vconsole.font=ter-v32n\n", "ter-v32n"),
-        (&["--font-size=8"], "", "unscii-8"),
-        (&[], "", "unifont"),
+        (&["--font-size=8"], "", "vtium-builtin"),
+        (&[], "", "vtium-builtin"),
     ];
     for (n, (args, cmdline, name)) in cases.into_iter().enumerate() {
         let (_dir, mut fonts) = recording(&format!("osc50-back-{n}"));
@@ -7625,7 +7630,7 @@ fn osc_50_switches_to_an_outline_font_by_its_path_and_draws_from_it() {
     let (_dir, fonts, paths, path, kinds) = a_qualifying_font("ttf", &dejavu(), "a.ttf", false);
     logged();
     let h = osc50(
-        &["--font-name=unifont", "--font-size=16", &paths],
+        &["--font-name=vtium-builtin", "--font-size=16", &paths],
         &format!("\\033]50;{path}\\007"),
         fonts,
     );
@@ -7659,7 +7664,7 @@ fn osc_50_switches_to_a_console_font_by_its_path_and_draws_from_it() {
         a_qualifying_font("psf", &terminus_psf(), "ter-v32n.psf.gz", false);
     logged();
     let mut h = osc50(
-        &["--font-name=unifont", "--font-size=0", &paths],
+        &["--font-name=vtium-builtin", "--font-size=0", &paths],
         &format!("\\033]50;{path}\\007"),
         fonts,
     );
@@ -7822,7 +7827,7 @@ fn osc_50_to_a_console_font_whose_cell_comes_late_draws_in_that_cell() {
         a_qualifying_font("psf-late", &terminus_psf(), "ter-v32n.psf.gz", true);
     logged();
     let mut h = osc50(
-        &["--font-name=unifont", "--font-size=0", &paths],
+        &["--font-name=vtium-builtin", "--font-size=0", &paths],
         &format!("\\033]50;{path}\\007"),
         fonts,
     );

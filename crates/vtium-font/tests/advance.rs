@@ -75,13 +75,11 @@ fn a_sets_advance_comes_from_its_map_without_drawing() {
     assert!(set.loaded_chunks() > 0, "drawing decodes the chunk");
 }
 
-// the built-in unifont's advance comes from its set's map: GNU Unifont
-// draws a CJK ideograph two cells wide and a Latin letter one, and
-// measuring them decodes none of its chunks
+// GNU Unifont's advance comes from its set's map: it draws a CJK
+// ideograph two cells wide and a Latin letter one, the cells the drawn
+// glyph spans
 #[test]
 fn unifont_measures_without_drawing() {
-    let set = vtium_font::set::builtin("unifont").expect("the built-in unifont");
-    assert_eq!(set.loaded_chunks(), 0);
     let unifont = Unifont::new(32);
     let chars = ['A', '\u{e9}', '\u{4e00}', '\u{ac00}', '\u{10ffff}'];
     let want = [
@@ -94,7 +92,6 @@ fn unifont_measures_without_drawing() {
     for (c, want) in chars.into_iter().zip(want) {
         assert_eq!(unifont.advance(c), want, "{c:?}");
     }
-    assert_eq!(set.loaded_chunks(), 0, "measuring drew a glyph");
     for c in chars {
         assert_eq!(unifont.advance(c), drawn(&unifont, c), "{c:?}");
     }

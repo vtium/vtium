@@ -30,7 +30,7 @@ These tests check what vtium does with the sequences on this page.
 - `a_double_ask_places_a_color_glyph_held_for_text_in_the_doubled_cell` in [crates/vtium-font-helper/src/serve/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-font-helper/src/serve/tests.rs)
 - `a_double_ask_shapes_a_cluster_at_its_size` in [crates/vtium-font-helper/src/serve/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-font-helper/src/serve/tests.rs)
 - `a_sprite_keeps_to_the_text_band_at_the_normal_and_each_double_size` in [crates/vtium-font/src/sprite.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-font/src/sprite.rs)
-- `a_color_glyph_on_a_line_of_double_size_takes_unifonts_bitmap_off_color` in [crates/vtium-render/src/cache/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-render/src/cache/tests.rs)
+- `a_color_glyph_on_a_line_of_double_size_takes_the_builtin_fonts_bitmap_off_color` in [crates/vtium-render/src/cache/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-render/src/cache/tests.rs)
 - `a_shade_on_a_line_of_double_size_keeps_its_1_bit_pattern` in [crates/vtium-render/src/cache/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-render/src/cache/tests.rs)
 - `each_piece_of_a_doubled_glyph_is_a_glyph_of_its_own` in [crates/vtium-render/src/cache/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-render/src/cache/tests.rs)
 - `the_pieces_of_a_cell_of_double_size_are_cut_from_one_drawn_glyph` in [crates/vtium-render/src/cache/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-render/src/cache/tests.rs)

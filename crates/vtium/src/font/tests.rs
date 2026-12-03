@@ -16,20 +16,18 @@ use crate::scratch::Scratch;
 use vtium_font::Width;
 
 /// With nothing installed, no vtium.conf, no font sets, no font files
-/// and no font helper, vtium draws its terminal in the compiled-in GNU
-/// Unifont and Unscii-8, and its notices in its built-in font, "vtium
-/// built-in", in the terminal's cell. At 16 pixels the notice's letters
-/// differ from the terminal's Unifont, so the notice draws from neither
-/// the terminal's font nor Unifont. The terminal moves to the built-in
-/// font with card 5b of ADR-1204, which removes Unifont and Unscii-8
-/// from the binary.
+/// and no font helper, vtium draws its terminal, the login prompt among
+/// it, and its notices in its built-in font, "vtium built-in", in the
+/// terminal's cell: the terminal's prompt is the built-in font's glyphs,
+/// a character outside its list draws as a hollow box as wide as its
+/// cells, and a notice draws the same letters.
 ///
 /// References:
-/// - ADR-1204 D1: vtium's own messages always draw in the built-in
-///   font, the acceptance check's unit test, and the note of 2026-11-15
-///   on cards 5a and 5b.
+/// - ADR-1204 D1: the built-in font draws the terminal and vtium's own
+///   messages when nothing is installed, the acceptance check's unit
+///   test, and the hollow box.
 #[test]
-fn with_nothing_installed_a_notice_draws_in_the_built_in_font() {
+fn with_nothing_installed_the_login_prompt_and_a_notice_draw_in_the_built_in_font() {
     use crate::head::view::{Overlay, OverlayColors};
     use vtium_render::{Canvas, Config as RenderConfig, Notice, Orientation, Renderer, Surface};
     // an empty vtium.conf, an empty vconsole.conf and an empty kernel
@@ -72,38 +70,30 @@ fn with_nothing_installed_a_notice_draws_in_the_built_in_font() {
             drawn.pixels() == in_font(&own).pixels(),
             "{height}: vtium built-in"
         );
-        if height == 16 {
-            let terminal = vtium_font::Font::new(Chosen::BUILTINS.face(16, "C").unwrap());
-            assert!(drawn.pixels() != in_font(&terminal).pixels(), "not Unifont");
+        // the terminal draws its login prompt in the built-in font's own
+        // glyphs, and a character outside the list as the hollow box
+        let terminal = vtium_font::Font::new(Chosen::BUILTINS.face(height, "C").unwrap());
+        let strike = vtium_font::set::own::face(cell).expect("the strike");
+        let plain = vtium_font::Style::default();
+        for c in "login: ".chars() {
+            let want = vtium_font::Font::new(strike.clone()).glyph(&[c], Width::Narrow, plain);
+            assert_eq!(
+                terminal.glyph(&[c], Width::Narrow, plain),
+                want,
+                "{height}: {c:?}"
+            );
+        }
+        for (c, width) in [
+            ('中', Width::Wide),
+            ('\u{1f600}', Width::Wide),
+            ('\u{378}', Width::Narrow),
+        ] {
+            let drawn = terminal.drawn(&[c], width, plain).expect("drawn");
+            assert!(drawn.missing, "{height}: {c:?}");
+            let boxed = vtium_font::sprite::hollow_box(cell, width).expect("a box");
+            assert_eq!(drawn.glyph, boxed, "{height}: {c:?}");
         }
     }
-}
-
-// ADR-1302 D14: a glyph is squeezed when it is exactly twice its
-// cells' width, or wider than them and 2 pixels more; the built-in
-// GNU Unifont squeezes its 16-pixel Devanagari into one 8x16 cell,
-// and neither a Latin letter nor, in tiny5's 6x9 cell, Unscii-8's
-#[test]
-fn a_built_in_glyph_is_squeezed_past_its_cells_and_two_pixels() {
-    let c816 = Cell {
-        width: 8,
-        height: 16,
-    };
-    assert!(squeezed(16, c816, 1));
-    assert!(squeezed(11, c816, 1));
-    assert!(!squeezed(10, c816, 1));
-    assert!(!squeezed(9, c816, 1));
-    assert!(!squeezed(8, c816, 1));
-    assert!(!squeezed(16, c816, 2));
-    assert!(squeezed(32, c816, 2));
-    assert!(builtin_squeezes('\u{915}', c816, "hi_IN"));
-    assert!(!builtin_squeezes('A', c816, "hi_IN"));
-    assert!(!builtin_squeezes('\u{4e00}', c816, "zh_CN"));
-    let tiny5 = Cell {
-        width: 6,
-        height: 9,
-    };
-    assert!(!builtin_squeezes('A', tiny5, "C"));
 }
 
 fn config(args: &[&str]) -> Config {
@@ -253,15 +243,15 @@ fn a_stated_cell_is_the_faces_at_each_of_its_multiples() {
     assert_eq!((f.snap(16), f.snap(45)), (20, 40));
     assert_eq!(frit_font(None).snap(19), 19);
     assert_eq!(
-        f.rungs("C"),
+        f.rungs(),
         [Rung {
             step: 20,
             min: 20,
             end: u32::MAX
         }]
     );
-    assert_eq!(zoom(&f.rungs("C"), 20, Zoom::In), Some(40));
-    assert_eq!(zoom(&f.rungs("C"), 20, Zoom::Out), None);
+    assert_eq!(zoom(&f.rungs(), 20, Zoom::In), Some(40));
+    assert_eq!(zoom(&f.rungs(), 20, Zoom::Out), None);
     // the display moves no stated cell
     assert_eq!(f.auto_height(3840, 2160, "C", 96.0), 20);
     assert_eq!(f.auto_height(320, 240, "C", 96.0), 20);
@@ -323,8 +313,8 @@ fn a_frits_own_cell_scales_by_whole_factors_under_the_automatic_height() {
     assert_eq!(f.auto_height(320, 240, "C", 96.0), 16);
     assert_eq!(f.face(16, "C").expect("a face").cell(), cell(8, 16));
     assert_eq!(f.face(48, "C").expect("a face").cell(), cell(24, 48));
-    assert_eq!(zoom(&f.rungs("C"), 16, Zoom::In), Some(32));
-    assert_eq!(zoom(&f.rungs("C"), 16, Zoom::Out), None);
+    assert_eq!(zoom(&f.rungs(), 16, Zoom::In), Some(32));
+    assert_eq!(zoom(&f.rungs(), 16, Zoom::Out), None);
     let mut f = frit_of("source=kbd:x\n", false);
     f.set_own_cell(OwnCell::Bitmap(cell(8, 8)), false);
     assert_eq!(f.auto_height(320, 240, "C", 96.0), 8);
@@ -516,7 +506,7 @@ fn the_helpers_answer_decides_whether_a_frit_is_outline() {
     assert!(!f.outline());
     assert!(!f.wants_own_cell(16, false));
     assert_eq!(f.face(32, "C").expect("a face").cell(), cell(16, 32));
-    assert_eq!(zoom(&f.rungs("C"), 16, Zoom::In), Some(32));
+    assert_eq!(zoom(&f.rungs(), 16, Zoom::In), Some(32));
     // with font-size configured the bitmap answer's cell does not count
     let mut f = frit_of("source=font:Terminus\n", true);
     f.set_own_cell(OwnCell::Bitmap(cell(8, 16)), true);
@@ -721,76 +711,61 @@ fn a_looks_cell_wins_over_its_frits_cell_and_size() {
     }
 }
 
-// ADR-1200 D7: a look's 6x16 cell is 16 pixels tall but narrower than
-// unifont's 8 columns, so the built-ins draw Unscii-8 in it, centered
-// down the cell and on it, its first column in the cell before it, and
-// OSC 50's query names the strike that draws
+/// The built-in font's glyph for `c` at strike `n`, at its own cell.
+fn strike_glyph(n: usize, c: char) -> vtium_font::Glyph {
+    let set = std::sync::Arc::clone(vtium_font::set::own::strike(n).expect("a strike"));
+    let height = set.cells()[0].height;
+    vtium_font::set::SetFace::new(set, height)
+        .expect("a face")
+        .draw(&[c], vtium_font::Style::default())
+        .expect("a glyph")
+}
+
+// ADR-1204 D1, ADR-1200 D7: a look's 6x16 cell is 16 pixels tall, and the
+// built-in font's 8x16 strike is no more than 2 pixels wider than it, so
+// that strike draws in it, centered on it, its first column in the cell
+// before it; OSC 50's query names the built-in font at every height and
+// in every locale
 #[test]
-fn a_looks_cell_too_narrow_for_unifont_draws_and_names_unscii_8() {
+fn a_looks_narrow_cell_draws_the_8x16_strike_and_names_the_built_in_font() {
     let font = Chosen::builtins(Some(cell(6, 16)));
-    assert_eq!(font.name(16, "C"), "unscii-8");
+    assert_eq!(font.name(16, "C"), BUILTIN_NAME);
     let a = vtium_font::Font::new(font.face(16, "C").expect("a face"))
         .glyph(&['A'], Width::Narrow, vtium_font::Style::default())
         .expect("a glyph");
     assert_eq!((a.width(), a.height()), (6, 16));
-    let unscii = Chosen::Builtin {
-        name: Some("unscii-8"),
-        cell: None,
-    }
-    .face(8, "C")
-    .expect("unscii-8")
-    .draw(&['A'], vtium_font::Style::default())
-    .expect("a glyph");
-    for y in 0..8 {
+    let own = strike_glyph(1, 'A');
+    for y in 0..16 {
         for x in 0..6 {
-            assert_eq!(a.pixel(x, y + 4), unscii.pixel(x + 1, y), "{x},{y}");
+            assert_eq!(a.pixel(x, y), own.pixel(x + 1, y), "{x},{y}");
         }
     }
-    // Unscii-8's first column lies in the cell before, in the glyph's
+    // the strike's first column lies in the cell before, in the glyph's
     // ink box where it holds ink
-    let first = (0..8).any(|y| unscii.pixel(0, y).is_some_and(|p| p[0] > 0));
+    let first = (0..16).any(|y| own.pixel(0, y).is_some_and(|p| p[0] > 0));
     assert_eq!(a.ink().map(|i| i.left()), first.then_some(-1));
-    // a zoom to twice the cell, 12x32, fits unifont's 8x16 once, so
-    // unifont draws there, and is named
-    assert_eq!(font.name(32, "C"), "unifont");
+    // a zoom to twice the cell, 12x32, is too narrow for the 16x32
+    // strike, so the 8x16 strike draws there too
     assert_eq!(font.face(32, "C").expect("a face").cell(), cell(12, 32));
-    // a zh, ja or ko locale draws unifont at every size, and names it
-    assert_eq!(font.name(16, "ja_JP.UTF-8"), "unifont");
+    assert_eq!(font.name(32, "C"), BUILTIN_NAME);
+    assert_eq!(font.name(16, "ja_JP.UTF-8"), BUILTIN_NAME);
 }
 
-// ADR-1200 D7, D17, ADR-1403 D5: the built-in fonts in a look's cell
-// draw in that cell whatever the display's size, fitted to it as in a
+// ADR-1200 D7, D17, ADR-1403 D5: the built-in font in a look's cell
+// draws in that cell whatever the display's size, fitted to it as in a
 // frit's stated cell, and a zoom steps by the cell's whole multiples;
-// a built-in font named keeps to its own strike in the cell
+// the built-in font named by its name draws the same
 #[test]
-fn the_built_in_fonts_draw_in_a_looks_cell() {
+fn the_built_in_font_draws_in_a_looks_cell() {
     let look = Some(cell(12, 24));
-    let plain = |name| {
-        Chosen::Builtin { name, cell: None }
-            .face(16, "C")
-            .expect("a face")
-            .draw(&['A'], vtium_font::Style::default())
-            .expect("a glyph")
-    };
-    for (font, own) in [
-        (Chosen::builtins(look), plain(None)),
-        (
-            builtin_named("unifont", look).expect("unifont"),
-            plain(Some("unifont")),
-        ),
-        (
-            builtin_named("unscii-8", look).expect("unscii-8"),
-            Chosen::Builtin {
-                name: Some("unscii-8"),
-                cell: None,
-            }
-            .face(8, "C")
-            .expect("unscii-8")
-            .draw(&['A'], vtium_font::Style::default())
-            .expect("a glyph"),
-        ),
+    // a 12x24 cell draws the 8x16 strike, centered
+    let own = strike_glyph(1, 'A');
+    for font in [
+        Chosen::builtins(look),
+        builtin_named(BUILTIN_NAME, look).expect("the built-in font"),
     ] {
         let name = font.name(24, "C").to_owned();
+        assert_eq!(name, BUILTIN_NAME);
         assert_eq!(font.auto_height(1920, 1080, "C", 96.0), 24, "{name}");
         assert_eq!(font.snap(30), 24, "{name}");
         let face = font.face(24, "C").expect("a face");
@@ -814,6 +789,9 @@ fn the_built_in_fonts_draw_in_a_looks_cell() {
             "{name}"
         );
     }
+    // unifont and unscii-8 name no built-in font now
+    assert!(builtin_named("unifont", look).is_none());
+    assert!(builtin_named("unscii-8", look).is_none());
 }
 
 // the operator's decision on #145, 2026-10-28: an outline frit's size=
@@ -954,15 +932,16 @@ fn with_no_stated_cell_the_cell_comes_from_the_display() {
     };
     assert_eq!(at(320, 240), cell(8, 8), "40 by 30");
     assert_eq!(at(640, 480), cell(8, 16), "80 by 30");
-    assert_eq!(at(1366, 768), cell(8, 19), "unifont's 8 at 19");
-    assert_eq!(at(1920, 1080), cell(8, 27), "unifont's 8 at 27");
-    assert_eq!(at(3840, 2160), cell(24, 54), "unifont's 24 at 54");
+    assert_eq!(at(1366, 768), cell(8, 19), "8 at 19");
+    assert_eq!(at(1920, 1080), cell(8, 27), "8 at 27");
+    assert_eq!(at(3840, 2160), cell(24, 54), "24 at 54");
     assert_eq!(f.face(27, "C").expect("a face").size_step(), 16);
-    // unifont alone in a zh, ja or ko locale: 16 at the floor
+    // the built-in font is the same in every locale, so a zh, ja or ko
+    // locale keeps the 8x8 cell at the floor
     let height = f.auto_height(320, 240, "ja_JP.UTF-8", 96.0);
     assert_eq!(
         f.face(height, "ja_JP.UTF-8").expect("a face").cell(),
-        cell(8, 16)
+        cell(8, 8)
     );
 }
 
@@ -1066,19 +1045,25 @@ fn zoom_stops_at_the_smallest_and_past_150() {
     assert_eq!(zoom(&rungs(&[16]), 151, Zoom::In), None);
 }
 
-// ADR-1200 D7: Unscii-8 under 16 pixels and unifont from 16, but in a
-// zh, ja or ko locale.
+// ADR-1204 D1, ADR-1200 D17: the built-in font draws its 8x8 strike under
+// 16 pixels and its 8x16 strike from 16, in its own cell at 8 and at the
+// multiples of 16, in every locale, and goes by one name at every height
 #[test]
-fn the_builtins_step_from_unscii_8_to_unifont() {
+fn the_built_in_font_steps_from_its_8x8_strike_to_its_8x16() {
     let b = Chosen::BUILTINS;
-    let r = b.rungs("en_US.UTF-8");
+    let r = b.rungs();
     assert_eq!(zoom(&r, 8, Zoom::In), Some(16));
     assert_eq!(zoom(&r, 16, Zoom::In), Some(32));
     assert_eq!(zoom(&r, 16, Zoom::Out), Some(8));
     assert_eq!(zoom(&r, 12, Zoom::Out), Some(8));
     assert_eq!(zoom(&r, 8, Zoom::Out), None);
-    assert_eq!(b.smallest("en_US.UTF-8"), 8);
-    assert_eq!((b.name(8, "C"), b.name(16, "C")), ("unscii-8", "unifont"));
+    for locale in ["en_US.UTF-8", "zh_CN.UTF-8"] {
+        assert_eq!(b.smallest(locale), 8, "{locale}");
+    }
+    assert_eq!(
+        (b.name(8, "C"), b.name(16, "C")),
+        (BUILTIN_NAME, BUILTIN_NAME)
+    );
     let cell = |h: u32, locale: &str| {
         let c = b.face(h, locale).expect("a face").cell();
         (c.width, c.height)
@@ -1087,24 +1072,20 @@ fn the_builtins_step_from_unscii_8_to_unifont() {
     assert_eq!(cell(16, "C"), (8, 16));
     assert_eq!(cell(24, "C"), (8, 16));
     assert_eq!(cell(32, "C"), (16, 32));
-    // In a CJK locale, unifont at every size.
-    let r = b.rungs("ja_JP.UTF-8");
-    assert_eq!(zoom(&r, 16, Zoom::Out), None);
-    assert_eq!(b.smallest("zh_CN.UTF-8"), 16);
-    assert_eq!(cell(8, "ko_KR.UTF-8"), (8, 16));
-    assert_eq!(b.name(8, "ko_KR.UTF-8"), "unifont");
-    // One built-in named keeps to its own steps.
-    let unscii = Chosen::Builtin {
-        name: Some("unscii-8"),
-        cell: None,
+    assert_eq!(cell(48, "C"), (24, 48));
+    assert_eq!(cell(8, "ko_KR.UTF-8"), (8, 8));
+    // each draws the strike for its cell: 8x8, 8x16, and 16x32 from 32
+    let face_a = |h: u32| {
+        b.face(h, "C")
+            .expect("a face")
+            .draw(&['A'], Default::default())
     };
-    assert_eq!(zoom(&unscii.rungs("C"), 8, Zoom::In), Some(16));
-    assert_eq!(unscii.face(16, "C").expect("a face").cell().width, 16);
-    let unifont = Chosen::Builtin {
-        name: Some("unifont"),
-        cell: None,
-    };
-    assert_eq!(unifont.smallest("C"), 16);
+    assert_eq!(face_a(8), Some(strike_glyph(0, 'A')));
+    assert_eq!(face_a(16), Some(strike_glyph(1, 'A')));
+    assert_eq!(face_a(32), Some(strike_glyph(2, 'A')));
+    // the built-in font named by its name steps the same
+    let named = builtin_named(BUILTIN_NAME, None).expect("the built-in font");
+    assert_eq!(named.rungs(), r);
 }
 
 /// Each font file the shipped font set or layer `rel`, under
@@ -1797,6 +1778,7 @@ fn by_name_finds_a_frit_made_on_the_fly_after_the_frits_directory() {
         found("ter-124n", None),
         found("ter-v16n", Some(&vconsole)),
         found("t", Some(&made("t"))),
+        found(BUILTIN_NAME, Some(&made(BUILTIN_NAME))),
         found("unifont", Some(&made("unifont"))),
         found("/etc/passwd", None),
     ];
@@ -1807,7 +1789,9 @@ fn by_name_finds_a_frit_made_on_the_fly_after_the_frits_directory() {
             refused.clone(),
             refused.clone(),
             named("t", "source=kbd:x\n"),
-            named("unifont", ""),
+            named(BUILTIN_NAME, ""),
+            // unifont names no built-in font now
+            named("unifont", "source=vconsole\n"),
             Err(OUTSIDE.to_owned()),
         ]
     );

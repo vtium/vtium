@@ -62,8 +62,11 @@
 //! rounds the same way and Rust never fuses, so a sprite is the same bytes
 //! on every host.
 
+mod hollow;
 mod legacy;
 pub(crate) mod spans;
+
+pub use hollow::hollow_box;
 
 use core::fmt;
 

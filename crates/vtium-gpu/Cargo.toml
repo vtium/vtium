@@ -25,9 +25,10 @@ vtium-settings = { workspace = true, optional = true, features = ["filters"] }
 # The Boing benchmark: a terminal that takes kitty pictures, the font it
 # draws with, and the renderer with pictures; and for the clock's tests,
 # the pipeline's tick, which only tests give until the console's frame
-# clock does.
+# clock does. The font is GNU Unifont, which vtium compiles no copy of
+# (ADR-1204 D1).
 vtium-term = { workspace = true, features = ["images"] }
-vtium-font.workspace = true
+vtium-font = { workspace = true, features = ["test-unifont"] }
 vtium-render = { workspace = true, features = ["gpu", "images", "test-hooks"] }
 # For the test of the adapter's finish: whether the GPU passed a fence,
 # asked without waiting.

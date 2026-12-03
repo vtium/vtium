@@ -1,16 +1,16 @@
 # 480x320
 
-A 480×320 SPI panel, 3.5 inches: 480×320, 24-bit color, drawn in `unscii-8` at 8×8, 60×40 cells, the card on 5 screens and vtium's message bars on one more, shown together in the collage.
+A 480×320 SPI panel, 3.5 inches: 480×320, 24-bit color, drawn in `vtium-builtin` at 8×8, 60×40 cells, the card on 5 screens and vtium's message bars on one more, shown together in the collage.
 
 ![480x320](collage.png)
 
 | Display | Class | Cell | Grid | Font | Screens |
 |---|---|---|---|---|---|
-| 480×320, 24-bit color | small color LCD | 8×8 | 60×40 | `unscii-8`, built in | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png), [screen-4.png](screen-4.png), [screen-5.png](screen-5.png), [screen-6.png](screen-6.png) |
+| 480×320, 24-bit color | small color LCD | 8×8 | 60×40 | `vtium-builtin`, built in | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png), [screen-4.png](screen-4.png), [screen-5.png](screen-5.png), [screen-6.png](screen-6.png) |
 
 ## Why this font
 
-vtium draws the built-in Unscii-8 in character cells under 16 pixels high. See [the issue that builds Unscii-8 into vtium](https://github.com/vtium/vtium/issues/107). With `font-size=0`, vtium takes the font's own smallest height where 16-pixel cells would leave fewer than 80×25 of them. See [the issue that sets the size `font-size=0` picks](https://github.com/vtium/vtium/issues/118). So vtium draws this display in 8×8 cells with no font keys at all. That is the most text the display holds at a size a person can still read. It costs no disk, because the built-in fonts are part of the vtium binary. Unscii-8 holds no CJK characters, no Hangul, no emoji and none of the private-use symbols, so those draw as the missing glyph, U+25A1. See [the issue about small-panel fonts that cover more](https://github.com/vtium/vtium/issues/307). In a zh, ja or ko locale, vtium draws the built-in unifont at 16 pixels instead.
+With no font installed, vtium draws its built-in font, the only font compiled into it. In character cells under 16 pixels high it draws the font's 8×8 strike, cut from Unscii-8. See [ADR-1204](https://github.com/vtium/vtium/blob/main/docs/architecture/font/ADR-1204-vtium-draws-its-own-messages-in-one-small-built-in-font-and-ships-a-catalog-of-font-sets-built-from-layers-with-terminus-working-out-of-the-box.md). With `font-size=0`, vtium takes the font's own smallest height where 16-pixel cells would leave fewer than 80×25 of them. See [the issue that sets the size `font-size=0` picks](https://github.com/vtium/vtium/issues/118). So vtium draws this display in 8×8 cells with no font keys at all. That is the most text the display holds at a size a person can still read. It costs no disk, because the built-in font is part of the vtium binary. The built-in font holds printable ASCII, Latin-1, box drawing, blocks and IBM code page 437, and nothing else, so every other character, CJK, Hangul, emoji and the private-use symbols among them, draws as a hollow box as wide as its cells.
 
 ## Configuration
 
@@ -18,7 +18,7 @@ vtium draws the built-in Unscii-8 in character cells under 16 pixels high. See [
 
 ```ini
 # vtium's defaults: font-size=0 picks 8 pixels here, which
-# draws the built-in Unscii-8.
+# draws the built-in font's 8x8 strike.
 font-size=0
 ```
 

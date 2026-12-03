@@ -293,6 +293,8 @@ The acceptance check: vtium starts with no vtium.conf, no font sets, no font fil
 
 > Note 2026-11-15: card 5 of D14 lands in two parts. Card 5a compiles the built-in font in and draws vtium's notices, on-screen display, focus mark and panic screen in it. In those messages, a character outside the list draws as the hollow box. Card 5a also gives vtium the check that shows a translation beyond the list in English. The terminal itself still draws in the compiled-in GNU Unifont and Unscii-8 when no font is named, so with nothing installed the login prompt draws in Unifont. Card 5b removes Unifont and Unscii-8 from the binary and moves the terminal to the built-in font. Only then does the acceptance check's login prompt draw in the built-in font, and only then does a character outside the list draw as a hollow box in the terminal.
 
+> Note 2026-12-02: card 5b is built. No vtium binary compiles in GNU Unifont or Unscii-8: not the console, not the font helper and not vtium-config. `crates/vtium-font/data/unifont.hex` stays in the tree for the tests and the tools, which read it at run time, and `unscii-8.hex` stays as the source the 8×8 strike is cut from. With no font found, the terminal draws in the built-in font at the strike that fits its cell, and a character outside the list draws as a hollow box as wide as its cells, as vtium's messages already did. In its own cell the built-in font keeps the cells the compiled-in fonts had, 8×8 under 16 pixels and the whole multiples of 8×16 from 16, so a zoom steps through the same heights as before. The font goes by one name, `vtium-builtin`, in `font-name`, in OSC 50 and in vtium-config, and `unifont` and `unscii-8` name no built-in font now. A font set's `builtin:` source takes `vtium-builtin`, and the spellings `builtin:unifont` and `builtin:unscii-8`, which font sets wrote before, draw the built-in font's 8×16 and 8×8 strikes. The built-in font is the same in every locale. On a 1-bit or gray display, a color glyph's stand-in is the built-in font's bitmap where its list holds the character. `vtium check-config` notes a look whose font set leaves letters of the system's language to the built-in font, which draws them as hollow boxes. `make minspec` built a 4,539,448-byte binary before the card and a 3,172,688-byte binary after it, against the budget of 4,521,984 bytes.
+
 ### D2: the bitmap set, `terminus`, and the default outline set, `cullet-mono`
 
 vtium draws with three tiers of fonts. The built-in font (D1) is the last resort. vtium always has it, and it always draws vtium's own messages, so a minspec console always works. Above it, every build installs GNU Unifont as a file, the `unifont` layer (D5). Above Unifont sits the font set that a head uses. A character that none of the set's own sources holds draws from Unifont. Where Unifont's file is missing, or a person's own set leaves the `unifont` layer out, vtium falls back to the built-in font. A character that the built-in font lacks too draws as a hollow box.
@@ -657,6 +659,8 @@ The build cards, in order:
 
    > Note 2026-12-02: card 5b waits, and minspec's size budget rises by 64 KiB in its place for now (`considered`, 2026-12-02). ADR-1200 D19 records the raise, to 4,521,984 bytes. The minspec binary measured 4,542,352 bytes on 2026-12-02, so it stays about 20 KB over the raised budget. Card 5b, which takes the compiled-in Unifont out, is what brings it under.
 
+   > Note 2026-12-02: card 5b is built, as D1's note of the same date says, and the minspec binary is under the budget.
+
 6. **The default set in two tiers.** The full package installs the Terminus and Unifont files in `/usr/share/vtium/fonts/` and depends on the icon and emoji packages; the minspec builds install the Terminus files alone. `terminus` becomes the font with none named, and the tier 3 case of D2 runs with each install tree on a guest with no other font package.
 7. **Cullet Mono.** The build step that patches Terminus (TTF) 4.49.3 with Nerd Fonts' patcher at a pinned release and every icon set apart from Font Logos, reproducibly from pinned sources; and its notices.
 8. **The recipes.** vtium-arch's vtium-fonts installs the catalog, depends on the distribution's font packages, carries the four pinned fonts with their license texts and the notices file, and carries no Nerd Fonts file. The vtium recipe drops its own `terminus.vtfrit`, installs the Terminus and Unifont files, and names vtium-fonts as optional.
@@ -706,6 +710,8 @@ The maintainer decided every choice this record put to them on 2026-11-14, each 
 - The default, `cullet-mono`, draws through the outline rasteriser, outside the minspec builds. At 16 and 17 pixels its cell is 7 pixels wide, so Han, kana and Hangul draw as hollow boxes there.
 - Every build installs about 13.9 MB of font files, which most minspec machines have the storage for.
 - Until card 5b of D14 lands, every build carries Unifont twice: compiled into the console and as the installed file.
+
+  > Note 2026-12-02: card 5b has landed, and Unifont is carried once, as the installed file.
 - vtium.conf files that name a renamed set need the new name.
 - The frit format gains a file kind and five keys, which vtium-config's template, its check and its TUI learn.
 - A required font that the person has not installed leaves the set's text in the built-in font.
@@ -715,6 +721,8 @@ The maintainer decided every choice this record put to them on 2026-11-14, each 
 
 - A person's own font sets keep working as written, with or without layers.
 - The console binary's size does not change with the installed files. Card 5b still removes the compiled-in Unifont and keeps the built-in font, so the minspec console shrinks as D1 says.
+
+  > Note 2026-12-02: card 5b has landed, and D1's note of that date gives the minspec binary's size before and after it.
 - The test sets keep their fonts, and ADR-1503 D9 keeps choosing them.
 - ADR-1200 D9's sentence that waits on "a specification [that] decides how font sets are organized" gains a dated note that names this record.
 

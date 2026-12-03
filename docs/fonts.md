@@ -27,7 +27,7 @@ Then set it in `/etc/vtium/vtium.conf`:
 font-name=monoid
 ```
 
-The font helper tries the sources in order. A later source supplies only the characters that the earlier sources do not have. The built-in Unifont and Unscii-8 supply every character that no source has.
+The font helper tries the sources in order. A later source supplies only the characters that the earlier sources do not have. vtium's built-in font draws each character that no source has and that its list holds, and every other character draws as a hollow box.
 
 The `name=` line gives the frit its name. Without it, the frit takes the file's name, here `monoid`. The `license=` line records the font's license.
 
@@ -270,7 +270,7 @@ You can also run the tool in a terminal that is not vtium, such as a desktop ter
 
 ## Switching and zooming
 
-`vtium config use-frit NAME` switches the console it runs in to the frit NAME. NAME can also be a built-in font, `unifont` or `unscii-8`:
+`vtium config use-frit NAME` switches the console it runs in to the frit NAME. NAME can also be the built-in font, `vtium-builtin`:
 
 ```
 $ vtium config use-frit monoid

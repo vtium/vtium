@@ -1,10 +1,11 @@
 //! A bitmap source's glyphs at its own cell (ADR-1200 D1), as the helper's
-//! engine draws them: a parsed PSF or CPI font, a BDF font, or a built-in
-//! font.
+//! engine draws them: a parsed PSF or CPI font, a BDF font, or the
+//! built-in font.
 
 use std::collections::BTreeMap;
 
-use vtium_font::set::builtin;
+use std::sync::Arc;
+
 use vtium_font::{Cell, Face, Style, Width};
 
 use crate::glyphs::Glyphs;
@@ -20,7 +21,7 @@ pub struct Font {
     pub glyphs: Vec<(Width, Vec<u8>)>,
     /// Each codepoint and its glyph.
     pub map: BTreeMap<u32, u32>,
-    /// What was decoded, as `psf2+gzip+table` or `builtin:unifont`.
+    /// What was decoded, as `psf2+gzip+table` or `builtin:vtium-builtin`.
     pub format: String,
 }
 
@@ -44,11 +45,26 @@ impl Font {
         }
     }
 
-    /// A built-in set's glyphs at its smallest cell, read through the
-    /// set's own face.
+    /// The built-in font's glyphs at one of its strikes, which `name`, a
+    /// `builtin:` source's name, picks: the 8×16 strike for
+    /// `vtium-builtin`, the built-in font's own name, and for `unifont`,
+    /// the name frits wrote before GNU Unifont left the binary; the 8×8
+    /// strike for `unscii-8`, the source of that strike. Read through the
+    /// built-in font's own face, so U+25A1, the glyph drawn for a character
+    /// no source holds, is its hollow box, as the console draws it.
+    ///
+    /// References:
+    /// - ADR-1204 D1: the built-in font is the only font compiled into
+    ///   vtium, and its strikes.
     pub fn from_builtin(name: &str) -> Result<Font, String> {
-        let set = builtin(name)
-            .ok_or_else(|| format!("this build does not include the built-in font {name}"))?;
+        let n = match name {
+            "unscii-8" => 0,
+            _ if crate::frit::BUILTIN_SOURCES.contains(&name) => 1,
+            _ => return Err(format!("there is no built-in font {name}")),
+        };
+        let set = vtium_font::set::own::strike(n)
+            .map(Arc::clone)
+            .ok_or_else(|| format!("the built-in font {name} has no size to draw"))?;
         let cell = *set
             .cells()
             .first()
@@ -57,7 +73,8 @@ impl Font {
             .strikes()
             .find(|s| s.cell == cell && s.style == Style::default())
             .map(|s| s.baseline);
-        let face = vtium_font::set::SetFace::new(set, cell.height)
+        let face = vtium_font::set::own::face(cell)
+            .filter(|f| f.cell() == cell)
             .ok_or_else(|| format!("the built-in font {name} has no size to draw"))?;
         let mut font = Font {
             cell,
@@ -70,7 +87,7 @@ impl Font {
             if !face.has_glyph(c) {
                 continue;
             }
-            let Some(glyph) = face.draw_unscaled(&[c], Style::default()) else {
+            let Some(glyph) = face.draw(&[c], Style::default()) else {
                 continue;
             };
             let row = glyph.width().div_ceil(8) as usize;
@@ -117,10 +134,22 @@ mod tests {
         let f = Font::from_builtin("unscii-8").expect("unscii-8");
         assert_eq!((f.cell.width, f.cell.height), (8, 8));
         assert!(f.map.contains_key(&0x41));
-        let u = Font::from_builtin("unifont").expect("unifont");
-        assert_eq!((u.cell.width, u.cell.height), (8, 16));
-        let wide = u.map[&0x4e00];
-        assert_eq!(u.glyphs[wide as usize].0, Width::Wide);
-        assert_eq!(u.glyphs[wide as usize].1.len(), 2 * 16);
+        for name in ["vtium-builtin", "unifont"] {
+            let u = Font::from_builtin(name).expect(name);
+            assert_eq!((u.cell.width, u.cell.height), (8, 16), "{name}");
+            assert_eq!(u.format, format!("builtin:{name}"));
+            let a = u.map[&0x41];
+            assert_eq!(u.glyphs[a as usize].0, Width::Narrow);
+            assert_eq!(u.glyphs[a as usize].1.len(), 16);
+            // the built-in font holds no CJK: GNU Unifont is a file now
+            assert!(!u.map.contains_key(&0x4e00), "{name}");
+        }
+        assert!(Font::from_builtin("other").is_err());
+        // U+25A1 is the built-in font's hollow box, drawn for a character
+        // no source holds
+        let u = Font::from_builtin("vtium-builtin").expect("the built-in font");
+        let boxed = u.map[&0x25a1];
+        assert_eq!(u.glyphs[boxed as usize].0, Width::Narrow);
+        assert!(u.glyphs[boxed as usize].1.iter().any(|&b| b != 0));
     }
 }

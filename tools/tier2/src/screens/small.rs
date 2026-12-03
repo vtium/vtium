@@ -209,7 +209,7 @@ pub(super) const SMALL_CASES: &[Case] = &[
             },
             ..Screen::new(
                 "vitrified-320x240",
-                "The small-320x240 screen drawn from the glyphs vtium-config's engine generates from a frit naming the 8x8 PSF2 test font, with the built-in Unscii-8 filling the characters it lacks (ADR-1301 D2, vtium/vtium#126, vtium/vtium#145). Correct: as small-320x240 in the same 40 by 30 cells of 8x8, the box, shades, Braille and sextants still sprites, since the sprites win over a fill font's glyphs; but `中` and the snowman, which neither font holds, drawn as Unscii-8's U+25A1, the missing glyph, where small-320x240 draws `?`.",
+                "The small-320x240 screen drawn from the glyphs vtium-config's engine generates from a frit naming the 8x8 PSF2 test font, with a builtin:unscii-8 source, the built-in font's 8x8 strike, filling the characters it lacks (ADR-1301 D2, ADR-1204 D1, vtium/vtium#126, vtium/vtium#145). Correct: as small-320x240 in the same 40 by 30 cells of 8x8, the box, shades, Braille and sextants still sprites, since the sprites win over a fill font's glyphs; but `中` and the snowman, which neither font holds, drawn as the missing glyph.",
                 SMALL_40,
                 40,
                 30,
@@ -225,7 +225,7 @@ pub(super) const SMALL_CASES: &[Case] = &[
             },
             ..Screen::new(
                 "vitrified-640x480",
-                "The small-640x480 screen drawn from the glyphs vtium-config's engine generates from a frit naming the 8x16 PSF1 test font, with the built-in unifont filling the characters it lacks (ADR-1301 D2, vtium/vtium#126, vtium/vtium#145). Correct: as small-640x480 in the same 80 by 30 cells of 8x16, the boxes, shades and Braille still sprites, since the sprites win over a fill font's glyphs; but `中文` in unifont's two-cell glyphs and the snowman and the note in its one-cell glyphs, where small-640x480 draws `?`.",
+                "The small-640x480 screen drawn from the glyphs vtium-config's engine generates from a frit naming the 8x16 PSF1 test font, with a builtin:unifont source, the built-in font's 8x16 strike, filling the characters it lacks (ADR-1301 D2, ADR-1204 D1, vtium/vtium#126, vtium/vtium#145). Correct: as small-640x480 in the same 80 by 30 cells of 8x16, the boxes, shades and Braille still sprites, since the sprites win over a fill font's glyphs; the characters the built-in font holds in its own glyphs, and `中文`, the snowman and the note, which neither font holds, drawn as the missing glyph.",
                 SMALL_80,
                 80,
                 30,

@@ -233,7 +233,7 @@ fn a_partly_covered_range_is_reported() {
     );
 }
 
-#[cfg(feature = "unifont")]
+#[cfg(feature = "test-unifont")]
 #[test]
 fn unifont_covers_every_range() {
     let coverage = Font::new(vtium_font::Unifont::new(16)).coverage();
@@ -453,7 +453,7 @@ fn a_named_font_draws_only_the_ranges_it_covers_whole() {
 }
 
 // the built-in unifont draws the sprites, though it covers every range
-#[cfg(feature = "unifont")]
+#[cfg(feature = "test-unifont")]
 #[test]
 fn unifont_draws_the_sprites_by_default() {
     let unifont = || vtium_font::Unifont::new(16);
