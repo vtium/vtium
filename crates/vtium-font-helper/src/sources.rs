@@ -577,16 +577,17 @@ enum Look {
 /// The font file a `font:` source of `family` draws from among the
 /// outline fonts under `dirs`, and the other files that hold the family
 /// in the same style, so the name could as well have meant one of them.
-/// The file vtium draws from is the one [`find_outline_family`]'s search
-/// takes through `gate`, so it is the file the source loads. When that
-/// file holds a Regular face of the family, the others are the files
-/// that hold a Regular face of it too. When it holds none, the others
-/// are every file with a face of the family, since no file holds a
-/// Regular one and the search took the first. A file that holds the
-/// family only in another style, such as Bold beside the Regular file,
-/// is none of the others. The others come in the search's order: the
-/// order of `dirs`, then by path. `None` when no file holds the family,
-/// when no other file does, or when the search fails.
+/// The file vtium draws from is the one the family search, as
+/// `find_outline_family` describes it, takes through `gate`, so it is the
+/// file the source loads. When that file holds a Regular face of the
+/// family, the others are the files that hold a Regular face of it too.
+/// When it holds none, the others are every file with a face of the
+/// family, since no file holds a Regular one and the search took the
+/// first. A file that holds the family only in another style, such as
+/// Bold beside the Regular file, is none of the others. The others come
+/// in the search's order: the order of `dirs`, then by path. `None` when
+/// no file holds the family, when no other file does, or when the search
+/// fails.
 ///
 /// The scan opens every outline file under `dirs` that `gate` lists, at
 /// most [`FAMILY_FILES_MAX`] of them, to read its families, so only a
