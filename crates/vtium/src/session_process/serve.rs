@@ -605,11 +605,11 @@ mod granted;
 mod pictures {
     use std::collections::BTreeMap;
 
+    use super::granted::Granted;
     use super::*;
     use vtium::term::{PictureInput, PictureRequest, REPLY_TIMEOUT};
     use vtium_image::FramePlacement;
     use vtium_platform::calloop::RegistrationToken;
-    use super::granted::Granted;
 
     /// The loop's watch on the image helper's socket while a request is
     /// out; dropping it ends the watch.

@@ -346,7 +346,11 @@ fn a_session_process_lays_its_first_screen_file_out_for_the_grid_it_is_sent() {
         cols: GRID.cols,
         rows: GRID.rows,
     };
-    assert_eq!(harness.screens, [grid], "one screen file, for the grid sent");
+    assert_eq!(
+        harness.screens,
+        [grid],
+        "one screen file, for the grid sent"
+    );
 }
 
 // ADR-1400 D4, "One process for each session": a key crosses to the
@@ -481,9 +485,7 @@ fn a_mode_change_alone_sends_a_frame_that_carries_it() {
     harness.output(b"\x1b[5n");
     harness.frames_until_parsed();
     harness.output(b"\x1b[?1000h");
-    harness.until(
-        |_, m| matches!(m, FromSession::Frame(f) if f.tracking == MouseTracking::Normal),
-    );
+    harness.until(|_, m| matches!(m, FromSession::Frame(f) if f.tracking == MouseTracking::Normal));
     harness.output(b"\x1b[>1s");
     harness.until(|_, m| matches!(m, FromSession::Frame(f) if f.captures_shift));
     harness.output(b"\x1b[?1000l");

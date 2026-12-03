@@ -338,18 +338,17 @@ mod tests {
         screen(end)
     }
 
-    /// Waits until the pty whose master is `master` has `grid`'s columns
-    /// and rows, which only the session process that holds the pty sets;
-    /// the wait is bounded, so the test fails instead of hanging.
+    /// Checks that the pty whose master is `master` has `grid`'s columns
+    /// and rows, which only the session process that holds the pty sets.
+    /// The process sets the pty's size before it sends the screen file
+    /// for the grid, so the check follows [`sized`] or [`screen`].
     fn pty_takes(master: std::os::fd::BorrowedFd<'_>, grid: SessionGrid) {
-        for _ in 0..200 {
-            let size = rustix::termios::tcgetwinsize(master).unwrap();
-            if (size.ws_col, size.ws_row) == (grid.cols, grid.rows) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        panic!("the pty did not take the grid the session process was sent");
+        let size = rustix::termios::tcgetwinsize(master).unwrap();
+        assert_eq!(
+            (size.ws_col, size.ws_row),
+            (grid.cols, grid.rows),
+            "the console's pty has the grid the session process was sent"
+        );
     }
 
     /// The grid a stand-in compositor sets for the console, which differs
