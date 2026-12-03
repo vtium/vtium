@@ -14,8 +14,9 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 # With the bidi feature, so the target reaches the paragraph state and
-# the modes that set it (ADR-1004 D14).
-vtium-term = { path = "..", features = ["bidi"] }
+# the modes that set it (ADR-1004 D14), and with smooth-scroll, so it
+# reaches DECSCLM's state and its resets (ADR-1310 D8).
+vtium-term = { path = "..", features = ["bidi", "smooth-scroll"] }
 
 [[bin]]
 name = "screen"
