@@ -27,6 +27,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
+use crate::draw::Emoji;
 use vtium::deferred::{Shown, lock};
 use vtium::font::{Chosen, DisplayFace};
 use vtium::helper::{FritText, OwnCell};
@@ -777,14 +778,37 @@ pub fn bitmap_frit_text(dir: &Path, smooth: bool) -> String {
     text
 }
 
-/// The test frit's name: `tier2-outline`, or `tier2-outline-mono` without
-/// the color emoji font.
-fn frit_name(color: bool) -> &'static str {
-    if color {
-        "tier2-outline"
-    } else {
-        "tier2-outline-mono"
+/// The test frit's name: `tier2-outline`, `tier2-outline-unifont` with
+/// Unifont in place of the color emoji font, or `tier2-outline-mono`
+/// without either.
+fn frit_name(emoji: Emoji) -> &'static str {
+    match emoji {
+        Emoji::Color => "tier2-outline",
+        Emoji::Unifont => "tier2-outline-unifont",
+        Emoji::Nothing => "tier2-outline-mono",
     }
+}
+
+/// GNU Unifont's file in vtium's tree, the file every build installs as
+/// `/usr/share/vtium/fonts/unifont_all-17.0.03.hex`.
+const UNIFONT_HEX: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../crates/vtium-font/data/unifont.hex"
+);
+
+/// The layer `unifont` as vtium-config ships it, the fallback that ends
+/// every catalog set, its one source pointed at the tree's copy of the
+/// file every build installs: the lines a set gains where it names
+/// `layer=unifont`.
+///
+/// References:
+/// - ADR-1204 D2: every build installs Unifont's file.
+/// - ADR-1204 D5: the fallback layer, its file and its two cover= lines.
+pub fn unifont_layer() -> String {
+    include_str!("../../../crates/vtium-config/frits/layers/unifont.vtlayer").replace(
+        "/usr/share/vtium/fonts/unifont_all-17.0.03.hex",
+        UNIFONT_HEX,
+    )
 }
 
 /// `(first, count)` runs of `chars`, which are sorted and each once.
@@ -799,8 +823,8 @@ fn runs(chars: &[char]) -> Vec<(u32, u32)> {
     runs
 }
 
-/// The test frit, in the fonts in `dir`, less the color emoji font unless
-/// `color`, its rows made taller by `spacing` per cent of line spacing
+/// The test frit, in the fonts in `dir`, its emoji drawn as `emoji` says,
+/// its rows made taller by `spacing` per cent of line spacing
 /// (ADR-1302 D13), as the console holds it at [`HEIGHT`] once the helper
 /// has answered for what the screen shows in each style, which `shown`
 /// reads in the frit's whole cell: the cell the frit's first source gives
@@ -812,12 +836,22 @@ fn runs(chars: &[char]) -> Vec<(u32, u32)> {
 /// font what no source holds.
 pub fn chosen(
     dir: &Path,
-    (color, spacing): (bool, u32),
+    (emoji, spacing): (Emoji, u32),
     shown: impl FnOnce(Cell) -> Result<Vec<Shown>, String>,
 ) -> Result<Chosen, String> {
     check(dir)?;
-    let text = frit_text(dir, color, spacing);
-    chosen_frit((frit_name(color), text), dir, HEIGHT, shown)
+    let text = match emoji {
+        Emoji::Color => frit_text(dir, true, spacing),
+        Emoji::Nothing => frit_text(dir, false, spacing),
+        Emoji::Unifont => {
+            let spaced = frit_text(dir, false, spacing);
+            let plain = frit_text(dir, false, 0);
+            // Unifont's lines go after the sources and before the frit's
+            // line-spacing= line
+            format!("{plain}{}{}", unifont_layer(), &spaced[plain.len()..])
+        }
+    };
+    chosen_frit((frit_name(emoji), text), dir, HEIGHT, shown)
 }
 
 /// The frit `name` of `text`, whose fonts are in `dir`, as the console

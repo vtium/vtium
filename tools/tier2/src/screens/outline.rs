@@ -13,7 +13,7 @@ use super::text::{
     ASCII, BOX, CJK, COMBINING, CONCEAL, DECO_CONF, DECO_CONFIG, EMOJI, INVERSE, LEGACY, MOSAIC,
     OVERLINE, PALETTE, STRIKE, UNDERLINE, VS16, WIDE_DECO,
 };
-use crate::draw::{Decorations, FontKind, Overlay, Screen, Spacing};
+use crate::draw::{Decorations, Emoji, FontKind, Overlay, Screen, Spacing};
 use crate::notices;
 
 /// The `bold` screen in the outline fonts: the `bold` screen's lines, then
@@ -74,7 +74,7 @@ pub(super) const fn outline(
 ) -> Screen {
     Screen {
         font: FontKind::Outline {
-            color: true,
+            emoji: Emoji::Color,
             spacing: None,
         },
         ..Screen::new(name, desc, bytes, cols, rows)
@@ -110,7 +110,7 @@ const fn spaced(
 ) -> Screen {
     Screen {
         font: FontKind::Outline {
-            color: true,
+            emoji: Emoji::Color,
             spacing: Some(spacing),
         },
         ..outline(name, desc, bytes, cols, rows)
@@ -284,12 +284,12 @@ pub(super) const OUTLINE_CASES: &[Case] = &[
     Case {
         screen: Screen {
             font: FontKind::Outline {
-                color: false,
+                emoji: Emoji::Unifont,
                 spacing: None,
             },
             ..Screen::new(
                 "emoji-mono",
-                "The emoji screen in the test font set without its color emoji font: DejaVu Sans Mono, then Noto Sans CJK, at 16 pixels. Correct: no emoji in color; each emoji drawn in the text color as the glyph DejaVu Sans Mono or Noto Sans CJK has for it, else as the built-in font's, at the same places and widths as on the emoji screen.",
+                "The emoji screen in the test font set as a default install draws a set whose color emoji font it lacks: DejaVu Sans Mono, then Noto Sans CJK, then GNU Unifont, the layer unifont every build installs (ADR-1204 D2, D5), at 16 pixels. Correct: no emoji in color; each emoji drawn in the text color as the glyph DejaVu Sans Mono or Noto Sans CJK has for it, else as Unifont's 1-bit glyph, at the same places and widths as on the emoji screen.",
                 EMOJI,
                 48,
                 10,
