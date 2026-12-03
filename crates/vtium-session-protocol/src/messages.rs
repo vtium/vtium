@@ -231,7 +231,13 @@ pub enum ToSession {
     /// image helper the broker started for the console, which comes with
     /// the message when `started`. Not started, no helper can start, and
     /// the session process offers no picture that only the helper decodes.
-    ImageHelper { started: bool },
+    /// `files` says whether the helper may read a file that a picture
+    /// names: the broker starts it for files once someone has logged in,
+    /// and for inline bytes alone before, as vtium in one process refuses
+    /// a file before login. A session process refuses a picture that
+    /// reads a file on a helper started for inline bytes alone. `files`
+    /// is false when no helper started.
+    ImageHelper { started: bool, files: bool },
     /// The login picture, whose pixels come with the message in a sealed
     /// memory file of [`LoginPicture::bytes`] bytes.
     LoginPicture(LoginPicture),
@@ -494,7 +500,7 @@ impl ToSession {
             ToSession::Pty
             | ToSession::Settings { .. }
             | ToSession::LoginPicture(_)
-            | ToSession::ImageHelper { started: true } => true,
+            | ToSession::ImageHelper { started: true, .. } => true,
             ToSession::Paste { bytes }
             | ToSession::FontName { bytes }
             | ToSession::Trial { bytes, .. }
@@ -583,9 +589,10 @@ impl ToSession {
                 o = Out::message(OFFER);
                 offer.write(&mut o);
             }
-            ToSession::ImageHelper { started } => {
+            ToSession::ImageHelper { started, files } => {
                 o = Out::message(IMAGE_HELPER);
                 o.bool(*started);
+                o.bool(*files);
             }
             ToSession::LoginPicture(picture) => {
                 o = Out::message(LOGIN_PICTURE);
@@ -668,9 +675,14 @@ impl ToSession {
                 ToSession::Trial { bytes, points }
             }
             OFFER => ToSession::Offer(Offer::read(&mut r)?),
-            IMAGE_HELPER => ToSession::ImageHelper {
-                started: r.bool("image helper started")?,
-            },
+            IMAGE_HELPER => {
+                let started = r.bool("image helper started")?;
+                let files = r.bool("image helper files")?;
+                if files && !started {
+                    return Err(Refusal::Field("image helper files"));
+                }
+                ToSession::ImageHelper { started, files }
+            }
             LOGIN_PICTURE => ToSession::LoginPicture(LoginPicture::read(&mut r)?),
             RESET => ToSession::Reset,
             PROMPT => ToSession::Prompt {

@@ -7,10 +7,13 @@
 //! master, and the session's timers bound its wait. It stays idle until
 //! the compositor's first settings record, which the session's terminal
 //! is made from: until then it reads no output from the pty, so a drawing
-//! process that still reads the pty itself never shares it. At each turn
+//! process that still reads the pty itself never shares it. It makes its
+//! first screen file at the compositor's first `Size`, for that grid, and
+//! a new one at each `Size` after it. At each turn
 //! it runs the session's timers, sends the requests the program made, and
 //! sends a frame when the screen changed, a synchronized update ended,
-//! or the program set another blink interval for the cursor.
+//! or the program changed a flag the frame carries, such as mouse
+//! tracking or the cursor's blink interval.
 //! It writes the screen file only for a frame and sends one frame at a
 //! time: after a frame it writes no row again until the compositor's
 //! `Drawn` says the compositor copied the rows out, and the changes in
@@ -36,7 +39,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use vtium::term::requests::{Answer, Kind, Request};
-use vtium::term::wire::Encoder;
+use vtium::term::wire::{Encoder, Flags};
 use vtium::term::{Clock, Copy, Input, Local};
 use vtium_platform::calloop::generic::Generic;
 use vtium_platform::calloop::{EventLoop, Interest, LoopHandle, Mode, PostAction};
@@ -66,8 +69,10 @@ pub(super) struct Serve {
     master: Option<OwnedFd>,
     /// The console's session, from the first settings record on.
     session: Option<Local>,
-    /// The newest screen file.
-    screen: Encoder,
+    /// The newest screen file, from the compositor's first `Size` on.
+    /// The process sends no frame before it, since the compositor refuses
+    /// a screen file laid out for any grid but the one it set.
+    screen: Option<Encoder>,
     /// The console's grid and cell, as the newest `Size` set them, or the
     /// pty's grid at the start.
     grid: Grid,
@@ -80,8 +85,8 @@ pub(super) struct Serve {
     in_flight: bool,
     /// What a frame shows changed since the last frame.
     dirty: bool,
-    /// The cursor's blink interval the last frame carried.
-    blink_sent: Option<u32>,
+    /// The flags the last frame carried.
+    flags_sent: Flags,
     /// The requests sent whose `Answered` has not come, which keep the
     /// program's output back.
     waits: Vec<Asked>,
@@ -111,21 +116,20 @@ pub(super) fn serve(link: Link, master: OwnedFd, clock: Clock) -> Result<(), Str
         cell_width: size.cell_width.max(1),
         cell_height: size.cell_height.max(1),
     };
-    let screen = new_screen(&link, &grid)?;
     let mut serve = Serve {
         link: Rc::clone(&link),
         handle: event_loop.handle(),
         clock,
         master: Some(master),
         session: None,
-        screen,
+        screen: None,
         grid,
         display: None,
         shown: false,
         focused: false,
         in_flight: false,
         dirty: true,
-        blink_sent: None,
+        flags_sent: Flags::default(),
         waits: Vec::new(),
         #[cfg(feature = "images")]
         pictures: pictures::Pictures::default(),
@@ -293,7 +297,9 @@ impl Serve {
                 #[cfg(feature = "scroll-pan")]
                 {
                     self.reach = usize::from(above);
-                    self.screen.reach(self.reach);
+                    if let Some(screen) = &mut self.screen {
+                        screen.reach(self.reach);
+                    }
                     self.dirty = true;
                 }
                 #[cfg(not(feature = "scroll-pan"))]
@@ -408,7 +414,7 @@ impl Serve {
                 let mut screen = screen;
                 #[cfg(feature = "scroll-pan")]
                 screen.reach(self.reach);
-                self.screen = screen;
+                self.screen = Some(screen);
                 self.dirty = true;
             }
             Err(why) => self.fail(why),
@@ -538,9 +544,10 @@ impl Serve {
         // the turn's end forgets that the output changed the screen, so
         // a change made while a frame waits is kept for the next
         self.dirty |= session.changed();
-        // `CSI 16 ; n ]` changes no cell, and the next frame carries it
-        let blink = session.term().terminal.cursor_blink_ms();
-        self.dirty |= blink != self.blink_sent;
+        // a mode such as mouse tracking or `CSI 16 ; n ]` changes no
+        // cell, and the next frame carries it
+        let flags = Flags::of(&session.term().terminal);
+        self.dirty |= flags != self.flags_sent;
         if self.in_flight {
             return;
         }
@@ -554,11 +561,14 @@ impl Serve {
         if !(self.dirty || ended) {
             return;
         }
+        let Some(screen) = &mut self.screen else {
+            return;
+        };
         let terminal = &mut session.term_mut().terminal;
         #[cfg(feature = "images")]
-        let written = self.pictures.write(&mut self.screen, terminal, &self.link);
+        let written = self.pictures.write(screen, terminal, &self.link);
         #[cfg(not(feature = "images"))]
-        let written = self.screen.write(terminal);
+        let written = screen.write(terminal);
         let mut frame = match written {
             Ok(frame) => frame,
             Err(e) => return self.fail(format!("it cannot write its screen file: {e}")),
@@ -571,7 +581,7 @@ impl Serve {
         }
         self.in_flight = true;
         self.dirty = false;
-        self.blink_sent = blink;
+        self.flags_sent = flags;
     }
 }
 
@@ -585,6 +595,9 @@ fn pty_size(grid: &Grid) -> vtium_platform::pty::Size {
     }
 }
 
+#[cfg(feature = "images")]
+mod granted;
+
 /// The session's pictures in a session process: its side of the image
 /// pipeline, and the pictures its frames place, each sent once under an
 /// id of the process's own.
@@ -592,11 +605,11 @@ fn pty_size(grid: &Grid) -> vtium_platform::pty::Size {
 mod pictures {
     use std::collections::BTreeMap;
 
+    use super::granted::Granted;
     use super::*;
     use vtium::term::{PictureInput, PictureRequest, REPLY_TIMEOUT};
     use vtium_image::FramePlacement;
     use vtium_platform::calloop::RegistrationToken;
-    use vtium_platform::image_helper::Passed;
 
     /// The loop's watch on the image helper's socket while a request is
     /// out; dropping it ends the watch.
@@ -624,8 +637,10 @@ mod pictures {
     /// a helper carries out and the host has none, the request waits, and
     /// the process asks the compositor with `ImageHelper`, the message a
     /// session sends when it has no helper. The compositor answers with
-    /// the socket of a helper that vtium's root process started, or says
-    /// that none started. The compositor has [`REPLY_TIMEOUT`] to answer,
+    /// the socket of a helper that vtium's root process started and
+    /// whether it may read files, or says that none started; a picture
+    /// that reads a file is refused on a helper for inline bytes alone
+    /// ([`Granted`]). The compositor has [`REPLY_TIMEOUT`] to answer,
     /// as a helper has to answer a request; past it, the request goes to
     /// the host, which has no helper and fails it as a failed start.
     ///
@@ -643,9 +658,9 @@ mod pictures {
     #[derive(Default)]
     pub(super) struct Pictures {
         store: vtium::term::Pictures<Watch>,
-        /// The sockets the compositor passes on, which the store's host
-        /// takes.
-        passed: Passed,
+        /// The sockets the compositor passes on, with what each helper
+        /// was granted, which the store's host takes.
+        passed: Granted,
         /// When the ask for a helper's socket stops waiting for the
         /// compositor's answer, while it waits.
         asked: Option<Instant>,
@@ -689,8 +704,8 @@ mod pictures {
             socket: Option<OwnedFd>,
         ) -> bool {
             // the answer to an ask goes to the host the session holds
-            if let ToSession::ImageHelper { started } = *message {
-                self.passed.give(socket.filter(|_| started));
+            if let ToSession::ImageHelper { started, files } = *message {
+                self.passed.give(socket.filter(|_| started), files);
                 self.asked = None;
                 return true;
             }

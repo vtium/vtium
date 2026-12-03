@@ -11,10 +11,13 @@
 //! request, answer and setting goes to the session process instead. The
 //! displays then draw the screen the remote's mirror holds.
 //!
-//! The local value stays to hold the pty for the session's end, and its
-//! terminal takes the settings, so it measures clusters as the session's
-//! does, but no output: the session process reads the pty, and the drawer
-//! never writes to it. What the compositor keeps of the console beside
+//! The local value's terminal takes the settings, so it measures clusters
+//! as the session's does, but no output: the session process reads the
+//! pty, and the drawer never writes to it. Under the broker, the drawer
+//! holds no pty of a console in a session process. It holds instead the
+//! process that started the session, the broker, which hangs the session
+//! up when the console lets it go, as a pty's drop does, and which marks
+//! that the session runs. What the compositor keeps of the console beside
 //! the remote's mirror is its own: the blink phases of the cursor and the
 //! text, the coalescing of frames, the count of keys and their times for
 //! the key-to-present figure, the rows above the screen that the displays
@@ -58,7 +61,7 @@ use std::time::{Duration, Instant};
 
 use std::process::ExitStatus;
 
-use vtium_platform::pty::Pty;
+use vtium_platform::pty::{Pty, Remote as Starter};
 use vtium_term::{Age, Attrs, Frame, GridRequest, KeyEvent, LinkHint, MouseTracking};
 
 use crate::blink::{Arm, Blink, TEXT_PERIOD, Timer};
@@ -109,6 +112,26 @@ pub struct Session {
     /// What the overlay row of a console in a session process is made
     /// from.
     overlay: Overlay,
+    /// The process that started the session, while it runs in its
+    /// session process and this process holds no pty.
+    elsewhere: Option<Elsewhere>,
+}
+
+/// The process that started a session whose pty this process does not
+/// hold: dropping it hangs the session up, as a passed pty's drop does,
+/// unless it was let go.
+///
+/// References:
+/// - ADR-1400 D4, "One process for each session": the session process
+///   holds the pty master, and the compositor none.
+struct Elsewhere(Option<Box<dyn Starter>>);
+
+impl Drop for Elsewhere {
+    fn drop(&mut self) {
+        if let Some(starter) = self.0.take() {
+            starter.hang_up();
+        }
+    }
 }
 
 /// What the head gave the session last that sets its state.
@@ -240,7 +263,41 @@ impl Session {
             hints_asked: false,
             no_links: false,
             overlay: Overlay::default(),
+            elsewhere: None,
         }
+    }
+
+    /// The session runs in its session process, which holds its pty
+    /// alone, and `starter` started it: dropping the console, or closing
+    /// its session with [`Session::set_pty`], hangs it up through
+    /// `starter`.
+    pub(crate) fn runs_elsewhere(&mut self, starter: Box<dyn Starter>) {
+        self.elsewhere = Some(Elsewhere(Some(starter)));
+    }
+
+    /// Whether the session runs: this process holds its pty, or the
+    /// session runs in its session process.
+    pub(crate) fn runs(&self) -> bool {
+        self.elsewhere.is_some() || self.local.pty().is_some()
+    }
+
+    /// Gives the session the pty its program runs on, or with `None`
+    /// ends the session: the pty closes, and a session in its session
+    /// process is hung up through the process that started it.
+    pub(crate) fn set_pty(&mut self, pty: Option<Pty>) {
+        if pty.is_none() {
+            self.elsewhere = None;
+        }
+        self.local.set_pty(pty);
+    }
+
+    /// Lets go of a session in its session process without hanging it
+    /// up, as vtium exits and its broker keeps the session for the next
+    /// vtium. Returns whether the session ran there.
+    pub(crate) fn let_go_elsewhere(&mut self) -> bool {
+        self.elsewhere
+            .take()
+            .is_some_and(|mut e| e.0.take().is_some())
     }
 
     /// The compositor's side of the console's session process, once it

@@ -299,10 +299,13 @@ impl Remote {
         }
     }
 
-    /// A mirror for `layout`, which keeps the rows above the displays ask
-    /// for and the compositor's overlay row.
+    /// An empty mirror for `layout`, which keeps the rows above the
+    /// displays ask for and the compositor's overlay row. The mirror
+    /// starts again on its own damage clock, so every display that drew
+    /// the old screen reads each position as changed and draws the new
+    /// screen whole.
     fn new_mirror(&mut self, layout: protocol::Layout) {
-        self.mirror = Mirror::new(layout);
+        self.mirror.start_again(layout);
         #[cfg(feature = "scroll-pan")]
         self.mirror.ask_rows_above(usize::from(self.sent.reach));
         self.mirror.set_overlay(self.sent.overlay.clone());
@@ -371,7 +374,11 @@ impl Remote {
                     return read;
                 }
                 Err(e) => {
-                    log::warn!(target: "session", "vtium cannot read from a console's session process, so it stops reading it: {e}");
+                    if ended(&e) {
+                        log::debug!(target: "session", "a console's session process has ended, so vtium stops reading it: {e}");
+                    } else {
+                        log::warn!(target: "session", "vtium cannot read from a console's session process, so it stops reading it: {e}");
+                    }
                     self.closed = true;
                     read.closed = true;
                     return read;
@@ -950,11 +957,13 @@ impl Remote {
     }
 
     /// Hands the session process the socket of the image helper the
-    /// broker started for it, or says that none started.
+    /// broker started for it, and whether the helper may read a file that
+    /// a picture names (`files`), or says that none started.
     #[cfg(feature = "images")]
-    pub fn image_helper(&mut self, socket: Option<OwnedFd>) {
+    pub fn image_helper(&mut self, socket: Option<OwnedFd>, files: bool) {
         let message = ToSession::ImageHelper {
             started: socket.is_some(),
+            files: files && socket.is_some(),
         };
         self.send_with(&message, socket.as_ref().map(AsFd::as_fd));
     }
@@ -1006,6 +1015,9 @@ impl Remote {
     /// Sends `message` with `fd`. The socket never blocks, so a session
     /// process that reads nothing loses the message, which the journal
     /// records.
+    ///
+    /// A send that finds the session process ended ([`ended`]) counts the
+    /// socket closed, and the remote sends nothing more.
     fn send_with(&mut self, message: &ToSession, fd: Option<std::os::fd::BorrowedFd<'_>>) {
         if self.closed {
             return;
@@ -1015,12 +1027,30 @@ impl Remote {
                 io::ErrorKind::WouldBlock => {
                     log::warn!(target: "session", "a console's session process reads nothing, so vtium drops a message to it")
                 }
+                _ if ended(&e) => {
+                    log::debug!(target: "session", "a console's session process has ended, so vtium sends it nothing more: {e}");
+                    self.closed = true;
+                }
                 _ => {
                     log::warn!(target: "session", "vtium cannot send to a console's session process: {e}");
                 }
             }
         }
     }
+}
+
+/// Whether `e`, from the socket to a session process, says the process
+/// has ended: the socket's other end closed, with or without messages it
+/// never read. vtium's root process ends a session process when the
+/// console's program exits, and reports that exit to the compositor a
+/// moment later, so the compositor may still send or read in between; and
+/// when a session process dies, the root process logs its end and starts
+/// it again. So the remote leaves no line in the journal for it.
+fn ended(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
+    )
 }
 
 /// The record of the terminal's settings that crosses the socket.

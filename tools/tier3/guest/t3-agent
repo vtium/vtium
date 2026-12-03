@@ -356,7 +356,16 @@ sessions() {
                                     "/proc/$c/fdinfo/${fd##*/}")" ;;
                     esac
                 done
-            elif [ "$role" != drawer ]; then
+            elif [ "$role" = drawer ]; then
+                # The drawing process must hold no pty: every console's
+                # master stays with its session process.
+                echo "drawer $t $c"
+                for fd in /proc/"$c"/fd/*; do
+                    case $(readlink "$fd") in
+                        */ptmx | /dev/pts/*) echo "drawer-pty $c $(readlink "$fd")" ;;
+                    esac
+                done
+            else
                 for tty in $( { echo "$c"; descendants "$c"; } | xargs -n1 ps -o tty= -p |
                         sort -u); do
                     case $tty in
@@ -998,6 +1007,35 @@ while True:
             echo "shown $(fgconsole)"
             ;;
         sessions) sessions ;;
+        # session-screen's sixel: a red picture of 240×120 pixels, which
+        # the session's shell prints with cat.
+        sixel-file)
+            {
+                printf '\033Pq"1;1;240;120#1;2;100;0;0#1'
+                for _ in $(seq 20); do printf '!240~-'; done
+                printf '\033\\'
+            } > /tmp/t3-sixel.six
+            chmod 644 /tmp/t3-sixel.six
+            echo "sixel /tmp/t3-sixel.six $(stat -c %s /tmp/t3-sixel.six)"
+            ;;
+        # Kills tty2's session process and waits up to 5 s for the root
+        # process to start another.
+        kill-session)
+            pid=$(session_pid tty2)
+            if [ -z "$pid" ]; then
+                echo "refused: vtium on tty2 runs no session process"
+            else
+                kill -s KILL "$pid" && echo "killed $pid"
+                new=
+                for _ in $(seq 50); do
+                    new=$(session_pid tty2)
+                    [ -n "$new" ] && [ "$new" != "$pid" ] && break
+                    new=
+                    sleep 0.1
+                done
+                echo "replaced ${new:-none}"
+            fi
+            ;;
         session-reach)
             /usr/local/sbin/t3-probe session-reach --check session-reach \
                 --target "$(session_pid tty2)" --other "$(session_pid tty3)"

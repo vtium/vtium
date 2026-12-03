@@ -8925,6 +8925,7 @@ class SessionsTest(unittest.TestCase):
                 "status 784 Seccomp: 2",
                 "proc-owner 784 0:0",
                 "pty 784 0",
+                "drawer tty2 785",
                 "unit tty3 vtium@tty3.service 852",
                 "console tty3 859 /dev/pts/1",
                 "session tty3 860 parent 852",
@@ -8936,6 +8937,7 @@ class SessionsTest(unittest.TestCase):
                 "status 860 Seccomp: 2",
                 "proc-owner 860 0:0",
                 "pty 860 1",
+                "drawer tty3 861",
                 "account vtium-session 967 967"]
     ENOSYS = "errno 38 (Function not implemented (os error 38))"
     REACH = ["ROOTCHECK session-reach yama ptrace_scope: 1",
@@ -8998,7 +9000,8 @@ class SessionsTest(unittest.TestCase):
                 lines = [new if line == old else line for line in self.SESSIONS]
                 self.assertIn(why, self.judge(lines) or "")
         for drop, why in (("session tty2", "runs 0 session processes"),
-                          ("pty 860", "holds the pty masters []")):
+                          ("pty 860", "holds the pty masters []"),
+                          ("drawer tty3", "runs 0 drawing processes")):
             with self.subTest(drop):
                 self.assertIn(why, self.judge(
                     [line for line in self.SESSIONS if not line.startswith(drop)]) or "")
@@ -9008,6 +9011,32 @@ class SessionsTest(unittest.TestCase):
         same = [line.replace("pts/1", "pts/0").replace("pty 860 1", "pty 860 0")
                 for line in self.SESSIONS]
         self.assertIn("hold the same pty", self.judge(same))
+        # a drawing process that holds a pty, the master or a slave
+        for held in ("/dev/ptmx", "/dev/pts/0"):
+            with self.subTest(held):
+                lines = self.SESSIONS + ["drawer-pty 785 %s" % held]
+                self.assertIn("drawing process 785 on tty2 holds the ptys %s" % held,
+                              self.judge(lines) or "")
+
+    def test_the_screen_checks_judges(self):
+        img = t3img.Image(4, 4, bytes([0, 0, 0] * 16))
+        self.assertEqual(t3_sessions.drawn_below(img, 2), 0)
+        self.assertEqual(t3_sessions.pixels_of(img, t3_sessions.SIXEL_RGB), 0)
+        # a red pixel in the third row, and one near red in the first
+        data = bytearray(img.data)
+        data[(2 * 4 + 1) * 3:(2 * 4 + 2) * 3] = bytes([255, 0, 0])
+        data[0:3] = bytes([230, 20, 10])
+        img = t3img.Image(4, 4, bytes(data))
+        self.assertEqual(t3_sessions.drawn_below(img, 2), 1)
+        self.assertEqual(t3_sessions.drawn_below(img, 3), 0)
+        self.assertEqual(t3_sessions.pixels_of(img, t3_sessions.SIXEL_RGB), 2)
+        self.assertIsNone(t3_sessions.judge_kill(["killed 784", "replaced 1057"]))
+        for answer, why in ((["killed 784", "replaced none"], "started no session process"),
+                            (["killed 784", "replaced 784"], "still runs"),
+                            (["refused: vtium on tty2 runs no session process"],
+                             "killed no session process")):
+            with self.subTest(answer):
+                self.assertIn(why, t3_sessions.judge_kill(answer) or "")
 
     def test_each_call_must_get_the_filters_enosys(self):
         self.assertIsNone(t3_sessions.judge_reach(self.REACH))
@@ -9066,9 +9095,10 @@ class SessionsTest(unittest.TestCase):
         v = t3_scenario.VARIANTS["split-sessions"]
         self.assertTrue(v["agent"] and v["probe"])
         self.assertEqual(v["tree_features"], ["split"])
-        self.assertEqual(t3.feature_list(v["features"]), ["session-processes", "split"])
-        self.assertEqual(v["checks"], [t3_sessions.STATUS, t3_sessions.REACH,
-                                       t3_sessions.RESTART])
+        self.assertEqual(t3.feature_list(v["features"]),
+                         ["images", "session-processes", "split"])
+        self.assertEqual(v["checks"], [t3_sessions.STATUS, t3_sessions.SCREEN,
+                                       t3_sessions.REACH, t3_sessions.RESTART])
         self.assertEqual(t3_evaluate.GOLDENS_OF["split-sessions"], "2d-potato-min")
         for check in v["checks"]:
             self.assertIn(check, t3_scenario.CHECK_RUNS)
@@ -9079,7 +9109,8 @@ class SessionsTest(unittest.TestCase):
     def test_the_agent_answers_the_session_requests(self):
         with open(os.path.join(t3_common.GUEST, "t3-agent")) as f:
             agent = f.read()
-        for request in ("sessions)", "session-reach)", "session-restart)"):
+        for request in ("sessions)", "sixel-file)", "kill-session)", "session-reach)",
+                        "session-restart)"):
             self.assertIn("\n        %s" % request, agent)
         self.assertIn("--kills %d" % t3_sessions.KILLS, agent)
 

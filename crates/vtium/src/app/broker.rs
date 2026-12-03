@@ -56,14 +56,15 @@ use crate::child::Display as SessionDisplay;
 use crate::helper::Launched;
 
 /// Asks the root process behind `courier` for the session of `console`
-/// at `size`, with the two hints, and gives the pty's master.
+/// at `size`, with the two hints, and gives the pty's master, or `None`
+/// when the root process keeps it for the console's session process.
 pub fn open_session(
     courier: &Courier,
     console: &ConsoleRef,
     size: Size,
     display: SessionDisplay,
     truecolor: bool,
-) -> io::Result<OwnedFd> {
+) -> io::Result<Option<OwnedFd>> {
     let request = Request::OpenSession {
         console: console.clone(),
         grid: Grid {
@@ -80,7 +81,22 @@ pub fn open_session(
     };
     let answers = |o: &Order| matches!(o, Order::Pty { console: c, .. } if c == console);
     match courier.call(&request, answers)? {
-        (Order::Pty { opened: Ok(()), .. }, Some(master)) => Ok(master),
+        (
+            Order::Pty {
+                opened: Ok(()),
+                master: true,
+                ..
+            },
+            Some(master),
+        ) => Ok(Some(master)),
+        (
+            Order::Pty {
+                opened: Ok(()),
+                master: false,
+                ..
+            },
+            None,
+        ) => Ok(None),
         (
             Order::Pty {
                 opened: Err(errno), ..
@@ -88,9 +104,20 @@ pub fn open_session(
             _,
         ) => Err(io::Error::from_raw_os_error(i32::from(errno.0))),
         _ => Err(io::Error::other(
-            "vtium's root process answered without the pty's master",
+            "vtium's root process answered a session's start with neither the pty's master nor a refusal",
         )),
     }
+}
+
+/// A session the root process opened for a console.
+pub(super) enum Opened {
+    /// The pty the session runs on, whose master the root process passed.
+    Pty(Box<Pty>),
+    /// The session runs on a pty that the console's session process
+    /// holds alone, and the root process, which started it, hangs it up
+    /// through this.
+    #[cfg(feature = "session-processes")]
+    Elsewhere(Box<dyn Remote>),
 }
 
 /// `status`, as the process's own exit status would read it.
@@ -144,6 +171,10 @@ pub struct RootHelpers {
     /// whose session runs in this process has one.
     #[cfg(feature = "session-processes")]
     session_ends: RefCell<BTreeMap<ConsoleRef, OwnedFd>>,
+    /// The id of the image helper each console's session process was
+    /// given last, which is stopped before the next starts.
+    #[cfg(all(feature = "session-processes", feature = "images"))]
+    image_helpers: RefCell<BTreeMap<ConsoleRef, u32>>,
 }
 
 impl RootHelpers {
@@ -154,6 +185,8 @@ impl RootHelpers {
             waiting: RefCell::default(),
             #[cfg(feature = "session-processes")]
             session_ends: RefCell::default(),
+            #[cfg(all(feature = "session-processes", feature = "images"))]
+            image_helpers: RefCell::default(),
         }
     }
 
@@ -185,6 +218,40 @@ impl RootHelpers {
                 log::warn!(target: "broker", "vtium cannot ask its root process for a session process: {e}")
             }
         }
+    }
+
+    /// Starts an image helper for the session process of `console`, of
+    /// `max_bytes` and `largest_file`, once the console's earlier one is
+    /// stopped, and gives this process's end of its socket and whether
+    /// the helper may read files. The root process is asked first for a
+    /// helper that may read a file a picture names. It refuses that one
+    /// with `EACCES` before anyone has logged in, as vtium in one process
+    /// refuses a file before login, and the helper then starts for inline
+    /// bytes alone, as the pre-login account.
+    #[cfg(all(feature = "session-processes", feature = "images"))]
+    fn start_image_for(
+        &self,
+        console: &ConsoleRef,
+        max_bytes: u64,
+        largest_file: u64,
+    ) -> io::Result<(OwnedFd, bool)> {
+        if let Some(earlier) = self.image_helpers.borrow_mut().remove(console) {
+            self.stop(earlier);
+        }
+        let image = |file| Helper::Image {
+            console: console.clone(),
+            max_bytes,
+            largest_file,
+            file,
+        };
+        let (launched, files) = match self.start(image(true)) {
+            Err(e) if e.raw_os_error() == Some(libc::EACCES) => (self.start(image(false))?, false),
+            started => (started?, true),
+        };
+        self.image_helpers
+            .borrow_mut()
+            .insert(console.clone(), launched.id);
+        Ok((launched.socket, files))
     }
 
     /// Takes this process's end of `console`'s session process's socket.
@@ -690,7 +757,10 @@ impl App {
     }
 
     /// Asks the root process for the session of head `h`'s console `id`
-    /// at `size`, and makes a pty of the master it passes.
+    /// at `size`, and makes a pty of the master it passes. Where it keeps
+    /// the master for the console's session process, which it starts now,
+    /// the session runs there, and only the process that started it is
+    /// given.
     pub(super) fn broker_session(
         &self,
         courier: &Rc<Courier>,
@@ -699,7 +769,7 @@ impl App {
         size: Size,
         display: SessionDisplay,
         truecolor: bool,
-    ) -> io::Result<Pty> {
+    ) -> io::Result<Opened> {
         let head = self
             .heads
             .get(h)
@@ -711,13 +781,24 @@ impl App {
         if let Some(root) = &self.root_helpers {
             root.start_session_process(&console);
         }
-        let starter = Starter {
+        let starter = Box::new(Starter {
             courier: Rc::clone(courier),
             console,
             #[cfg(feature = "session-processes")]
             root: self.root_helpers.clone(),
-        };
-        Pty::passed(master, Box::new(starter))
+        });
+        match master {
+            Some(master) => Pty::passed(master, starter).map(|pty| Opened::Pty(Box::new(pty))),
+            #[cfg(feature = "session-processes")]
+            None => Ok(Opened::Elsewhere(starter)),
+            #[cfg(not(feature = "session-processes"))]
+            None => {
+                starter.hang_up();
+                Err(io::Error::other(
+                    "vtium's root process kept the pty's master, and this vtium runs no session process",
+                ))
+            }
+        }
     }
 
     /// The compositor's side of the session process the root process
@@ -741,14 +822,38 @@ impl App {
     }
 
     /// Answers each console's session process that asked for an image
-    /// helper: the root process starts one for the console, as the account
-    /// it chooses for pictures a program sends inline, and its socket goes
-    /// to the session process. With no root process, or when none starts,
-    /// the answer says so, and the session process offers no picture that
-    /// only the helper decodes.
+    /// helper: the root process starts one for the console, and its
+    /// socket goes to the session process, which uses that one helper for
+    /// every picture until the helper ends.
+    ///
+    /// - The console's earlier helper is stopped first. A session process
+    ///   asks only once its helper has ended or hung up, and it cannot
+    ///   stop one, so a helper whose worker hangs would run on and count
+    ///   against the root process's cap on each console's helpers.
+    /// - The helper is sized for any request the console's pictures can
+    ///   make: the budget of the newest offer, and for its largest file
+    ///   that budget and the frames an animation takes past it, the most
+    ///   the root process allows. The session process names no request's
+    ///   size.
+    /// - The helper is started for files once someone has logged in, as
+    ///   the session user's account, and for inline bytes alone before, as
+    ///   the pre-login account, since the root process refuses a helper
+    ///   for files before login. The answer says which, and the session
+    ///   process refuses a picture that reads a file on a helper for inline
+    ///   bytes alone, as vtium in one process refuses a file before login.
+    /// - The answer says that no helper started only when none can start
+    ///   for the console, which the session process keeps for the rest of
+    ///   the session: with no root process, or when the root process has
+    ///   no image helper to start (`ENOEXEC`). A start that fails only for
+    ///   now, such as `EAGAIN`, gets no answer, so the session process
+    ///   fails that one request at its reply timer and asks again at the
+    ///   next picture.
     ///
     /// References:
     /// - ADR-1400 D4, "What the broker does": the broker starts each image helper at the drawer's request and chooses its user.
+    /// - ADR-1400 D4, the later note of 2026-12-02 on the image helper's socket in a session process.
+    /// - ADR-1101 D2: the image helper runs as the session's user.
+    /// - ADR-1102 D1: the frame allowance, a fixed multiple of the budget.
     #[cfg(all(feature = "session-processes", feature = "images"))]
     pub(super) fn image_helper_asks(&mut self) {
         use vtium_broker_protocol::IMAGE_BYTES_MAX;
@@ -764,21 +869,25 @@ impl App {
                     continue;
                 }
                 let budget = remote.budget().clamp(1, IMAGE_BYTES_MAX);
-                let socket = root.as_ref().and_then(|root| {
-                    let console = console_ref(&name, id).ok()?;
-                    let kind = Helper::Image {
-                        console,
-                        max_bytes: budget,
-                        largest_file: budget,
-                        file: false,
-                    };
-                    root.start(kind)
-                        .inspect_err(|e| log::warn!(target: "broker", "head {name} console {id}: vtium's root process starts no image helper for the console's session process: {e}"))
-                        .ok()
-                });
-                // The session process holds the helper's socket, and the
-                // helper ends when that closes.
-                remote.image_helper(socket.map(|launched| launched.socket));
+                let largest_file = budget
+                    .saturating_mul(vtium_image::FRAME_ALLOWANCE_FACTOR.saturating_add(1))
+                    .min(IMAGE_BYTES_MAX);
+                let (Some(root), Ok(console)) = (root.as_ref(), console_ref(&name, id)) else {
+                    remote.image_helper(None, false);
+                    continue;
+                };
+                match root.start_image_for(&console, budget, largest_file) {
+                    // The session process holds the helper's socket, and
+                    // the helper ends when that closes.
+                    Ok((socket, files)) => remote.image_helper(Some(socket), files),
+                    Err(e) if e.raw_os_error() == Some(libc::ENOEXEC) => {
+                        log::warn!(target: "broker", "head {name} console {id}: vtium's root process has no image helper to start, so the console shows no picture that only the helper decodes: {e}");
+                        remote.image_helper(None, false);
+                    }
+                    Err(e) => {
+                        log::warn!(target: "broker", "head {name} console {id}: vtium's root process starts no image helper for the console's session process now, so its picture fails: {e}");
+                    }
+                }
             }
         }
     }
@@ -959,6 +1068,7 @@ impl App {
             Order::Pty {
                 console,
                 opened: Ok(()),
+                ..
             } => {
                 drop(fd);
                 self.let_go(&Request::CloseSession { console });
@@ -1070,11 +1180,32 @@ mod tests {
     fn stand_in_ending(
         link: Link,
         sends: Vec<Order>,
+        exit: Option<Status>,
+    ) -> std::thread::JoinHandle<Vec<Request>> {
+        stand_in_with(link, sends, exit, None)
+    }
+
+    /// [`stand_in`] as the root process of session processes: it keeps
+    /// each session's master, and answers a session process's start with
+    /// one end of a socket whose other end it holds as the process, or,
+    /// when `started` is false, refuses it.
+    #[cfg(feature = "session-processes")]
+    fn stand_in_processes(link: Link, started: bool) -> std::thread::JoinHandle<Vec<Request>> {
+        stand_in_with(link, vec![], None, Some(started))
+    }
+
+    fn stand_in_with(
+        link: Link,
+        sends: Vec<Order>,
         mut exit: Option<Status>,
+        processes: Option<bool>,
     ) -> std::thread::JoinHandle<Vec<Request>> {
         std::thread::spawn(move || {
             let mut seen = Vec::new();
             let mut sessions = Vec::new();
+            // The stand-in's ends of its session processes' sockets.
+            #[cfg(feature = "session-processes")]
+            let mut processes_held = Vec::new();
             for order in sends {
                 link.order(&order, None).unwrap();
             }
@@ -1094,13 +1225,29 @@ mod tests {
                 );
                 match link.next_request().unwrap() {
                     Got::Message(Ok(request)) => {
-                        // The stand-in starts no session process.
+                        // The stand-in starts no session process, unless it
+                        // stands in for the root process of session
+                        // processes.
                         if let Request::StartSessionProcess { console } = &request {
-                            let order = Order::SessionProcess {
-                                console: console.clone(),
-                                started: Err(Errno(38)),
-                            };
-                            link.order(&order, None).unwrap();
+                            #[cfg(feature = "session-processes")]
+                            let started = (processes == Some(true)).then(|| {
+                                let (ours, process) = vtium_session_protocol::Link::pair().unwrap();
+                                let order = Order::SessionProcess {
+                                    console: console.clone(),
+                                    started: Ok(()),
+                                };
+                                link.order(&order, Some(ours.as_fd())).unwrap();
+                                processes_held.push(process);
+                            });
+                            #[cfg(not(feature = "session-processes"))]
+                            let started: Option<()> = None;
+                            if started.is_none() {
+                                let order = Order::SessionProcess {
+                                    console: console.clone(),
+                                    started: Err(Errno(38)),
+                                };
+                                link.order(&order, None).unwrap();
+                            }
                         }
                         if let Request::OpenSession { console, grid, .. } = &request {
                             let cell = 1..=CELL_MAX;
@@ -1125,11 +1272,14 @@ mod tests {
                             };
                             match opened {
                                 Ok(session) => {
+                                    let master = processes.is_none();
                                     let order = Order::Pty {
                                         console: console.clone(),
                                         opened: Ok(()),
+                                        master,
                                     };
-                                    link.order(&order, Some(session.master.as_fd())).unwrap();
+                                    link.order(&order, master.then(|| session.master.as_fd()))
+                                        .unwrap();
                                     sessions.push(session);
                                     if let Some(status) = exit.take() {
                                         let order = Order::SessionExit {
@@ -1143,6 +1293,7 @@ mod tests {
                                     let order = Order::Pty {
                                         console: console.clone(),
                                         opened: Err(errno),
+                                        master: false,
                                     };
                                     link.order(&order, None).unwrap();
                                 }
@@ -1162,6 +1313,8 @@ mod tests {
                 let _ = child.kill();
                 let _ = child.wait();
             }
+            #[cfg(feature = "session-processes")]
+            drop(processes_held);
             seen
         })
     }
@@ -1208,6 +1361,7 @@ mod tests {
         let refused = Order::Pty {
             console: console.clone(),
             opened: Err(Errno(24)),
+            master: false,
         };
         broker.order(&refused, None).unwrap();
         let size = Size {
@@ -1435,6 +1589,113 @@ mod tests {
         seen.join().unwrap();
     }
 
+    /// Under session processes, the root process keeps each session's
+    /// pty master for the console's session process: the drawing process
+    /// holds no pty, the console's session runs through the process's
+    /// socket and counts as running, and the console's end asks the root
+    /// process to hang the session up, as a passed pty's drop does.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "One process for each session": the session process
+    ///   holds its console's pty master, and the compositor none.
+    #[cfg(feature = "session-processes")]
+    #[test]
+    fn under_session_processes_the_drawer_holds_no_pty_and_hangs_up_through_the_root_process() {
+        let (broker, theirs) = Link::pair().unwrap();
+        let seen = stand_in_processes(broker, true);
+        let (lp, mut app) = seat_with(&[], None, no_fonts());
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        app.add_video(
+            PathBuf::from("/dev/mem0"),
+            Box::new(Still::new(&[(1, "A")])),
+        );
+        app.start();
+        shown(&mut app);
+        assert_eq!(app.exit, None);
+        let console = &app.heads.first().unwrap().console;
+        assert!(
+            console.session.pty().is_none(),
+            "the drawing process holds the session's pty"
+        );
+        assert!(console.session.remote().is_some(), "no session process");
+        assert!(console.running(), "the session does not count as running");
+        let id = console.id;
+        drop((app, lp));
+        let seen = seen.join().unwrap();
+        assert_eq!(
+            seen.last(),
+            Some(&Request::CloseSession {
+                console: console_ref("console", id).unwrap()
+            }),
+            "{seen:?}"
+        );
+    }
+
+    /// At the drawing process's exit, a session in its session process
+    /// runs on: the drawing process lets it go without asking the root
+    /// process to hang it up, and the console no longer runs it.
+    #[cfg(feature = "session-processes")]
+    #[test]
+    fn at_its_exit_the_drawer_lets_a_session_in_its_session_process_go() {
+        let (broker, theirs) = Link::pair().unwrap();
+        let seen = stand_in_processes(broker, true);
+        let (lp, mut app) = seat_with(&[], None, no_fonts());
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        app.add_video(
+            PathBuf::from("/dev/mem0"),
+            Box::new(Still::new(&[(1, "A")])),
+        );
+        app.start();
+        shown(&mut app);
+        assert!(app.heads.first().unwrap().console.running());
+        app.release_sessions();
+        assert!(
+            !app.heads.first().unwrap().console.running(),
+            "the drawer still holds the session at its exit"
+        );
+        drop((app, lp));
+        let seen = seen.join().unwrap();
+        assert!(
+            !seen
+                .iter()
+                .any(|r| matches!(r, Request::CloseSession { .. })),
+            "the drawer asked the root process to hang a session up: {seen:?}"
+        );
+    }
+
+    /// A session whose master the root process keeps, and whose session
+    /// process did not start, has nothing to read it: the drawing process
+    /// asks the root process to hang it up, and the session does not
+    /// start, which ends vtium for the unit's getty.
+    #[cfg(feature = "session-processes")]
+    #[test]
+    fn a_session_whose_session_process_did_not_start_is_hung_up() {
+        let (broker, theirs) = Link::pair().unwrap();
+        let seen = stand_in_processes(broker, false);
+        let (lp, mut app) = seat_with(&[], None, no_fonts());
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        app.add_video(
+            PathBuf::from("/dev/mem0"),
+            Box::new(Still::new(&[(1, "A")])),
+        );
+        app.start();
+        shown(&mut app);
+        assert_eq!(app.exit, Some(Exit::Spawn));
+        let console = &app.heads.first().unwrap().console;
+        assert!(!console.running());
+        let id = console.id;
+        drop((app, lp));
+        let seen = seen.join().unwrap();
+        let console = console_ref("console", id).unwrap();
+        assert!(
+            seen.contains(&Request::CloseSession { console }),
+            "the session was not hung up: {seen:?}"
+        );
+    }
+
     /// At the drawing process's exit, the sessions the root process
     /// started run on: the drawing process lets each pty go without asking
     /// the root process to hang it up, and the root process decides what
@@ -1575,6 +1836,116 @@ mod tests {
             }
             seen
         })
+    }
+
+    /// A session process's ask for an image helper is answered through
+    /// the root process. The helper is sized for any picture of the
+    /// console's newest offer, its largest file with the frames an
+    /// animation takes past the budget. It starts for files, and where the
+    /// root process refuses that, as it does before login, for inline
+    /// bytes alone; the answer says which. The next ask stops the earlier
+    /// helper first, a start that fails for now gets no answer, and one
+    /// with no helper to start answers that none starts.
+    ///
+    /// References:
+    /// - ADR-1400 D4, the later note of 2026-12-02 on the image helper's socket in a session process.
+    #[cfg(all(feature = "session-processes", feature = "images"))]
+    #[test]
+    fn a_session_process_s_image_helper_asks_are_answered_through_the_root_process() {
+        use vtium_session_protocol::ToSession;
+        use vtium_session_protocol::{FromSession, Got as SessionGot, Link as SessionLink};
+        let (broker, theirs) = Link::pair().unwrap();
+        let again = Err(Errno(u16::try_from(libc::EAGAIN).unwrap()));
+        let none = Err(Errno(u16::try_from(libc::ENOEXEC).unwrap()));
+        let before_login = Err(Errno(u16::try_from(libc::EACCES).unwrap()));
+        let seen = helper_root(
+            broker,
+            vec![Ok(()), before_login, Ok(()), again, none],
+            Status::Code(0),
+        );
+        let (lp, mut app) = seat_with(&[], None, no_fonts());
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        let (ours, process) = SessionLink::pair().unwrap();
+        let session = &mut app.heads.first_mut().unwrap().console.session;
+        session.attach(crate::head::remote::Remote::new(ours));
+        session.remote_mut().unwrap().offer(&crate::term::Offer {
+            limit: 1000,
+            switches: vtium_image::Switches {
+                sixel: true,
+                kitty: true,
+                iterm2: false,
+            },
+            cell: (8, 16),
+        });
+        // What the session process was told of its helper since the last
+        // look.
+        let told = |process: &SessionLink| {
+            let mut told = Vec::new();
+            while let SessionGot::Message(Ok((m, fd))) = process.next_to_session().unwrap() {
+                if let ToSession::ImageHelper { started, files } = m {
+                    told.push((started, files, fd.is_some()));
+                }
+            }
+            told
+        };
+        let ask = |app: &mut App| {
+            process
+                .send_from_session(&FromSession::ImageHelper, None)
+                .unwrap();
+            let session = &mut app.heads.first_mut().unwrap().console.session;
+            session.read_remote().unwrap();
+            app.image_helper_asks();
+        };
+        told(&process);
+        ask(&mut app);
+        assert_eq!(told(&process), [(true, true, true)], "a helper for files");
+        ask(&mut app);
+        assert_eq!(
+            told(&process),
+            [(true, false, true)],
+            "a helper for inline bytes, where files are refused"
+        );
+        ask(&mut app);
+        assert_eq!(told(&process), [], "a start that fails for now is answered");
+        ask(&mut app);
+        assert_eq!(told(&process), [(false, false, false)]);
+        drop((app, lp));
+        let seen = seen.join().unwrap();
+        let console = console_ref("console", 1).unwrap();
+        let start = |file| Helper::Image {
+            console: console.clone(),
+            max_bytes: 1000,
+            largest_file: 1000 * (vtium_image::FRAME_ALLOWANCE_FACTOR + 1),
+            file,
+        };
+        assert_eq!(
+            seen,
+            [
+                Request::StartHelper {
+                    helper: 1,
+                    kind: start(true)
+                },
+                Request::StopHelper { helper: 1 },
+                Request::StartHelper {
+                    helper: 2,
+                    kind: start(true)
+                },
+                Request::StartHelper {
+                    helper: 3,
+                    kind: start(false)
+                },
+                Request::StopHelper { helper: 3 },
+                Request::StartHelper {
+                    helper: 4,
+                    kind: start(true)
+                },
+                Request::StartHelper {
+                    helper: 5,
+                    kind: start(true)
+                },
+            ]
+        );
     }
 
     #[test]
@@ -1935,6 +2306,7 @@ mod tests {
                 &Order::Pty {
                     console: console.clone(),
                     opened: Ok(()),
+                    master: true,
                 },
                 Some(master.as_fd()),
             )
