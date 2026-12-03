@@ -808,17 +808,21 @@
 ## `auto` pans where the display's driver allows it, and copies where it does
 ## not. `pan` does the same, and logs a warning when the driver does not allow
 ## the pan. `copy` always copies, and `redraw` redraws every line a scroll
-## moves. A head that draws with the GPU, or can move to it, always uses
-## `redraw`, and so does a build without the `scroll-pan` feature.
+## moves.
 #
-## smooth-scroll: Turn smooth scrolling on, in a build with the
-## `smooth-scroll` feature.
+## smooth-scroll: Turn smooth scrolling on.
+## smooth-scroll-catch-up: How long a smooth scroll takes to catch up.
+## smooth-scroll-min-speed: A smooth scroll's slowest speed.
+## smooth-scroll-max-delay: How far a smooth scroll may fall behind.
 #
 ## partial-row: What the pixel lines left over above the text show while
 ## smooth scrolling is on.
 
 #scroll-draw=auto
 #smooth-scroll=off
+#smooth-scroll-catch-up=80
+#smooth-scroll-min-speed=20
+#smooth-scroll-max-delay=200
 #partial-row=history
 
 # -- Drawing with the GPU (head restarts) ------------------------------------

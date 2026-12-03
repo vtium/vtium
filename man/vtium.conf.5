@@ -1241,7 +1241,9 @@ A reload applies a change by starting the head again in place. Its consoles keep
 \fBscroll-draw\fR
 How the displays of a head show text that scrolls.
 .IP
-\fBauto\fR pans where the display's driver allows it, and copies where it does not. \fBpan\fR does the same, and logs a warning when the driver does not allow the pan. \fBcopy\fR always copies, and \fBredraw\fR redraws every line a scroll moves. A head that draws with the GPU, or can move to it, always uses \fBredraw\fR, and so does a build without the \fBscroll\-pan\fR feature.
+\fBauto\fR pans where the display's driver allows it, and copies where it does not. \fBpan\fR does the same, and logs a warning when the driver does not allow the pan. \fBcopy\fR always copies, and \fBredraw\fR redraws every line a scroll moves.
+.IP
+A head that draws with the GPU, or can move to it, always uses \fBredraw\fR, and so does a build without the \fBscroll\-pan\fR feature.
 .IP
 To pan, vtium keeps each display buffer taller than the screen. A scroll then moves the part of the buffer that the screen shows, so vtium draws only the new lines. To copy, vtium keeps the drawn lines in memory and copies the screen's part to the display.
 .IP
@@ -1254,9 +1256,9 @@ Set it in the top level or a \fB[head NAME]\fR section, or on vtium's command li
 A reload applies a change by starting the head again in place. Its consoles keep their sessions, screens and scrollback.
 .TP
 \fBsmooth-scroll\fR
-Turn smooth scrolling on, in a build with the \fBsmooth\-scroll\fR feature.
+Turn smooth scrolling on.
 .IP
-When off, the default, vtium centres the text on the screen. A screen whose size is not a whole number of character cells leaves pixels over, and they form bars of the border's color on both sides of the text. When on, the text's last row touches the bottom of the screen, and \fBpartial\-row\fR sets what the pixel lines left over above the text show. A build without the \fBsmooth\-scroll\fR feature always centres the text.
+It takes a build with the \fBsmooth\-scroll\fR feature. When off, the default, vtium centres the text on the screen. A screen whose size is not a whole number of character cells leaves pixels over, and they form bars of the border's color on both sides of the text. When on, the text's last row touches the bottom of the screen, and \fBpartial\-row\fR sets what the pixel lines left over above the text show. A build without the \fBsmooth\-scroll\fR feature always centres the text.
 .IP
 A head's value wins over its look's, and both win over the top level's. vtium ignores DECSCLM (mode 4), the sequence a program sends to switch smooth scrolling, so no program can move the text.
 .IP
@@ -1265,6 +1267,45 @@ vtium does not slide the text by pixels yet, so it scrolls by whole rows either 
 It takes one of \fBoff\fR, \fBon\fR. Default: \fBoff\fR.
 .IP
 Set it in the top level, a \fB[look NAME]\fR section or a \fB[head NAME]\fR section, or on vtium's command line with \fB\-\-smooth\-scroll=VALUE\fR.
+.IP
+A reload applies a change by starting the head again in place. Its consoles keep their sessions, screens and scrollback.
+.TP
+\fBsmooth-scroll-catch-up\fR
+How long a smooth scroll takes to catch up.
+.IP
+While \fBsmooth\-scroll\fR is on, the text slides to where the program put it in about this time. At each frame the text moves by the distance it still has to go, times the time since the last frame, over this time. A shorter time makes the text follow the program more closely, and a longer one makes it glide.
+.IP
+vtium does not slide the text by pixels yet, so it scrolls by whole rows whatever this key says.
+.IP
+It takes a number in ms: 20 to 500; vtium clamps a number outside that range. Default: 80.
+.IP
+Set it in the top level or a \fB[head NAME]\fR section, or on vtium's command line with \fB\-\-smooth\-scroll\-catch\-up=VALUE\fR.
+.IP
+A reload applies a change by starting the head again in place. Its consoles keep their sessions, screens and scrollback.
+.TP
+\fBsmooth-scroll-min-speed\fR
+A smooth scroll's slowest speed.
+.IP
+While \fBsmooth\-scroll\fR is on, the text slides at least this many rows a second. The last pixels of a scroll move at least this fast, so the text does not crawl into place. At the default, one new line slides into place in three frames of a 60 Hz display.
+.IP
+vtium does not slide the text by pixels yet, so it scrolls by whole rows whatever this key says.
+.IP
+It takes a number in rows/s: 1 to 200; vtium clamps a number outside that range. Default: 20.
+.IP
+Set it in the top level or a \fB[head NAME]\fR section, or on vtium's command line with \fB\-\-smooth\-scroll\-min\-speed=VALUE\fR.
+.IP
+A reload applies a change by starting the head again in place. Its consoles keep their sessions, screens and scrollback.
+.TP
+\fBsmooth-scroll-max-delay\fR
+How far a smooth scroll may fall behind.
+.IP
+While \fBsmooth\-scroll\fR is on, the text never falls further behind the program than this time. When the screen would show the program's output later than this, the text jumps by whole rows to catch up, and only the last part of a row slides. Text also jumps when it falls 4 rows behind, and when a program prints a row a frame or faster, so a fast program never waits for the scroll.
+.IP
+vtium does not slide the text by pixels yet, so it scrolls by whole rows whatever this key says.
+.IP
+It takes a number in ms: 50 to 1000; vtium clamps a number outside that range. Default: 200.
+.IP
+Set it in the top level or a \fB[head NAME]\fR section, or on vtium's command line with \fB\-\-smooth\-scroll\-max\-delay=VALUE\fR.
 .IP
 A reload applies a change by starting the head again in place. Its consoles keep their sessions, screens and scrollback.
 .TP
