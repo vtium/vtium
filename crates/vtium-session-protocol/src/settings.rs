@@ -9,6 +9,7 @@
 //! - ADR-1406 D3: the keys a reload applies at once, on every console.
 
 use crate::wire::{In, Out};
+use crate::words;
 use crate::{
     COLOR_REGISTERS_MAX, COLOR_REGISTERS_MIN, PICTURE_SIDE_MAX, Palette, Refusal,
     SCROLLBACK_BYTES_MAX, SCROLLBACK_LINES_MAX, SYNC_TIMEOUT_MS_MAX, TERM_BYTES_MAX,
@@ -156,10 +157,10 @@ impl Settings {
             return Err(Refusal::Size(bytes.len()));
         }
         let mut r = In::plain(bytes);
-        let scrollback_cap = r.u32_in(0, SCROLLBACK_LINES_MAX, "scrollback cap")?;
-        let scrollback_lines = r.u32_in(0, scrollback_cap, "scrollback lines")?;
-        let scrollback_bytes = r.u32_in(0, SCROLLBACK_BYTES_MAX, "scrollback bytes")?;
-        let scrollback_bytes_set = r.bool("scrollback bytes set")?;
+        let scrollback_cap = r.u32_in(0, SCROLLBACK_LINES_MAX, words::SCROLLBACK_CAP)?;
+        let scrollback_lines = r.u32_in(0, scrollback_cap, words::SCROLLBACK_LINES)?;
+        let scrollback_bytes = r.u32_in(0, SCROLLBACK_BYTES_MAX, words::SCROLLBACK_BYTES)?;
+        let scrollback_bytes_set = r.bool(words::SCROLLBACK_BYTES_SET)?;
         let backspace_delete = r.bool("backspace-delete")?;
         let blink = r.bool("blink")?;
         let blink_text = match r.u8("blink-text")? {

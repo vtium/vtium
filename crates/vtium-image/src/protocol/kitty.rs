@@ -92,11 +92,11 @@ pub const NAME_MAX: usize = 4095;
 const HOST_FIRST: u64 = 4096;
 
 /// The note for a transmission's bytes past the pixels its keys call for.
-const PAST: &str = "a kitty upload's data past the pixels s and v call for, ignored";
+const PAST: &str = "a kitty upload's data past the pixels s and v call for, ignored"; // not on screen: a picture's note, which only info and debug log lines show
 
 /// The note for a payload or a file that only the image helper reads,
 /// while no helper runs.
-const NO_HELPER: &str = "no image helper reads a kitty picture's file, PNG or zlib payload";
+const NO_HELPER: &str = "no image helper reads a kitty picture's file, PNG or zlib payload"; // not on screen: a picture's note, which only info and debug log lines show
 
 /// The buffers an upload can be open in: the main screen, then the
 /// alternate screen.
@@ -1298,11 +1298,11 @@ impl Handler for Kitty {
             other => {
                 match other {
                     Reply::Failed => {
-                        ctx.note(Cause::Console, "the image helper fails on a kitty picture");
+                        ctx.note(Cause::Console, "the image helper fails on a kitty picture"); // not on screen: a picture's note, which only info and debug log lines show
                     }
                     Reply::TooLarge => ctx.note(
                         Cause::Console,
-                        "the image helper finds a kitty picture past its bounds",
+                        "the image helper finds a kitty picture past its bounds", // not on screen: a picture's note, which only info and debug log lines show
                     ),
                     _ => {}
                 }
@@ -1313,7 +1313,7 @@ impl Handler for Kitty {
         // max-graphic-size may have been lowered since the request
         let (max_w, max_h) = graphic(ctx);
         if size.0 > max_w || size.1 > max_h {
-            ctx.note(Cause::Console, "a kitty picture past max-graphic-size");
+            ctx.note(Cause::Console, "a kitty picture past max-graphic-size"); // not on screen: a picture's note, which only info and debug log lines show
             return reply(ctx, &cmd, cmd.id, Err(Error::Invalid));
         }
         if cmd.action == b'q' {

@@ -19,6 +19,7 @@
 
 use crate::frit::{Cover, Source, Version};
 use crate::sources::Input;
+use crate::words;
 
 /// How a font the helper found differs from what its source needs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -163,21 +164,17 @@ pub fn differences(
 pub fn missing_line(set: &str, source: &Source, lacks: Option<u32>) -> Option<String> {
     let font = source.font_name()?;
     let font = match &source.needs.version {
-        Some(version) => format!("{font} {} or later", version.spelling),
+        Some(version) => words::font_later(&font, &version.spelling),
         None => font,
     };
     let from = source
         .layer
         .as_ref()
-        .map(|layer| format!(" from the layer {layer}"))
+        .map(words::layer_layer)
         .unwrap_or_default();
     Some(match lacks {
-        None => format!(
-            "{set} needs the font {font}{from}, which is not on this machine, so vtium draws its characters from the next font that has them"
-        ),
-        Some(c) => format!(
-            "{set} needs the font {font}{from}, and the font of that name on this machine lacks U+{c:04X}, so vtium counts it as missing and draws its characters from the next font that has them"
-        ),
+        None => words::set_needs_font_font_which_mac(set, &font, &from),
+        Some(c) => words::set_needs_font_font_font_nam(set, &font, &from, c),
     })
 }
 
@@ -195,10 +192,10 @@ pub fn missing_strike_line(set: &str, strike: &Source, source: &Source) -> Optio
     let from = source
         .layer
         .as_ref()
-        .map(|layer| format!(" from the layer {layer}"))
+        .map(words::layer_layer)
         .unwrap_or_default();
-    Some(format!(
-        "{set} needs the font {font}{from}, which is not on this machine. That font is {of} at one size, so vtium draws {of} at that size without it"
+    Some(words::set_needs_font_font_which_mac_2(
+        set, &font, &from, &of,
     ))
 }
 

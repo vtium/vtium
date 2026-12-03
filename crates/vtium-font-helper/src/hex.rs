@@ -20,6 +20,7 @@ use std::collections::btree_map::Entry;
 use vtium_font::{Cell, Width};
 
 use crate::font::Font;
+use crate::words;
 
 /// The cell of every glyph a `.hex` font holds: 8 pixels wide and 16
 /// high, a 16×16 glyph filling two cells.
@@ -46,12 +47,11 @@ const SHOWN_MAX: usize = 16;
 /// two cells wide. The file ends with a newline or without one; an empty
 /// line elsewhere is not a glyph and refuses the font.
 pub fn font(bytes: &[u8]) -> Result<Font, String> {
-    let text = std::str::from_utf8(bytes).map_err(|_| {
-        "The .hex font is not text: a .hex font holds only code points, colons and hexadecimal digits.".to_owned()
-    })?;
+    let text =
+        std::str::from_utf8(bytes).map_err(|_| words::HEX_FONT_TEXT_HEX_FONT_HOLDS.to_owned())?;
     let body = text.strip_suffix('\n').unwrap_or(text);
     if body.is_empty() {
-        return Err("The .hex font is empty: it holds no glyph.".to_owned());
+        return Err(words::HEX_FONT_EMPTY_HOLDS_NO_GLYPH.to_owned());
     }
     let mut font = Font {
         cell: HEX_CELL,
@@ -61,16 +61,17 @@ pub fn font(bytes: &[u8]) -> Result<Font, String> {
         format: "hex".to_owned(),
     };
     for (line, n) in body.split('\n').zip(1usize..) {
-        let (c, glyph) = glyph(line).map_err(|why| format!("Line {n} of the .hex font {why}"))?;
+        let (c, glyph) = glyph(line).map_err(|why| words::line_n_hex_font_why(n, &why))?;
         let g = u32::try_from(font.glyphs.len())
-            .map_err(|_| "The .hex font holds too many glyphs.".to_owned())?;
+            .map_err(|_| words::HEX_FONT_HOLDS_TOO_MANY_GLYPHS.to_owned())?;
         match font.map.entry(c) {
             // every line before this one became one glyph, in order, so
             // glyph number g came from line g + 1
             Entry::Occupied(first) => {
-                return Err(format!(
-                    "Line {n} of the .hex font gives a second glyph for U+{c:04X}, after line {}. A .hex font holds one glyph for each character.",
-                    u64::from(*first.get()) + 1
+                return Err(words::line_n_hex_font_gives_second(
+                    n,
+                    c,
+                    u64::from(*first.get()) + 1,
                 ));
             }
             Entry::Vacant(at) => {
@@ -86,10 +87,7 @@ pub fn font(bytes: &[u8]) -> Result<Font, String> {
 /// follow "Line N of the .hex font".
 fn glyph(line: &str) -> Result<(u32, (Width, Vec<u8>)), String> {
     let Some((code, bits)) = line.split_once(':') else {
-        return Err(
-            "is not a glyph. A glyph's line reads CODEPOINT:BITS, such as 0041:0000000018242442427E424242420000."
-                .to_owned(),
-        );
+        return Err(words::GLYPH_GLYPH_LINE.to_owned());
     };
     let hex = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit());
     if !hex(code) || code.len() > CODE_POINT_DIGITS_MAX {
@@ -97,41 +95,41 @@ fn glyph(line: &str) -> Result<(u32, (Width, Vec<u8>)), String> {
         // control characters, so the message quotes only a short,
         // printable one and gives the length of any other
         let found = if code.is_empty() {
-            "has nothing before the colon".to_owned()
+            words::NOTHING_BEFORE_COLON.to_owned()
         } else if code.len() <= SHOWN_MAX && code.bytes().all(|b| b.is_ascii_graphic()) {
-            format!("starts with {code}")
+            words::starts_code(code)
         } else {
-            format!("has {} characters before the colon", code.chars().count())
+            words::characters_before_colon(code.chars().count())
         };
-        return Err(format!(
-            "does not start with a code point: it {found}. A code point is 1 to {CODE_POINT_DIGITS_MAX} hexadecimal digits, such as 0041."
+        return Err(words::does_start_code_point_found_code(
+            &found,
+            CODE_POINT_DIGITS_MAX,
         ));
     }
     let c = u32::from_str_radix(code, 16)
         .ok()
         .filter(|&c| char::from_u32(c).is_some())
-        .ok_or_else(|| format!("names {code}, which is not a Unicode character."))?;
+        .ok_or_else(|| words::names_code_which_unicode_character(code))?;
     // a file saved with Windows line endings keeps a carriage return at
     // the end of each line, which is the most common way a .hex file is
     // damaged, so the message names it
     if bits.ends_with('\r') {
-        return Err(
-            "ends with a carriage return. A .hex font's lines end with a newline alone, so convert the file's line endings from Windows to Unix."
-                .to_owned(),
-        );
+        return Err(words::ENDS_CARRIAGE_RETURN_HEX_FONT_LINES.to_owned());
     }
     let width = match bits.len() {
         NARROW_DIGITS => Width::Narrow,
         WIDE_DIGITS => Width::Wide,
         _ => {
             let n = bits.chars().count();
-            return Err(format!(
-                "has {n} characters after the colon. A glyph is {NARROW_DIGITS} hexadecimal digits for an 8×16 character, or {WIDE_DIGITS} for a 16×16 one."
+            return Err(words::n_characters_after_colon_glyph_narrow(
+                n,
+                NARROW_DIGITS,
+                WIDE_DIGITS,
             ));
         }
     };
     if !hex(bits) {
-        return Err("has a character after the colon that is not a hexadecimal digit.".to_owned());
+        return Err(words::CHARACTER_AFTER_COLON_HEXADECIMAL_D.to_owned());
     }
     let rows = bits
         .as_bytes()

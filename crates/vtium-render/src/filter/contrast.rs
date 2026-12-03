@@ -6,11 +6,12 @@
 //! - ADR-1304 D8: the filter, its parameters, their ranges and their defaults.
 
 use super::{Declaration, Fixed, Given, Kind, Layer, Param, number};
+use crate::filter::words;
 
 pub(super) const DECLARATION: Declaration = Declaration {
     name: "contrast",
     layer: Layer::Color,
-    help: "Scales each channel's distance from middle gray, then shifts it.",
+    help: words::CONTRAST,
     params: &[
         Param {
             name: "contrast",
@@ -19,7 +20,7 @@ pub(super) const DECLARATION: Declaration = Declaration {
                 max: Fixed::of(2, 0),
             },
             default: Some(Given::Number(Fixed::of(1, 0))),
-            help: "above 1 spreads the tones apart",
+            help: words::CONTRAST_CONTRAST,
         },
         Param {
             name: "brightness",
@@ -28,7 +29,7 @@ pub(super) const DECLARATION: Declaration = Declaration {
                 max: Fixed::of(0, 5000),
             },
             default: Some(Given::Number(Fixed::of(0, 0))),
-            help: "added to each channel",
+            help: words::CONTRAST_BRIGHTNESS,
         },
     ],
 };

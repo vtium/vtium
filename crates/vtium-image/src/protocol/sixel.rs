@@ -231,9 +231,9 @@ impl Handler for Sixel {
                     ctx.unreserve(r);
                 }
                 match empty {
-                    Empty::NoData => ctx.note(Cause::Program, "a sixel picture with no size"),
+                    Empty::NoData => ctx.note(Cause::Program, "a sixel picture with no size"), // not on screen: a picture's note, which only info and debug log lines show
                     Empty::Refused => {
-                        ctx.note(Cause::Console, "the budget refuses a sixel picture");
+                        ctx.note(Cause::Console, "the budget refuses a sixel picture"); // not on screen: a picture's note, which only info and debug log lines show
                     }
                     Empty::Idle => {}
                 }
@@ -253,10 +253,10 @@ impl Handler for Sixel {
             opaque: (!transparent).then_some(true),
         };
         let Ok(key) = ctx.add_image(image, self.held.take()) else {
-            return ctx.note(Cause::Console, "the store refuses a sixel picture");
+            return ctx.note(Cause::Console, "the store refuses a sixel picture"); // not on screen: a picture's note, which only info and debug log lines show
         };
         if !place(ctx, key, width, height) {
-            ctx.note(Cause::Console, "the store refuses a sixel picture's place");
+            ctx.note(Cause::Console, "the store refuses a sixel picture's place"); // not on screen: a picture's note, which only info and debug log lines show
         }
     }
 

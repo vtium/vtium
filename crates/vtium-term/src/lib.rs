@@ -82,6 +82,7 @@ mod style;
 mod termcap;
 mod terminal;
 mod unicode;
+mod words;
 
 pub use bounds::{
     CLIPBOARD_MAX, CLUSTER_BYTES_PER_CELL, CLUSTER_MAX, COLOR_STACK_MAX, COLUMNS_MAX,

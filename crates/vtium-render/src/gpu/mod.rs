@@ -47,7 +47,6 @@ mod stand_in;
 mod tick;
 mod tile;
 pub(crate) mod turn;
-#[cfg(feature = "filters")]
 mod words;
 
 pub use compose::{ArrowAt, COPY, Work};

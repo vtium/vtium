@@ -43,6 +43,7 @@ mod tty;
 pub(crate) mod fake;
 #[cfg(test)]
 mod tests;
+pub mod words;
 
 #[cfg(feature = "split")]
 pub use broker::{BrokerInput, BrokerTty, BrokerVt};

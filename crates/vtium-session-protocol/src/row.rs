@@ -55,6 +55,7 @@
 use std::ops::Range;
 
 use crate::wire::{In, Out};
+use crate::words;
 use crate::{ARENA_BYTES_PER_CELL, CLUSTER_MAX, COLUMNS_MAX, ROWS_MAX, Refusal, Style};
 
 /// How many columns a cell's content takes.
@@ -191,7 +192,7 @@ impl SizedRun {
     }
 
     fn read(r: &mut In<'_>) -> Result<SizedRun, Refusal> {
-        const FIELD: &str = "sized run";
+        const FIELD: &str = words::SIZED_RUN;
         let col = r.u16(FIELD)?;
         let bits = r.u32(FIELD)?;
         if bits >> 27 != 0 {
@@ -452,41 +453,41 @@ impl Row {
     /// The row whose record `r` reads next, checked as [`Row::decode`]
     /// says, with `r` left just past the record.
     pub(crate) fn read(r: &mut In<'_>, cols: u16) -> Result<Row, Refusal> {
-        let cells = r.u16_in(0, cols, "row's cells")?;
-        let styles = r.u16_in(0, cells.saturating_add(1), "row's styles")?;
-        let links = r.u16_in(0, cells, "row's links")?;
-        let size = match r.u8("line size")? {
+        let cells = r.u16_in(0, cols, words::ROWS_CELLS)?;
+        let styles = r.u16_in(0, cells.saturating_add(1), words::ROWS_STYLES)?;
+        let links = r.u16_in(0, cells, words::ROWS_LINKS)?;
+        let size = match r.u8(words::LINE_SIZE)? {
             0 => LineSize::Single,
             1 => LineSize::DoubleWidth,
             2 => LineSize::DoubleTop,
             3 => LineSize::DoubleBottom,
-            _ => return Err(Refusal::Field("line size")),
+            _ => return Err(Refusal::Field(words::LINE_SIZE)),
         };
         let wrapped = r.bool("wrapped")?;
         let per_cell = u32::try_from(ARENA_BYTES_PER_CELL).unwrap_or(u32::MAX);
         let arena_max = u32::from(cells).saturating_mul(per_cell);
-        let arena = r.u32_in(0, arena_max, "row's arena")?;
-        let start = r.u16_in(0, cols, "selection start")?;
-        let end = r.u16_in(start, cols, "selection end")?;
-        let runs = r.u16_in(0, cells, "row's runs")?;
-        let entries = r.u16("row's order")?;
+        let arena = r.u32_in(0, arena_max, words::ROWS_ARENA)?;
+        let start = r.u16_in(0, cols, words::SELECTION_START)?;
+        let end = r.u16_in(start, cols, words::SELECTION_END)?;
+        let runs = r.u16_in(0, cells, words::ROWS_RUNS)?;
+        let entries = r.u16(words::ROWS_ORDER)?;
         // a screen of no columns shows none, whatever the row's size
         if entries != 0 && entries != size.shown(cols).min(cols) {
-            return Err(Refusal::Field("row's order"));
+            return Err(Refusal::Field(words::ROWS_ORDER));
         }
-        let flags = r.u8("order's flags")?;
+        let flags = r.u8(words::ORDERS_FLAGS)?;
         if flags & !(ORDER_RTL | ORDER_BOX_MIRROR) != 0 || (entries == 0 && flags != 0) {
-            return Err(Refusal::Field("order's flags"));
+            return Err(Refusal::Field(words::ORDERS_FLAGS));
         }
-        if r.u8("order's flags")? != 0 {
+        if r.u8(words::ORDERS_FLAGS)? != 0 {
             return Err(Refusal::Padding);
         }
-        let first = r.u16_in(0, ROWS_MAX, "order's paragraph")?;
-        let last = r.u16_in(first, ROWS_MAX, "order's paragraph")?;
+        let first = r.u16_in(0, ROWS_MAX, words::ORDERS_PARAGRAPH)?;
+        let last = r.u16_in(first, ROWS_MAX, words::ORDERS_PARAGRAPH)?;
         if entries == 0 && (first, last) != (0, 0) {
-            return Err(Refusal::Field("order's paragraph"));
+            return Err(Refusal::Field(words::ORDERS_PARAGRAPH));
         }
-        let fill = r.u16_in(0, styles, "row's fill")?;
+        let fill = r.u16_in(0, styles, words::ROWS_FILL)?;
 
         // the cells are read in one pass below, once the tables and the
         // arena they name are read
@@ -507,7 +508,7 @@ impl Row {
             let run = SizedRun::read(r)?;
             let after = row_runs.last().map_or(0, |before| before.span().end);
             if u32::from(run.col) < after || run.span().end > u32::from(cells) {
-                return Err(Refusal::Field("sized run"));
+                return Err(Refusal::Field(words::SIZED_RUN));
             }
             row_runs.push(run);
         }
@@ -515,8 +516,8 @@ impl Row {
             0 => None,
             n => Some(read_order(r, n, flags, first..last)?),
         };
-        let arena_bytes = usize::try_from(arena).map_err(|_| Refusal::Field("row's arena"))?;
-        let row_arena = r.take(arena_bytes, "row's arena")?.to_vec();
+        let arena_bytes = usize::try_from(arena).map_err(|_| Refusal::Field(words::ROWS_ARENA))?;
+        let row_arena = r.take(arena_bytes, words::ROWS_ARENA)?.to_vec();
 
         let mut row_cells = Vec::with_capacity(usize::from(cells));
         let mut covering = row_runs.iter().peekable();
@@ -537,19 +538,19 @@ impl Row {
                 covering.peek().is_some_and(|r| r.span().contains(&col))
             };
             if (word & RUN != 0) != run {
-                return Err(Refusal::Field("cell's run mark"));
+                return Err(Refusal::Field(words::CELLS_RUN_MARK));
             }
             // a wide cell's tail follows it, and only it
             let width = (word >> WIDTH_SHIFT) & 0b11;
             if (width == 2) != tail_due {
-                return Err(Refusal::Field("wide cell"));
+                return Err(Refusal::Field(words::WIDE_CELL));
             }
             tail_due = width == 1;
             if style > styles {
-                return Err(Refusal::Field("cell's style"));
+                return Err(Refusal::Field(words::CELLS_STYLE));
             }
             if link > links {
-                return Err(Refusal::Field("cell's link"));
+                return Err(Refusal::Field(words::CELLS_LINK));
             }
             let value = word & VALUE;
             let content = match (word & CLUSTER != 0, value) {
@@ -575,7 +576,7 @@ impl Row {
         }
         // nor does a row end on a wide cell without its tail
         if tail_due {
-            return Err(Refusal::Field("wide cell"));
+            return Err(Refusal::Field(words::WIDE_CELL));
         }
         Ok(Row {
             cells: row_cells,
@@ -606,12 +607,12 @@ fn read_order(
     let mut marks = vec![0u8; len];
     let mut seen = vec![false; len];
     for _ in 0..n {
-        let entry = r.u16("row's order")?;
+        let entry = r.u16(words::ROWS_ORDER)?;
         let logical = entry & RowOrder::COLUMN;
         let slot = seen
             .get_mut(usize::from(logical))
             .filter(|seen| !**seen)
-            .ok_or(Refusal::Field("row's order"))?;
+            .ok_or(Refusal::Field(words::ROWS_ORDER))?;
         *slot = true;
         if let Some(m) = marks.get_mut(usize::from(logical)) {
             *m = u8::try_from(entry >> RowOrder::MARKS_SHIFT).unwrap_or(0);

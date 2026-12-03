@@ -12,6 +12,7 @@ use crate::face::{Cell, Decorations, Style, Width};
 use crate::policy::{Source, SpritePolicy};
 use crate::script::Script;
 use crate::sprite::Range;
+use crate::words;
 
 /// Why a set could not be written.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -19,7 +20,7 @@ pub struct WriteError(&'static str);
 
 impl fmt::Display for WriteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "cannot write the set: {}", self.0)
+        words::cannot_write_set(f, self.0)
     }
 }
 
@@ -145,7 +146,7 @@ impl StrikeBuilder {
     }
 
     fn raw(&self) -> Result<RawStrike, WriteError> {
-        let narrow = |v: u32| u16::try_from(v).map_err(|_| WriteError("a metric past u16"));
+        let narrow = |v: u32| u16::try_from(v).map_err(|_| WriteError(words::METRIC_PAST_U16));
         let mut style = 0;
         if self.style.bold {
             style |= STYLE_BOLD;
@@ -160,7 +161,7 @@ impl StrikeBuilder {
             || d.strike.saturating_add(d.strike_thickness) > self.cell.height
             || self.baseline > self.cell.height
         {
-            return Err(WriteError("a baseline or decoration outside the cell"));
+            return Err(WriteError(words::BASELINE_DECORATION_OUTSIDE_CELL));
         }
         Ok(RawStrike {
             style,
@@ -245,10 +246,10 @@ impl SetBuilder {
     /// The set's bytes.
     pub fn write(&self) -> Result<Vec<u8>, WriteError> {
         if !valid_name(&self.name) {
-            return Err(WriteError("the name is not a set name (ADR-1200 D1)"));
+            return Err(WriteError(words::NAME_SET_NAME_ADR_1200_D1));
         }
         if self.meta.iter().any(|(k, _)| k == "name" || k == "format") {
-            return Err(WriteError("name and format are the builder's to write"));
+            return Err(WriteError(words::NAME_FORMAT_BUILDER_WRITE));
         }
         let mut meta = vec![
             ("name".to_owned(), self.name.clone()),

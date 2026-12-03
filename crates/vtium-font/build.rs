@@ -16,8 +16,9 @@
 //!   and that GNU Unifont and Unscii-8 leave the binary.
 
 // The script packs the sets with the library's own files. It reads only
-// some of the bounds and of the format's constants, which the library
-// reads in full, so it allows those two files' others to go unused here.
+// some of the bounds, of the format's constants and of the words, which
+// the library reads in full, so it allows those three files' others to go
+// unused here.
 #[allow(dead_code)]
 #[path = "src/bounds.rs"]
 mod bounds;
@@ -40,6 +41,9 @@ mod set {
 mod sprite {
     pub mod spans;
 }
+#[allow(dead_code)]
+#[path = "src/words.rs"]
+mod words;
 
 use std::path::PathBuf;
 
@@ -83,7 +87,7 @@ fn own(out: &std::path::Path) {
     let list = format!(
         "/// The ranges `{LIST}` lists.\npub(crate) const LIST: &[(u32, u32)] = &[\n{consts}];\n\n\
          /// Each strike's cell, its width and height, smallest first.\n\
-         const CELLS: [(u16, u16); {}] = [{}];\n",
+         const CELLS: [(u16, u16); {}] = [{}];\n", // not on screen: Rust source that the build writes
         set::cut::STRIKES.len(),
         cells.trim_end_matches(", "),
     );
@@ -173,7 +177,7 @@ fn encode_set(
         ("format".to_owned(), format!("{MAJOR}.{MINOR}")),
         (
             "tool".to_owned(),
-            format!("vtium-font {}", env!("CARGO_PKG_VERSION")),
+            format!("vtium-font {}", env!("CARGO_PKG_VERSION")), // not on screen: the tool field of a generated font set's META
         ),
     ]
     .into_iter()

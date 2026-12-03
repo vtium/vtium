@@ -39,6 +39,7 @@ mod split;
 #[cfg(test)]
 mod tests;
 
+use crate::words;
 #[cfg(feature = "split")]
 use split::Sysfs;
 #[cfg(feature = "split")]
@@ -241,7 +242,7 @@ pub(crate) fn attributes(read: impl Fn(&str) -> Option<String>) -> BTreeMap<Stri
         .filter_map(|name| {
             let value = read(name)?;
             if value.len() > UDEV_PROPERTY_MAX {
-                log::warn!(target: "monitor", "left out the sysfs {name} past the bound");
+                words::left_out_sysfs_name_past_bound(name, crate::log_to::warn("monitor"));
                 return None;
             }
             Some((name.to_owned(), value))
@@ -297,7 +298,7 @@ pub(crate) fn properties(
         kept.insert(name, value);
     }
     if dropped > 0 {
-        log::warn!(target: "monitor", "left out {dropped} udev properties past the bounds");
+        words::left_out_dropped_udev_properties_past(dropped, crate::log_to::warn("monitor"));
     }
     kept
 }
@@ -543,7 +544,7 @@ fn drm_flags(dev: &Uevent, node: &Path, probe: &mut dyn Probe) -> Option<DeviceF
         }
         Err(e) if e.raw_os_error() == Some(Errno::NODEV.raw_os_error()) => return None,
         Err(e) => {
-            log::warn!(target: "monitor", "cannot get the driver of {}: {e}", node.display());
+            words::cannot_get_driver_e(node.display(), &e, crate::log_to::warn("monitor"));
             false
         }
     };
@@ -560,7 +561,7 @@ fn fb_flags(node: &Path, probe: &mut dyn Probe) -> DeviceFlags {
     match probe.fb_id(node) {
         Ok(id) => fb_id_flags(Some(&id)),
         Err(e) => {
-            log::warn!(target: "monitor", "cannot read the id of {}: {e}", node.display());
+            words::cannot_read_id_e(node.display(), &e, crate::log_to::warn("monitor"));
             fb_id_flags(None)
         }
     }
@@ -578,7 +579,7 @@ pub(crate) fn fb_id_flags(id: Option<&str>) -> DeviceFlags {
             flags.drm_backed = false;
         }
         flags.aux = id == "udlfb";
-        flags.primary = id == "VESA VGA";
+        flags.primary = id == words::VESA_VGA;
     }
     flags
 }
@@ -727,7 +728,7 @@ impl Udev {
                         return Ok(PostAction::Remove);
                     };
                     if readiness.error {
-                        log::warn!(target: "monitor", "the udev monitor closed");
+                        log::warn!(target: "monitor", "{}", words::UDEV_MONITOR_CLOSED);
                         return Ok(PostAction::Remove);
                     }
                     udev.receive();

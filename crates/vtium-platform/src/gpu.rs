@@ -74,13 +74,13 @@ pub enum Step {
 impl fmt::Display for Step {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Step::RenderNode => "the render node",
-            Step::GbmDevice => "the GBM device",
-            Step::EglDisplay => "the EGL display",
-            Step::EglExtensions => "the EGL display's extensions",
-            Step::Context => "the GL context",
-            Step::Version => "the OpenGL ES version",
-            Step::Highp => "highp in fragment shaders",
+            Step::RenderNode => words::RENDER_NODE,
+            Step::GbmDevice => words::GBM_DEVICE,
+            Step::EglDisplay => words::EGL_DISPLAY,
+            Step::EglExtensions => words::EGL_DISPLAY_EXTENSIONS,
+            Step::Context => words::GL_CONTEXT,
+            Step::Version => "the OpenGL ES version", // not on screen: the prefix of GL's version string, which vtium reads
+            Step::Highp => words::HIGHP_FRAGMENT_SHADERS,
         })
     }
 }
@@ -94,11 +94,7 @@ pub struct SetupError {
 
 impl fmt::Display for SetupError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "the GPU path's set-up failed at {}: {}",
-            self.step, self.detail
-        )
+        words::gpu_path_set_up_failed(f, self.step, &self.detail)
     }
 }
 
@@ -165,12 +161,13 @@ pub fn render_node(card: &Path) -> io::Result<PathBuf> {
     }
     Err(io::Error::new(
         io::ErrorKind::NotFound,
-        format!("{} has no render node", card.display()),
+        words::no_render_node(card.display()),
     ))
 }
 
 #[cfg(test)]
 mod tests;
+mod words;
 
 /// [`exit_now`] in a child process: this test binary run again on the test
 /// below alone, which registers an exit handler that writes a line and then

@@ -97,8 +97,8 @@ fn pack(hex: &[u8]) -> Option<Set> {
     let meta = [
         ("name", "unifont".to_owned()),
         ("format", format!("{MAJOR}.{MINOR}")),
-        ("tool", format!("vtium-font {}", env!("CARGO_PKG_VERSION"))),
-        ("source", "GNU Unifont 17.0.03, unifont-all".to_owned()),
+        ("tool", format!("vtium-font {}", env!("CARGO_PKG_VERSION"))), // not on screen: the tool field of the built-in font set's META
+        ("source", "GNU Unifont 17.0.03, unifont-all".to_owned()), // not on screen: the source field of the built-in font set's META
         ("source-sha256", sha),
         ("source-format", "unifont-hex".to_owned()),
         ("license", "OFL-1.1".to_owned()),

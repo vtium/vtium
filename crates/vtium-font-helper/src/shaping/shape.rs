@@ -21,6 +21,7 @@ use crate::outline::Placed;
 use crate::outline::raster::{
     Cell, Drawer, FOREGROUND, cells as outline_cells, div255, pixel, place_drawn,
 };
+use crate::words;
 
 /// One glyph of a shaped cluster: its glyph, its position from the
 /// cluster's origin in font units, the index in the cluster of the
@@ -414,7 +415,7 @@ pub(crate) fn draw_all(
         let g = match seen.get(&key) {
             Some(&g) => g,
             None => {
-                let g = u32::try_from(glyphs.len()).map_err(|_| "too many glyphs")?;
+                let g = u32::try_from(glyphs.len()).map_err(|_| words::TOO_MANY_GLYPHS)?;
                 glyphs.push(placed);
                 seen.insert(key, g);
                 g

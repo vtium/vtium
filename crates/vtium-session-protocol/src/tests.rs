@@ -3,6 +3,7 @@ use std::os::fd::{AsFd, OwnedFd};
 use rustix::fs::{MemfdFlags, SealFlags};
 
 use super::*;
+use crate::words;
 
 // --- messages ---------------------------------------------------------
 
@@ -413,37 +414,51 @@ fn every_field_a_session_process_sends_is_bounded() {
     bound(d, screen, 6, &le16(1), &le16(0), "rows");
 
     let f = FromSession::Frame(Frame::default()).encode();
-    bound(d, f, 4, &le16(0), &le16(ROWS_MAX + 1), "first row");
+    bound(d, f, 4, &le16(0), &le16(ROWS_MAX + 1), words::FIRST_ROW);
     let from_two = patch(f, 4, &le16(2));
-    bound(d, from_two, 6, &le16(ROWS_MAX), &le16(1), "end row");
-    bound(d, f, 6, &le16(ROWS_MAX), &le16(ROWS_MAX + 1), "end row");
-    bound(d, f, 8, &le16(ROWS_MAX - 1), &le16(ROWS_MAX), "cursor row");
+    bound(d, from_two, 6, &le16(ROWS_MAX), &le16(1), words::END_ROW);
+    bound(
+        d,
+        f,
+        6,
+        &le16(ROWS_MAX),
+        &le16(ROWS_MAX + 1),
+        words::END_ROW,
+    );
+    bound(
+        d,
+        f,
+        8,
+        &le16(ROWS_MAX - 1),
+        &le16(ROWS_MAX),
+        words::CURSOR_ROW,
+    );
     bound(
         d,
         f,
         10,
         &le16(COLUMNS_MAX - 1),
         &le16(COLUMNS_MAX),
-        "cursor column",
+        words::CURSOR_COLUMN,
     );
-    bound(d, f, 12, &[1], &[2], "cursor visible");
-    bound(d, f, 13, &[3], &[4], "cursor shape");
-    bound(d, f, 13, &[1], &[0], "cursor shape");
-    bound(d, f, 14, &[1], &[2], "cursor blink");
-    bound(d, f, 15, &[1], &[2], "cursor color");
-    bound(d, f, 16, &[0, 0, 0], &[0, 0, 1], "cursor color");
-    bound(d, f, 19, &[1], &[2], "cursor direction");
-    bound(d, f, 20, &[1], &[2], "reverse video");
-    bound(d, f, 21, &[1], &[2], "palette changed");
+    bound(d, f, 12, &[1], &[2], words::CURSOR_VISIBLE);
+    bound(d, f, 13, &[3], &[4], words::CURSOR_SHAPE);
+    bound(d, f, 13, &[1], &[0], words::CURSOR_SHAPE);
+    bound(d, f, 14, &[1], &[2], words::CURSOR_BLINK);
+    bound(d, f, 15, &[1], &[2], words::CURSOR_COLOR);
+    bound(d, f, 16, &[0, 0, 0], &[0, 0, 1], words::CURSOR_COLOR);
+    bound(d, f, 19, &[1], &[2], words::CURSOR_DIRECTION);
+    bound(d, f, 20, &[1], &[2], words::REVERSE_VIDEO);
+    bound(d, f, 21, &[1], &[2], words::PALETTE_CHANGED);
     // one frame places up to 4096 pictures, vtium-image's own bound
     bound(d, f, 22, &le16(4096), &le16(4097), "placements");
-    bound(d, f, 24, &[1], &[2], "hovered link");
-    bound(d, f, 25, &le16(0), &le16(1), "hovered link");
+    bound(d, f, 24, &[1], &[2], words::HOVERED_LINK);
+    bound(d, f, 25, &le16(0), &le16(1), words::HOVERED_LINK);
     // the ten shapes of OSC 22, and the four modes of mouse tracking
-    bound(d, f, 27, &[9], &[10], "pointer shape");
-    bound(d, f, 28, &[4], &[5], "mouse tracking");
-    bound(d, f, 29, &[1], &[2], "captures shift");
-    bound(d, f, 30, &[1], &[2], "alternate screen");
+    bound(d, f, 27, &[9], &[10], words::POINTER_SHAPE);
+    bound(d, f, 28, &[4], &[5], words::MOUSE_TRACKING);
+    bound(d, f, 29, &[1], &[2], words::CAPTURES_SHIFT);
+    bound(d, f, 30, &[1], &[2], words::ALTERNATE_SCREEN);
     // the answered keys take any count, which the compositor checks
     // against the keys it sent
     let all_keys = patch(f, 31, &u64::MAX.to_le_bytes());
@@ -454,21 +469,28 @@ fn every_field_a_session_process_sends_is_bounded() {
         39,
         &le16(ABOVE_MAX),
         &le16(ABOVE_MAX + 1),
-        "rows above",
+        words::ROWS_ABOVE,
     );
     // the changed rows above lie inside the rows above, in order
     let three = patch(patch(f, 39, &le16(3)), 41, &le16(2));
-    bound(d, three, 43, &le16(3), &le16(4), "rows above changed");
-    bound(d, three, 43, &le16(2), &le16(1), "rows above changed");
+    bound(d, three, 43, &le16(3), &le16(4), words::ROWS_ABOVE_CHANGED);
+    bound(d, three, 43, &le16(2), &le16(1), words::ROWS_ABOVE_CHANGED);
     let to_three = patch(three, 43, &le16(3));
-    bound(d, to_three, 41, &le16(3), &le16(4), "rows above changed");
+    bound(
+        d,
+        to_three,
+        41,
+        &le16(3),
+        &le16(4),
+        words::ROWS_ABOVE_CHANGED,
+    );
     bound(
         d,
         f,
         45,
         &le16(PLACEMENTS_MAX),
         &le16(PLACEMENTS_MAX + 1),
-        "placements above",
+        words::PLACEMENTS_ABOVE,
     );
     bound(
         d,
@@ -476,12 +498,12 @@ fn every_field_a_session_process_sends_is_bounded() {
         47,
         &le16(HINTS_MAX),
         &le16(HINTS_MAX + 1),
-        "link hints",
+        words::LINK_HINTS,
     );
     // each span's bytes lie within as many slots of the widest screen as
     // the span has rows: none for an empty span
     let slot = u32::try_from(Row::slot_bytes(COLUMNS_MAX)).unwrap();
-    bound(d, f, 49, &le32(0), &le32(1), "row bytes");
+    bound(d, f, 49, &le32(0), &le32(1), words::ROW_BYTES);
     let two_rows = patch(f, 6, &le16(2));
     bound(
         d,
@@ -489,22 +511,36 @@ fn every_field_a_session_process_sends_is_bounded() {
         49,
         &le32(2 * slot),
         &le32(2 * slot + 1),
-        "row bytes",
+        words::ROW_BYTES,
     );
     let all_rows = patch(f, 6, &le16(ROWS_MAX));
     let most = u32::from(ROWS_MAX) * slot;
-    bound(d, all_rows, 49, &le32(most), &le32(most + 1), "row bytes");
-    bound(d, f, 53, &le32(0), &le32(1), "rows above's bytes");
+    bound(
+        d,
+        all_rows,
+        49,
+        &le32(most),
+        &le32(most + 1),
+        words::ROW_BYTES,
+    );
+    bound(d, f, 53, &le32(0), &le32(1), words::ROWS_ABOVES_BYTES);
     // a program sets the cursor's blink interval from 50 ms to 65535 ms,
     // as the Linux console takes it, and 0 says it set none
-    bound(d, f, 57, &le16(u16::MAX), &le16(1), "cursor blink interval");
+    bound(
+        d,
+        f,
+        57,
+        &le16(u16::MAX),
+        &le16(1),
+        words::CURSOR_BLINK_INTERVAL,
+    );
     bound(
         d,
         f,
         57,
         &le16(CURSOR_BLINK_MS_MIN),
         &le16(49),
-        "cursor blink interval",
+        words::CURSOR_BLINK_INTERVAL,
     );
     assert!(matches!(
         d(&patch(f, 57, &le16(0))),
@@ -519,7 +555,7 @@ fn every_field_a_session_process_sends_is_bounded() {
         53,
         &le32(slot),
         &le32(slot + 1),
-        "rows above's bytes",
+        words::ROWS_ABOVES_BYTES,
     );
     let all_above = patch(patch(f, 39, &le16(ABOVE_MAX)), 43, &le16(ABOVE_MAX));
     let most = u32::from(ABOVE_MAX) * slot;
@@ -529,7 +565,7 @@ fn every_field_a_session_process_sends_is_bounded() {
         53,
         &le32(most),
         &le32(most + 1),
-        "rows above's bytes",
+        words::ROWS_ABOVES_BYTES,
     );
 
     let p = FromSession::Picture {
@@ -545,20 +581,20 @@ fn every_field_a_session_process_sends_is_bounded() {
         8,
         &le32(PICTURE_SIDE_MAX),
         &le32(PICTURE_SIDE_MAX + 1),
-        "picture width",
+        words::PICTURE_WIDTH,
     );
-    bound(d, p, 8, &le32(1), &le32(0), "picture width");
+    bound(d, p, 8, &le32(1), &le32(0), words::PICTURE_WIDTH);
     bound(
         d,
         p,
         12,
         &le32(PICTURE_SIDE_MAX),
         &le32(PICTURE_SIDE_MAX + 1),
-        "picture height",
+        words::PICTURE_HEIGHT,
     );
     // 16384 × 8192 pixels are exactly 512 MiB; one more row passes it
     let wide = patch(p, 8, &le32(16384));
-    bound(d, wide, 12, &le32(8192), &le32(8193), "picture size");
+    bound(d, wide, 12, &le32(8192), &le32(8193), words::PICTURE_SIZE);
     // a picture at the default max-graphic-size, 10000 × 10000, crosses
     let default_max = patch(patch(p, 8, &le32(10_000)), 12, &le32(10_000));
     assert!(FromSession::decode(&default_max).is_ok());
@@ -571,11 +607,11 @@ fn every_field_a_session_process_sends_is_bounded() {
         bytes: 0,
     }
     .encode();
-    bound(d, t, 4, &[3, 1], &[4, 1], "text kind");
-    bound(d, t, 4, &[1], &[0], "text kind");
-    bound(d, t, 5, &le32(0), &le32(1), "copy id");
+    bound(d, t, 4, &[3, 1], &[4, 1], words::TEXT_KIND);
+    bound(d, t, 4, &[1], &[0], words::TEXT_KIND);
+    bound(d, t, 5, &le32(0), &le32(1), words::COPY_ID);
     let copied = patch(t, 4, &[3, 1, 0, 0, 0]);
-    bound(d, copied, 5, &le32(1), &le32(0), "copy id");
+    bound(d, copied, 5, &le32(1), &le32(0), words::COPY_ID);
     // a copy's text holds up to 16 MiB
     for (tag, max) in [
         (1, CLIPBOARD_BYTES_MAX),
@@ -588,19 +624,19 @@ fn every_field_a_session_process_sends_is_bounded() {
         } else {
             patch(kind, 5, &le32(0))
         };
-        bound(d, kind, 13, &le32(max), &le32(max + 1), "text bytes");
+        bound(d, kind, 13, &le32(max), &le32(max + 1), words::TEXT_BYTES);
     }
     // only a font request names a trial, and only a start names a size
-    bound(d, t, 9, &[0], &[1], "font trial");
-    bound(d, copied, 9, &[0], &[1], "font trial");
+    bound(d, t, 9, &[0], &[1], words::FONT_TRIAL);
+    bound(d, copied, 9, &[0], &[1], words::FONT_TRIAL);
     let font = patch(t, 4, &[2]);
-    bound(d, font, 9, &[3], &[4], "font trial");
-    bound(d, font, 10, &[0], &[1], "trial size");
+    bound(d, font, 9, &[3], &[4], words::FONT_TRIAL);
+    bound(d, font, 10, &[0], &[1], words::TRIAL_SIZE);
     let keep = patch(font, 9, &[2]);
-    bound(d, keep, 10, &[0], &[1], "trial size");
+    bound(d, keep, 10, &[0], &[1], words::TRIAL_SIZE);
     let start = patch(font, 9, &[1]);
-    bound(d, start, 10, &[1], &[2], "trial size");
-    bound(d, start, 11, &le16(0), &le16(1), "trial size");
+    bound(d, start, 10, &[1], &[2], words::TRIAL_SIZE);
+    bound(d, start, 11, &le16(0), &le16(1), words::TRIAL_SIZE);
     let sized = patch(start, 10, &[1]);
     bound(
         d,
@@ -608,7 +644,7 @@ fn every_field_a_session_process_sends_is_bounded() {
         11,
         &le16(TRIAL_POINTS_MAX as u16),
         &le16(TRIAL_POINTS_MAX as u16 + 1),
-        "trial size",
+        words::TRIAL_SIZE,
     );
 
     let rz = FromSession::Resize {
@@ -639,8 +675,8 @@ fn every_field_a_session_process_sends_is_bounded() {
     bound(d, kept, 8, &le16(0), &le16(1), "rows");
 
     let disp = FromSession::Display(DisplayRequest::Background).encode();
-    bound(d, disp, 4, &[2], &[3], "display request");
-    bound(d, disp, 4, &[1], &[0], "display request");
+    bound(d, disp, 4, &[2], &[3], words::DISPLAY_REQUEST);
+    bound(d, disp, 4, &[1], &[0], words::DISPLAY_REQUEST);
 
     let b = FromSession::Blank(Blank {
         timeout: Some(Some(0)),
@@ -653,12 +689,12 @@ fn every_field_a_session_process_sends_is_bounded() {
         5,
         &[BLANK_MINUTES_MAX],
         &[BLANK_MINUTES_MAX + 1],
-        "blank timeout",
+        words::BLANK_TIMEOUT,
     );
-    bound(d, b, 4, &[2], &[3], "blank timeout");
+    bound(d, b, 4, &[2], &[3], words::BLANK_TIMEOUT);
     let none = patch(b, 4, &[0]);
-    bound(d, none, 5, &[0], &[1], "blank timeout");
-    bound(d, b, 6, &[1], &[2], "blank wake");
+    bound(d, none, 5, &[0], &[1], words::BLANK_TIMEOUT);
+    bound(d, b, 6, &[1], &[2], words::BLANK_WAKE);
 }
 
 #[test]
@@ -684,17 +720,24 @@ fn every_field_the_compositor_sends_is_bounded() {
     );
     bound(d, s, 4, &le16(1), &le16(0), "columns");
     bound(d, s, 6, &le16(ROWS_MAX), &le16(0), "rows");
-    bound(d, s, 8, &le32(CELL_MAX), &le32(CELL_MAX + 1), "cell width");
-    bound(d, s, 12, &le32(1), &le32(0), "cell height");
+    bound(
+        d,
+        s,
+        8,
+        &le32(CELL_MAX),
+        &le32(CELL_MAX + 1),
+        words::CELL_WIDTH,
+    );
+    bound(d, s, 12, &le32(1), &le32(0), words::CELL_HEIGHT);
 
     let k = ToSession::Key(key()).encode();
-    bound(d, k, 4, &[3], &[4], "key event");
-    bound(d, k, 4, &[1], &[0], "key event");
-    bound(d, k, 17, &le32(0x10_ffff), &le32(0xd800), "base key");
-    bound(d, k, 25, &le32(0), &le32(0x11_0000), "key text");
+    bound(d, k, 4, &[3], &[4], words::KEY_EVENT);
+    bound(d, k, 4, &[1], &[0], words::KEY_EVENT);
+    bound(d, k, 17, &le32(0x10_ffff), &le32(0xd800), words::BASE_KEY);
+    bound(d, k, 25, &le32(0), &le32(0x11_0000), words::KEY_TEXT);
 
     let p = ToSession::Pointer(pointer()).encode();
-    bound(d, p, 4, &[3], &[4], "pointer action");
+    bound(d, p, 4, &[3], &[4], words::POINTER_ACTION);
     // none, three buttons and the wheel's two steps, as vtium-term names
     // them
     bound(d, p, 5, &[5], &[6], "button");
@@ -704,13 +747,20 @@ fn every_field_the_compositor_sends_is_bounded() {
         6,
         &le16(COLUMNS_MAX - 1),
         &le16(COLUMNS_MAX),
-        "pointer column",
+        words::POINTER_COLUMN,
     );
-    bound(d, p, 8, &le16(ROWS_MAX - 1), &le16(ROWS_MAX), "pointer row");
+    bound(
+        d,
+        p,
+        8,
+        &le16(ROWS_MAX - 1),
+        &le16(ROWS_MAX),
+        words::POINTER_ROW,
+    );
     let wide = u32::from(COLUMNS_MAX) * CELL_MAX;
-    bound(d, p, 10, &le32(wide - 1), &le32(wide), "pointer x");
+    bound(d, p, 10, &le32(wide - 1), &le32(wide), words::POINTER_X);
     let tall = u32::from(ROWS_MAX) * CELL_MAX;
-    bound(d, p, 14, &le32(tall - 1), &le32(tall), "pointer y");
+    bound(d, p, 14, &le32(tall - 1), &le32(tall), words::POINTER_Y);
 
     let paste = ToSession::Paste { bytes: 0 }.encode();
     // a paste holds up to 16 MiB
@@ -720,7 +770,7 @@ fn every_field_the_compositor_sends_is_bounded() {
         4,
         &le32(16 << 20),
         &le32((16 << 20) + 1),
-        "paste bytes",
+        words::PASTE_BYTES,
     );
 
     let focus = ToSession::Focus(false).encode();
@@ -736,7 +786,7 @@ fn every_field_the_compositor_sends_is_bounded() {
         4,
         &max.to_le_bytes(),
         &(max + 1).to_le_bytes(),
-        "view scroll",
+        words::VIEW_SCROLL,
     );
     bound(
         d,
@@ -744,7 +794,7 @@ fn every_field_the_compositor_sends_is_bounded() {
         4,
         &(-max).to_le_bytes(),
         &(-max - 1).to_le_bytes(),
-        "view scroll",
+        words::VIEW_SCROLL,
     );
     bound(
         d,
@@ -752,7 +802,7 @@ fn every_field_the_compositor_sends_is_bounded() {
         4,
         &(-max).to_le_bytes(),
         &i32::MIN.to_le_bytes(),
-        "view scroll",
+        words::VIEW_SCROLL,
     );
 
     let c = ToSession::Copy {
@@ -760,9 +810,9 @@ fn every_field_the_compositor_sends_is_bounded() {
         what: CopyWhat::Selection,
     }
     .encode();
-    bound(d, c, 4, &le32(1), &le32(0), "copy id");
-    bound(d, c, 8, &[2], &[3], "copy target");
-    bound(d, c, 9, &le16(0), &le16(1), "link number");
+    bound(d, c, 4, &le32(1), &le32(0), words::COPY_ID);
+    bound(d, c, 8, &[2], &[3], words::COPY_TARGET);
+    bound(d, c, 9, &le16(0), &le16(1), words::LINK_NUMBER);
 
     // the settings record takes its fixed bytes and at most 4095 of TERM
     let st = ToSession::Settings {
@@ -772,8 +822,22 @@ fn every_field_the_compositor_sends_is_bounded() {
     .encode();
     let (fixed, most) = (Settings::FIXED_BYTES as u32, Settings::BYTES_MAX as u32);
     assert_eq!(most, fixed + 4095);
-    bound(d, st, 4, &le32(fixed), &le32(fixed - 1), "settings bytes");
-    bound(d, st, 4, &le32(most), &le32(most + 1), "settings bytes");
+    bound(
+        d,
+        st,
+        4,
+        &le32(fixed),
+        &le32(fixed - 1),
+        words::SETTINGS_BYTES,
+    );
+    bound(
+        d,
+        st,
+        4,
+        &le32(most),
+        &le32(most + 1),
+        words::SETTINGS_BYTES,
+    );
     bound(d, st, 8, &[2], &[3], "recolor");
     bound(d, st, 8, &[1], &[0], "recolor");
 
@@ -787,28 +851,28 @@ fn every_field_the_compositor_sends_is_bounded() {
         4,
         &le16(ROWS_MAX),
         &le16(ROWS_MAX + 1),
-        "rows above",
+        words::ROWS_ABOVE,
     );
 
     let start = ToSession::Hints(HintStep::Start).encode();
-    bound(d, start, 4, &[3], &[4], "hint step");
-    bound(d, start, 4, &[1], &[0], "hint step");
+    bound(d, start, 4, &[3], &[4], words::HINT_STEP);
+    bound(d, start, 4, &[1], &[0], words::HINT_STEP);
     // a start and an end carry no letters
-    bound(d, start, 5, &[0], &[1], "typed letters");
+    bound(d, start, 5, &[0], &[1], words::TYPED_LETTERS);
     let end = ToSession::Hints(HintStep::End).encode();
-    bound(d, end, 5, &[0], &[1], "typed letters");
+    bound(d, end, 5, &[0], &[1], words::TYPED_LETTERS);
     for step in [start, end] {
         assert_eq!(
             ToSession::decode(&patch(step, 5, &[1, b'a'])),
-            Err(Refusal::Field("typed letters"))
+            Err(Refusal::Field(words::TYPED_LETTERS))
         );
     }
     let show = ToSession::Hints(HintStep::Show(Letters::new("ab").unwrap())).encode();
     // up to 8 letters, each a lowercase letter
     let eight = patch(show, 8, b"cdefgh");
-    bound(d, eight, 5, &[8], &[9], "typed letters");
-    bound(d, show, 6, b"z", b"A", "typed letters");
-    bound(d, show, 7, b"b", &[0], "typed letters");
+    bound(d, eight, 5, &[8], &[9], words::TYPED_LETTERS);
+    bound(d, show, 6, b"z", b"A", words::TYPED_LETTERS);
+    bound(d, show, 7, b"b", &[0], words::TYPED_LETTERS);
     assert_eq!(
         ToSession::decode(&patch(show, 8, b"c")),
         Err(Refusal::Padding),
@@ -816,11 +880,11 @@ fn every_field_the_compositor_sends_is_bounded() {
     );
 
     let hold = ToSession::HoldReplies(false).encode();
-    bound(d, hold, 4, &[1], &[2], "hold replies");
+    bound(d, hold, 4, &[1], &[2], words::HOLD_REPLIES);
 
     let ans = ToSession::Answered(Asked::Font).encode();
-    bound(d, ans, 4, &[3], &[4], "request answered");
-    bound(d, ans, 4, &[1], &[0], "request answered");
+    bound(d, ans, 4, &[3], &[4], words::REQUEST_ANSWERED);
+    bound(d, ans, 4, &[1], &[0], words::REQUEST_ANSWERED);
 
     let name = ToSession::FontName { bytes: 0 }.encode();
     bound(
@@ -829,7 +893,7 @@ fn every_field_the_compositor_sends_is_bounded() {
         4,
         &le32(FONT_NAME_BYTES_MAX),
         &le32(FONT_NAME_BYTES_MAX + 1),
-        "font name bytes",
+        words::FONT_NAME_BYTES,
     );
 
     let trial = ToSession::Trial {
@@ -843,10 +907,10 @@ fn every_field_the_compositor_sends_is_bounded() {
         4,
         &le32(FONT_NAME_BYTES_MAX),
         &le32(FONT_NAME_BYTES_MAX + 1),
-        "font name bytes",
+        words::FONT_NAME_BYTES,
     );
-    bound(d, trial, 8, &[1], &[2], "trial size");
-    bound(d, trial, 9, &le16(0), &le16(1), "trial size");
+    bound(d, trial, 8, &[1], &[2], words::TRIAL_SIZE);
+    bound(d, trial, 9, &le16(0), &le16(1), words::TRIAL_SIZE);
     let sized = patch(trial, 8, &[1]);
     bound(
         d,
@@ -854,11 +918,11 @@ fn every_field_the_compositor_sends_is_bounded() {
         9,
         &le16(TRIAL_POINTS_MAX as u16),
         &le16(TRIAL_POINTS_MAX as u16 + 1),
-        "trial size",
+        words::TRIAL_SIZE,
     );
     // no trial runs, so it has no size
     let none = patch(trial, 4, &le32(0));
-    bound(d, none, 8, &[0], &[1], "trial size");
+    bound(d, none, 8, &[0], &[1], words::TRIAL_SIZE);
 
     let off = ToSession::Offer(offer()).encode();
     bound(
@@ -867,7 +931,7 @@ fn every_field_the_compositor_sends_is_bounded() {
         4,
         &IMAGE_BUDGET_MAX.to_le_bytes(),
         &(IMAGE_BUDGET_MAX + 1).to_le_bytes(),
-        "picture budget",
+        words::PICTURE_BUDGET,
     );
     bound(d, off, 12, &[1], &[2], "sixel");
     bound(d, off, 13, &[1], &[2], "kitty");
@@ -877,33 +941,33 @@ fn every_field_the_compositor_sends_is_bounded() {
         14,
         &le32(CELL_MAX),
         &le32(CELL_MAX + 1),
-        "cell width",
+        words::CELL_WIDTH,
     );
-    bound(d, off, 14, &le32(1), &le32(0), "cell width");
+    bound(d, off, 14, &le32(1), &le32(0), words::CELL_WIDTH);
     bound(
         d,
         off,
         18,
         &le32(CELL_MAX),
         &le32(CELL_MAX + 1),
-        "cell height",
+        words::CELL_HEIGHT,
     );
-    bound(d, off, 18, &le32(1), &le32(0), "cell height");
+    bound(d, off, 18, &le32(1), &le32(0), words::CELL_HEIGHT);
 
     let helper = ToSession::ImageHelper {
         started: true,
         files: false,
     }
     .encode();
-    bound(d, helper, 4, &[1], &[2], "image helper started");
-    bound(d, helper, 5, &[1], &[2], "image helper files");
+    bound(d, helper, 4, &[1], &[2], words::IMAGE_HELPER_STARTED);
+    bound(d, helper, 5, &[1], &[2], words::IMAGE_HELPER_FILES);
     // a helper that may read files is one that started
     let none = ToSession::ImageHelper {
         started: false,
         files: false,
     }
     .encode();
-    bound(d, none, 5, &[0], &[1], "image helper files");
+    bound(d, none, 5, &[0], &[1], words::IMAGE_HELPER_FILES);
 
     let login = ToSession::LoginPicture(login_picture()).encode();
     bound(
@@ -912,21 +976,21 @@ fn every_field_the_compositor_sends_is_bounded() {
         4,
         &le32(PICTURE_SIDE_MAX),
         &le32(PICTURE_SIDE_MAX + 1),
-        "picture width",
+        words::PICTURE_WIDTH,
     );
-    bound(d, login, 4, &le32(1), &le32(0), "picture width");
+    bound(d, login, 4, &le32(1), &le32(0), words::PICTURE_WIDTH);
     bound(
         d,
         login,
         8,
         &le32(PICTURE_SIDE_MAX),
         &le32(PICTURE_SIDE_MAX + 1),
-        "picture height",
+        words::PICTURE_HEIGHT,
     );
-    bound(d, login, 8, &le32(1), &le32(0), "picture height");
+    bound(d, login, 8, &le32(1), &le32(0), words::PICTURE_HEIGHT);
     // 16384 × 8192 pixels are exactly 512 MiB; one more row passes it
     let wide = patch(login, 4, &le32(16384));
-    bound(d, wide, 8, &le32(8192), &le32(8193), "picture size");
+    bound(d, wide, 8, &le32(8192), &le32(8193), words::PICTURE_SIZE);
     bound(d, login, 12, &[1], &[2], "opaque");
     bound(
         d,
@@ -934,7 +998,7 @@ fn every_field_the_compositor_sends_is_bounded() {
         13,
         &le16(COLUMNS_MAX - 1),
         &le16(COLUMNS_MAX),
-        "picture column",
+        words::PICTURE_COLUMN,
     );
     bound(
         d,
@@ -942,7 +1006,7 @@ fn every_field_the_compositor_sends_is_bounded() {
         15,
         &le16(ROWS_MAX - 1),
         &le16(ROWS_MAX),
-        "picture row",
+        words::PICTURE_ROW,
     );
     bound(
         d,
@@ -950,7 +1014,7 @@ fn every_field_the_compositor_sends_is_bounded() {
         17,
         &le16(COLUMNS_MAX),
         &le16(COLUMNS_MAX + 1),
-        "picture columns",
+        words::PICTURE_COLUMNS,
     );
     bound(
         d,
@@ -958,22 +1022,22 @@ fn every_field_the_compositor_sends_is_bounded() {
         19,
         &le16(ROWS_MAX),
         &le16(ROWS_MAX + 1),
-        "picture rows",
+        words::PICTURE_ROWS,
     );
-    bound(d, login, 21, &[1], &[2], "prompt row");
+    bound(d, login, 21, &[1], &[2], words::PROMPT_ROW);
     bound(
         d,
         login,
         22,
         &le16(ROWS_MAX - 1),
         &le16(ROWS_MAX),
-        "prompt row",
+        words::PROMPT_ROW,
     );
     let background = patch(login, 21, &[0, 0, 0]);
-    bound(d, background, 22, &le16(0), &le16(1), "prompt row");
+    bound(d, background, 22, &le16(0), &le16(1), words::PROMPT_ROW);
 
     let prompt = ToSession::Prompt { up: false }.encode();
-    bound(d, prompt, 4, &[1], &[2], "prompt up");
+    bound(d, prompt, 4, &[1], &[2], words::PROMPT_UP);
 
     let select = ToSession::Select(Select::Start(0, 0)).encode();
     bound(d, select, 4, &[6], &[7], "selection");
@@ -984,7 +1048,7 @@ fn every_field_the_compositor_sends_is_bounded() {
         5,
         &le16(COLUMNS_MAX - 1),
         &le16(COLUMNS_MAX),
-        "selection column",
+        words::SELECTION_COLUMN,
     );
     bound(
         d,
@@ -992,26 +1056,26 @@ fn every_field_the_compositor_sends_is_bounded() {
         7,
         &le16(ROWS_MAX - 1),
         &le16(ROWS_MAX),
-        "selection row",
+        words::SELECTION_ROW,
     );
     // a clear names no cell
     let clear = ToSession::Select(Select::Clear).encode();
-    bound(d, clear, 5, &le16(0), &le16(1), "selection cell");
-    bound(d, clear, 7, &le16(0), &le16(1), "selection cell");
+    bound(d, clear, 5, &le16(0), &le16(1), words::SELECTION_CELL);
+    bound(d, clear, 7, &le16(0), &le16(1), words::SELECTION_CELL);
 
     let hover = ToSession::Hover(Hover {
         at: Some((0, 0)),
         ctrl: false,
     })
     .encode();
-    bound(d, hover, 4, &[1], &[2], "hovered cell");
+    bound(d, hover, 4, &[1], &[2], words::HOVERED_CELL);
     bound(
         d,
         hover,
         5,
         &le16(COLUMNS_MAX - 1),
         &le16(COLUMNS_MAX),
-        "hovered column",
+        words::HOVERED_COLUMN,
     );
     bound(
         d,
@@ -1019,13 +1083,13 @@ fn every_field_the_compositor_sends_is_bounded() {
         7,
         &le16(ROWS_MAX - 1),
         &le16(ROWS_MAX),
-        "hovered row",
+        words::HOVERED_ROW,
     );
     bound(d, hover, 9, &[1], &[2], "ctrl");
     // a pointer over no cell names none
     let nowhere = patch(hover, 4, &[0]);
-    bound(d, nowhere, 5, &le16(0), &le16(1), "hovered cell");
-    bound(d, nowhere, 7, &le16(0), &le16(1), "hovered cell");
+    bound(d, nowhere, 5, &le16(0), &le16(1), words::HOVERED_CELL);
+    bound(d, nowhere, 7, &le16(0), &le16(1), words::HOVERED_CELL);
 
     let wheel = ToSession::Wheel { lines: 0 }.encode();
     bound(
@@ -1034,7 +1098,7 @@ fn every_field_the_compositor_sends_is_bounded() {
         4,
         &max.to_le_bytes(),
         &(max + 1).to_le_bytes(),
-        "wheel lines",
+        words::WHEEL_LINES,
     );
     bound(
         d,
@@ -1042,7 +1106,7 @@ fn every_field_the_compositor_sends_is_bounded() {
         4,
         &(-max).to_le_bytes(),
         &i32::MIN.to_le_bytes(),
-        "wheel lines",
+        words::WHEEL_LINES,
     );
 
     let note = ToSession::Note { bytes: 0 }.encode();
@@ -1052,7 +1116,7 @@ fn every_field_the_compositor_sends_is_bounded() {
         4,
         &le32(NOTE_BYTES_MAX),
         &le32(NOTE_BYTES_MAX + 1),
-        "note bytes",
+        words::NOTE_BYTES,
     );
 
     let display = ToSession::DisplaySize {
@@ -1062,17 +1126,24 @@ fn every_field_the_compositor_sends_is_bounded() {
     .encode();
     let wide = u32::from(COLUMNS_MAX) * CELL_MAX;
     let tall = u32::from(ROWS_MAX) * CELL_MAX;
-    bound(d, display, 4, &le32(wide), &le32(wide + 1), "display width");
-    bound(d, display, 4, &le32(1), &le32(0), "display width");
+    bound(
+        d,
+        display,
+        4,
+        &le32(wide),
+        &le32(wide + 1),
+        words::DISPLAY_WIDTH,
+    );
+    bound(d, display, 4, &le32(1), &le32(0), words::DISPLAY_WIDTH);
     bound(
         d,
         display,
         8,
         &le32(tall),
         &le32(tall + 1),
-        "display height",
+        words::DISPLAY_HEIGHT,
     );
-    bound(d, display, 8, &le32(1), &le32(0), "display height");
+    bound(d, display, 8, &le32(1), &le32(0), words::DISPLAY_HEIGHT);
 }
 
 #[test]
@@ -1182,7 +1253,7 @@ fn the_settings_record_reads_back_and_each_field_is_bounded() {
             scrollback_cap: 100_001,
             ..s.clone()
         },
-        "scrollback cap",
+        words::SCROLLBACK_CAP,
     );
     // the lines sb-size asks for lie within the cap
     bad(
@@ -1191,14 +1262,14 @@ fn the_settings_record_reads_back_and_each_field_is_bounded() {
             scrollback_lines: 11,
             ..s.clone()
         },
-        "scrollback lines",
+        words::SCROLLBACK_LINES,
     );
     bad(
         Settings {
             scrollback_bytes: (1 << 30) + 1,
             ..s.clone()
         },
-        "scrollback bytes",
+        words::SCROLLBACK_BYTES,
     );
     bad(
         Settings {
@@ -1243,7 +1314,7 @@ fn the_settings_record_reads_back_and_each_field_is_bounded() {
         Settings::decode(&b)
     };
     for (at, field) in [
-        (12, "scrollback bytes set"),
+        (12, words::SCROLLBACK_BYTES_SET),
         (13, "backspace-delete"),
         (14, "blink"),
         (16, "allow-font-ops"),
@@ -1547,7 +1618,7 @@ fn a_row_holds_at_most_the_screens_columns() {
     assert!(Row::decode(&bytes, COLS).is_ok());
     assert_eq!(
         Row::decode(&bytes, COLS - 1),
-        Err(Refusal::Field("row's cells"))
+        Err(Refusal::Field(words::ROWS_CELLS))
     );
     // a record cut short is refused, whatever field it cuts
     assert!(Row::decode(&bytes[..bytes.len() - 1], COLS).is_err());
@@ -1570,10 +1641,10 @@ fn a_row_holds_at_most_the_screens_columns() {
     row_refused_at(
         &set(bytes.clone(), 14, &le16(wide + 1)),
         wide,
-        "selection end",
+        words::SELECTION_END,
     );
     // the entries are as many as the columns the screen's row shows
-    row_refused_at(&bytes, wide + 2, "row's order");
+    row_refused_at(&bytes, wide + 2, words::ROWS_ORDER);
     let no_cells = Row {
         cells: vec![],
         styles: vec![Style::default()],
@@ -1599,7 +1670,7 @@ fn a_rows_fill_names_one_of_its_styles() {
         Row::decode(&set(row_bytes(), FILL_AT, &le16(0)), COLS).map(|r| r.fill),
         Ok(0)
     );
-    row_refused(&set(row_bytes(), FILL_AT, &le16(3)), "row's fill");
+    row_refused(&set(row_bytes(), FILL_AT, &le16(3)), words::ROWS_FILL);
     // the style table holds one style past the cells, for the fill alone
     let fill_only = Row {
         styles: vec![Style::default(); 7],
@@ -1608,20 +1679,20 @@ fn a_rows_fill_names_one_of_its_styles() {
     };
     let bytes = fill_only.encode().unwrap();
     assert_eq!(Row::decode(&bytes, COLS), Ok(fill_only));
-    row_refused(&set(bytes, 2, &le16(COLS + 2)), "row's styles");
+    row_refused(&set(bytes, 2, &le16(COLS + 2)), words::ROWS_STYLES);
 }
 
 #[test]
 fn a_rows_tables_are_bounded_by_its_cells() {
     let le16 = |v: u16| v.to_le_bytes().to_vec();
     let le32 = |v: u32| v.to_le_bytes().to_vec();
-    row_refused(&set(row_bytes(), 2, &le16(COLS + 2)), "row's styles");
-    row_refused(&set(row_bytes(), 4, &le16(COLS + 1)), "row's links");
+    row_refused(&set(row_bytes(), 2, &le16(COLS + 2)), words::ROWS_STYLES);
+    row_refused(&set(row_bytes(), 4, &le16(COLS + 1)), words::ROWS_LINKS);
     let arena_max = u32::from(COLS) * ARENA_BYTES_PER_CELL as u32;
     // a record long enough for the arena it names, so only the bound refuses it
     let mut past = set(row_bytes(), 8, &le32(arena_max + 1));
     past.resize(ARENA_AT + arena_max as usize + 1, 0);
-    row_refused(&past, "row's arena");
+    row_refused(&past, words::ROWS_ARENA);
     // the bound itself reads, as far as the record's bytes go
     let mut long = set(row_bytes(), 8, &le32(arena_max));
     long.resize(ARENA_AT + arena_max as usize, 0);
@@ -1645,11 +1716,14 @@ fn each_cells_style_and_link_are_in_its_rows_tables() {
     let le16 = |v: u16| v.to_le_bytes();
     // cell 0 names style 1 of 2: style 2 is the last, 3 is past it
     assert!(Row::decode(&set(row_bytes(), CELLS_AT + 4, &le16(2)), COLS).is_ok());
-    row_refused(&set(row_bytes(), CELLS_AT + 4, &le16(3)), "cell's style");
+    row_refused(
+        &set(row_bytes(), CELLS_AT + 4, &le16(3)),
+        words::CELLS_STYLE,
+    );
     // cell 3 names link 1 of 1
     row_refused(
         &set(row_bytes(), CELLS_AT + 3 * 8 + 6, &le16(2)),
-        "cell's link",
+        words::CELLS_LINK,
     );
 }
 
@@ -1736,19 +1810,19 @@ fn each_cells_run_mark_is_where_a_run_covers_it() {
     let marks: Vec<bool> = read.cells.iter().map(|c| c.run).collect();
     assert_eq!(marks, [false, false, false, false, true, true]);
     // a mark on a cell no run covers
-    row_refused(&set(row_bytes(), CELLS_AT + 3, &[1]), "cell's run mark");
+    row_refused(&set(row_bytes(), CELLS_AT + 3, &[1]), words::CELLS_RUN_MARK);
     row_refused(
         &set(row_bytes(), CELLS_AT + 3 * 8 + 3, &[1]),
-        "cell's run mark",
+        words::CELLS_RUN_MARK,
     );
     // a cell a run covers without its mark, the run's first or its last
     row_refused(
         &set(row_bytes(), CELLS_AT + 4 * 8 + 3, &[0]),
-        "cell's run mark",
+        words::CELLS_RUN_MARK,
     );
     row_refused(
         &set(row_bytes(), CELLS_AT + 5 * 8 + 3, &[0]),
-        "cell's run mark",
+        words::CELLS_RUN_MARK,
     );
     // two runs side by side mark every cell they cover, and none between
     let two = changed_row(|r| {
@@ -1778,31 +1852,37 @@ fn each_wide_cell_has_its_tail_beside_it() {
     let narrow = 0u32.to_le_bytes();
     let tail = (2u32 << 22).to_le_bytes();
     // a wide cell whose tail is gone
-    row_refused(&set(row_bytes(), CELLS_AT + 2 * 8, &narrow), "wide cell");
+    row_refused(
+        &set(row_bytes(), CELLS_AT + 2 * 8, &narrow),
+        words::WIDE_CELL,
+    );
     // a tail with no wide cell before it
-    row_refused(&set(row_bytes(), CELLS_AT + 8, &narrow), "wide cell");
-    row_refused(&set(row_bytes(), CELLS_AT, &tail), "wide cell");
+    row_refused(&set(row_bytes(), CELLS_AT + 8, &narrow), words::WIDE_CELL);
+    row_refused(&set(row_bytes(), CELLS_AT, &tail), words::WIDE_CELL);
     // a wide cell in the last column, with no room for its tail, its
     // run's mark kept
     let wide_in_run = (u32::from('w') | (1 << 22) | (1 << 24)).to_le_bytes();
     row_refused(
         &set(row_bytes(), CELLS_AT + 5 * 8, &wide_in_run),
-        "wide cell",
+        words::WIDE_CELL,
     );
 }
 
 #[test]
 fn a_rows_header_fields_are_bounded() {
     let le16 = |v: u16| v.to_le_bytes();
-    row_refused(&set(row_bytes(), 6, &[4]), "line size");
+    row_refused(&set(row_bytes(), 6, &[4]), words::LINE_SIZE);
     row_refused(&set(row_bytes(), 7, &[2]), "wrapped");
     assert!(Row::decode(&set(row_bytes(), 14, &le16(COLS)), COLS).is_ok());
-    row_refused(&set(row_bytes(), 14, &le16(COLS + 1)), "selection end");
+    row_refused(&set(row_bytes(), 14, &le16(COLS + 1)), words::SELECTION_END);
     // a selection that ends before it starts
     let ends_at_three = set(row_bytes(), 14, &le16(3));
     assert!(Row::decode(&set(ends_at_three.clone(), 12, &le16(3)), COLS).is_ok());
-    row_refused(&set(ends_at_three, 12, &le16(4)), "selection end");
-    row_refused(&set(row_bytes(), 12, &le16(COLS + 1)), "selection start");
+    row_refused(&set(ends_at_three, 12, &le16(4)), words::SELECTION_END);
+    row_refused(
+        &set(row_bytes(), 12, &le16(COLS + 1)),
+        words::SELECTION_START,
+    );
 }
 
 #[test]
@@ -1812,8 +1892,8 @@ fn each_style_is_checked() {
     row_refused(&set(row_bytes(), at + 3, &[3]), "foreground");
     row_refused(&set(row_bytes(), at + 1, &[1]), "foreground");
     row_refused(&set(row_bytes(), at + 4 + 3, &[0]), "background");
-    row_refused(&set(row_bytes(), at + 8 + 3, &[3]), "underline color");
-    row_refused(&set(row_bytes(), at + 8, &[1]), "underline color");
+    row_refused(&set(row_bytes(), at + 8 + 3, &[3]), words::UNDERLINE_COLOR);
+    row_refused(&set(row_bytes(), at + 8, &[1]), words::UNDERLINE_COLOR);
     let attrs = |v: u16| v.to_le_bytes();
     assert!(
         Row::decode(
@@ -1864,7 +1944,7 @@ fn a_rows_sized_runs_read_back_and_each_key_is_bounded() {
     };
     let bad = |run: SizedRun| {
         let read = row_with_runs(vec![run]);
-        assert_eq!(read, Err(Refusal::Field("sized run")), "{run:?}");
+        assert_eq!(read, Err(Refusal::Field(words::SIZED_RUN)), "{run:?}");
     };
     let run = sized_run();
     // a run of 49 columns needs a row as wide, so its bound is read alone
@@ -1943,16 +2023,16 @@ fn a_rows_sized_runs_read_back_and_each_key_is_bounded() {
     let wide_bytes = wide.encode().unwrap();
     assert!(Row::decode(&set(wide_bytes.clone(), at, &word(packed(49))), 49).is_ok());
     match Row::decode(&set(wide_bytes, at, &word(packed(50))), 49) {
-        Err(Refusal::Field("sized run")) => {}
+        Err(Refusal::Field(words::SIZED_RUN)) => {}
         other => panic!("50 columns: {other:?}"),
     }
     row_refused(
         &set(row_bytes(), RUNS_AT + 2, &word(packed(2) | (1 << 27))),
-        "sized run",
+        words::SIZED_RUN,
     );
     row_refused(
         &set(row_bytes(), RUNS_AT + 2, &word(packed(2) | (1 << 31))),
-        "sized run",
+        words::SIZED_RUN,
     );
 }
 
@@ -1967,17 +2047,17 @@ fn a_rows_sized_runs_lie_apart_inside_the_row() {
     assert!(apart.is_ok(), "{apart:?}");
     // a run past the row's end
     let past = row_with_runs(vec![run(5, 2)]);
-    assert_eq!(past, Err(Refusal::Field("sized run")));
+    assert_eq!(past, Err(Refusal::Field(words::SIZED_RUN)));
     let past = row_with_runs(vec![run(u16::MAX, 2)]);
-    assert_eq!(past, Err(Refusal::Field("sized run")));
+    assert_eq!(past, Err(Refusal::Field(words::SIZED_RUN)));
     // runs that overlap, or out of the order of their columns
     let overlap = row_with_runs(vec![run(0, 3), run(2, 2)]);
-    assert_eq!(overlap, Err(Refusal::Field("sized run")));
+    assert_eq!(overlap, Err(Refusal::Field(words::SIZED_RUN)));
     let unsorted = row_with_runs(vec![run(2, 2), run(0, 2)]);
-    assert_eq!(unsorted, Err(Refusal::Field("sized run")));
+    assert_eq!(unsorted, Err(Refusal::Field(words::SIZED_RUN)));
     // more runs than cells
     let le16 = |v: u16| v.to_le_bytes();
-    row_refused(&set(row_bytes(), 16, &le16(COLS + 1)), "row's runs");
+    row_refused(&set(row_bytes(), 16, &le16(COLS + 1)), words::ROWS_RUNS);
 }
 
 #[test]
@@ -1986,12 +2066,12 @@ fn a_rows_order_is_a_permutation_of_the_columns_it_shows() {
     assert_eq!(read.order, row().order);
     let le16 = |v: u16| v.to_le_bytes();
     // an entry twice, so another is missing
-    row_refused(&set(row_bytes(), ORDER_AT, &le16(1)), "row's order");
+    row_refused(&set(row_bytes(), ORDER_AT, &le16(1)), words::ROWS_ORDER);
     // a column past the 3 the row shows, with and without its marks
-    row_refused(&set(row_bytes(), ORDER_AT, &le16(3)), "row's order");
+    row_refused(&set(row_bytes(), ORDER_AT, &le16(3)), words::ROWS_ORDER);
     row_refused(
         &set(row_bytes(), ORDER_AT, &le16(3 | (7 << 13))),
-        "row's order",
+        words::ROWS_ORDER,
     );
     // every entry's marks read
     let marks = Row::decode(&set(row_bytes(), ORDER_AT, &le16(2 | (7 << 13))), COLS).unwrap();
@@ -2005,7 +2085,7 @@ fn a_rows_order_is_a_permutation_of_the_columns_it_shows() {
             o.visual = (0..n).collect();
             o.marks = vec![0; usize::from(n)];
         });
-        assert_eq!(wrong, Err(Refusal::Field("row's order")), "{n}");
+        assert_eq!(wrong, Err(Refusal::Field(words::ROWS_ORDER)), "{n}");
     }
     let single = changed_row(|r| {
         r.size = LineSize::Single;
@@ -2018,7 +2098,7 @@ fn a_rows_order_is_a_permutation_of_the_columns_it_shows() {
         vec![5, 4, 3, 2, 1, 0]
     );
     let short = changed_row(|r| r.size = LineSize::Single);
-    assert_eq!(short, Err(Refusal::Field("row's order")));
+    assert_eq!(short, Err(Refusal::Field(words::ROWS_ORDER)));
     // a double-size row of 1 column still shows 1
     let one = Row {
         cells: vec![Cell::default()],
@@ -2039,7 +2119,7 @@ fn a_rows_order_is_a_permutation_of_the_columns_it_shows() {
     // a row of no cells shows none, so it has no order either
     let mut none = one.encode().unwrap();
     none[0] = 0;
-    row_refused_at(&none, 0, "row's order");
+    row_refused_at(&none, 0, words::ROWS_ORDER);
     let logical = Row::decode(&set(none, 18, &le16(0)), 0).unwrap();
     assert_eq!((logical.cells.len(), logical.order), (0, None));
 }
@@ -2049,17 +2129,17 @@ fn a_rows_order_flags_and_paragraph_are_checked() {
     let le16 = |v: u16| v.to_le_bytes();
     // a flag past the two
     assert!(Row::decode(&set(row_bytes(), 20, &[0]), COLS).is_ok());
-    row_refused(&set(row_bytes(), 20, &[4]), "order's flags");
+    row_refused(&set(row_bytes(), 20, &[4]), words::ORDERS_FLAGS);
     assert_eq!(
         Row::decode(&set(row_bytes(), 21, &[1]), COLS),
         Err(Refusal::Padding)
     );
     // a paragraph that ends before it starts, or past the largest screen
-    row_refused(&set(row_bytes(), 24, &le16(1)), "order's paragraph");
+    row_refused(&set(row_bytes(), 24, &le16(1)), words::ORDERS_PARAGRAPH);
     assert!(Row::decode(&set(row_bytes(), 24, &le16(ROWS_MAX)), COLS).is_ok());
     row_refused(
         &set(row_bytes(), 24, &le16(ROWS_MAX + 1)),
-        "order's paragraph",
+        words::ORDERS_PARAGRAPH,
     );
 
     // a row in logical order has no flags and no paragraph
@@ -2067,9 +2147,9 @@ fn a_rows_order_flags_and_paragraph_are_checked() {
     assert_eq!(logical.order, None);
     let bytes = logical.encode().unwrap();
     assert!(Row::decode(&bytes, COLS).is_ok());
-    row_refused(&set(bytes.clone(), 20, &[1]), "order's flags");
-    row_refused(&set(bytes.clone(), 22, &le16(1)), "order's paragraph");
-    row_refused(&set(bytes, 24, &le16(1)), "order's paragraph");
+    row_refused(&set(bytes.clone(), 20, &[1]), words::ORDERS_FLAGS);
+    row_refused(&set(bytes.clone(), 22, &le16(1)), words::ORDERS_PARAGRAPH);
+    row_refused(&set(bytes, 24, &le16(1)), words::ORDERS_PARAGRAPH);
 }
 
 // --- the labels of link hints ---------------------------------------------
@@ -2114,14 +2194,14 @@ fn a_label_reads_back_and_each_field_is_bounded() {
             col: 6,
             ..h.clone()
         },
-        "hint's column",
+        words::HINTS_COLUMN,
     );
     bad(
         Hint {
             row: 5,
             ..h.clone()
         },
-        "hint's row",
+        words::HINTS_ROW,
     );
     // 1 to 8 lowercase letters
     ok(Hint {
@@ -2133,14 +2213,14 @@ fn a_label_reads_back_and_each_field_is_bounded() {
             label: String::new(),
             ..h.clone()
         },
-        "hint's label",
+        words::HINTS_LABEL,
     );
     bad(
         Hint {
             label: "abcdefghi".into(),
             ..h.clone()
         },
-        "hint's label",
+        words::HINTS_LABEL,
     );
     for label in ["jF", "j1", "j ", "é"] {
         bad(
@@ -2148,14 +2228,14 @@ fn a_label_reads_back_and_each_field_is_bounded() {
                 label: label.into(),
                 ..h.clone()
             },
-            "hint's label",
+            words::HINTS_LABEL,
         );
     }
     let mut shown = h.encode();
     shown[6] = 2;
     assert_eq!(
         Hint::decode(&shown, &HINT_LAYOUT),
-        Err(Refusal::Field("hint shown"))
+        Err(Refusal::Field(words::HINT_SHOWN))
     );
     // a letter past the label's own
     let mut past = h.encode();
@@ -2220,7 +2300,7 @@ fn every_field_of_a_placement_is_bounded() {
     let p = placement();
 
     ok(Placement { row: -65_535, ..p });
-    bad(Placement { row: -65_536, ..p }, "placement row");
+    bad(Placement { row: -65_536, ..p }, words::PLACEMENT_ROW);
     ok(Placement {
         row: i32::from(ROWS_MAX) - 1,
         ..p
@@ -2230,24 +2310,24 @@ fn every_field_of_a_placement_is_bounded() {
             row: i32::from(ROWS_MAX),
             ..p
         },
-        "placement row",
+        words::PLACEMENT_ROW,
     );
     bad(
         Placement {
             col: COLUMNS_MAX,
             ..p
         },
-        "placement column",
+        words::PLACEMENT_COLUMN,
     );
-    bad(Placement { cols: 0, ..p }, "placement columns");
-    bad(Placement { rows: 0, ..p }, "placement rows");
-    bad(Placement { cell_width: 0, ..p }, "cell width");
+    bad(Placement { cols: 0, ..p }, words::PLACEMENT_COLUMNS);
+    bad(Placement { rows: 0, ..p }, words::PLACEMENT_ROWS);
+    bad(Placement { cell_width: 0, ..p }, words::CELL_WIDTH);
     bad(
         Placement {
             cell_height: CELL_MAX + 1,
             ..p
         },
-        "cell height",
+        words::CELL_HEIGHT,
     );
     // the visible part inside the box of 40 by 40 pixels
     ok(Placement {
@@ -2319,7 +2399,7 @@ fn every_field_of_a_placement_is_bounded() {
             drawn_height: reach + 1,
             ..p
         },
-        "drawn size",
+        words::DRAWN_SIZE,
     );
 
     let mut bytes = at(p);
@@ -2544,7 +2624,7 @@ fn a_frame_crosses_the_screen_file() {
     // a row the session process spoiled in the file is refused once copied
     let at = file_row_at(layout, 1) + u64::from(records(&span[..2]));
     rustix::io::pwrite(&writer, &(COLS + 1).to_le_bytes(), at).unwrap();
-    assert_eq!(file.rows(&f), Err(Refusal::Field("row's cells")));
+    assert_eq!(file.rows(&f), Err(Refusal::Field(words::ROWS_CELLS)));
 }
 
 // A record the session process kept from an earlier frame is written
@@ -2665,12 +2745,12 @@ fn a_frame_copies_only_the_bytes_its_rows_use() {
         bytes: bytes - 1,
         ..f
     };
-    assert_eq!(file.rows(&fewer), Err(Refusal::Field("row's arena")));
+    assert_eq!(file.rows(&fewer), Err(Refusal::Field(words::ROWS_ARENA)));
     let more = Frame {
         bytes: bytes + 1,
         ..f
     };
-    assert_eq!(file.rows(&more), Err(Refusal::Field("row bytes")));
+    assert_eq!(file.rows(&more), Err(Refusal::Field(words::ROW_BYTES)));
     // and they lie within the slots of the frame's rows, which the frame's
     // check against the file's layout holds before anything is copied
     let slots = 3 * slot;
@@ -2678,7 +2758,7 @@ fn a_frame_copies_only_the_bytes_its_rows_use() {
     rustix::io::pwrite(&writer, &zeros, file_row_at(layout, 1)).unwrap();
     let blanks = vec![Row::default(); 3];
     let all = Frame { bytes: slots, ..f };
-    assert_eq!(file.rows(&all), Err(Refusal::Field("row bytes")));
+    assert_eq!(file.rows(&all), Err(Refusal::Field(words::ROW_BYTES)));
     let over = Frame {
         bytes: slots + 1,
         ..f
@@ -2784,7 +2864,7 @@ fn the_rows_above_their_placements_and_the_labels_cross_the_screen_file() {
     };
     assert_eq!(
         file.rows_above(&more),
-        Err(Refusal::Field("rows above's bytes"))
+        Err(Refusal::Field(words::ROWS_ABOVES_BYTES))
     );
     let fewer = Frame {
         above_bytes: changed - 1,
@@ -2798,7 +2878,7 @@ fn the_rows_above_their_placements_and_the_labels_cross_the_screen_file() {
     };
     assert_eq!(
         file.rows_above(&over),
-        Err(Refusal::Field("rows above changed"))
+        Err(Refusal::Field(words::ROWS_ABOVE_CHANGED))
     );
     // the area's last slot holds the largest record, and the area ends
     // where the screen's rows start
@@ -2832,7 +2912,7 @@ fn the_rows_above_their_placements_and_the_labels_cross_the_screen_file() {
     };
     assert_eq!(
         file.rows_above(&past),
-        Err(Refusal::Field("rows above changed"))
+        Err(Refusal::Field(words::ROWS_ABOVE_CHANGED))
     );
     let backwards = Frame {
         above_first: 3,
@@ -2841,7 +2921,7 @@ fn the_rows_above_their_placements_and_the_labels_cross_the_screen_file() {
     };
     assert_eq!(
         file.rows_above(&backwards),
-        Err(Refusal::Field("rows above changed"))
+        Err(Refusal::Field(words::ROWS_ABOVE_CHANGED))
     );
     let past = Frame {
         above: ABOVE_MAX + 1,
@@ -2851,7 +2931,7 @@ fn the_rows_above_their_placements_and_the_labels_cross_the_screen_file() {
     };
     assert_eq!(
         file.rows_above(&past),
-        Err(Refusal::Field("rows above changed"))
+        Err(Refusal::Field(words::ROWS_ABOVE_CHANGED))
     );
     let past = Frame {
         above_placements: PLACEMENTS_MAX + 1,
@@ -2859,13 +2939,13 @@ fn the_rows_above_their_placements_and_the_labels_cross_the_screen_file() {
     };
     assert_eq!(
         file.placements_above(&past, pictures),
-        Err(Refusal::Field("placements above"))
+        Err(Refusal::Field(words::PLACEMENTS_ABOVE))
     );
     let past = Frame {
         hints: HINTS_MAX + 1,
         ..e
     };
-    assert_eq!(file.hints(&past), Err(Refusal::Field("link hints")));
+    assert_eq!(file.hints(&past), Err(Refusal::Field(words::LINK_HINTS)));
     // the tables hold 4096 labels, and a writer given more writes only those
     assert_eq!(writer.write_hints(&vec![hint(); 4097]).unwrap(), 4096);
     let full = Frame {
@@ -2880,7 +2960,7 @@ fn the_rows_above_their_placements_and_the_labels_cross_the_screen_file() {
 
     // a label outside the file's grid is refused
     writer.write_hints(&[Hint { row: 5, ..hint() }]).unwrap();
-    assert_eq!(file.hints(&e), Err(Refusal::Field("hint's row")));
+    assert_eq!(file.hints(&e), Err(Refusal::Field(words::HINTS_ROW)));
 }
 
 #[test]
@@ -2903,7 +2983,7 @@ fn an_orders_paragraph_lies_among_the_screens_rows() {
     };
     assert_eq!(file.rows(&f).unwrap(), vec![to(4)]);
     write_span(&mut writer, 0, &[to(5)]);
-    assert_eq!(file.rows(&f), Err(Refusal::Field("order's paragraph")));
+    assert_eq!(file.rows(&f), Err(Refusal::Field(words::ORDERS_PARAGRAPH)));
     // a row above the screen is held to the same rows
     let e = Frame {
         above: 1,
@@ -2913,7 +2993,7 @@ fn an_orders_paragraph_lies_among_the_screens_rows() {
     };
     assert_eq!(
         file.rows_above(&e),
-        Err(Refusal::Field("order's paragraph"))
+        Err(Refusal::Field(words::ORDERS_PARAGRAPH))
     );
     write_span_above(&mut writer, 0, &[to(4)]);
     assert_eq!(file.rows_above(&e).unwrap(), vec![to(4)]);

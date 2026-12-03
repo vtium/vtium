@@ -25,6 +25,7 @@ use super::{
     GLYPH_SOURCE_RANGES, Hinting, IGNORED, Needs, Origin, Place, RESERVED, Render, RenderLine,
     ScriptSource, SetFit, Source, parse_cell, place_in, style, valid_name,
 };
+use crate::words;
 
 /// The range `glyph-source-<range>=` names by `name`, or `None` for a name
 /// that is not one of [`GLYPH_SOURCE_RANGES`].
@@ -164,8 +165,8 @@ impl Frit {
             line,
             why,
         };
-        let text = std::str::from_utf8(bytes)
-            .map_err(|_| err(0, "the file is not UTF-8 text.".to_owned()))?;
+        let text =
+            std::str::from_utf8(bytes).map_err(|_| err(0, words::FILE_UTF_8_TEXT.to_owned()))?;
         let parsed = layer::parse(text).map_err(|e| err(e.line, e.why))?;
         let read = Frit::parse_part(parsed.body.as_bytes(), (file, &[]), name, Part::Layer)?;
         let mut warnings: Vec<FritError> = parsed
@@ -227,10 +228,10 @@ impl Frit {
         if bytes.len() > FRIT_BYTES_MAX {
             return Err(err(
                 0,
-                &format!("the file is too large ({FRIT_BYTES_MAX} bytes at most)"),
+                &words::file_too_large_frit_bytes_max(FRIT_BYTES_MAX),
             ));
         }
-        let text = std::str::from_utf8(bytes).map_err(|_| err(0, "not UTF-8"))?;
+        let text = std::str::from_utf8(bytes).map_err(|_| err(0, words::UTF_8))?;
         let mut name = None;
         let mut sources: Vec<Source> = Vec::new();
         let mut compress = false;
@@ -259,10 +260,10 @@ impl Frit {
         let mut open: Option<String> = None;
         for (line, n) in text.split('\n').zip(1usize..) {
             if line.len() > FRIT_LINE_MAX {
-                return Err(err(n, "the line is too long"));
+                return Err(err(n, words::LINE_TOO_LONG));
             }
             if line.contains('\0') {
-                return Err(err(n, "the line contains a NUL byte"));
+                return Err(err(n, words::LINE_CONTAINS_NUL_BYTE));
             }
             let body = line.split('#').next().unwrap_or_default().trim();
             if body.is_empty() {
@@ -275,7 +276,7 @@ impl Frit {
                 .map(|(key, value)| (key.trim(), value.trim()))
                 .filter(|(key, _)| !key.is_empty())
             else {
-                return Err(err(n, "the line is not key=value"));
+                return Err(err(n, words::LINE_KEY_VALUE));
             };
             let describes = current_source.read(key, value);
             // a spliced text's `layer=` line with no name closes a layer's
@@ -295,7 +296,7 @@ impl Frit {
             // a key vtium does not know is ignored whatever its value,
             // since vtium cannot tell which values it takes
             if !known(key) {
-                ignore!(format!("{key}= is not a key vtium knows."));
+                ignore!(words::key_key_vtium_knows(key));
             }
             // A value that is empty or holds a control character is one
             // vtium cannot use. It refuses the set only where the key
@@ -303,9 +304,9 @@ impl Frit {
             // found that its key applies on this line, and a key that does
             // not apply is ignored whatever its value.
             let unusable = if value.is_empty() {
-                Some(format!("{key}= has no value"))
+                Some(words::key_no_value(key))
             } else if value.chars().any(char::is_control) {
-                Some(format!("{key}= contains a control character"))
+                Some(words::key_contains_control_character(key))
             } else {
                 None
             };
@@ -318,7 +319,7 @@ impl Frit {
             }
             let once = |seen: bool| {
                 if seen {
-                    Err(err(n, &format!("{key}= appears twice")))
+                    Err(err(n, &words::key_appears_twice(key)))
                 } else {
                     Ok(())
                 }
@@ -339,7 +340,7 @@ impl Frit {
                     None => sources
                         .len()
                         .checked_sub(1)
-                        .ok_or_else(|| "there is no source line".to_owned()),
+                        .ok_or_else(|| words::THERE_NO_SOURCE_LINE.to_owned()),
                 }
             };
             match key {
@@ -348,7 +349,7 @@ impl Frit {
                     if !layer::valid_name(value) {
                         return Err(err(
                             n,
-                            &format!("layer={value} does not name a layer. {}", layer::NAME_RULE),
+                            &words::layer_value_does_name_layer(value, layer::NAME_RULE),
                         ));
                     }
                     layers.push((n, value.to_owned()));
@@ -366,7 +367,7 @@ impl Frit {
                     if sources.len() >= FRIT_SOURCES_MAX {
                         return Err(err(
                             n,
-                            &format!("too many sources (at most {FRIT_SOURCES_MAX})"),
+                            &words::too_many_sources_most_frit_sources(FRIT_SOURCES_MAX),
                         ));
                     }
                     let origin = origin(value).map_err(|why| err(n, &why))?;
@@ -394,7 +395,7 @@ impl Frit {
                     };
                     let source = sources
                         .get_mut(i)
-                        .ok_or_else(|| err(n, "there is no source line"))?;
+                        .ok_or_else(|| err(n, words::THERE_NO_SOURCE_LINE))?;
                     once(source.unimap.is_some())?;
                     if matches!(
                         source.origin,
@@ -404,16 +405,11 @@ impl Frit {
                             | Origin::Bdf(_)
                             | Origin::Hex(_)
                     ) {
-                        ignore!(
-                            "unimap= is for a source without its own map, and the source above it maps its own characters."
-                        );
+                        ignore!(words::UNIMAP_SOURCE_WITHOUT_OWN_MAP_SOURCE);
                     }
                     usable!();
                     if value.contains('/') && !value.starts_with('/') {
-                        return Err(err(
-                            n,
-                            "unimap= takes a kbd unimap name or an absolute path",
-                        ));
+                        return Err(err(n, words::UNIMAP_TAKES_KBD_UNIMAP_NAME_ABSOLUTE));
                     }
                     source.unimap = Some(value.to_owned());
                 }
@@ -436,15 +432,13 @@ impl Frit {
                     };
                     let source = sources
                         .get_mut(i)
-                        .ok_or_else(|| err(n, "there is no source line"))?;
+                        .ok_or_else(|| err(n, words::THERE_NO_SOURCE_LINE))?;
                     once(source.cp_size.is_some())?;
                     if !matches!(
                         source.origin,
                         Origin::Kbd(_) | Origin::Font(_) | Origin::File(_) | Origin::Vconsole
                     ) {
-                        ignore!(
-                            "cp-size= is for a CPI font, from a kbd:, font:, file: or vconsole source, and the source above it is not one."
-                        );
+                        ignore!(words::CP_SIZE_CPI_FONT_KBD_FONT);
                     }
                     usable!();
                     source.cp_size = Some(
@@ -452,7 +446,7 @@ impl Frit {
                             .parse::<u32>()
                             .ok()
                             .filter(|s| CP_SIZES.contains(s) && !value.starts_with(['0', '+']))
-                            .ok_or_else(|| err(n, "cp-size= is 8, 14 or 16"))?,
+                            .ok_or_else(|| err(n, words::CP_SIZE_8_14_16))?,
                     );
                 }
                 "script-source" => {
@@ -462,20 +456,15 @@ impl Frit {
                     };
                     let source = sources
                         .get_mut(i)
-                        .ok_or_else(|| err(n, "there is no source line"))?;
+                        .ok_or_else(|| err(n, words::THERE_NO_SOURCE_LINE))?;
                     if !scope::takes_script_sources(&source.spelling) {
-                        ignore!(
-                            "script-source= is for a bitmap font, and the source above it is an outline font."
-                        );
+                        ignore!(words::SCRIPT_SOURCE_BITMAP_FONT_SOURCE_ABOVE);
                     }
                     usable!();
                     let origin = match origin(value) {
                         Ok(o @ (Origin::Kbd(_) | Origin::File(_) | Origin::Bdf(_))) => o,
                         _ => {
-                            return Err(err(
-                                n,
-                                "script-source= takes a smaller bitmap font as kbd:NAME, file:PATH or bdf:PATH",
-                            ));
+                            return Err(err(n, words::SCRIPT_SOURCE_TAKES_SMALLER_BITMAP_FONT));
                         }
                     };
                     source.script_sources.push(ScriptSource {
@@ -493,28 +482,23 @@ impl Frit {
                     };
                     let source = sources
                         .get_mut(i)
-                        .ok_or_else(|| err(n, "there is no source line"))?;
+                        .ok_or_else(|| err(n, words::THERE_NO_SOURCE_LINE))?;
                     // a source that names a font file or a font by its name
                     // takes strikes of its design; the built-in fonts and
                     // the system's console font are of no design a frit
                     // can name the other heights of
                     if !scope::takes_strikes(&source.spelling) {
-                        ignore!(
-                            "strike= is for a font you install, and the source above it is built into vtium or names the system's console font."
-                        );
+                        ignore!(words::STRIKE_FONT_YOU_INSTALL_SOURCE_ABOVE);
                     }
                     usable!();
                     let origin = match origin(value) {
                         Ok(o @ (Origin::Kbd(_) | Origin::File(_) | Origin::Bdf(_))) => o,
                         _ => {
-                            return Err(err(
-                                n,
-                                "strike= takes a bitmap font as kbd:NAME, file:PATH or bdf:PATH",
-                            ));
+                            return Err(err(n, words::STRIKE_TAKES_BITMAP_FONT_KBD_NAME));
                         }
                     };
                     if source.strikes.iter().any(|k| k.origin == origin) {
-                        return Err(err(n, "strike= names this font twice for one source"));
+                        return Err(err(n, words::STRIKE_NAMES_FONT_TWICE_ONE_SOURCE));
                     }
                     source.strikes.push(ScriptSource {
                         spelling: value.to_owned(),
@@ -531,20 +515,18 @@ impl Frit {
                     };
                     let source = sources
                         .get_mut(i)
-                        .ok_or_else(|| err(n, "there is no source line"))?;
+                        .ok_or_else(|| err(n, words::THERE_NO_SOURCE_LINE))?;
                     // sha256= after a strike= line is the strike's file's
                     // hash; the other three describe the font, so they go
                     // to the source whatever line they follow
                     match source.strikes.last_mut().filter(|_| strike_open) {
                         Some(strike) if key == "sha256" => {
                             if !matches!(strike.origin, Origin::File(_) | Origin::Bdf(_)) {
-                                ignore!(
-                                    "sha256= is for a strike named by its path, file: or bdf:, and the strike above it names no file."
-                                );
+                                ignore!(words::SHA256_STRIKE_NAMED_PATH_FILE_BDF);
                             }
                             usable!();
                             if strike.sha256.is_some() {
-                                return Err(err(n, "sha256= appears twice for one strike"));
+                                return Err(err(n, words::SHA256_APPEARS_TWICE_ONE_STRIKE));
                             }
                             let mut file = Needs::default();
                             need(&mut file, key, value).map_err(|why| err(n, &why))?;
@@ -567,14 +549,13 @@ impl Frit {
                     usable!();
                     let source = sources
                         .get_mut(i)
-                        .ok_or_else(|| err(n, "there is no source line"))?;
+                        .ok_or_else(|| err(n, words::THERE_NO_SOURCE_LINE))?;
                     if styled.contains(&i) {
-                        return Err(err(n, "style= appears twice for one source"));
+                        return Err(err(n, words::STYLE_APPEARS_TWICE_ONE_SOURCE));
                     }
                     styled.push(i);
-                    source.style = style(value).ok_or_else(|| {
-                        err(n, "style= takes regular, bold, italic or bold-italic")
-                    })?;
+                    source.style = style(value)
+                        .ok_or_else(|| err(n, words::STYLE_TAKES_REGULAR_BOLD_ITALIC_BOLD))?;
                 }
                 "compress" => {
                     usable!();
@@ -583,7 +564,7 @@ impl Frit {
                     // built-in font, so it is accepted with a warning
                     once(compress)?;
                     compress = true;
-                    warnings.push(err(n, "compress= has no effect here, and is ignored"));
+                    warnings.push(err(n, words::COMPRESS_NO_EFFECT_HERE_IGNORED));
                 }
                 "license" => {
                     usable!();
@@ -604,8 +585,9 @@ impl Frit {
                             .ok_or_else(|| {
                                 err(
                                     n,
-                                    &format!(
-                                        "size= takes a size in points from {FRIT_SIZE_MIN} to {FRIT_SIZE_MAX}"
+                                    &words::size_takes_size_points_frit_size(
+                                        FRIT_SIZE_MIN,
+                                        FRIT_SIZE_MAX,
                                     ),
                                 )
                             })?,
@@ -617,8 +599,9 @@ impl Frit {
                     cell = Some(parse_cell(value).ok_or_else(|| {
                         err(
                             n,
-                            &format!(
-                                "cell= takes WIDTHxHEIGHT in pixels, each from {FRIT_CELL_MIN} to {FRIT_CELL_MAX}"
+                            &words::cell_takes_widthxheight_pixels_each_frit(
+                                FRIT_CELL_MIN,
+                                FRIT_CELL_MAX,
                             ),
                         )
                     })?);
@@ -629,7 +612,7 @@ impl Frit {
                     antialias = Some(match value {
                         "auto" => Antialias::Auto,
                         "no" => Antialias::No,
-                        _ => return Err(err(n, "antialias= takes auto or no")),
+                        _ => return Err(err(n, words::ANTIALIAS_TAKES_AUTO_NO)),
                     });
                 }
                 "line-spacing" => {
@@ -647,9 +630,7 @@ impl Frit {
                             .ok_or_else(|| {
                                 err(
                                     n,
-                                    &format!(
-                                        "line-spacing= takes a whole percentage from 0 to {LINE_SPACING_MAX}"
-                                    ),
+                                    &words::line_spacing_takes_whole_percentage_0(LINE_SPACING_MAX),
                                 )
                             })?,
                     );
@@ -661,13 +642,13 @@ impl Frit {
                     };
                     usable!();
                     let fit = Fit::parse(value)
-                        .ok_or_else(|| err(n, "fit= takes fill, natural or room"))?;
+                        .ok_or_else(|| err(n, words::FIT_TAKES_FILL_NATURAL_ROOM))?;
                     let (set_line, cover) = set.clone().unwrap_or_default();
                     let source = sources
                         .get_mut(i)
-                        .ok_or_else(|| err(n, "there is no source line"))?;
+                        .ok_or_else(|| err(n, words::THERE_NO_SOURCE_LINE))?;
                     if source.fits.iter().any(|f| f.set_line == set_line) {
-                        return Err(err(n, "fit= appears twice for one set"));
+                        return Err(err(n, words::FIT_APPEARS_TWICE_ONE_SET));
                     }
                     source.fits.push(SetFit {
                         cover,
@@ -682,23 +663,21 @@ impl Frit {
                     };
                     let source = sources
                         .get(i)
-                        .ok_or_else(|| err(n, "there is no source line"))?;
+                        .ok_or_else(|| err(n, words::THERE_NO_SOURCE_LINE))?;
                     // a font: source is a console font or an outline font,
                     // which only the helper finds out, so it may take one;
                     // every other source but outline: is a bitmap font
                     if !scope::may_be_outline(&source.spelling) {
-                        ignore!(
-                            "the source above this render= line is a bitmap font, whose characters always have sharp edges, so render= does not apply to it."
-                        );
+                        ignore!(words::SOURCE_ABOVE_RENDER_LINE_BITMAP_FONT);
                     }
                     usable!();
                     if render.iter().any(|r| r.source == source.line) {
-                        return Err(err(n, "render= appears twice for one source"));
+                        return Err(err(n, words::RENDER_APPEARS_TWICE_ONE_SOURCE));
                     }
                     let value = match value {
                         "bitmap" => Render::Bitmap,
                         "smooth" => Render::Smooth,
-                        _ => return Err(err(n, "render= takes bitmap or smooth")),
+                        _ => return Err(err(n, words::RENDER_TAKES_BITMAP_SMOOTH)),
                     };
                     render.push(RenderLine {
                         source: source.line,
@@ -712,7 +691,7 @@ impl Frit {
                     hinting = Some(match value {
                         "light" => Hinting::Light,
                         "full" => Hinting::Full,
-                        _ => return Err(err(n, "hinting= takes light or full")),
+                        _ => return Err(err(n, words::HINTING_TAKES_LIGHT_FULL)),
                     });
                 }
                 k if k == "glyph-source" || k.starts_with("glyph-source-") => {
@@ -720,41 +699,33 @@ impl Frit {
                         None => None,
                         Some(r) => match glyph_source_range(r) {
                             Some(range) => Some(range),
-                            None => ignore!(format!("{k}= is not a key vtium knows.")),
+                            None => ignore!(words::k_key_vtium_knows(k)),
                         },
                     };
                     usable!();
                     if glyph_source.iter().any(|&(r, _)| r == range) {
-                        return Err(err(n, &format!("{k}= appears twice")));
+                        return Err(err(n, &words::k_appears_twice(k)));
                     }
                     let source = match value {
                         "font" => vtium_font::Source::Font,
                         "sprites" => vtium_font::Source::Sprites,
                         "auto" => vtium_font::Source::Auto,
-                        _ => return Err(err(n, &format!("{k}= takes font, sprites or auto"))),
+                        _ => return Err(err(n, &words::k_takes_font_sprites_auto(k))),
                     };
                     glyph_source.push((range, source));
                 }
-                _ => ignore!(format!("{key}= is not a key vtium knows.")),
+                _ => ignore!(words::key_key_vtium_knows(key)),
             }
         }
         let name = name.unwrap_or_else(|| stem.to_owned());
         if part != Part::Layer && !valid_name(&name) {
-            return Err(err(
-                0,
-                &format!(
-                    "{name:?} cannot be a font set's name: use 1 to 64 of A-Z a-z 0-9 . _ + -, not starting with ."
-                ),
-            ));
+            return Err(err(0, &words::name_cannot_font_set_name_use(&name)));
         }
         if part != Part::Layer && RESERVED.contains(&name.as_str()) {
-            return Err(err(
-                0,
-                &format!("{name} is the name of a built-in font set"),
-            ));
+            return Err(err(0, &words::name_name_built_font_set(&name)));
         }
         if sources.is_empty() && layers.is_empty() {
-            return Err(err(0, "there is no source= or layer= line"));
+            return Err(err(0, words::THERE_NO_SOURCE_LAYER_LINE));
         }
         Ok(Frit {
             name,
@@ -782,27 +753,25 @@ fn origin(value: &str) -> Result<Origin, String> {
         return Ok(Origin::Vconsole);
     }
     let Some((kind, rest)) = value.split_once(':') else {
-        return Err(format!(
-            "source={value} is not one of font:, kbd:, file:, bdf:, hex:, outline:, vconsole, console: or builtin:"
-        ));
+        return Err(words::source_value_one_font_kbd_file(value));
     };
     match kind {
         "font" => {
             if rest.trim().is_empty() || rest.contains('/') {
-                return Err("font: takes a family name, with no /".to_owned());
+                return Err(words::FONT_TAKES_FAMILY_NAME_NO.to_owned());
             }
             Ok(Origin::Font(rest.to_owned()))
         }
         "kbd" if !rest.is_empty() && !rest.contains('\0') => {
             if rest.split('/').any(|c| c == "..") {
-                return Err("a kbd: name cannot contain ..".to_owned());
+                return Err(words::KBD_NAME_CANNOT_CONTAIN.to_owned());
             }
             Ok(Origin::Kbd(rest.to_owned()))
         }
         "file" | "bdf" | "hex" | "outline" => {
             let path = PathBuf::from(rest);
             if !path.is_absolute() {
-                return Err(format!("{kind}: takes an absolute path"));
+                return Err(words::kind_takes_absolute_path(kind));
             }
             Ok(match kind {
                 "file" => Origin::File(path),
@@ -816,11 +785,9 @@ fn origin(value: &str) -> Result<Origin, String> {
             .ok()
             .filter(|&vt| (1..=63).contains(&vt) && !rest.starts_with('0'))
             .map(Origin::Console)
-            .ok_or_else(|| "console: takes a VT number from 1 to 63".to_owned()),
+            .ok_or_else(|| words::CONSOLE_TAKES_VT_NUMBER_1_63.to_owned()),
         "builtin" if BUILTIN_SOURCES.contains(&rest) => Ok(Origin::Builtin(rest.to_owned())),
-        "builtin" => Err("builtin: takes vtium-builtin, unifont or unscii-8".to_owned()),
-        _ => Err(format!(
-            "source={value} is not one of font:, kbd:, file:, bdf:, hex:, outline:, vconsole, console: or builtin:"
-        )),
+        "builtin" => Err(words::BUILTIN_TAKES_VTIUM_BUILTIN_UNIFONT_UNSCII.to_owned()),
+        _ => Err(words::source_value_one_font_kbd_file(value)),
     }
 }

@@ -12,6 +12,7 @@ use super::{Card, Roots, list};
 use crate::bounds::UDEV_PROPERTY_MAX;
 use crate::display::{Identity, Serial};
 use crate::input::{Class, Classes};
+use crate::words;
 
 /// A connector: its name, status, modes, connector id and EDID.
 type Connector<'a> = (&'a str, &'a str, &'a str, u32, Option<Vec<u8>>);
@@ -580,7 +581,7 @@ fn connectors_of_one_id_sort_by_name_in_natural_order() {
 fn a_framebuffer_no_drm_driver_backs_is_listed_by_its_sysfs_name() {
     let t = Tree::new("fb");
     for (fb, id) in [
-        ("fb0", "VESA VGA"),
+        ("fb0", words::VESA_VGA),
         ("fb1", "amdgpudrmfb"),
         ("fb2", "udlfb"),
         ("fb3", "nouveaufb"),

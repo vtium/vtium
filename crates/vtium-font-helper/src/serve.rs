@@ -856,7 +856,7 @@ fn answer_requests(
                         Request::Active(a) => match work.activate(&a) {
                             Ok(()) => Ok(()),
                             Err(why) => {
-                                let _ = failed(out, &format!("a malformed request: {why}"));
+                                let _ = failed(out, &words::malformed_request_why(&why));
                                 return 1;
                             }
                         },
@@ -869,7 +869,7 @@ fn answer_requests(
                 Err(RecvTimeoutError::Timeout) if idle_now => return 0,
                 Err(RecvTimeoutError::Timeout) => break,
                 Ok(Err(why)) => {
-                    let _ = failed(out, &format!("a malformed request: {why}"));
+                    let _ = failed(out, &words::malformed_request_why(&why));
                     return 1;
                 }
             }

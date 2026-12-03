@@ -7,6 +7,7 @@
 //! [`refuse_descriptors`] has the kernel refuse every descriptor sent to
 //! the root process's end of its socket with the drawing process.
 
+use crate::words;
 use std::io;
 #[cfg(feature = "split")]
 use std::os::fd::{AsRawFd, BorrowedFd};
@@ -40,7 +41,7 @@ pub fn take_passed(count: usize) -> io::Result<Vec<OwnedFd>> {
     if TAKEN.swap(true, Ordering::SeqCst) {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
-            "the passed descriptors were already taken",
+            words::PASSED_DESCRIPTORS_WERE_ALREADY_TAKEN,
         ));
     }
     #[expect(
@@ -103,7 +104,7 @@ pub(crate) fn cloexec_before_spawn() -> io::Result<()> {
 fn named(e: io::Error) -> io::Error {
     io::Error::new(
         e.kind(),
-        format!("cannot mark the inherited descriptors close-on-exec: {e}"),
+        words::cannot_mark_inherited_descriptors_close_exec(&e),
     )
 }
 

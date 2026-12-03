@@ -16,6 +16,7 @@ use rustix::process::{Resource, Rlimit, geteuid, setrlimit};
 
 use crate::decode;
 use crate::outline::{OUTLINE_BYTES_MAX, OutlineRequest};
+use crate::words;
 
 /// The argument that makes the binary the parser.
 pub const PARSE_ARG: &str = "--parse";
@@ -80,26 +81,26 @@ impl Request {
     fn decode(mut bytes: &[u8]) -> Result<Request, &'static str> {
         bytes = bytes
             .strip_prefix(&REQUEST_MAGIC[..])
-            .ok_or("not a parse request")?;
+            .ok_or(words::PARSE_REQUEST)?;
         let mut part = || -> Result<Option<Vec<u8>>, &'static str> {
-            let (len, rest) = bytes.split_first_chunk::<4>().ok_or("cut short")?;
+            let (len, rest) = bytes.split_first_chunk::<4>().ok_or(words::CUT_SHORT)?;
             let len = u32::from_le_bytes(*len);
             if len == u32::MAX {
                 bytes = rest;
                 return Ok(None);
             }
-            let len = usize::try_from(len).map_err(|_| "cut short")?;
+            let len = usize::try_from(len).map_err(|_| words::CUT_SHORT)?;
             if len > rest.len() {
-                return Err("cut short");
+                return Err(words::CUT_SHORT);
             }
             let (head, tail) = rest.split_at(len);
             bytes = tail;
             Ok(Some(head.to_vec()))
         };
-        let font = part()?.ok_or("no font")?;
+        let font = part()?.ok_or(words::NO_FONT)?;
         let (unimap, def_uni) = (part()?, part()?);
         if !bytes.is_empty() {
-            return Err("bytes after the request");
+            return Err(words::BYTES_AFTER_REQUEST);
         }
         Ok(Request {
             font,
@@ -123,8 +124,7 @@ pub fn run_parser() -> u8 {
 }
 
 fn parser_main() -> Result<(), String> {
-    rustix::thread::set_no_new_privs(true)
-        .map_err(|e| format!("the parser cannot set no-new-privileges: {e}"))?;
+    rustix::thread::set_no_new_privs(true).map_err(words::parser_cannot_set_no_new_privileges)?;
     for (resource, limit) in [
         (Resource::As, PARSER_MEMORY),
         (Resource::Cpu, PARSER_SECONDS),
@@ -136,24 +136,23 @@ fn parser_main() -> Result<(), String> {
             current: Some(limit),
             maximum: Some(limit),
         };
-        setrlimit(resource, limit).map_err(|e| format!("the parser cannot set its limits: {e}"))?;
+        setrlimit(resource, limit).map_err(words::parser_cannot_set_limits_e)?;
     }
     if geteuid().is_root() {
-        return Err("the parser refuses to run as root".to_owned());
+        return Err(words::PARSER_REFUSES_RUN_ROOT.to_owned());
     }
     let mut input = Vec::new();
     std::io::stdin()
         .take(REQUEST_BYTES_MAX)
         .read_to_end(&mut input)
-        .map_err(|e| format!("the parser cannot read its request: {e}"))?;
+        .map_err(|e| words::parser_cannot_read_request_e(&e))?;
     let answer = if input.starts_with(crate::outline::REQUEST_MAGIC) {
-        let request = OutlineRequest::decode(&input)
-            .map_err(|why| format!("a malformed outline request: {why}"))?;
+        let request =
+            OutlineRequest::decode(&input).map_err(words::malformed_outline_request_why)?;
         drop(input);
         crate::outline::rasterise(&request)?.encode()
     } else {
-        let request =
-            Request::decode(&input).map_err(|why| format!("a malformed parse request: {why}"))?;
+        let request = Request::decode(&input).map_err(words::malformed_parse_request_why)?;
         decode::font(
             &request.font,
             request.unimap.as_deref(),
@@ -163,7 +162,7 @@ fn parser_main() -> Result<(), String> {
     };
     std::io::stdout()
         .write_all(&answer)
-        .map_err(|e| format!("the parser cannot answer: {e}"))
+        .map_err(|e| words::parser_cannot_answer_e(&e))
 }
 
 #[cfg(test)]

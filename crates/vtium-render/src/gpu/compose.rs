@@ -72,7 +72,7 @@ const ES3: &str = "#version 300 es\n";
 /// beneath it, which it reads from a copy of them, with the CPU path's
 /// over_px in whole numbers: a cell's text layer or vtium's mark, or a
 /// picture that is not opaque.
-pub(crate) const OVER: &str = "#define OVER\n";
+pub(crate) const OVER: &str = "#define OVER\n"; // not on screen: GLSL source that the GPU compiles
 pub(crate) const CELL_FRAG: &str = include_str!("glsl/cell.frag");
 /// The pieces that tell the cell shader how far a glyph's ink may reach
 /// past its own cells to each side, and above and below (ADR-1306 D12):
@@ -80,23 +80,23 @@ pub(crate) const CELL_FRAG: &str = include_str!("glsl/cell.frag");
 /// constants of the shader, which bound its loops over a cell's
 /// neighbours.
 const REACH_SIDE: [&str; 4] = [
-    "#define REACH_SIDE 0\n",
-    "#define REACH_SIDE 1\n",
-    "#define REACH_SIDE 2\n",
-    "#define REACH_SIDE 3\n",
+    "#define REACH_SIDE 0\n", // not on screen: GLSL source that the GPU compiles
+    "#define REACH_SIDE 1\n", // not on screen: GLSL source that the GPU compiles
+    "#define REACH_SIDE 2\n", // not on screen: GLSL source that the GPU compiles
+    "#define REACH_SIDE 3\n", // not on screen: GLSL source that the GPU compiles
 ];
 const REACH_ROWS: [&str; 4] = [
-    "#define REACH_ROWS 0\n",
-    "#define REACH_ROWS 1\n",
-    "#define REACH_ROWS 2\n",
-    "#define REACH_ROWS 3\n",
+    "#define REACH_ROWS 0\n", // not on screen: GLSL source that the GPU compiles
+    "#define REACH_ROWS 1\n", // not on screen: GLSL source that the GPU compiles
+    "#define REACH_ROWS 2\n", // not on screen: GLSL source that the GPU compiles
+    "#define REACH_ROWS 3\n", // not on screen: GLSL source that the GPU compiles
 ];
 
 /// The piece that builds into the cell shader the ink a cell receives
 /// from its neighbours' glyphs (ADR-1306 D9), for the cells flagged
 /// [`RECEIVES`] and for the text layers over pictures. A cell that
 /// receives no ink is drawn without it.
-pub(crate) const INK: &str = "#define INK\n";
+pub(crate) const INK: &str = "#define INK\n"; // not on screen: GLSL source that the GPU compiles
 
 /// The cell shader's source for `bound`, after `#version`: for a text
 /// layer or a mark, [`OVER`], for a cell that receives ink, [`INK`], and

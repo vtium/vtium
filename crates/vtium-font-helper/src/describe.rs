@@ -24,6 +24,7 @@
 use std::collections::BTreeMap;
 
 use crate::frit::Cover;
+use crate::words;
 
 /// How many faces of a collection a description holds at most. A real
 /// collection holds a few dozen.
@@ -111,10 +112,10 @@ impl Group {
     /// The group's name, as a listing shows it.
     pub const fn name(self) -> &'static str {
         match self {
-            Group::NerdFonts => "Nerd Fonts",
+            Group::NerdFonts => words::NERD_FONTS,
             Group::Powerline => "Powerline",
-            Group::ColorEmoji => "color emoji",
-            Group::BoxDrawing => "box drawing",
+            Group::ColorEmoji => words::COLOR_EMOJI,
+            Group::BoxDrawing => words::BOX_DRAWING,
         }
     }
 
@@ -287,7 +288,7 @@ fn groups_of(mapped: &[u32], family: &str, color: bool) -> Vec<Group> {
     let mut out = Vec::new();
     let lower = family.to_lowercase();
     let named =
-        lower.contains("nerd font") || [" nf", " nfm", " nfp"].iter().any(|s| lower.ends_with(s));
+        lower.contains("nerd font") || [" nf", " nfm", " nfp"].iter().any(|s| lower.ends_with(s)); // not on screen: a part of a font's name that vtium matches
     let (icons, all) = share_of(mapped, &NERD_ICONS);
     if named || icons.saturating_mul(2) >= all {
         out.push(Group::NerdFonts);
@@ -453,10 +454,7 @@ pub fn describe(bytes: &[u8], name: &str) -> Result<Description, String> {
             faces: vec![face],
         });
     }
-    Err(
-        "this file is not a font that vtium reads. vtium reads OpenType, PSF, BDF and .hex fonts."
-            .to_owned(),
-    )
+    Err(words::FILE_FONT_VTIUM.to_owned())
 }
 
 /// The file's name less its directory, its compression's suffix and its
@@ -638,7 +636,7 @@ fn opentype(bytes: &[u8]) -> Result<Description, String> {
         faces.push(opentype_face(bytes, index, font));
     }
     if faces.is_empty() {
-        return Err("this OpenType file holds no face".to_owned());
+        return Err(words::OPENTYPE_FILE_HOLDS_NO_FACE.to_owned());
     }
     Ok(Description {
         format: Format::OpenType,
@@ -762,7 +760,7 @@ impl Fields<'_> {
         let (head, rest) = self
             .0
             .split_first_chunk::<4>()
-            .ok_or("a font description cut short")?;
+            .ok_or(words::FONT_DESCRIPTION_CUT_SHORT)?;
         self.0 = rest;
         Ok(u32::from_le_bytes(*head))
     }
@@ -770,20 +768,19 @@ impl Fields<'_> {
     fn count(&mut self, max: usize, what: &str) -> Result<usize, String> {
         let n = usize::try_from(self.u32()?).unwrap_or(usize::MAX);
         if n > max {
-            return Err(format!("a font description with {what} past {max}"));
+            return Err(words::font_description_what_past_max(what, max));
         }
         Ok(n)
     }
 
     fn text(&mut self) -> Result<String, String> {
-        let n = self.count(TEXT_BYTES_MAX, "a name")?;
+        let n = self.count(TEXT_BYTES_MAX, words::NAME)?;
         let (bytes, rest) = self
             .0
             .split_at_checked(n)
-            .ok_or("a font description cut short")?;
+            .ok_or(words::FONT_DESCRIPTION_CUT_SHORT)?;
         self.0 = rest;
-        let text = std::str::from_utf8(bytes)
-            .map_err(|_| "a font description's name that is not UTF-8")?;
+        let text = std::str::from_utf8(bytes).map_err(|_| words::FONT_DESCRIPTION_NAME_UTF_8)?;
         Ok(clean(text))
     }
 }
@@ -835,7 +832,7 @@ impl Description {
     /// character.
     pub fn decode(payload: &[u8]) -> Result<Description, String> {
         let mut f = Fields(payload);
-        let format = Format::of(f.u32()?).ok_or("a font description of an unknown format")?;
+        let format = Format::of(f.u32()?).ok_or(words::FONT_DESCRIPTION_UNKNOWN_FORMAT)?;
         let n = f.count(FACES_MAX, "faces")?;
         let mut faces = Vec::with_capacity(n);
         for _ in 0..n {
@@ -846,11 +843,11 @@ impl Description {
             let version = match has_version {
                 0 => None,
                 1 => Some(version),
-                _ => return Err("a font description with a malformed version".to_owned()),
+                _ => return Err(words::FONT_DESCRIPTION_MALFORMED_VERSION.to_owned()),
             };
             let flags = f.u32()?;
             if flags & !7 != 0 {
-                return Err("a font description with unknown flags".to_owned());
+                return Err(words::FONT_DESCRIPTION_UNKNOWN_FLAGS.to_owned());
             }
             let bits = f.u32()?;
             let groups: Vec<Group> = Group::ALL
@@ -858,7 +855,7 @@ impl Description {
                 .filter(|g| bits & g.bit() != 0)
                 .collect();
             if groups.iter().fold(0, |b, g| b | g.bit()) != bits {
-                return Err("a font description with an unknown group".to_owned());
+                return Err(words::FONT_DESCRIPTION_UNKNOWN_GROUP.to_owned());
             }
             let codepoints = f.u32()?;
             let ns = f.count(SCRIPTS.len(), "scripts")?;
@@ -867,7 +864,7 @@ impl Description {
                 let at = usize::try_from(f.u32()?).unwrap_or(usize::MAX);
                 let script = SCRIPTS
                     .get(at)
-                    .ok_or("a font description with an unknown script")?;
+                    .ok_or(words::FONT_DESCRIPTION_UNKNOWN_SCRIPT)?;
                 scripts.push(script.name);
             }
             let nk = f.count(STRIKES_MAX, "strikes")?;
@@ -884,7 +881,7 @@ impl Description {
                 let (lo, hi) = (f.u32()?, f.u32()?);
                 let after = coverage.last().is_none_or(|&(_, last)| lo > last);
                 if lo > hi || hi > 0x10ffff || !after {
-                    return Err("a font description with a malformed range".to_owned());
+                    return Err(words::FONT_DESCRIPTION_MALFORMED_RANGE.to_owned());
                 }
                 coverage.push((lo, hi));
             }
@@ -903,7 +900,7 @@ impl Description {
             });
         }
         if !f.0.is_empty() {
-            return Err("a font description with bytes after its last face".to_owned());
+            return Err(words::FONT_DESCRIPTION_BYTES_AFTER_LAST_FACE.to_owned());
         }
         Ok(Description { format, faces })
     }

@@ -25,6 +25,7 @@ use super::kms::{
     ConnectorRead, CrtcEvent, Dumb, Encoder, Kms, Object, Request, Resources, SetCrtc,
 };
 use crate::bounds::RESOURCE_READS_MAX;
+use crate::display::words;
 use crate::mmap::Mapping;
 
 /// `DRM_MODE_CONNECTED`, `drm/drm_mode.h`.
@@ -116,7 +117,7 @@ fn read_resources(
         connectors.resize(n, 0);
     }
     Err(io::Error::other(
-        "the card's CRTC and connector counts changed at every read",
+        words::CARD_CRTC_CONNECTOR_COUNTS_CHANGED_EVERY,
     ))
 }
 
@@ -376,10 +377,7 @@ impl Kms for Card {
         let modifier = fb_modifier(scanout.dma_buf.modifier(), takes).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::Unsupported,
-                format!(
-                    "the card takes no layout modifier, and the buffer's layout is {:#x}",
-                    scanout.dma_buf.modifier()
-                ),
+                words::card_takes_no_layout_modifier_buffer(scanout.dma_buf.modifier()),
             )
         })?;
         let (mut handles, mut pitches, mut offsets, mut modifiers) =

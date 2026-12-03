@@ -52,6 +52,7 @@ use super::ink::{InkGrid, ReceivingJob};
 use crate::bounds::{GLYPH_TEXTURE_CEILING, GLYPH_TEXTURE_SIDE, GPU_IDLE_FRAMES};
 use crate::cache::{Budgets, COLOR, GlyphCache, Held, Storage, WIDE, pool_of};
 use crate::deco::{LINES, Line, Sprites};
+use crate::gpu::words;
 use crate::mono::Fallback;
 use crate::reach::{Bound, Reach};
 use crate::renderer::double::Piece;
@@ -603,10 +604,7 @@ impl Glyphs {
         let Some(index) = self.take(gl, pool)? else {
             // past the ceiling: drawn blank, and asked for again next frame
             self.cache.count_uncached();
-            self.note(format!(
-                "GPU glyph textures at their ceiling of {} MiB: glyphs past it are drawn blank",
-                self.ceiling >> 20
-            ));
+            self.note(words::glyph_ceiling(&self.ceiling >> 20));
             return Ok(None);
         };
         let slot = Slot {
@@ -658,11 +656,7 @@ impl Glyphs {
         let kept = self.cache.room(pool, bytes);
         self.reclaim();
         let Some(index) = self.take_box(gl, color)? else {
-            self.note(format!(
-                "GPU glyph textures hold no more glyphs whose ink passes their cells: \
-                 glyphs past the {} held are drawn cut at their cells",
-                self.boxes.next
-            ));
+            self.note(words::ink_boxes_full(self.boxes.next));
             return Ok(Err(stored));
         };
         let lines = match self.fill_box(gl, index, &stored) {
@@ -695,7 +689,7 @@ impl Glyphs {
         }
         self.place(slot)
             .map(Ok)
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "no such box"))
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::NO_SUCH_BOX))
     }
 
     /// Takes `stored` as the glyph for `text`, as a cache miss takes the
@@ -785,7 +779,7 @@ impl Glyphs {
         let p = self
             .pools
             .get_mut(pool)
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "no such pool"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::NO_SUCH_POOL))?;
         if let Some(i) = p.free.pop_first() {
             return Ok(Some(i));
         }
@@ -795,10 +789,7 @@ impl Glyphs {
             if cols == 0 || rows == 0 {
                 return Err(Error::new(
                     ErrorKind::Limit,
-                    format!(
-                        "a {}x{} glyph passes the largest texture, {side}",
-                        p.slot.width, p.slot.height
-                    ),
+                    words::glyph_too_large(p.slot.width, p.slot.height, side),
                 ));
             }
             let shift = u32::try_from(p.grids.len()).unwrap_or(u32::MAX).min(16);
@@ -846,15 +837,15 @@ impl Glyphs {
         let p = self
             .pools
             .get(slot.pool)
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "no such pool"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::NO_SUCH_POOL))?;
         let (texture, x, y) = p
             .place(slot.index)
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "no such slot"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::NO_SUCH_SLOT))?;
         let texture = self
             .textures
             .get(texture)
             .and_then(Option::as_ref)
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "no such texture"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::NO_SUCH_TEXTURE))?;
         let w = usize::try_from(p.slot.width).unwrap_or(0);
         let stride = w.saturating_mul(p.format.bytes());
         let mut pixels =

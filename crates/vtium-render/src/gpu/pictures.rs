@@ -38,6 +38,7 @@ use super::glyphs::rgba;
 use super::tile::{Tile, meet, tiles};
 use crate::blend::linear;
 use crate::bounds::{GPU_IDLE_FRAMES, PICTURE_CACHE_SCREENS};
+use crate::gpu::words;
 use crate::picture::Key;
 #[cfg(any(test, feature = "test-hooks"))]
 use crate::picture::PictureCounts;
@@ -374,9 +375,10 @@ impl Pictures {
         let ready = self.ready.get(i).copied().unwrap_or(Ready::Idle);
         let beneath = match beneath {
             Some(b) => {
-                let tables = self.tables.as_ref().ok_or_else(|| {
-                    Error::new(ErrorKind::Misuse, "the blend's tables are not uploaded")
-                })?;
+                let tables = self
+                    .tables
+                    .as_ref()
+                    .ok_or_else(|| Error::new(ErrorKind::Misuse, words::BLEND_TABLES_UPLOADED))?;
                 Some((b, tables))
             }
             None => None,
@@ -388,7 +390,7 @@ impl Pictures {
                 let held = self
                     .cache
                     .get(&k)
-                    .ok_or_else(|| Error::new(ErrorKind::Misuse, "a picture's texture is gone"))?;
+                    .ok_or_else(|| Error::new(ErrorKind::Misuse, words::PICTURE_TEXTURE_GONE))?;
                 let (sw, sh) = k.size;
                 for (tile, texture) in held {
                     let o = tile.owned;
@@ -421,7 +423,7 @@ impl Pictures {
         through: (&Program, Over<'_>),
     ) -> Result<(), Error> {
         let Some((texture, side)) = &self.scratch else {
-            return Err(Error::new(ErrorKind::Misuse, "no scratch texture"));
+            return Err(Error::new(ErrorKind::Misuse, words::NO_SCRATCH_TEXTURE));
         };
         let (w, h) = s.key.size;
         let whole = Rect {

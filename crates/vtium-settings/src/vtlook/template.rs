@@ -220,13 +220,13 @@ mod tests {
         const SCAN: Declaration = Declaration {
             name: "tint",
             layer: Layer::Color,
-            help: "Turns the screen toward one color, as a single-color phosphor.",
+            help: vtium_render::filter::words::TINT,
             params: &[
                 Param {
                     name: "color",
                     kind: Kind::Color,
                     default: Some(Given::Color([255, 176, 0])),
-                    help: "the phosphor's color",
+                    help: vtium_render::filter::words::TINT_COLOR,
                 },
                 Param {
                     name: "amount",
@@ -235,7 +235,7 @@ mod tests {
                         max: Fixed::of(1, 0),
                     },
                     default: Some(Given::Number(Fixed::of(1, 0))),
-                    help: "how far toward it",
+                    help: vtium_render::filter::words::TINT_AMOUNT,
                 },
             ],
         };

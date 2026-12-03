@@ -7,6 +7,7 @@ use rustix::net::{
 };
 
 use super::*;
+use crate::words;
 
 fn console() -> ConsoleRef {
     ConsoleRef {
@@ -398,19 +399,19 @@ fn each_request_field_is_refused_out_of_range() {
         ),
         (
             with(session, g + 4, &0u32.to_le_bytes()),
-            Refusal::Field("cell width"),
+            Refusal::Field(words::CELL_WIDTH),
         ),
         (
             with(session, g + 4, &(CELL_MAX + 1).to_le_bytes()),
-            Refusal::Field("cell width"),
+            Refusal::Field(words::CELL_WIDTH),
         ),
         (
             with(session, g + 8, &0u32.to_le_bytes()),
-            Refusal::Field("cell height"),
+            Refusal::Field(words::CELL_HEIGHT),
         ),
         (
             with(session, g + 8, &(CELL_MAX + 1).to_le_bytes()),
-            Refusal::Field("cell height"),
+            Refusal::Field(words::CELL_HEIGHT),
         ),
         (with(session, g + 12, &[0]), Refusal::Field("display")),
         (with(session, g + 12, &[3]), Refusal::Field("display")),
@@ -428,8 +429,14 @@ fn each_request_field_is_refused_out_of_range() {
             Refusal::Field("head"),
         ),
         (with(helper, BODY, &[0; 4]), Refusal::Field("helper")),
-        (with(helper, BODY + 4, &[0]), Refusal::Field("helper kind")),
-        (with(helper, BODY + 4, &[4]), Refusal::Field("helper kind")),
+        (
+            with(helper, BODY + 4, &[0]),
+            Refusal::Field(words::HELPER_KIND),
+        ),
+        (
+            with(helper, BODY + 4, &[4]),
+            Refusal::Field(words::HELPER_KIND),
+        ),
         // a login picture's helper names a head vtium.conf allows
         (with(login_picture, BODY + 6, b"/"), Refusal::Field("head")),
         (with(login_picture, BODY + 5, &[0]), Refusal::Field("head")),
@@ -439,7 +446,7 @@ fn each_request_field_is_refused_out_of_range() {
         // file follow the console
         (
             with(helper, AFTER_HEAD + 13, &0u64.to_le_bytes()),
-            Refusal::Field("max bytes"),
+            Refusal::Field(words::MAX_BYTES),
         ),
         (
             with(
@@ -447,11 +454,11 @@ fn each_request_field_is_refused_out_of_range() {
                 AFTER_HEAD + 13,
                 &(IMAGE_BYTES_MAX + 1).to_le_bytes(),
             ),
-            Refusal::Field("max bytes"),
+            Refusal::Field(words::MAX_BYTES),
         ),
         (
             with(helper, AFTER_HEAD + 21, &0u64.to_le_bytes()),
-            Refusal::Field("largest file"),
+            Refusal::Field(words::LARGEST_FILE),
         ),
         (
             with(
@@ -459,7 +466,7 @@ fn each_request_field_is_refused_out_of_range() {
                 AFTER_HEAD + 21,
                 &(IMAGE_BYTES_MAX + 1).to_le_bytes(),
             ),
-            Refusal::Field("largest file"),
+            Refusal::Field(words::LARGEST_FILE),
         ),
         (with(helper, AFTER_HEAD + 29, &[2]), Refusal::Field("file")),
         (with(helper, BODY + 5, &[0]), Refusal::Field("head")),
@@ -476,7 +483,7 @@ fn each_request_field_is_refused_out_of_range() {
                 BODY,
                 &[0],
             ),
-            Refusal::Field("power key"),
+            Refusal::Field(words::POWER_KEY),
         ),
         (
             with(
@@ -487,7 +494,7 @@ fn each_request_field_is_refused_out_of_range() {
                 BODY,
                 &[4],
             ),
-            Refusal::Field("power key"),
+            Refusal::Field(words::POWER_KEY),
         ),
     ];
     let reloaded = Request::Reloaded(Reloaded::NotApplied(NotApplied::Missing)).encode();
@@ -505,21 +512,21 @@ fn each_request_field_is_refused_out_of_range() {
     cases.extend([
         (
             with(reloaded, BODY, &[5]),
-            Refusal::Field("reload's outcome"),
+            Refusal::Field(words::RELOADS_OUTCOME),
         ),
         (
             with(reloaded, BODY, &[u8::MAX]),
-            Refusal::Field("reload's outcome"),
+            Refusal::Field(words::RELOADS_OUTCOME),
         ),
         // a reason carries no keys
         (with(reloaded, BODY + 1, &[1]), Refusal::Padding),
         (
             with(applied, BODY + 1 + 64, &[SESSIONS_END_MAX + 1]),
-            Refusal::Field("heads kept"),
+            Refusal::Field(words::HEADS_KEPT),
         ),
         (
             with(applied, BODY + 1 + 64, &[u8::MAX]),
-            Refusal::Field("heads kept"),
+            Refusal::Field(words::HEADS_KEPT),
         ),
         (with(applied, BODY + 1 + 64 + 1, &[1]), Refusal::Padding),
         (with(sessions_end, BODY, &[0]), Refusal::Field("head")),
@@ -580,15 +587,18 @@ fn each_order_field_is_refused_out_of_range() {
     let kept = Order::Kept { console: console() }.encode();
     let errno = (ERRNO_MAX + 1).to_le_bytes();
     let cases: Vec<([u8; SIZE], Refusal)> = vec![
-        (with(font, BODY, &[0]), Refusal::Field("font width")),
+        (with(font, BODY, &[0]), Refusal::Field(words::FONT_WIDTH)),
         (
             with(font, BODY, &[FONT_WIDTH_MAX + 1]),
-            Refusal::Field("font width"),
+            Refusal::Field(words::FONT_WIDTH),
         ),
-        (with(font, BODY + 1, &[0]), Refusal::Field("font height")),
+        (
+            with(font, BODY + 1, &[0]),
+            Refusal::Field(words::FONT_HEIGHT),
+        ),
         (
             with(font, BODY + 1, &[FONT_HEIGHT_MAX + 1]),
-            Refusal::Field("font height"),
+            Refusal::Field(words::FONT_HEIGHT),
         ),
         (
             with(font, BODY + 2, &0u16.to_le_bytes()),
@@ -643,11 +653,11 @@ fn each_order_field_is_refused_out_of_range() {
     cases.extend([
         (
             with(reload, BODY, &(CONF_BYTES_MAX + 1).to_le_bytes()),
-            Refusal::Field("conf bytes"),
+            Refusal::Field(words::CONF_BYTES),
         ),
         (
             with(reload, BODY, &u32::MAX.to_le_bytes()),
-            Refusal::Field("conf bytes"),
+            Refusal::Field(words::CONF_BYTES),
         ),
         (with(reload, BODY + 4, &[1]), Refusal::Padding),
     ]);

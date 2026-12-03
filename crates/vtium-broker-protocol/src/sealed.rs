@@ -10,6 +10,7 @@
 use std::io;
 use std::os::fd::OwnedFd;
 
+use crate::words;
 use rustix::fs::{MemfdFlags, SealFlags};
 
 /// A memory file named `name` that holds `bytes`, sealed so that nobody
@@ -33,13 +34,11 @@ pub(crate) fn write(name: &str, bytes: &[u8]) -> io::Result<OwnedFd> {
 pub(crate) fn read(file: &OwnedFd, size: usize, what: &str) -> io::Result<Vec<u8>> {
     let wanted = SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE;
     if !rustix::fs::fcntl_get_seals(file)?.contains(wanted) {
-        return Err(io::Error::other(format!("{what} is not sealed")));
+        return Err(io::Error::other(words::not_sealed(what)));
     }
     let held = usize::try_from(rustix::fs::fstat(file)?.st_size).unwrap_or(usize::MAX);
     if held != size {
-        return Err(io::Error::other(format!(
-            "{what} does not hold the bytes the order names"
-        )));
+        return Err(io::Error::other(words::wrong_bytes(what)));
     }
     let mut bytes = vec![0u8; size];
     let mut got = 0;

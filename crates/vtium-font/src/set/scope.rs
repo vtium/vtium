@@ -24,6 +24,8 @@
 //! - ADR-1204 D2: `strike=`, and the sources that take it.
 //! - ADR-1204 D5: a `layer=` line and the layer's lines in place of it.
 
+use crate::words;
+
 /// What a source's key on a line of a frit describes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Describes<'a> {
@@ -43,12 +45,8 @@ impl Describes<'_> {
     pub fn why_nothing(&self, key: &str) -> Option<String> {
         match self {
             Describes::Source(_) => None,
-            Describes::BeforeFirstSource => Some(format!(
-                "{key}= comes before any source= line, so it has no source to describe."
-            )),
-            Describes::AfterLayer => Some(format!(
-                "{key}= follows a layer= line, which has no source for it to describe. Put {key}= in the layer's file, or after a source= line of the font set."
-            )),
+            Describes::BeforeFirstSource => Some(words::key_before_source(key)),
+            Describes::AfterLayer => Some(words::key_after_layer(key)),
         }
     }
 }

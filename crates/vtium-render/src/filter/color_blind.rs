@@ -20,6 +20,7 @@
 
 use super::math::{pow, unit};
 use super::{Declaration, Fixed, Given, Kind, Layer, Param, number};
+use crate::filter::words;
 
 const KINDS: &[&str] = &["protanopia", "deuteranopia", "tritanopia"];
 const MODES: &[&str] = &["simulate", "correct"];
@@ -27,19 +28,19 @@ const MODES: &[&str] = &["simulate", "correct"];
 pub(super) const DECLARATION: Declaration = Declaration {
     name: "color-blind",
     layer: Layer::Color,
-    help: "Simulates a color vision deficiency, or corrects for it.",
+    help: words::COLOR_BLIND,
     params: &[
         Param {
             name: "kind",
             kind: Kind::Choice(KINDS),
             default: Some(Given::Choice("deuteranopia")),
-            help: "the deficiency",
+            help: words::COLOR_BLIND_KIND,
         },
         Param {
             name: "mode",
             kind: Kind::Choice(MODES),
             default: Some(Given::Choice("correct")),
-            help: "show it, or correct for it",
+            help: words::COLOR_BLIND_MODE,
         },
         Param {
             name: "amount",
@@ -48,7 +49,7 @@ pub(super) const DECLARATION: Declaration = Declaration {
                 max: Fixed::of(1, 0),
             },
             default: Some(Given::Number(Fixed::of(1, 0))),
-            help: "how much of the result to show",
+            help: words::COLOR_BLIND_AMOUNT,
         },
     ],
 };

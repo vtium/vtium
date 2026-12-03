@@ -16,6 +16,7 @@
 //!   buffer, which the render thread imports and draws into.
 //! - ADR-1303 D11, part 6: the displays lending their buffers as dma-bufs.
 
+use crate::display::drm2d::words;
 use std::io;
 use std::sync::{Arc, Mutex};
 
@@ -181,7 +182,7 @@ impl<K: Kms> Source<K> for Dumbs {
         if let Err(e) = card.destroy_dumb(buffer.handle)
             && !card.removed()
         {
-            log::warn!("cannot destroy a dumb buffer: {e}");
+            words::cannot_destroy_dumb_buffer_e(&e, crate::log_to::warn(module_path!()));
         }
     }
 }

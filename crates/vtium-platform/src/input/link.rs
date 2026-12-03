@@ -10,6 +10,7 @@ use calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken};
 
 use super::{DeviceId, Input, Open};
 use crate::event_loop::Removals;
+use crate::input::words;
 
 /// What ties the input to the loop it was inserted in.
 pub(super) trait Link {
@@ -79,7 +80,7 @@ where
                 },
                 || Ok(PostAction::Continue),
             )
-            .inspect_err(|e| log::warn!(target: "input", "cannot watch a device: {}", e.error))
+            .inspect_err(|e| words::cannot_watch_device(&e.error, crate::log_to::warn("input")))
             .ok()
     }
 
@@ -99,7 +100,7 @@ where
                 }
             });
         if let Err(e) = inserted {
-            log::warn!(target: "input", "cannot start the key repeat: {}", e.error);
+            words::cannot_start_key_repeat(&e.error, crate::log_to::warn("input"));
         }
     }
 
@@ -127,7 +128,7 @@ where
             });
         if let Err(e) = inserted {
             self.hide_armed.set(false);
-            log::warn!(target: "input", "cannot arm the pointer's hide timer: {}", e.error);
+            words::cannot_arm_pointer_hide_timer(&e.error, crate::log_to::warn("input"));
         }
     }
 
@@ -145,7 +146,7 @@ where
         match inserted {
             Ok(_) => true,
             Err(e) => {
-                log::warn!(target: "input", "cannot arm the timer that tries the devices again: {}", e.error);
+                words::cannot_arm_timer_tries_devices_again(&e.error, crate::log_to::warn("input"));
                 false
             }
         }

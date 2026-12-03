@@ -8,6 +8,7 @@
 
 use crate::reload::{KEY_SET_BYTES, KeySet};
 use crate::wire::{In, Out};
+use crate::words;
 use crate::{
     CONF_BYTES_MAX, ConfFile, ConsoleRef, DevicePath, Display, EINVAL, Errno, FONT_GLYPHS_MAX,
     FONT_HEIGHT_MAX, FONT_WIDTH_MAX, Grid, Head, Helper, KernelFont, NAME_MAX, NotApplied,
@@ -336,8 +337,8 @@ impl Request {
                 let grid = Grid {
                     cols: r.cells("columns")?,
                     rows: r.cells("rows")?,
-                    cell_width: r.cell("cell width")?,
-                    cell_height: r.cell("cell height")?,
+                    cell_width: r.cell(words::CELL_WIDTH)?,
+                    cell_height: r.cell(words::CELL_HEIGHT)?,
                 };
                 let display = match r.u8("display")? {
                     1 => Display::Kms,
@@ -360,18 +361,18 @@ impl Request {
             },
             START_HELPER => {
                 let helper = r.id("helper")?;
-                let kind = match r.u8("helper kind")? {
+                let kind = match r.u8(words::HELPER_KIND)? {
                     1 => Helper::Image {
                         console: r.console()?,
-                        max_bytes: r.image_bytes("max bytes")?,
-                        largest_file: r.image_bytes("largest file")?,
+                        max_bytes: r.image_bytes(words::MAX_BYTES)?,
+                        largest_file: r.image_bytes(words::LARGEST_FILE)?,
                         file: r.bool("file")?,
                     },
                     2 => Helper::Font,
                     3 => Helper::LoginPicture {
                         head: Head::new(r.text(NAME_MAX, "head")?).ok_or(Refusal::Field("head"))?,
                     },
-                    _ => return Err(Refusal::Field("helper kind")),
+                    _ => return Err(Refusal::Field(words::HELPER_KIND)),
                 };
                 Request::StartHelper { helper, kind }
             }
@@ -379,28 +380,28 @@ impl Request {
                 helper: r.id("helper")?,
             },
             POWER => Request::Power {
-                key: match r.u8("power key")? {
+                key: match r.u8(words::POWER_KEY)? {
                     1 => PowerKey::Reboot,
                     2 => PowerKey::PowerOff,
                     3 => PowerKey::Suspend,
-                    _ => return Err(Refusal::Field("power key")),
+                    _ => return Err(Refusal::Field(words::POWER_KEY)),
                 },
             },
             READY => Request::Ready,
-            RELOADED => Request::Reloaded(match r.u8("reload's outcome")? {
+            RELOADED => Request::Reloaded(match r.u8(words::RELOADS_OUTCOME)? {
                 0 => Reloaded::Applied {
-                    next_session: KeySet(r.array::<KEY_SET_BYTES>("keys that wait")?),
-                    restart: KeySet(r.array::<KEY_SET_BYTES>("keys that wait")?),
-                    sessions_end: match r.u8("heads kept")? {
+                    next_session: KeySet(r.array::<KEY_SET_BYTES>(words::KEYS_THAT_WAIT)?),
+                    restart: KeySet(r.array::<KEY_SET_BYTES>(words::KEYS_THAT_WAIT)?),
+                    sessions_end: match r.u8(words::HEADS_KEPT)? {
                         n @ 0..=SESSIONS_END_MAX => n,
-                        _ => return Err(Refusal::Field("heads kept")),
+                        _ => return Err(Refusal::Field(words::HEADS_KEPT)),
                     },
                 },
                 1 => Reloaded::NotApplied(NotApplied::Invalid),
                 2 => Reloaded::NotApplied(NotApplied::Untrusted),
                 3 => Reloaded::NotApplied(NotApplied::Missing),
                 4 => Reloaded::NotApplied(NotApplied::ClosedPolicy),
-                _ => return Err(Refusal::Field("reload's outcome")),
+                _ => return Err(Refusal::Field(words::RELOADS_OUTCOME)),
             }),
             SESSIONS_END => Request::SessionsEnd {
                 head: Head::new(r.text(NAME_MAX, "head")?).ok_or(Refusal::Field("head"))?,
@@ -578,15 +579,15 @@ impl Order {
             STOP => Order::Stop,
             KMSG => Order::Kmsg,
             FONT => {
-                let width = r.u8("font width")?;
-                let height = r.u8("font height")?;
+                let width = r.u8(words::FONT_WIDTH)?;
+                let height = r.u8(words::FONT_HEIGHT)?;
                 let glyphs = r.u16("glyphs")?;
                 let pairs = r.u16("pairs")?;
                 if !(1..=FONT_WIDTH_MAX).contains(&width) {
-                    return Err(Refusal::Field("font width"));
+                    return Err(Refusal::Field(words::FONT_WIDTH));
                 }
                 if !(1..=FONT_HEIGHT_MAX).contains(&height) {
-                    return Err(Refusal::Field("font height"));
+                    return Err(Refusal::Field(words::FONT_HEIGHT));
                 }
                 if !(1..=FONT_GLYPHS_MAX).contains(&glyphs) {
                     return Err(Refusal::Field("glyphs"));
@@ -602,9 +603,9 @@ impl Order {
                 console: r.console()?,
             },
             KEPT_END => Order::KeptEnd,
-            RELOAD => match r.u32("conf bytes")? {
+            RELOAD => match r.u32(words::CONF_BYTES)? {
                 bytes @ 0..=CONF_BYTES_MAX => Order::Reload(ConfFile { bytes }),
-                _ => return Err(Refusal::Field("conf bytes")),
+                _ => return Err(Refusal::Field(words::CONF_BYTES)),
             },
             SESSION_PROCESS => Order::SessionProcess {
                 console: r.console()?,

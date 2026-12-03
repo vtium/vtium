@@ -6,6 +6,7 @@
 use std::cell::Cell as Count;
 
 use vtium_font::sprite::{self, Range};
+use vtium_font::words;
 use vtium_font::{Cell, Coverage, Face, Font, Glyph, Missing, RangeCoverage, Source, SpritePolicy};
 use vtium_font::{Drawn, Style, Width};
 
@@ -160,12 +161,12 @@ fn the_ranges_are_exactly_the_sprites() {
     assert_eq!(
         Range::ALL.map(|r| r.to_string()),
         [
-            "box drawing",
-            "block elements",
+            words::BOX_DRAWING,
+            words::BLOCK_ELEMENTS,
             "Braille",
             "sextants",
             "octants",
-            "Legacy Computing",
+            words::LEGACY_COMPUTING,
         ]
     );
 }

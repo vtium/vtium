@@ -27,6 +27,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use crate::words;
 use vtium_font::set::layer;
 use vtium_font::spacing::Fit;
 use vtium_font::sprite::Range;
@@ -256,7 +257,7 @@ impl Version {
     /// - ADR-1204 D8: the Nerd Fonts builds are named by their Nerd Fonts
     ///   release, such as Symbols Nerd Font Mono 3.4.0.
     pub fn in_string(text: &str) -> Option<Version> {
-        const NERD_FONTS: &str = "Nerd Fonts";
+        const NERD_FONTS: &str = words::NERD_FONTS;
         if let Some(at) = text.find(NERD_FONTS)
             && let Some(release) = text
                 .get(at.saturating_add(NERD_FONTS.len())..)
@@ -481,7 +482,7 @@ pub const GLYPH_SOURCE_RANGES: [(&str, Range); 6] = [
 ];
 
 /// What a message about a line that vtium ignores ends with.
-const IGNORED: &str = "vtium ignores this line and reads the rest of the font set.";
+const IGNORED: &str = words::VTIUM_IGNORES_LINE;
 
 /// A parsed frit.
 #[derive(Clone, PartialEq, Eq, Debug)]

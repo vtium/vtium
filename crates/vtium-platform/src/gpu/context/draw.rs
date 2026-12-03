@@ -26,6 +26,7 @@ use khronos_egl as egl;
 
 use super::{Context, INSTANCE_BYTES, WaitFault, int, ints, misuse, name};
 use crate::display::Rect;
+use crate::gpu::words;
 use crate::gpu::{Error, ErrorKind};
 
 /// An EGL error as the context's: out of memory and a lost context keep
@@ -149,7 +150,8 @@ impl Context {
     /// One instanced draw: four vertices a quad, in a strip, for each of
     /// `draw.instances`.
     pub fn draw(&mut self, draw: &DrawCall<'_>) -> Result<(), Error> {
-        let count = i32::try_from(draw.instances.len()).map_err(|_| misuse("too many quads"))?;
+        let count =
+            i32::try_from(draw.instances.len()).map_err(|_| misuse(words::TOO_MANY_QUADS))?;
         if count == 0 {
             return Ok(());
         }
@@ -159,17 +161,17 @@ impl Context {
             .filter(|(_, u)| matches!(u, Uniform::Texture(..) | Uniform::Volume(..)))
             .count();
         if u32::try_from(textures).map_or(true, |n| n > self.limits.texture_units) {
-            return Err(misuse(format!(
-                "a draw of {textures} textures passes the GPU's {} units",
-                self.limits.texture_units
+            return Err(misuse(words::draw_textures_textures_passes_gpu_units(
+                textures,
+                self.limits.texture_units,
             )));
         }
         for (_, u) in draw.uniforms {
             if let Uniform::Volume(texture, _) = u
                 && !self.volumes.contains_key(texture)
             {
-                return Err(misuse(format!(
-                    "texture {texture} is no 3D texture of this context's"
+                return Err(misuse(words::texture_texture_no_3d_texture_context(
+                    texture,
                 )));
             }
         }
@@ -325,7 +327,7 @@ impl Context {
         let sync = self
             .fences
             .remove(&fence)
-            .ok_or_else(|| misuse(format!("no fence {fence} waits")))?;
+            .ok_or_else(|| misuse(words::no_fence_fence_waits(fence)))?;
         let Some(sync) = sync else {
             return Ok(());
         };
@@ -345,13 +347,13 @@ impl Context {
         if !signalled {
             return Err(Error::new(
                 ErrorKind::ContextLost,
-                format!("the GPU did not finish the frame within {ms} ms"),
+                words::gpu_did_finish_frame_within_ms(ms),
             ));
         }
         // a reset that killed the frame shows in the reset status, not the
         // fence
         if self.reset() != glow::NO_ERROR || fault == Some(WaitFault::Reset) {
-            return Err(Error::new(ErrorKind::ContextLost, "the GPU was reset"));
+            return Err(Error::new(ErrorKind::ContextLost, words::GPU_RESET));
         }
         Ok(())
     }
@@ -375,7 +377,7 @@ impl Context {
         let sync = self
             .fences
             .get(&fence)
-            .ok_or_else(|| misuse(format!("no fence {fence} waits")))?;
+            .ok_or_else(|| misuse(words::no_fence_fence_waits(fence)))?;
         match sync {
             Some(sync) => self
                 .egl
@@ -428,11 +430,10 @@ impl Context {
             .and_then(|n| n.checked_mul(4))
             .and_then(|n| usize::try_from(n).ok());
         if need != Some(out.len()) {
-            return Err(misuse(format!(
-                "a read of {}x{} pixels is given {} bytes",
+            return Err(misuse(words::read_x_pixels_given_bytes(
                 rect.width,
                 rect.height,
-                out.len()
+                out.len(),
             )));
         }
         if out.is_empty() {

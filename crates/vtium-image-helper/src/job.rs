@@ -22,6 +22,7 @@ use crate::decode::{self, Bounds};
 use crate::files::{self, Opened};
 use crate::inflate::{Goal, inflate_bounded};
 use crate::sandbox::Locked;
+use crate::words;
 
 /// An outcome other than OK and its reason, for vtium's debug log.
 #[derive(Debug, PartialEq, Eq)]
@@ -72,7 +73,7 @@ pub fn open(
     match &request.medium {
         Medium::Direct(_) => inline
             .map(Source::Inline)
-            .ok_or_else(|| Failure::unreadable("no inline bytes")),
+            .ok_or_else(|| Failure::unreadable(words::NO_INLINE_BYTES)),
         Medium::File(_) | Medium::TempFile(_) => {
             let temp = matches!(request.medium, Medium::TempFile(_));
             let (opened, _) = files::open_file(name, temp, tmpdir).map_err(Failure::unreadable)?;
@@ -94,17 +95,14 @@ fn discard(request: &Request, tmpdir: Option<&Path>) -> String {
         Medium::TempFile(name) => match files::open_file(name, false, tmpdir) {
             Ok((opened, true)) => {
                 match files::remove_checked(&opened.resolved, opened.id, files::me()) {
-                    Ok(()) => format!("discarded {}", opened.resolved.display()),
-                    Err(why) => format!("not removed: {why}"),
+                    Ok(()) => words::discarded(opened.resolved.display()),
+                    Err(why) => words::not_removed(&why),
                 }
             }
-            Ok((opened, false)) => format!(
-                "not removed, not a temporary file: {}",
-                opened.resolved.display()
-            ),
-            Err(why) => format!("not removed: {why}"),
+            Ok((opened, false)) => words::not_removed_not_temporary(opened.resolved.display()),
+            Err(why) => words::not_removed(&why),
         },
-        _ => "a discard of shared memory removes nothing".to_owned(),
+        _ => words::DISCARD_SHM.to_owned(),
     }
 }
 
@@ -134,7 +132,7 @@ pub fn finish(
                 .and_then(|st| u64::try_from(st.st_size).ok());
             match size {
                 Some(size) => (fd, size, None),
-                None => return Outcome::failed(Status::Unreadable, "cannot read the inline bytes"),
+                None => return Outcome::failed(Status::Unreadable, words::CANNOT_READ_INLINE),
             }
         }
         Source::Opened(opened) => {
@@ -143,7 +141,7 @@ pub fn finish(
         }
     };
     let Some(reply) = reply else {
-        return Outcome::failed(Status::Unreadable, "no reply file");
+        return Outcome::failed(Status::Unreadable, words::NO_REPLY_FILE);
     };
     if let Some(limits) = request.frames
         && is_gif(&file)
@@ -169,12 +167,9 @@ pub fn finish(
             },
             Ok(false) => Outcome {
                 mismatch: true,
-                ..Outcome::failed(
-                    Status::OverBudget,
-                    "a frame of another size than its stream",
-                )
+                ..Outcome::failed(Status::OverBudget, words::FRAME_OTHER_SIZE)
             },
-            Err(e) => Outcome::failed(Status::OverBudget, format!("cannot write the reply: {e}")),
+            Err(e) => Outcome::failed(Status::OverBudget, words::cannot_write_reply(&e)),
         },
         Err(f) => Outcome::failed(f.status, f.reason),
     }
@@ -214,7 +209,7 @@ fn picture(
     if let Some(d) = request.pixels {
         let len = bounds.check(d.width, d.height)?;
         let rgba = convert::into_reply(d.layout, d.alpha, data, len / 4)
-            .ok_or_else(|| Failure::new(Status::TooShort, "fewer bytes than the picture needs"))?;
+            .ok_or_else(|| Failure::new(Status::TooShort, words::FEWER_BYTES))?;
         return Ok((d.width, d.height, rgba, ignored));
     }
     let pic = if request.png {
@@ -245,12 +240,7 @@ fn fitted(
 ) -> Result<(u32, u32, Vec<u8>), Failure> {
     let source = vtium_image::login::Source::Rgba(&pic.rgba);
     let (width, height, pixels) = vtium_image::login::fit(fitting, (pic.width, pic.height), source)
-        .ok_or_else(|| {
-            Failure::new(
-                Status::TooLarge,
-                "the picture cannot be fitted to the screen",
-            )
-        })?;
+        .ok_or_else(|| Failure::new(Status::TooLarge, words::CANNOT_FIT))?;
     let rgba = pixels
         .iter()
         .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8, (p >> 24) as u8])
@@ -279,10 +269,7 @@ fn animated(
     locked: &Locked,
 ) -> Result<Outcome, Failure> {
     let ReplyFile::Fresh(out) = reply else {
-        return Err(Failure::new(
-            Status::OverBudget,
-            "frames for a pooled reply file",
-        ));
+        return Err(Failure::new(Status::OverBudget, words::FRAMES_POOLED));
     };
     let (data, _) = read_bounded(request, &file, size)?;
     let bounds = Bounds {
@@ -293,14 +280,13 @@ fn animated(
         max_frames: limits.max_frames,
         max_frame_bytes: limits.max_frame_bytes,
     };
-    let write_failed = |e: std::io::Error| {
-        Failure::new(Status::OverBudget, format!("cannot write the reply: {e}"))
-    };
+    let write_failed =
+        |e: std::io::Error| Failure::new(Status::OverBudget, words::cannot_write_reply(&e));
     let frames = decode::gif_frames(&data, bounds, Some(frame_bounds), locked, &mut |n, rgba| {
         let len = u64::try_from(rgba.len()).unwrap_or(u64::MAX);
         let at = u64::from(n)
             .checked_mul(len)
-            .ok_or_else(|| Failure::new(Status::OverBudget, "a frame past the file"))?;
+            .ok_or_else(|| Failure::new(Status::OverBudget, words::FRAME_PAST_FILE))?;
         pwrite_all(out, rgba, at).map_err(write_failed)
     })?;
     let frame_len = u64::from(frames.width)
@@ -337,9 +323,7 @@ fn read_bounded(request: &Request, file: impl AsFd, size: u64) -> Result<(Vec<u8
     let named = !matches!(request.medium, Medium::Direct(_));
     let offset = if named { request.offset } else { 0 };
     if named && offset >= size {
-        return Err(Failure::unreadable(format!(
-            "offset {offset} at or past the end, {size} bytes"
-        )));
+        return Err(Failure::unreadable(words::offset_past_end(offset, size)));
     }
     let mut avail = size.saturating_sub(offset);
     if named && request.max != 0 {
@@ -350,7 +334,7 @@ fn read_bounded(request: &Request, file: impl AsFd, size: u64) -> Result<(Vec<u8
         if avail < request.min {
             return Err(Failure::new(
                 Status::TooShort,
-                format!("{avail} bytes to read, {} needed", request.min),
+                words::too_few_bytes(avail, request.min),
             ));
         }
         ignored = avail.saturating_sub(request.min);
@@ -358,23 +342,23 @@ fn read_bounded(request: &Request, file: impl AsFd, size: u64) -> Result<(Vec<u8
     } else if avail > request.largest_bytes {
         return Err(Failure::new(
             Status::OverBudget,
-            format!("{avail} bytes to read, past the budget"),
+            words::bytes_past_budget(avail),
         ));
     }
     let len =
-        usize::try_from(avail).map_err(|_| Failure::new(Status::OverBudget, "past memory"))?;
+        usize::try_from(avail).map_err(|_| Failure::new(Status::OverBudget, words::PAST_MEMORY))?;
     let mut data = Vec::new();
     data.try_reserve_exact(len)
-        .map_err(|_| Failure::new(Status::OverBudget, format!("cannot allocate {len} bytes")))?;
+        .map_err(|_| Failure::new(Status::OverBudget, words::cannot_allocate(len)))?;
     data.resize(len, 0);
     let mut done = 0usize;
     while done < len {
         let at = offset.saturating_add(u64::try_from(done).unwrap_or(u64::MAX));
         match rustix::io::pread(&file, data.get_mut(done..).unwrap_or_default(), at) {
-            Ok(0) => return Err(Failure::unreadable("a short read: the end of the file")),
+            Ok(0) => return Err(Failure::unreadable(words::SHORT_READ_END)),
             Ok(n) => done = done.saturating_add(n),
             Err(rustix::io::Errno::INTR) => {}
-            Err(e) => return Err(Failure::unreadable(format!("a short read: {e}"))),
+            Err(e) => return Err(Failure::unreadable(words::short_read(e))),
         }
     }
     Ok((data, ignored))
@@ -386,7 +370,7 @@ fn pwrite_all(fd: impl AsFd, data: &[u8], base: u64) -> std::io::Result<()> {
     while done < data.len() {
         let at = base.saturating_add(u64::try_from(done).unwrap_or(u64::MAX));
         match rustix::io::pwrite(&fd, data.get(done..).unwrap_or_default(), at) {
-            Ok(0) => return Err(std::io::Error::other("no space")),
+            Ok(0) => return Err(std::io::Error::other(words::NO_SPACE)),
             Ok(n) => done = done.saturating_add(n),
             Err(rustix::io::Errno::INTR) => {}
             Err(e) => return Err(e.into()),

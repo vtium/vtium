@@ -18,8 +18,8 @@
 //!   reading the clipboard is open.
 #![forbid(unsafe_code)]
 
-mod messages;
 mod tty;
+mod words;
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
@@ -232,12 +232,12 @@ pub fn run(
         let _ = writeln!(stderr, "{name}: {text}");
     };
     let Some(command) = args.first() else {
-        say(stderr, messages::no_command(&name));
+        say(stderr, words::no_command(&name));
         return Exit::Usage;
     };
     match command.to_str() {
         Some("--help" | "-h") if args.len() == 1 => {
-            let _ = stdout.write_all(messages::help(&name, CLIPBOARD_MAX).as_bytes());
+            let _ = stdout.write_all(words::help(&name, CLIPBOARD_MAX).join("\n").as_bytes());
             Exit::Done
         }
         Some("--version") if args.len() == 1 => {
@@ -245,25 +245,25 @@ pub fn run(
             Exit::Done
         }
         Some("paste") => {
-            say(stderr, messages::paste());
+            say(stderr, words::paste());
             Exit::Usage
         }
         Some("copy") if args.len() <= 2 => copy(&name, args.get(1), stdin, stderr),
         Some("copy") => {
-            say(stderr, messages::copy_takes_one_file(&name));
+            say(stderr, words::copy_takes_one_file(&name));
             Exit::Usage
         }
         Some("--help" | "-h" | "--version") => {
             say(
                 stderr,
-                messages::takes_nothing_more(&command.to_string_lossy(), &name),
+                words::takes_nothing_more(&command.to_string_lossy(), &name),
             );
             Exit::Usage
         }
         _ => {
             say(
                 stderr,
-                messages::unknown_command(&command.to_string_lossy(), &name),
+                words::unknown_command(&command.to_string_lossy(), &name),
             );
             Exit::Usage
         }
@@ -282,18 +282,18 @@ fn copy(name: &str, file: Option<&OsString>, stdin: impl Read, stderr: &mut dyn 
     };
     let read = match file {
         Some(path) => std::fs::File::open(path).and_then(read_text).map_err(|e| {
-            messages::file_unreadable(&Path::new(path).display().to_string(), &e.to_string())
+            words::file_unreadable(&Path::new(path).display().to_string(), &e.to_string())
         }),
-        None => read_text(stdin).map_err(|e| messages::stdin_unreadable(&e.to_string())),
+        None => read_text(stdin).map_err(|e| words::stdin_unreadable(&e.to_string())),
     };
     let text = match read {
         Ok(Text::Fits(text)) => text,
         Ok(Text::TooLarge) => {
-            say(stderr, messages::too_large(CLIPBOARD_MAX));
+            say(stderr, words::too_large(CLIPBOARD_MAX));
             return Exit::NothingCopied;
         }
         Ok(Text::TooLargeReplaced { kept }) => {
-            say(stderr, messages::too_large_replaced(kept, CLIPBOARD_MAX));
+            say(stderr, words::too_large_replaced(kept, CLIPBOARD_MAX));
             return Exit::NothingCopied;
         }
         Err(message) => {
@@ -304,20 +304,20 @@ fn copy(name: &str, file: Option<&OsString>, stdin: impl Read, stderr: &mut dyn 
     let sent = match tty::exchange(&sequence(&text), QUERIES, REPLY_WAIT, WRITE_STALL) {
         Ok(sent) => sent,
         Err(tty::Failed::Open(e)) => {
-            say(stderr, messages::no_terminal(name, &e.to_string()));
+            say(stderr, words::no_terminal(name, &e.to_string()));
             return Exit::NothingCopied;
         }
         Err(tty::Failed::Write(e)) => {
-            say(stderr, messages::write_failed(name, &e.to_string()));
+            say(stderr, words::write_failed(name, &e.to_string()));
             return Exit::NothingCopied;
         }
         Err(tty::Failed::Stalled) => {
-            say(stderr, messages::stalled(name, WRITE_STALL.as_secs()));
+            say(stderr, words::stalled(name, WRITE_STALL.as_secs()));
             return Exit::NothingCopied;
         }
     };
     if std::str::from_utf8(&text).is_err() {
-        say(stderr, messages::not_utf8());
+        say(stderr, words::not_utf8());
     }
     match sent {
         tty::Sent::Replies(replies)
@@ -326,11 +326,11 @@ fn copy(name: &str, file: Option<&OsString>, stdin: impl Read, stderr: &mut dyn 
             Exit::Done
         }
         tty::Sent::Replies(_) => {
-            say(stderr, messages::unconfirmed());
+            say(stderr, words::unconfirmed());
             Exit::Unconfirmed
         }
         tty::Sent::Background => {
-            say(stderr, messages::background(name));
+            say(stderr, words::background(name));
             Exit::Unconfirmed
         }
     }

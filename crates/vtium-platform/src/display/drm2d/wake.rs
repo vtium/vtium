@@ -14,6 +14,7 @@ use super::buffers::Source;
 use super::output::{PLANE_CURSOR, PLANE_OVERLAY, Props, value};
 use super::source::Clock;
 use super::{Drm2d, Master, Scan, Waiting, card_removed, stopped};
+use crate::display::drm2d::words;
 
 #[expect(private_bounds, reason = "the card is a Card outside the crate")]
 impl<K: Kms, S: Source<K>> Drm2d<K, S> {
@@ -95,7 +96,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             };
             self.take_master().inspect_err(|e| {
                 if !card_removed(e) {
-                    log::log!(level, "cannot take DRM master: {e}");
+                    words::no_drm_master(e, crate::log_to::at(level, module_path!()));
                 }
             })?;
             self.master = Master::Held;
@@ -167,9 +168,10 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                     o.hold_back_owed();
                 }
             } else {
-                log::error!(
-                    "cannot wake the display after {tried} retries; the card tries again every {} ms while its VT is shown",
-                    crate::WAKE_RETRY_SLOW_MS
+                words::cannot_wake_display_after_tried_retries(
+                    tried,
+                    crate::WAKE_RETRY_SLOW_MS,
+                    crate::log_to::error(module_path!()),
                 );
                 self.wake_failed = true;
                 self.events.push(Event::WakeFailed);
@@ -313,7 +315,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             && let Err(e) = self.card.commit(&hide, DRM_MODE_ATOMIC_NONBLOCK)
             && !card_removed(&e)
         {
-            log::warn!("cannot hide the cursor and overlay planes: {e}");
+            words::cannot_hide_cursor_overlay_planes_e(&e, crate::log_to::warn(module_path!()));
         }
         self.release_master();
         self.awake = false;
@@ -338,7 +340,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         }
         let all = self.card.planes().unwrap_or_else(|e| {
             if !card_removed(&e) {
-                log::warn!("cannot list the card's planes: {e}");
+                words::cannot_list_card_planes_e(&e, crate::log_to::warn(module_path!()));
             }
             Vec::new()
         });
@@ -349,7 +351,11 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                     return Request::default();
                 }
                 Err(e) => {
-                    log::warn!("cannot read the properties of plane {plane}: {e}");
+                    words::cannot_read_properties_plane_plane_e(
+                        plane,
+                        &e,
+                        crate::log_to::warn(module_path!()),
+                    );
                     continue;
                 }
             };
@@ -363,7 +369,11 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                     .set(&mut req, plane, "CRTC_ID", 0)
                     .and_then(|()| props.set(&mut req, plane, "FB_ID", 0));
                 if let Err(e) = hidden {
-                    log::warn!("cannot hide plane {plane}: {e}");
+                    words::cannot_hide_plane_plane_e(
+                        plane,
+                        &e,
+                        crate::log_to::warn(module_path!()),
+                    );
                 }
             }
         }
@@ -384,9 +394,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             return;
         }
         self.gone = true;
-        log::warn!(
-            "the kernel removed the card, as a new driver does when it takes the display over; vtium lets its displays go and uses the card no more"
-        );
+        log::warn!("{}", words::KERNEL_REMOVED_CARD_NEW_DRIVER_DOES);
         for mut o in std::mem::take(&mut self.outputs) {
             if let (Some(link), Some((t, _))) = (&self.link, o.flip_timer.take()) {
                 link.disarm(t);

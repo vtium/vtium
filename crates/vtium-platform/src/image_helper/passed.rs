@@ -45,6 +45,7 @@ use std::rc::{Rc, Weak};
 
 use super::identity::{Account, Refusal, Session};
 use super::{Finish, ImageHost, Launch, Process};
+use crate::image_helper::words;
 
 /// The sockets of one console's image helpers, as the compositor passes
 /// them, shared by the console's host and the loop that receives them.
@@ -136,7 +137,7 @@ impl Launch for Passed {
             .waiting
             .take()
             .filter(|s| !hung_up(s.as_fd()))
-            .ok_or_else(|| "no image helper's socket was passed to this process".to_owned())?;
+            .ok_or_else(|| words::NO_IMAGE_HELPER_SOCKET_PASSED_PROCESS.to_owned())?;
         let socket = Rc::new(socket);
         slot.running = Rc::downgrade(&socket);
         Ok(Box::new(Helper { socket }))

@@ -19,6 +19,7 @@ use swash::zeno::{Bounds, Command, Fill, Mask, Origin, Placement, Point, Transfo
 use swash::{FontRef, StringId};
 
 use crate::resample::{self, METHOD};
+use crate::words;
 
 #[cfg(doc)]
 use super::OutlineRequest;
@@ -107,7 +108,7 @@ impl<'a> Drawer<'a> {
         let apple = || {
             font.localized_strings()
                 .find_by_id(StringId::Family, None)
-                .is_some_and(|name| name.chars().eq("Apple Color Emoji".chars()))
+                .is_some_and(|name| name.chars().eq(words::APPLE_COLOR_EMOJI.chars()))
         };
         Self {
             font,

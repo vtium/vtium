@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, ResolveFlags};
 
 use crate::bounds::{SHM_DIR, SHM_NAME_MAX, TEMP_MARK};
+use crate::words;
 
 /// A file's identity: its device and inode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,15 +143,12 @@ fn open_regular(
         Mode::empty(),
         resolve,
     )
-    .map_err(|e| format!("cannot reach {}: {e}", path.display()))?;
+    .map_err(|e| words::cannot_reach(path.display(), e))?;
     let Some((id, _)) = regular(&pfd) else {
-        return Err(format!("{} is not a regular file", path.display()));
+        return Err(words::not_regular(path.display()));
     };
     if pseudo_fs(&pfd) {
-        return Err(format!(
-            "{} is on a kernel pseudo-filesystem",
-            path.display()
-        ));
+        return Err(words::pseudo_filesystem(path.display()));
     }
     let proc = format!("/proc/self/fd/{}", pfd.as_raw_fd());
     let file = rustix::fs::open(
@@ -158,14 +156,11 @@ fn open_regular(
         OFlags::RDONLY | OFlags::NOCTTY | OFlags::NONBLOCK | OFlags::CLOEXEC,
         Mode::empty(),
     )
-    .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+    .map_err(|e| words::cannot_open(path.display(), e))?;
     drop(pfd);
     match regular(&file) {
         Some((opened, size)) if opened == id => Ok((file, id, size)),
-        _ => Err(format!(
-            "the file opened for {} is not the file checked",
-            path.display()
-        )),
+        _ => Err(words::not_file_checked(path.display())),
     }
 }
 
@@ -180,13 +175,13 @@ fn fd_path(fd: impl AsFd) -> Option<PathBuf> {
 /// again. With `temp`, both paths must also pass [`temp_ok`]. It returns
 /// whether both pass [`temp_ok`] beside the file, for a discard.
 pub fn open_file(name: &[u8], temp: bool, tmpdir: Option<&Path>) -> Result<(Opened, bool), String> {
-    let resolved = std::fs::canonicalize(OsStr::from_bytes(name))
-        .map_err(|e| format!("cannot resolve the path: {e}"))?;
+    let resolved =
+        std::fs::canonicalize(OsStr::from_bytes(name)).map_err(|e| words::cannot_resolve(&e))?;
     if !location_ok(&resolved) {
-        return Err(format!("refused location {}", resolved.display()));
+        return Err(words::refused_location(resolved.display()));
     }
     if temp && !temp_ok(&resolved, tmpdir) {
-        return Err(format!("not a temporary file: {}", resolved.display()));
+        return Err(words::not_temporary(resolved.display()));
     }
     let (file, id, size) = open_regular(CWD, &resolved, ResolveFlags::NO_SYMLINKS)?;
     let opened = fd_path(&file);
@@ -194,10 +189,7 @@ pub fn open_file(name: &[u8], temp: bool, tmpdir: Option<&Path>) -> Result<(Open
         .as_deref()
         .is_some_and(|o| location_ok(o) && temp_ok(o, tmpdir) && temp_ok(&resolved, tmpdir));
     if !opened.as_deref().is_some_and(location_ok) || (temp && !both) {
-        return Err(format!(
-            "the file opened for {} is not the file checked",
-            resolved.display()
-        ));
+        return Err(words::not_file_checked(resolved.display()));
     }
     Ok((
         Opened {
@@ -228,13 +220,13 @@ pub fn shm_name(name: &[u8]) -> Option<&[u8]> {
 /// `/dev/shm`, with no symlink followed and no escape from the directory,
 /// by the regular-file rule.
 pub fn open_shm(name: &[u8]) -> Result<Opened, String> {
-    let bare = shm_name(name).ok_or("refused shared-memory name")?;
+    let bare = shm_name(name).ok_or(words::REFUSED_SHM_NAME)?;
     let dir = rustix::fs::open(
         SHM_DIR,
         OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
     )
-    .map_err(|e| format!("cannot open {SHM_DIR}: {e}"))?;
+    .map_err(|e| words::cannot_open_shm(SHM_DIR, e))?;
     let path = Path::new(OsStr::from_bytes(bare));
     let (file, id, size) = open_regular(
         &dir,
@@ -257,7 +249,7 @@ pub fn open_shm(name: &[u8]) -> Result<Opened, String> {
 /// remove another user's file.
 pub fn remove_checked(resolved: &Path, id: Identity, owner: u32) -> Result<(), String> {
     let (Some(parent), Some(base)) = (resolved.parent(), resolved.file_name()) else {
-        return Err(format!("no file name in {}", resolved.display()));
+        return Err(words::no_file_name(resolved.display()));
     };
     let dir = rustix::fs::openat2(
         CWD,
@@ -266,26 +258,22 @@ pub fn remove_checked(resolved: &Path, id: Identity, owner: u32) -> Result<(), S
         Mode::empty(),
         ResolveFlags::NO_SYMLINKS,
     )
-    .map_err(|e| format!("cannot open {} without symlinks: {e}", parent.display()))?;
+    .map_err(|e| words::cannot_open_no_symlinks(parent.display(), e))?;
     let entry = rustix::fs::statat(&dir, base, AtFlags::SYMLINK_NOFOLLOW)
-        .map_err(|e| format!("{} is gone: {e}", resolved.display()))?;
+        .map_err(|e| words::gone(resolved.display(), e))?;
     #[expect(
         clippy::useless_conversion,
         reason = "st_dev and st_ino are u64 on some architectures and narrower on others"
     )]
     let same = u64::from(entry.st_dev) == id.dev && u64::from(entry.st_ino) == id.ino;
     if !same {
-        return Err(format!("{} is no longer the file read", resolved.display()));
+        return Err(words::no_longer_read(resolved.display()));
     }
     if entry.st_uid != owner {
-        return Err(format!(
-            "{} belongs to uid {}, not the helper's {owner}",
-            resolved.display(),
-            entry.st_uid
-        ));
+        return Err(words::not_owner(resolved.display(), entry.st_uid, owner));
     }
     rustix::fs::unlinkat(&dir, base, AtFlags::empty())
-        .map_err(|e| format!("cannot remove {}: {e}", resolved.display()))
+        .map_err(|e| words::cannot_remove(resolved.display(), e))
 }
 
 /// The helper's own account, which owns every file it may remove.
@@ -401,7 +389,10 @@ mod tests {
         // a file another account owns stays, as a root helper's would
         let other = me().wrapping_add(1);
         let why = remove_checked(&opened.resolved, opened.id, other).unwrap_err();
-        assert!(why.contains(&format!("not the helper's {other}")), "{why}");
+        assert!(
+            why.contains(&format!("not the image helper's {other}")),
+            "{why}"
+        );
         assert!(file.exists());
         remove_checked(&opened.resolved, opened.id, me()).unwrap();
         assert!(!file.exists());

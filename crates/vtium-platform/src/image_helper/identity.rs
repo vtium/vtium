@@ -18,6 +18,7 @@
 use std::ffi::CString;
 
 use crate::account;
+use crate::image_helper::words;
 
 /// The session classes `pam_systemd(8)` gives a fully logged-in user.
 pub const LOGIN_CLASSES: [&str; 4] = ["user", "user-early", "user-light", "user-early-light"];
@@ -121,9 +122,7 @@ pub fn resolve(
         return (before_login(facts, prelogin, file), None);
     }
     let answer = match &session.pty_owner {
-        Err(why) => Err(Refusal::NoAccount(format!(
-            "the pty's owner cannot be read: {why}"
-        ))),
+        Err(why) => Err(Refusal::NoAccount(words::pty_owner_cannot_read_why(why))),
         // never root by fallback: a root pty is a login prompt's
         Ok(0) => before_login(facts, prelogin, file),
         Ok(owner) => user(facts, *owner),
@@ -136,7 +135,7 @@ pub fn resolve(
 fn user(facts: &dyn Facts, uid: u32) -> Result<Account, Refusal> {
     let (gid, groups) = facts
         .groups(uid)
-        .ok_or_else(|| Refusal::NoAccount(format!("no account has uid {uid}")))?;
+        .ok_or_else(|| Refusal::NoAccount(words::no_account_uid_uid(uid)))?;
     Ok(Account {
         uid,
         gid,
@@ -153,9 +152,9 @@ fn before_login(
     if file {
         return Err(Refusal::BeforeLogin);
     }
-    let (uid, gid) = prelogin
-        .get(facts)
-        .ok_or_else(|| Refusal::NoAccount("neither vtium-image nor nobody exists".to_owned()))?;
+    let (uid, gid) = prelogin.get(facts).ok_or_else(|| {
+        Refusal::NoAccount(words::NEITHER_VTIUM_IMAGE_NOR_NOBODY_EXISTS.to_owned())
+    })?;
     Ok(Account {
         uid,
         gid,
@@ -168,7 +167,7 @@ fn before_login(
 fn as_me(facts: &dyn Facts, me: &Me, session: &Session) -> Result<Account, Refusal> {
     if me.group_zero {
         return Err(Refusal::NoAccount(
-            "vtium is not root but holds group 0".to_owned(),
+            words::VTIUM_ROOT_BUT_HOLDS_GROUP_0.to_owned(),
         ));
     }
     let session_user = session
@@ -178,10 +177,9 @@ fn as_me(facts: &dyn Facts, me: &Me, session: &Session) -> Result<Account, Refus
         .map(|s| s.uid)
         .or_else(|| session.pty_owner.as_ref().ok().copied());
     if session_user != Some(me.uid) {
-        return Err(Refusal::NoAccount(format!(
-            "vtium runs as uid {} and cannot start a helper as the session's user",
-            me.uid
-        )));
+        return Err(Refusal::NoAccount(
+            words::vtium_runs_uid_cannot_start_helper(me.uid),
+        ));
     }
     Ok(Account {
         uid: me.uid,

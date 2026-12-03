@@ -6,6 +6,7 @@ use vtium_settings::cullet::Rule;
 use vtium_settings::mounts::Mounts;
 
 use super::*;
+use crate::words;
 
 /// A directory of a test's own, removed when the test drops it.
 struct Tree(PathBuf);
@@ -212,7 +213,7 @@ fn each_source_reads_its_bytes() {
     // a VT that cannot give its font fails the set
     let e = resolve(&source("console:3", Origin::Console(3), None), &h).unwrap_err();
     assert!(
-        matches!(&e, SourceError::Failed(w) if w.contains("graphics mode")),
+        matches!(&e, SourceError::Failed(w) if w.contains(vtium_platform::vt::words::GRAPHICS_MODE)),
         "{e:?}"
     );
 }
@@ -686,7 +687,7 @@ fn a_fifo_named_like_a_font_does_not_hold_up_the_search() {
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the search or the open waited on the FIFO");
     assert_eq!(search, Ok(Some(true)));
-    assert_eq!(opened, Err("not a regular file".to_owned()));
+    assert_eq!(opened, Err(words::REGULAR_FILE.to_owned()));
 }
 
 #[test]

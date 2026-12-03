@@ -25,6 +25,7 @@ use super::{BENEATH, INK};
 #[cfg(feature = "images")]
 use super::{ES3, LAYER_INPUTS, OVER, PICTURE_FRAG, PICTURE_INPUTS, PICTURE_OVER_INPUTS};
 use crate::gpu::shift::shift_band;
+use crate::gpu::words;
 
 /// The upright frame and what composes into it.
 #[derive(Debug)]
@@ -93,14 +94,14 @@ impl Beneath<'_> {
             .get(k)
             .copied()
             .flatten()
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "a tile has no copy made ready"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::TILE_NO_COPY_MADE_READY))?;
         let frame = target
             .texture()
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "a tile has no texture"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::TILE_NO_TEXTURE))?;
         let copied = self
             .copy
             .texture()
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "the copy has no texture"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::COPY_NO_TEXTURE))?;
         // the tile-local pixel the copy's first texel holds
         let at = local(b, tile);
         let whole = Size::new(tile.held.width, tile.held.height).rect();
@@ -172,10 +173,7 @@ fn make_tiles<G: Gl>(
     let layout = tiles(size, largest, overlap).ok_or_else(|| {
         Error::new(
             ErrorKind::Limit,
-            format!(
-                "a {}x{} frame cannot be tiled within {}x{}",
-                size.width, size.height, largest.width, largest.height
-            ),
+            words::cannot_tile(size.width, size.height, largest.width, largest.height),
         )
     })?;
     let mut made: Vec<(Tile, DrawTarget)> = Vec::with_capacity(layout.len());
@@ -270,7 +268,7 @@ impl Programs {
         let mut made = made.into_iter();
         let mut next = || {
             made.next()
-                .ok_or_else(|| Error::new(ErrorKind::Misuse, "a program was not made"))
+                .ok_or_else(|| Error::new(ErrorKind::Misuse, words::PROGRAM_MADE))
         };
         Ok(Programs {
             cell: next()?,
@@ -450,7 +448,7 @@ impl Composition {
     pub(crate) fn held_glyphs(&mut self) -> Result<&mut Glyphs, Error> {
         self.glyphs
             .as_mut()
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "no glyphs made ready"))
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::NO_GLYPHS_MADE_READY))
     }
 
     /// The arrow's texture, uploaded when its image changed. Gives how many
@@ -550,7 +548,7 @@ impl Composition {
         let (Some(strip), [(_, frame)]) = (&self.strip, &self.tiles[..]) else {
             return Err(Error::new(
                 ErrorKind::Misuse,
-                "rows move only in an upright frame of one tile, through a strip made ready",
+                words::ROWS_MOVE_ONLY_UPRIGHT_FRAME_ONE,
             ));
         };
         let mut copies = 0usize;
@@ -605,7 +603,7 @@ impl Composition {
             }),
             None => Err(Error::new(
                 ErrorKind::Misuse,
-                "the copy of the pixels beneath is not made ready",
+                words::COPY_PIXELS_BENEATH_MADE_READY,
             )),
         }
     }
@@ -868,11 +866,11 @@ impl Composition {
         let glyphs = self
             .glyphs
             .as_ref()
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "cells drawn with no glyphs"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::CELLS_DRAWN_NO_GLYPHS))?;
         let texture = |i: usize| {
             glyphs
                 .texture(i)
-                .ok_or_else(|| Error::new(ErrorKind::Misuse, "no such texture of glyphs"))
+                .ok_or_else(|| Error::new(ErrorKind::Misuse, words::NO_SUCH_TEXTURE_GLYPHS))
         };
         let sprites = texture(glyphs.sprites())?;
         let (masks, colors) = match batch.glyphs {
@@ -992,7 +990,7 @@ impl Composition {
     /// arrow's shader goes over them with the CPU path's `over_bg`.
     fn draw_arrow<G: Gl>(&self, gl: &mut G, a: ArrowAt<'_>, drawn: &[Rect]) -> Result<(), Error> {
         let Some((_, texture)) = &self.arrow_image else {
-            return Err(Error::new(ErrorKind::Misuse, "the arrow is not uploaded"));
+            return Err(Error::new(ErrorKind::Misuse, words::ARROW_UPLOADED));
         };
         let quads = arrow_quads(a, drawn, self.size);
         if quads.is_empty() {

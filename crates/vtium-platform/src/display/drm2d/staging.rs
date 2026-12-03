@@ -55,9 +55,10 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 Err(e) if card_removed(&e) => return Err(e),
                 Err(e) => {
                     o.gpu.refused = true;
-                    log::warn!(
-                        "{}",
-                        super::words::gpu_buffers_refused(&o.name, &e.to_string())
+                    super::words::gpu_buffers_refused(
+                        &o.name,
+                        &e.to_string(),
+                        crate::log_to::warn(module_path!()),
                     );
                 }
             }
@@ -113,15 +114,13 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             if w > most_w || h > most_h {
                 Self::refuse_pan(
                     o,
-                    &format!(
-                        "its buffers would be {w}×{h}, past the largest framebuffer the card makes, {most_w}×{most_h}"
-                    ),
+                    &super::words::buffers_would_w_h_past_largest(w, h, most_w, most_h),
                 );
             }
         }
         match self.stage(o) {
             Err(e) if o.tall().is_some() && !card_removed(&e) => {
-                Self::refuse_pan(o, &format!("the card cannot make its buffers: {e}"));
+                Self::refuse_pan(o, &super::words::card_cannot_make_buffers_e(&e));
                 self.stage(o)
             }
             made => made,
@@ -140,9 +139,10 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     /// Logs why `o` gives up its tall buffers.
     #[cfg(feature = "scroll-pan")]
     pub(super) fn log_pan_refused(o: &Output<S::Memory>, why: &str) {
-        log::warn!(
-            "Display {} cannot scroll by moving its window over a tall buffer: {why}. Its buffers stay the size of its screen.",
-            o.name
+        super::words::display_cannot_scroll_moving_window_over(
+            &o.name,
+            why,
+            crate::log_to::warn(module_path!()),
         );
     }
 
@@ -182,9 +182,8 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                     let e = e.into_inner();
                     tested.push((
                         o.id,
-                        Some(format!(
-                            "the card refused a window that starts {} pixels into the buffer: {e}",
-                            t.ring
+                        Some(super::words::card_refused_window_starts_pixels_into(
+                            t.ring, &e,
                         )),
                     ));
                 }

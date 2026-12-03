@@ -41,7 +41,6 @@ mod scan;
 mod source;
 mod staging;
 mod wake;
-#[cfg(feature = "gpu")]
 mod words;
 
 use std::cell::RefCell;
@@ -77,7 +76,7 @@ fn errno(e: &io::Error) -> Option<Errno> {
 fn released() -> io::Error {
     io::Error::new(
         io::ErrorKind::Interrupted,
-        "the kernel asked for the VT, so the display work stopped",
+        words::KERNEL_ASKED_VT_SO_DISPLAY_WORK,
     )
 }
 
@@ -335,12 +334,17 @@ impl<K: Kms> Drm2d<K> {
         let _ = card.set_client_cap(DRM_CLIENT_CAP_CURSOR_PLANE_HOTSPOT, true);
         let dumb = card
             .cap(DRM_CAP_DUMB_BUFFER)
-            .inspect_err(|e| log::warn!("cannot read the card's dumb buffer capability: {e}"))
+            .inspect_err(|e| {
+                words::cannot_read_card_dumb_buffer_capability(
+                    e,
+                    crate::log_to::warn(module_path!()),
+                )
+            })
             .unwrap_or(0);
         if dumb == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "the driver has no dumb buffers",
+                words::DRIVER_NO_DUMB_BUFFERS,
             ));
         }
         let levels = card.levels();
@@ -480,17 +484,17 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     /// sends no signal and holds no memory. The card must be awake.
     pub fn park(&mut self, id: DisplayId) -> io::Result<()> {
         if !self.awake {
-            return Err(invalid("the card is asleep"));
+            return Err(invalid(words::CARD_ASLEEP));
         }
         let Some(at) = self.outputs.iter().position(|o| o.id == id && o.announced) else {
-            return Err(invalid("the display is not online"));
+            return Err(invalid(words::DISPLAY_ONLINE));
         };
         let Some(identity) = self
             .identities
             .iter()
             .find_map(|(i, identity)| (*i == id).then(|| identity.clone()))
         else {
-            return Err(invalid("the display has no identity"));
+            return Err(invalid(words::DISPLAY_NO_IDENTITY));
         };
         let o = self.outputs.remove(at);
         log::info!("display {} is parked: set off, its buffers freed", o.name);
@@ -593,10 +597,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         o.pan.refused = false;
         o.pan.proven = None;
         if tall.is_some() && o.planes.is_none() {
-            Self::refuse_pan(
-                o,
-                "the card has only the legacy calls, which cannot move the window without a modeset",
-            );
+            Self::refuse_pan(o, words::CARD_ONLY_LEGACY_CALLS_WHICH_CANNOT);
         }
         let stale = o.online && o.buffers.first().is_some_and(|b| b.size != o.buffer_size());
         if !(stale && awake) {

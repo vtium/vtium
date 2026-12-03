@@ -1,6 +1,6 @@
 # Edit the words vtium shows
 
-Every string of more than one word that vtium shows a person lives in a file named `words.rs`, beside the code that shows it. A screen's words can then be reworded in one file, without reading the code that draws the screen. The crates move their words into words.rs files one crate at a time. `tools/strings/crates.tsv` lists the crates that have moved, which today are vtium-config's, vtium-gpu and vtium-settings, and the part of vtium that holds check-config, `crates/vtium/src/check`. `make strings-check` holds them to the rules below. [ADR-1514](../architecture/project/ADR-1514-every-string-of-more-than-one-word-that-vtium-shows-a-person-lives-in-a-words-rs-beside-the-code-that-shows-it.md) records the decision.
+Every string of more than one word that vtium shows a person lives in a file named `words.rs`, beside the code that shows it. A screen's words can then be reworded in one file, without reading the code that draws the screen. The crates move their words into words.rs files one crate at a time. `tools/strings/crates.tsv` lists the crates that have moved, which today are every crate under `crates/` but the console's own, vtium, of which only the part that holds check-config, `crates/vtium/src/check`, has moved. `make strings-check` holds them to the rules below. [ADR-1514](../architecture/project/ADR-1514-every-string-of-more-than-one-word-that-vtium-shows-a-person-lives-in-a-words-rs-beside-the-code-that-shows-it.md) records the decision.
 
 ## What a words.rs holds
 

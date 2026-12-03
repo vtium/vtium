@@ -13,6 +13,7 @@
 //! - ADR-1311 D1: the zero's rule for a proportional face's width.
 //! - ADR-1302 D3: the baseline.
 
+use crate::words;
 use swash::scale::image::{Content, Image};
 use swash::scale::{Render, Source};
 #[cfg(doc)]
@@ -122,7 +123,7 @@ use swash::{FontRef, StringId};
 fn face<'a>(data: &'a [u8], family: &str) -> Result<(FontRef<'a>, String, u32), String> {
     let fonts = crate::names::swash_fonts(data)?;
     if fonts.is_empty() {
-        return Err("the font holds no face".to_owned());
+        return Err(words::FONT_HOLDS_NO_FACE.to_owned());
     }
     let faces = crate::names::faces(data).unwrap_or_default();
     let named = |f: &crate::names::Face| f.families.first().cloned().unwrap_or_default();
@@ -132,13 +133,13 @@ fn face<'a>(data: &'a [u8], family: &str) -> Result<(FontRef<'a>, String, u32), 
     } else {
         let found = crate::names::choose(&faces, family).ok_or_else(|| {
             let other = faces.first().map(named).unwrap_or_default();
-            format!("the font is of family {other}, not {family}")
+            words::font_family_other_family(&other, family)
         })?;
         (found.index, named(found))
     };
     let font = fonts
         .get(index as usize)
-        .ok_or("the font holds no face at its own index")?;
+        .ok_or(words::FONT_HOLDS_NO_FACE_OWN_INDEX)?;
     Ok((font, name, index))
 }
 
@@ -198,7 +199,7 @@ fn metrics(font: FontRef<'_>) -> Result<swash::Metrics, String> {
     let metrics = font.metrics(&[]);
     let span = metrics.ascent + metrics.descent.abs();
     if metrics.units_per_em == 0 || span <= 0.0 {
-        return Err("the font gives no ascent, descent or units per em".to_owned());
+        return Err(words::FONT_GIVES_NO_ASCENT_DESCENT_UNITS.to_owned());
     }
     Ok(metrics)
 }
@@ -327,8 +328,10 @@ fn bounded(scaler: &mut swash::scale::Scaler<'_>, c: char, g: u16, h: u32) -> Re
         .scale_outline(g)
         .is_some_and(|outline| !fits(outline.path()))
     {
-        return Err(format!(
-            "its {c} draws wider or taller than {GLYPH_SIDE_TEXT} pixels in a character cell {h} pixels high, so vtium cannot size a character cell from this font"
+        return Err(words::c_draws_wider_taller_than_glyph(
+            c,
+            GLYPH_SIDE_TEXT,
+            h,
         ));
     }
     Ok(())
@@ -347,9 +350,9 @@ fn bounded(scaler: &mut swash::scale::Scaler<'_>, c: char, g: u16, h: u32) -> Re
 /// - ADR-1311 D1: the zero's rule for a proportional face.
 pub fn cell_width(faces: &[(&[u8], &str)], height: u32) -> Result<u32, String> {
     if !(1..=vtium_font::CELL_SIDE_MAX).contains(&height) {
-        return Err(format!(
-            "a cell {height} pixels high, more than {}",
-            vtium_font::CELL_SIDE_MAX
+        return Err(words::cell_height_pixels_high_more_than(
+            height,
+            vtium_font::CELL_SIDE_MAX,
         ));
     }
     let mut widest = None;
@@ -366,7 +369,7 @@ pub fn cell_width(faces: &[(&[u8], &str)], height: u32) -> Result<u32, String> {
         let width = own_width(&mut drawer, zero, ppem, height)?;
         widest = Some(widest.map_or(width, |w: u32| w.max(width)));
     }
-    widest.ok_or_else(|| "no face to take the cell from".to_owned())
+    widest.ok_or_else(|| words::NO_FACE_TAKE_CELL.to_owned())
 }
 
 /// The baseline of a face in a cell `h` pixels high, drawn at `ppem`
@@ -443,9 +446,9 @@ pub fn baseline(
     hinting: Hinting,
 ) -> Result<u32, String> {
     if !(1..=vtium_font::CELL_SIDE_MAX).contains(&height) {
-        return Err(format!(
-            "a cell {height} pixels high, more than {}",
-            vtium_font::CELL_SIDE_MAX
+        return Err(words::cell_height_pixels_high_more_than(
+            height,
+            vtium_font::CELL_SIDE_MAX,
         ));
     }
     let (font, _, index) = face(font, family)?;
@@ -562,7 +565,7 @@ pub fn rasterise(request: &OutlineRequest) -> Result<Outline, String> {
     // a cluster's glyphs stand where the shaper puts them, which a
     // line of double width would have to move as well
     if request.double_width && !request.clusters.is_empty() {
-        return Err("clusters on a line of double width".to_owned());
+        return Err(words::CLUSTERS_LINE_DOUBLE_WIDTH.to_owned());
     }
     let (font, family, index) = face(&request.font, &request.family)?;
     let metrics = metrics(font)?;
@@ -654,7 +657,7 @@ pub fn rasterise(request: &OutlineRequest) -> Result<Outline, String> {
                     let Some(placed) = place(&mut drawer, g, how, at, fit, &cell) else {
                         continue;
                     };
-                    let i = u32::try_from(glyphs.len()).map_err(|_| "too many glyphs")?;
+                    let i = u32::try_from(glyphs.len()).map_err(|_| words::TOO_MANY_GLYPHS)?;
                     glyphs.push(placed);
                     index.push((g, how, i));
                     i

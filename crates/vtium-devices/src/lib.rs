@@ -32,6 +32,7 @@
 
 mod identity;
 mod listing;
+mod words;
 
 pub use identity::{Card, display, input, unnamed_display, why_unnamed};
 pub use listing::{SEAT, UDEV_CONTROL, devices, udev_daemon_runs};

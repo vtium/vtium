@@ -57,4 +57,5 @@ pub mod seccomp;
 pub mod serve;
 pub mod shaping;
 pub mod sources;
+pub mod words;
 pub mod xcursor;

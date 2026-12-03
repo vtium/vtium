@@ -20,6 +20,7 @@ use rustix::net::{
 use vtium_image::decode::wire::{REASON_MAX, REPLY_FRAMES_MAX, Status};
 
 use crate::files::Identity;
+use crate::words;
 
 /// The most descriptors a packet is read with: more than any packet
 /// carries, so one too many is seen and refused rather than dropped.
@@ -46,7 +47,7 @@ pub fn send(socket: impl AsFd, bytes: &[u8], fds: &[BorrowedFd<'_>]) -> std::io:
     let mut space = [MaybeUninit::<u8>::uninit(); rustix::cmsg_space!(ScmRights(FDS_MAX))];
     let mut control = SendAncillaryBuffer::new(&mut space);
     if !fds.is_empty() && !control.push(SendAncillaryMessage::ScmRights(fds)) {
-        return Err(std::io::Error::other("too many descriptors for one packet"));
+        return Err(std::io::Error::other(words::TOO_MANY_DESCRIPTORS));
     }
     loop {
         match rustix::net::sendmsg(
@@ -56,7 +57,7 @@ pub fn send(socket: impl AsFd, bytes: &[u8], fds: &[BorrowedFd<'_>]) -> std::io:
             SendFlags::NOSIGNAL,
         ) {
             Ok(n) if n == bytes.len() => return Ok(()),
-            Ok(_) => return Err(std::io::Error::other("a packet sent in part")),
+            Ok(_) => return Err(std::io::Error::other(words::SENT_IN_PART)),
             Err(rustix::io::Errno::INTR) => {}
             Err(e) => return Err(e.into()),
         }
@@ -79,7 +80,7 @@ pub fn receive(socket: impl AsFd, max: usize) -> Result<Packet, Received> {
         ) {
             Ok(got) => break got,
             Err(rustix::io::Errno::INTR) => {}
-            Err(e) => return Err(Received::Broken(format!("the socket failed: {e}"))),
+            Err(e) => return Err(Received::Broken(words::socket_failed(e))),
         }
     };
     let mut fds = Vec::new();
@@ -95,14 +96,10 @@ pub fn receive(socket: impl AsFd, max: usize) -> Result<Packet, Received> {
         .intersects(ReturnFlags::TRUNC | ReturnFlags::CTRUNC)
         || got.bytes > max
     {
-        return Err(Received::Broken(
-            "a packet too long or with too many descriptors".to_owned(),
-        ));
+        return Err(Received::Broken(words::PACKET_TOO_LONG.to_owned()));
     }
     if foreign {
-        return Err(Received::Broken(
-            "a packet with a control message other than descriptors".to_owned(),
-        ));
+        return Err(Received::Broken(words::STRANGE_CONTROL_MESSAGE.to_owned()));
     }
     if got.bytes == 0 && fds.is_empty() {
         return Err(Received::Closed);

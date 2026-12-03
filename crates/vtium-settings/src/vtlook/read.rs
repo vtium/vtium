@@ -897,7 +897,7 @@ mod tests {
     const GAMMA: Declaration = Declaration {
         name: "gamma",
         layer: Layer::Color,
-        help: "Raises each channel to the power 1 / gamma.",
+        help: vtium_render::filter::words::GAMMA,
         params: &[Param {
             name: "gamma",
             kind: Kind::Number {
@@ -905,7 +905,7 @@ mod tests {
                 max: Fixed::of(2, 0),
             },
             default: Some(Given::Number(Fixed::of(1, 0))),
-            help: "above 1 lightens the middle tones",
+            help: vtium_render::filter::words::GAMMA_GAMMA,
         }],
     };
     const TINT: Declaration = Declaration {
@@ -917,7 +917,7 @@ mod tests {
                 name: "color",
                 kind: Kind::Color,
                 default: Some(Given::Color([255, 176, 0])),
-                help: "the phosphor's color",
+                help: vtium_render::filter::words::TINT_COLOR,
             },
             Param {
                 name: "steps",

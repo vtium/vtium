@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use vtium_font::set::layer;
 
 use super::{FRIT_BYTES_MAX, FritError, IGNORED, Place};
+use crate::words;
 
 /// The warning for the line `ignored` of the layer in `file`, which the
 /// layer reader leaves blank because a layer cannot hold it. The rest of
@@ -63,7 +64,7 @@ pub fn read_layer(layers: &Path, name: &str) -> Result<Option<String>, String> {
         .map_err(|why| format!("{why}."))?;
     String::from_utf8(bytes)
         .map(Some)
-        .map_err(|_| "the file is not UTF-8 text.".to_owned())
+        .map_err(|_| words::FILE_UTF_8_TEXT.to_owned())
 }
 
 /// Why the `layer=` line `note` names adds nothing to the set, for the
@@ -73,36 +74,22 @@ pub fn layer_why(file: &Path, note: &layer::Note) -> String {
     let name = &note.layer;
     let file = format!("{:?}", file.to_string_lossy());
     match &note.problem {
-        layer::Problem::BadName => format!(
-            "layer={name} does not name a layer. {} vtium draws the font set without it.",
-            layer::NAME_RULE
-        ),
-        layer::Problem::Missing => format!(
-            "the layer {name} is missing, because there is no file {file}. vtium draws the font set without that layer."
-        ),
-        layer::Problem::Unread(why) => format!(
-            "vtium-config cannot read the layer {name} from {file}: {why} vtium draws the font set without that layer."
-        ),
-        layer::Problem::Invalid(e) => format!(
-            "the layer {name} in {file} has an error: {e}. vtium draws the font set without that layer."
-        ),
-        layer::Problem::Twice(first) => {
-            format!("the layer {name} is already on line {first}, so vtium leaves this line out.")
+        layer::Problem::BadName => words::layer_name_does_name_layer_vtium(name, layer::NAME_RULE),
+        layer::Problem::Missing => words::layer_name_missing_because_there_no(name, &file),
+        layer::Problem::Unread(why) => words::vtium_config_cannot_read_layer_name(name, &file, why),
+        layer::Problem::Invalid(e) => words::layer_name_file_error_e_vtium(name, &file, e),
+        layer::Problem::Twice(first) => words::layer_name_already_line_first_so(name, first),
+        layer::Problem::RoleTaken { role, by, at } => {
+            words::layer_name_second_role_layer_after(name, role, by, at)
         }
-        layer::Problem::RoleTaken { role, by, at } => format!(
-            "the layer {name} is a second {role} layer, after {by} on line {at}. A font set holds one {role} layer, so vtium draws the font set without {name}."
-        ),
-        layer::Problem::TooManySources(count) => format!(
-            "the layer {name} would give the font set {count} sources, and a font set holds {} at most. vtium draws the font set without that layer.",
-            layer::SET_SOURCES_MAX
-        ),
-        layer::Problem::TooLarge => format!(
-            "the layer {name} would make the font set larger than {} bytes. vtium draws the font set without that layer.",
-            layer::SET_BYTES_MAX
-        ),
-        layer::Problem::TooManyLayers => format!(
-            "the font set has more than {} layer= lines, so vtium does not read the layer {name}.",
-            layer::LAYERS_MAX
-        ),
+        layer::Problem::TooManySources(count) => {
+            words::layer_name_would_give_font_set(name, count, layer::SET_SOURCES_MAX)
+        }
+        layer::Problem::TooLarge => {
+            words::layer_name_would_make_font_set(name, layer::SET_BYTES_MAX)
+        }
+        layer::Problem::TooManyLayers => {
+            words::font_set_more_than_layer_lines(layer::LAYERS_MAX, name)
+        }
     }
 }

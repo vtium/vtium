@@ -548,7 +548,7 @@ impl Chain {
 
 /// The names a piece that reads the time uses, defined from the tick's
 /// uniforms.
-const TIME_NAMES: &str = "#define vtTime vtClockTime.x\n#define vtTimeDelta vtClockTime.y\n#define vtFrame vtClockFrame.x\n";
+const TIME_NAMES: &str = "#define vtTime vtClockTime.x\n#define vtTimeDelta vtClockTime.y\n#define vtFrame vtClockFrame.x\n"; // not on screen: GLSL source that the GPU compiles
 
 /// The GLSL of a pass of the pieces `run`, the first of which is the
 /// chain's piece number `first`, counted from 0.
@@ -590,26 +590,26 @@ fn join(run: &[Piece], first: usize) -> String {
         let n = glsl_name(&p.name);
         let place = first.saturating_add(k).saturating_add(1);
         // writing into a String cannot fail
-        let _ = writeln!(out, "// spatial filter {place}, {}", p.name);
+        let _ = writeln!(out, "// spatial filter {place}, {}", p.name); // not on screen: GLSL source that the GPU compiles
         for (param, v) in &p.params {
             let u = p.uniform(param);
-            let _ = writeln!(out, "uniform {} {u};", v.glsl());
-            let _ = writeln!(out, "#define {} {u}", glsl_name(param));
+            let _ = writeln!(out, "uniform {} {u};", v.glsl()); // not on screen: GLSL source that the GPU compiles
+            let _ = writeln!(out, "#define {} {u}", glsl_name(param)); // not on screen: GLSL source that the GPU compiles
         }
         if p.time {
             out.push_str(TIME_NAMES);
         }
         let _ = writeln!(out, "vec2 spatial_at_{n};");
-        let _ = writeln!(out, "#define apply {n}_apply");
+        let _ = writeln!(out, "#define apply {n}_apply"); // not on screen: GLSL source that the GPU compiles
         let _ = writeln!(
             out,
-            "#define SPATIAL_IN(p) {input}(clamp((p), spatial_at_{n} - {r}.0, spatial_at_{n} + {r}.0))",
+            "#define SPATIAL_IN(p) {input}(clamp((p), spatial_at_{n} - {r}.0, spatial_at_{n} + {r}.0))", // not on screen: GLSL source that the GPU compiles
             r = p.reach,
         );
         if p.feedback {
             let _ = writeln!(
                 out,
-                "#define SPATIAL_PREV() (vtHistoryEmpty ? SPATIAL_IN(spatial_at_{n}) : spatial_prev(spatial_at_{n}))"
+                "#define SPATIAL_PREV() (vtHistoryEmpty ? SPATIAL_IN(spatial_at_{n}) : spatial_prev(spatial_at_{n}))" // not on screen: GLSL source that the GPU compiles
             );
         }
         if k == 0 {
@@ -617,13 +617,13 @@ fn join(run: &[Piece], first: usize) -> String {
                 None => {
                     let _ = writeln!(
                         out,
-                        "#define SPATIAL_SMOOTH(p) spatial_frame(spatial_at_{n})"
+                        "#define SPATIAL_SMOOTH(p) spatial_frame(spatial_at_{n})" // not on screen: GLSL source that the GPU compiles
                     );
                 }
                 Some(r) => {
                     let _ = writeln!(
                         out,
-                        "#define SPATIAL_SMOOTH(p) spatial_smooth(clamp((p), spatial_at_{n} - {r}.5, spatial_at_{n} + {r}.5))"
+                        "#define SPATIAL_SMOOTH(p) spatial_smooth(clamp((p), spatial_at_{n} - {r}.5, spatial_at_{n} + {r}.5))" // not on screen: GLSL source that the GPU compiles
                     );
                 }
             }
@@ -633,28 +633,28 @@ fn join(run: &[Piece], first: usize) -> String {
         if !p.code.ends_with('\n') {
             out.push('\n');
         }
-        out.push_str("#undef SPATIAL_IN\n#undef apply\n");
+        out.push_str("#undef SPATIAL_IN\n#undef apply\n"); // not on screen: GLSL source that the GPU compiles
         if k == 0 {
-            out.push_str("#undef SPATIAL_SMOOTH\n");
+            out.push_str("#undef SPATIAL_SMOOTH\n"); // not on screen: GLSL source that the GPU compiles
         }
         for (param, _) in &p.params {
-            let _ = writeln!(out, "#undef {}", glsl_name(param));
+            let _ = writeln!(out, "#undef {}", glsl_name(param)); // not on screen: GLSL source that the GPU compiles
         }
         if p.time {
-            out.push_str("#undef vtTime\n#undef vtTimeDelta\n#undef vtFrame\n");
+            out.push_str("#undef vtTime\n#undef vtTimeDelta\n#undef vtFrame\n"); // not on screen: GLSL source that the GPU compiles
         }
         if p.feedback {
-            out.push_str("#undef SPATIAL_PREV\n");
+            out.push_str("#undef SPATIAL_PREV\n"); // not on screen: GLSL source that the GPU compiles
         }
         let _ = writeln!(
             out,
-            "vec4 spatial_piece_{n}(vec2 at) {{\n    spatial_at_{n} = at;\n    return {n}_apply(at);\n}}"
+            "vec4 spatial_piece_{n}(vec2 at) {{\n    spatial_at_{n} = at;\n    return {n}_apply(at);\n}}" // not on screen: GLSL source that the GPU compiles
         );
         input = format!("spatial_piece_{n}");
     }
     let _ = writeln!(
         out,
-        "vec4 spatial_step(ivec2 t) {{\n    return {input}(vec2(t + spatial_tile.xy) + 0.5);\n}}"
+        "vec4 spatial_step(ivec2 t) {{\n    return {input}(vec2(t + spatial_tile.xy) + 0.5);\n}}" // not on screen: GLSL source that the GPU compiles
     );
     out
 }

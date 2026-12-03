@@ -16,6 +16,7 @@ use rustix::fs::OFlags;
 use rustix::io::Errno;
 
 use super::{DeviceKind, Probe, UDEV_CONTROL, numbered};
+use crate::words;
 
 /// Reads each card's driver and each framebuffer's id from sysfs, under
 /// the node's device number in `/sys/dev/char`, and opens no node. Every
@@ -114,20 +115,12 @@ pub enum NodeRefusal {
 impl std::fmt::Display for NodeRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            NodeRefusal::NotADevice => write!(f, "it is not a character device"),
-            NodeRefusal::Major(major) => write!(
-                f,
-                "its major number {major} is not a DRM card's, a framebuffer's or an input device's"
-            ),
-            NodeRefusal::Kind(name) => {
-                write!(
-                    f,
-                    "{name} is not a DRM card, a framebuffer or an event device"
-                )
-            }
-            NodeRefusal::Seat(seat) => write!(f, "it belongs to seat {seat}"),
-            NodeRefusal::Untagged => write!(f, "udev has not tagged it as a seat's device"),
-            NodeRefusal::Moved => write!(f, "it changed while vtium opened it"),
+            NodeRefusal::NotADevice => f.write_str(words::CHARACTER_DEVICE),
+            NodeRefusal::Major(major) => words::major_number_major_drm_card_framebuffer(f, major),
+            NodeRefusal::Kind(name) => words::name_drm_card_framebuffer_event_device(f, name),
+            NodeRefusal::Seat(seat) => words::belongs_seat_seat(f, seat),
+            NodeRefusal::Untagged => f.write_str(words::UDEV_TAGGED_SEAT_DEVICE),
+            NodeRefusal::Moved => f.write_str(words::CHANGED_WHILE_VTIUM_OPENED),
         }
     }
 }
@@ -211,7 +204,11 @@ fn node_facts(path: &Path) -> io::Result<(NodeFacts, u64)> {
 /// `EACCES`.
 pub fn open_seat_node(path: &Path, seat: &str) -> io::Result<(DeviceKind, OwnedFd)> {
     let refuse = |why: NodeRefusal| {
-        log::warn!(target: "broker", "vtium does not open {} for its drawing process, because {why}", path.display());
+        words::vtium_does_open_drawing_process_because(
+            path.display(),
+            &why,
+            crate::log_to::warn("broker"),
+        );
         io::Error::from(Errno::ACCESS)
     };
     let (facts, rdev) = node_facts(path)?;

@@ -42,6 +42,7 @@ use vtium_broker_protocol::{DevicePath, ERRNO_MAX, Errno, Order, Request};
 use crate::event_loop::Loop;
 use crate::udev::DeviceKind;
 use crate::vt::kernel::Reach;
+use crate::vt::words;
 use crate::vt::{Console, KernelVt, Tty, Vt, VtEvent};
 
 /// How long the broker waits for the drawer to let its devices go after it
@@ -156,7 +157,7 @@ impl Holder<Tty, Kernel> {
             match holder.try_borrow_mut() {
                 Ok(mut holder) => f(&mut holder.vt),
                 Err(_) => {
-                    log::warn!(target: "broker", "the VT is busy, so vtium misses one of its events")
+                    log::warn!(target: "broker", "{}", words::VT_BUSY_SO_VTIUM_MISSES_ONE)
                 }
             }
         };
@@ -263,7 +264,7 @@ impl<C: Console, N: Nodes> Holder<C, N> {
                 if self.vt.is_active()
                     && let Err(e) = self.vt.restore()
                 {
-                    log::warn!(target: "broker", "vtium cannot put the VT's modes back: {e}");
+                    words::vtium_cannot_put_vt_modes_back(&e, crate::log_to::warn("broker"));
                 }
             }
             other => {
@@ -386,7 +387,7 @@ impl<C: Console, N: Nodes> Holder<C, N> {
         self.releasing = None;
         self.let_go_all();
         if let Err(e) = self.vt.acknowledge_release() {
-            log::warn!(target: "broker", "vtium cannot let the VT go: {e}");
+            words::vtium_cannot_let_vt_go_e(&e, crate::log_to::warn("broker"));
         }
         self.events(out, now);
     }
@@ -429,7 +430,11 @@ impl<C: Console, N: Nodes> Holder<C, N> {
                             ));
                         }
                         Err(e) => {
-                            log::warn!(target: "broker", "vtium cannot open {} again: {e}", held.path.as_str());
+                            words::vtium_cannot_open_again_e(
+                                held.path.as_str(),
+                                &e,
+                                crate::log_to::warn("broker"),
+                            );
                             out.push((
                                 Order::Device {
                                     device: id,
@@ -487,15 +492,13 @@ impl<C: Console, N: Nodes> Holder<C, N> {
         if let Some(by) = self.releasing
             && now >= by
         {
-            log::warn!(
-                target: "broker",
-                "vtium's drawing process did not let the VT go within {} ms, so vtium takes its devices away",
-                self.bound.as_millis()
+            words::vtium_drawing_process_did_let_vt(
+                self.bound.as_millis(),
+                crate::log_to::warn("broker"),
             );
             log::warn!(
                 target: "broker",
-                "vtium stops its drawing process, which did not let the VT go in time"
-            );
+                "{}", words::VTIUM_STOPS_DRAWING_PROCESS_WHICH_DID);
             self.missed = true;
             self.let_go(&mut out, now);
         }
@@ -543,7 +546,7 @@ impl<C: Console, N: Nodes> Holder<C, N> {
 /// Logs a switch to VT `vt` for the drawer that failed.
 fn switched(vt: u8, done: io::Result<()>) {
     if let Err(e) = done {
-        log::warn!(target: "broker", "vtium cannot switch to VT {vt} for its drawing process: {e}");
+        words::vtium_cannot_switch_vt_vt_drawing(vt, &e, crate::log_to::warn("broker"));
     }
 }
 

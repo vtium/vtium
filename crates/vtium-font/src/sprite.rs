@@ -73,6 +73,7 @@ use core::fmt;
 use crate::bounds::CELL_SIDE_MAX;
 use crate::face::{Decorations, Doubled, Face, Font, Style, Width};
 use crate::glyph::Glyph;
+use crate::words;
 
 /// A range of characters vtium draws as sprites, each of which a font may
 /// draw instead (vtium/vtium#85).
@@ -140,12 +141,12 @@ impl Range {
 impl fmt::Display for Range {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Range::BoxDrawing => "box drawing",
-            Range::BlockElements => "block elements",
+            Range::BoxDrawing => words::BOX_DRAWING,
+            Range::BlockElements => words::BLOCK_ELEMENTS,
             Range::Braille => "Braille",
             Range::Sextants => "sextants",
             Range::Octants => "octants",
-            Range::LegacyComputing => "Legacy Computing",
+            Range::LegacyComputing => words::LEGACY_COMPUTING,
         })
     }
 }

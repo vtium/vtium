@@ -15,6 +15,7 @@ use super::super::mode::ModePolicy;
 use super::super::token::Buffers;
 use super::Drm2d;
 use super::buffers::Source;
+use crate::display::drm2d::words;
 use crate::event_loop::Removals;
 
 /// The loop's timers, while armed, besides each display's flip bound.
@@ -90,11 +91,14 @@ impl<K: Kms + 'static, S: Source<K> + 'static> Drm2d<K, S> {
                             return Ok(PostAction::Remove);
                         };
                         if readiness.error {
-                            log::error!("error or hangup on the DRM card");
+                            log::error!("{}", words::ERROR_HANGUP_DRM_CARD);
                             return Ok(PostAction::Remove);
                         }
                         if let Err(e) = video.dispatch() {
-                            log::warn!("cannot read the DRM card's events: {e}");
+                            words::cannot_read_drm_card_events_e(
+                                &e,
+                                crate::log_to::warn(module_path!()),
+                            );
                         }
                         Ok(PostAction::Continue)
                     }
@@ -158,7 +162,9 @@ where
                 },
                 || TimeoutAction::Drop,
             )
-            .inspect_err(|e| log::error!("cannot arm a display timer: {}", e.error))
+            .inspect_err(|e| {
+                words::cannot_arm_display_timer(&e.error, crate::log_to::error(module_path!()))
+            })
             .ok()
     }
 
