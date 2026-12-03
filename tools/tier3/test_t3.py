@@ -1450,17 +1450,33 @@ class VtiumGoldenTest(unittest.TestCase):
         # - 2026-12-02: the frame clock's golden of roll and afterglow under
         #   look-clock = off (card T3) is new, and provisional until the
         #   maintainer reviews it.
+        # - 2026-12-02: card 5b of ADR-1204 D14 takes the compiled-in GNU
+        #   Unifont and Unscii-8 out of the console. builtin-login draws in
+        #   vtium built-in, the 8x8 test font's gaps and the held frit draw
+        #   in it too, and the sets default8x16 and dejavu-mono draw Unifont
+        #   from its layer, on their own baselines. Those goldens are
+        #   provisional until the maintainer reviews them.
         moving = ("2d-1280x800", "2d-1366x768-potato", "2d-7680x2160",
                   "2d-7680x2160-font32", "2d-potato-min")
         new = ["gl-1280x800-clock/clock-off"]
+        builtin = (["builtin-font/builtin-login"]
+                   + ["2d-potato-min-psf/" + s for s in ("underline-styles", "strike",
+                                                         "wide-margin", "combining", "emoji",
+                                                         "cjk")]
+                   + ["2d-320x240-psf8/" + s for s in ("underline-styles", "strike",
+                                                       "wide-margin", "cjk")]
+                   + ["2d-640x480-frit/cjk", "2d-640x480-frit-held/small-console",
+                      "2d-640x480-frit-held/cjk"])
         expected = sorted(
             ["%s/%s" % (v, os.path.splitext(n)[0]) for v in moving
              for n in os.listdir(os.path.join(t3_evaluate.GOLDEN, v))
-             if n.endswith(".png")] + new)
+             if n.endswith(".png")] + new + builtin)
         prov = t3_evaluate.read_provisional()
         self.assertEqual(sorted(prov), expected)
-        self.assertTrue(all("ADR-1310 D10" in prov[g] for g in prov if g not in new))
+        self.assertTrue(all("ADR-1310 D10" in prov[g] for g in prov
+                            if g not in new and g not in builtin))
         self.assertTrue(all("card T3" in prov[g] for g in new))
+        self.assertTrue(all("card 5b of ADR-1204 D14" in prov[g] for g in builtin))
         self.assertEqual(t3_evaluate.check_goldens(t3_scenario.golden_cases(),
                                                    t3_evaluate.GOLDEN, prov), [])
         with open(os.path.join(t3_common.HERE, "goldens", "README.md")) as f:
@@ -1768,9 +1784,11 @@ class VariantTest(unittest.TestCase):
         with open(os.path.join(t3_common.GUEST, "vtium-small-8x8.conf")) as f:
             self.assertNotIn("font-size", f.read())
         # each PSF variant's configuration names the frit it installs from
-        # guest/frits, whose first source is a PSF font file and whose
-        # unifont layer draws what that font lacks (ADR-1204 D5): GNU
-        # Unifont is a file, not a font the console compiles in
+        # guest/frits, whose first source is a PSF font file. An 8x16 set's
+        # unifont layer draws what that font lacks, since GNU Unifont is a
+        # file, not a font the console compiles in; an 8x8 set names no
+        # layer, since Unifont's glyphs do not fit its cell, and vtium
+        # built-in's 8x8 strike fills it (ADR-1204 D1, D5)
         for variant, conf in t3_scenario.VARIANTS.items():
             if "frits" not in conf:
                 continue
@@ -1781,7 +1799,8 @@ class VariantTest(unittest.TestCase):
                 with open(os.path.join(t3_common.GUEST, "frits", frit)) as f:
                     lines = [l for l in f.read().splitlines() if l and not l.startswith("#")]
                 self.assertRegex(lines[0], r"^source=file:/\S+\.psfu?(\.gz)?$", frit)
-                self.assertIn("layer=unifont", lines, frit)
+                eight = re.search(r"8x8\.psf$", lines[0]) is not None
+                self.assertEqual("layer=unifont" in lines, not eight, frit)
         # vt-restore compares with the last screen, cjk, as in SCREENS
         self.assertEqual(t3_evaluate.SMALL_SCREENS[-1], t3_evaluate.SCREENS[-1])
         # every case of the minimal variants is judged by its golden in
@@ -7191,8 +7210,9 @@ class ShowcaseTest(unittest.TestCase):
             t3_showcase.rust_pin(t3_showcase.TIER2_FONTS, "DejaVuSansMono.ttf")
 
     def test_frits_name_the_pinned_fonts(self):
-        # Each frit names only fonts the showcase pins, or the built-in
-        # unifont, every pinned font is named, and each frit states its cell,
+        # Each frit names only fonts the showcase pins, or GNU Unifont's
+        # file, which every vtium build installs, every pinned font is named,
+        # and each frit states its cell,
         # so the console never waits for the helper's answer; the
         # configuration sets no font-size, which would set the cells aside.
         files = {f.guest_path() for f in t3_showcase.FONTS}
@@ -7204,8 +7224,8 @@ class ShowcaseTest(unittest.TestCase):
                     text = f.read()
                 sources = re.findall(r"^source=(\w+):(.*)$", text, re.M)
                 for kind, value in sources:
-                    if kind == "builtin":
-                        self.assertEqual(value, "unifont")
+                    if kind == "hex":
+                        self.assertEqual(value, "/usr/share/vtium/fonts/unifont_all-17.0.03.hex")
                     else:
                         self.assertIn(value, files)
                         named.add(value)

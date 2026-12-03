@@ -42,10 +42,10 @@ CAPTIONS = {
     LOGIN: "The login prompt on tty2 after the agent stopped vtium, removed /etc/vtium "
            "(vtium.conf, the font sets and their built glyphs), the font files tier 3 "
            "installs for vtium and the font helper /usr/bin/vtium-font-helper, and started vtium "
-           "again (ADR-1204 D1). Correct: the login prompt drawn in the font vtium draws "
-           "text in when nothing names one, which is still the compiled-in GNU Unifont at "
-           "8×16 (card 5b of ADR-1204 replaces it with vtium built-in); the cursor's "
-           "cell is masked, because with no vtium.conf the cursor blinks.",
+           "again (ADR-1204 D1). Correct: the login prompt drawn in vtium built-in's 8×16 "
+           "strike, which is cut from Terminus, the font vtium draws text in when nothing "
+           "names one; the cursor's cell is masked, because with no vtium.conf the cursor "
+           "blinks.",
     NOTICE: "The same login prompt after the kernel logged an error of its own, tmpfs: "
             "Unknown parameter 'vtium_tier3_warning', at level err. Correct: the message in "
             "vtium's notice box at the top of the display, with the line Press Esc to "
