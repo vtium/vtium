@@ -82,11 +82,8 @@ impl Settings {
                 protocol::ClusterWidth::Double => ClusterWidth::Double,
             },
             term: record.term.clone(),
-            // the record carries no `smooth-scroll`, so a session process's
-            // terminal starts in jump scroll, and the head slides its
-            // frames by the head's own key
             #[cfg(feature = "smooth-scroll")]
-            smooth_scroll: false,
+            smooth_scroll: record.smooth_scroll,
             sync_timeout: Duration::from_millis(u64::from(record.sync_timeout_ms)),
             #[cfg(feature = "images")]
             image_limits: vtium_image::Limits {
@@ -179,6 +176,7 @@ mod tests {
             graphic_height: 480,
             registers: 256,
             private_registers: false,
+            smooth_scroll: true,
             palette,
             term: "vtium-direct".to_owned(),
         }
@@ -210,6 +208,8 @@ mod tests {
         assert_eq!(s.cluster_width, ClusterWidth::Single);
         assert_eq!(s.term, "vtium-direct");
         assert_eq!(s.sync_timeout, Duration::from_millis(300));
+        #[cfg(feature = "smooth-scroll")]
+        assert!(s.smooth_scroll);
         assert_eq!(s.palette.fg(), Rgb { r: 1, g: 2, b: 3 });
         assert_eq!(
             s.palette.special(Special::Cursor),

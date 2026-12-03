@@ -510,7 +510,6 @@ fn draw_head(
     #[cfg(feature = "smooth-scroll")]
     let slide_input = crate::head::view::SlideInput {
         pacing: head.pacing,
-        configured: head.smooth_configured,
         moves: head.view_moves,
         keys: present.keys(),
     };

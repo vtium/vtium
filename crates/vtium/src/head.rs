@@ -279,10 +279,6 @@ pub struct Head {
     /// DECSCLM asks for smooth scroll.
     #[cfg(feature = "smooth-scroll")]
     pub(crate) pacing: crate::slide::Pacing,
-    /// The head's configured `smooth-scroll` is on: whether a frame that
-    /// does not carry its console's DECSCLM, a session process's, slides.
-    #[cfg(feature = "smooth-scroll")]
-    pub(crate) smooth_configured: bool,
     /// The moves of the view through the scrollback that the person asked
     /// for, counted since the head started. A display that slides tells
     /// the person's scroll from the program's output, and a jump to a
@@ -721,8 +717,6 @@ impl Head {
             placement: placement(config),
             #[cfg(feature = "smooth-scroll")]
             pacing: pacing(config),
-            #[cfg(feature = "smooth-scroll")]
-            smooth_configured: matches!(placement(config), vtium_render::Placement::Bottom(_)),
             #[cfg(feature = "smooth-scroll")]
             view_moves: crate::head::view::ViewMoves::default(),
             #[cfg(feature = "smooth-scroll")]

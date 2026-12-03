@@ -17,13 +17,14 @@
 //! does, at any depth but 1 bit, and the CPU path does not yet. A
 //! console's scrolls slide while its DECSCLM is set. The console's
 //! `smooth-scroll` sets the state it starts in, and a program changes it
-//! with DECSCLM. Reset, which a program asks for with `CSI ? 4 l`, both
-//! the program's output and the person's scroll through the scrollback
-//! jump by whole rows, and a slide in progress ends with its lag at 0. A
-//! session process's frame does not carry the state, so the head's
-//! `smooth-scroll` decides for it. Where a display does not slide, the
-//! view keeps no slide, its lag is 0, and it asks the loop for nothing. Each frame of a display that slides carries the lag to
-//! the renderer, which draws the grid's rows moved by it.
+//! with DECSCLM. While it is reset, which a program asks for with
+//! `CSI ? 4 l`, both the program's output and the person's scroll through
+//! the scrollback jump by whole rows, and a slide in progress ends with its lag at 0. A
+//! session process's frame carries its terminal's state, as the
+//! terminal's snapshot does in one process. Where a display does not
+//! slide, the view keeps no slide, its lag is 0, and it asks the loop for
+//! nothing. Each frame of a display that slides carries the lag to the
+//! renderer, which draws the grid's rows moved by it.
 //!
 //! References:
 //! - ADR-1310 D1: the scrolls that slide, and every other change that jumps.
@@ -66,10 +67,6 @@ pub(super) struct Seen {
 pub struct SlideInput {
     /// The pacing of the head's slides.
     pub pacing: Pacing,
-    /// The head's configured `smooth-scroll` is on, in a build with the
-    /// feature: whether a frame that does not carry its console's DECSCLM
-    /// slides.
-    pub configured: bool,
     /// The person's moves of the view so far.
     pub moves: ViewMoves,
     /// The keys sent to the program so far.
@@ -85,9 +82,8 @@ impl View {
     /// maps the pointer again.
     pub fn slide_frame(&mut self, job: &mut Job, input: SlideInput, now: Instant) -> bool {
         let before = self.slide_lag();
-        let slides = job.snapshot.smooth.unwrap_or(input.configured);
         let pacing = input.pacing;
-        if !(slides && self.row_slot) {
+        if !(job.snapshot.smooth && self.row_slot) {
             self.slide = None;
             self.seen = None;
             #[cfg(feature = "gpu")]

@@ -562,6 +562,41 @@ fn a_mode_change_alone_sends_a_frame_that_carries_it() {
     harness.until(|_, m| matches!(m, FromSession::Frame(f) if f.tracking == MouseTracking::Off));
 }
 
+// A session process whose settings record has `smooth-scroll` on starts
+// its terminal's DECSCLM set, so DECRQM answers 1, and its frames carry
+// the state. `CSI ? 4 l` changes no cell, and the session process still
+// sends a frame that carries jump scroll, which DECRQM then answers with
+// 2. A record with the key off starts reset. A build without smooth
+// scrolling answers 4, permanently reset, whatever the record says, and
+// its frames never ask for a slide.
+//
+// References:
+// - ADR-1310 D8: the key sets DECSCLM's start, and DECRQM answers the console's state.
+// - ADR-1400 D4, "One process for each session": the terminal's settings cross as one record, and a frame goes when a flag it carries changed.
+// covers: DEC-4
+#[test]
+fn a_session_process_starts_decsclm_from_the_record_and_its_frames_carry_it() {
+    let on = cfg!(feature = "smooth-scroll");
+    let answer = |state: u8| format!("\x1b[?4;{}$y", if on { state } else { 4 });
+    let mut harness = Harness::start_with(&Settings {
+        smooth_scroll: true,
+        ..record()
+    });
+    harness.output(b"\x1b[?4$p");
+    harness.program_reads(answer(1).as_bytes());
+    harness.output(b"x");
+    harness.until(|_, m| matches!(m, FromSession::Frame(f) if f.smooth_scroll == on));
+    harness.output(b"\x1b[?4l");
+    if on {
+        harness.until(|_, m| matches!(m, FromSession::Frame(f) if !f.smooth_scroll));
+    }
+    harness.output(b"\x1b[?4$p");
+    harness.program_reads(answer(2).as_bytes());
+    let off = Harness::start();
+    off.output(b"\x1b[?4$p");
+    off.program_reads(answer(2).as_bytes());
+}
+
 // A font request keeps the program's output back until the compositor's
 // `Answered`, so a query that follows it is answered after the
 // compositor carried the request out.

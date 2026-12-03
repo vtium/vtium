@@ -128,6 +128,9 @@ pub struct Mirror {
     palette: Palette,
     cursor: Cursor,
     reverse: bool,
+    /// The newest frame's DECSCLM: the console's scrolls slide.
+    #[cfg(feature = "smooth-scroll")]
+    smooth: bool,
     hovered: Option<LinkId>,
     pointer: PointerShape,
     overlay: Option<(usize, String)>,
@@ -166,6 +169,8 @@ impl Mirror {
             palette: Palette::default(),
             cursor: Cursor::default(),
             reverse: false,
+            #[cfg(feature = "smooth-scroll")]
+            smooth: false,
             hovered: None,
             pointer: PointerShape::default(),
             overlay: None,
@@ -331,6 +336,10 @@ impl Mirror {
         if frame.reverse != self.reverse {
             self.reverse = frame.reverse;
             self.damage.mark_all();
+        }
+        #[cfg(feature = "smooth-scroll")]
+        {
+            self.smooth = frame.smooth_scroll;
         }
         self.selection = selection;
         #[cfg(feature = "bidi")]
@@ -562,10 +571,8 @@ impl Mirror {
             // view as a scroll forward
             #[cfg(feature = "smooth-scroll")]
             back: 0,
-            // nor whether its program asked for jump scroll, so the head's
-            // `smooth-scroll` decides whether the frames slide
             #[cfg(feature = "smooth-scroll")]
-            smooth: None,
+            smooth: self.smooth,
         };
         (Arc::new(snapshot), self.damage.checkpoint())
     }

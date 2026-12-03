@@ -1102,6 +1102,10 @@ fn record(settings: &Settings) -> protocol::Settings {
             .registers
             .clamp(protocol::COLOR_REGISTERS_MIN, protocol::COLOR_REGISTERS_MAX),
         private_registers: limits.private_registers,
+        #[cfg(feature = "smooth-scroll")]
+        smooth_scroll: settings.smooth_scroll,
+        #[cfg(not(feature = "smooth-scroll"))]
+        smooth_scroll: false,
         palette,
         term: cut(
             &settings.term,
