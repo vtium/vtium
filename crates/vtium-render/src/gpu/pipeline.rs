@@ -83,7 +83,6 @@ use super::spatial::{Chain, Pass};
 use super::tick::Tick;
 use super::tile::{Tile, meet};
 use super::turn::{Turn, upright};
-#[cfg(feature = "filters")]
 use super::words;
 #[cfg(feature = "filters")]
 use crate::bounds::COMPILE_LOG_MAX;
@@ -423,8 +422,7 @@ impl Present {
             expect(unused_variables, reason = "no passes before present")
         )]
         for (k, (tile, frame)) in composition.tiles().enumerate() {
-            let frame =
-                frame.ok_or_else(|| Error::new(ErrorKind::Misuse, "present reads no frame"))?;
+            let frame = frame.ok_or_else(|| Error::new(ErrorKind::Misuse, words::PRESENT))?;
             let quads: Vec<Quad> = rects
                 .iter()
                 .filter_map(|&r| meet(r, tile.owned))
@@ -717,10 +715,7 @@ impl Pipeline {
         age: u32,
     ) -> Result<Vec<Rect>, Error> {
         if target.size() != self.turn.display {
-            return Err(Error::new(
-                ErrorKind::Misuse,
-                "the buffer's size is not the display's",
-            ));
+            return Err(Error::new(ErrorKind::Misuse, words::BUFFER_SIZE_DISPLAY));
         }
         let drawn = self.slots(gl, work, target, age);
         if drawn.is_err() {

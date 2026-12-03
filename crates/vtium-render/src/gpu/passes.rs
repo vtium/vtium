@@ -46,6 +46,7 @@ use super::tick::Tick;
 use super::tile::Tile;
 use super::turn::Turn;
 use crate::bounds::SPATIAL_FRAMES;
+use crate::gpu::words;
 use crate::target::Rect;
 
 /// The prelude every pass joins after its head, before its pieces.
@@ -273,9 +274,7 @@ impl Passes {
                     let target = drawn
                         .checked_rem(frames.len())
                         .and_then(|n| frames.get(n))
-                        .ok_or_else(|| {
-                            Error::new(ErrorKind::Misuse, "a pass has no frame to draw")
-                        })?;
+                        .ok_or_else(|| Error::new(ErrorKind::Misuse, words::PASS_NO_FRAME_DRAW))?;
                     drawn = drawn.saturating_add(1);
                     // without a history the pass reads its own input there
                     (target, pass.feedback().then_some((input, true)))
@@ -304,7 +303,7 @@ impl Passes {
             })?;
             input = target
                 .texture()
-                .ok_or_else(|| Error::new(ErrorKind::Misuse, "a pass's frame has no texture"))?;
+                .ok_or_else(|| Error::new(ErrorKind::Misuse, words::PASS_FRAME_NO_TEXTURE))?;
         }
         Ok(input)
     }

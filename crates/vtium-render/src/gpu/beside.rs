@@ -25,6 +25,7 @@ use std::collections::BTreeMap;
 
 use super::gl::{Error, ErrorKind, Format, Gl, Size, Texture};
 use crate::beside::Beside;
+use crate::gpu::words;
 use crate::target::Rect;
 
 /// The bit of a quad's `src[2]` that its entry here, plus one, starts at.
@@ -155,9 +156,7 @@ impl Besides {
             if !gl.limits().fits_texture(size) {
                 return Err(Error::new(
                     ErrorKind::Limit,
-                    format!(
-                        "the texture of the underline gaps beside {n} magnified characters is larger than the GPU's largest texture"
-                    ),
+                    words::texture_underline_gaps_beside_n_magnified(n),
                 ));
             }
             if let Some((old, _)) = self.texture.take() {

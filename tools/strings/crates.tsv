@@ -53,3 +53,6 @@ vtium-image-helper
 vtium-font
 # the bounds table, whose text only the crate's README shows
 !vtium-font/src/bounds.rs
+vtium-render
+# the bounds table, whose text only the crate's README shows
+!vtium-render/src/bounds.rs

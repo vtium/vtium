@@ -6,11 +6,12 @@
 //! - ADR-1304 D8: the filter, its parameter, its range and its default.
 
 use super::{Declaration, Fixed, Given, Kind, Layer, Param, number};
+use crate::filter::words;
 
 pub(super) const DECLARATION: Declaration = Declaration {
     name: "gamma",
     layer: Layer::Color,
-    help: "Raises each channel to the power 1 / gamma.",
+    help: words::GAMMA,
     params: &[Param {
         name: "gamma",
         kind: Kind::Number {
@@ -18,7 +19,7 @@ pub(super) const DECLARATION: Declaration = Declaration {
             max: Fixed::of(2, 0),
         },
         default: Some(Given::Number(Fixed::of(1, 0))),
-        help: "above 1 lightens the middle tones",
+        help: words::GAMMA_GAMMA,
     }],
 };
 

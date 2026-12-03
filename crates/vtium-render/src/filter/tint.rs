@@ -22,17 +22,18 @@
 //! - ADR-1304 D21: the floor, its formula, its default of 0 and the figures its test checks.
 
 use super::{Declaration, Fixed, Given, Kind, Layer, Param, number};
+use crate::filter::words;
 
 pub(super) const DECLARATION: Declaration = Declaration {
     name: "tint",
     layer: Layer::Color,
-    help: "Turns the screen toward one color, as a single-color phosphor.",
+    help: words::TINT,
     params: &[
         Param {
             name: "color",
             kind: Kind::Color,
             default: Some(Given::Color([255, 176, 0])),
-            help: "the phosphor's color",
+            help: words::TINT_COLOR,
         },
         Param {
             name: "amount",
@@ -41,7 +42,7 @@ pub(super) const DECLARATION: Declaration = Declaration {
                 max: Fixed::of(1, 0),
             },
             default: Some(Given::Number(Fixed::of(1, 0))),
-            help: "how far toward it",
+            help: words::TINT_AMOUNT,
         },
         Param {
             name: "floor",
@@ -50,7 +51,7 @@ pub(super) const DECLARATION: Declaration = Declaration {
                 max: Fixed::of(1, 0),
             },
             default: Some(Given::Number(Fixed::of(0, 0))),
-            help: "how far dark colors rise above black",
+            help: words::TINT_FLOOR,
         },
     ],
 };

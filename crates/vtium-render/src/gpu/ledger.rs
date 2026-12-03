@@ -18,6 +18,7 @@ use super::gl::{
     ContextId, Draw, DrawTarget, Error, ErrorKind, Fence, Filter, Format, Handle, InputKind,
     Limits, Program, Size, Source, Texture, VOLUME_SIDE_MAX, Value,
 };
+use crate::gpu::words;
 use crate::target::Rect;
 
 /// The next context's id. Ids only tell contexts apart, and never reach a
@@ -164,14 +165,14 @@ impl Ledger {
         let name = self
             .fences
             .remove(&serial)
-            .ok_or_else(|| Error::new(ErrorKind::Handle, "the fence was waited on"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Handle, words::FENCE_WAITED))?;
         wait(name)
     }
 
     /// Fails once the context is lost.
     pub fn alive(&self) -> Result<(), Error> {
         if self.lost {
-            return Err(Error::new(ErrorKind::ContextLost, "the context was lost"));
+            return Err(Error::new(ErrorKind::ContextLost, words::CONTEXT_LOST));
         }
         Ok(())
     }
@@ -191,7 +192,7 @@ impl Ledger {
         if h.context != self.context {
             return Err(Error::new(
                 ErrorKind::Handle,
-                format!("the {what} belongs to another context"),
+                words::what_belongs_another_context(what),
             ));
         }
         Ok(h.serial)
@@ -202,7 +203,7 @@ impl Ledger {
         self.textures
             .get(&serial)
             .copied()
-            .ok_or_else(|| Error::new(ErrorKind::Handle, "the texture was freed"))
+            .ok_or_else(|| Error::new(ErrorKind::Handle, words::TEXTURE_FREED))
     }
 
     /// Checks a 2D texture of `format` and `size`, and on success runs
@@ -216,17 +217,12 @@ impl Ledger {
     ) -> Result<Texture, Error> {
         self.alive()?;
         if format == Format::Rgba16f {
-            return Err(misuse(
-                "an RGBA16F texture is a 3D texture, which create_volume makes",
-            ));
+            return Err(misuse(words::RGBA16F_TEXTURE_3D_TEXTURE_WHICH_CREATE));
         }
         if !self.limits.fits_texture(size) {
             return Err(Error::new(
                 ErrorKind::Limit,
-                format!(
-                    "a {}x{} texture passes the largest texture, {}",
-                    size.width, size.height, self.limits.texture
-                ),
+                words::texture_too_large(size.width, size.height, self.limits.texture),
             ));
         }
         let name = make()?;
@@ -257,15 +253,15 @@ impl Ledger {
         if !(1..=VOLUME_SIDE_MAX).contains(&side) {
             return Err(Error::new(
                 ErrorKind::Limit,
-                format!("a 3D texture {side} a side passes the largest, {VOLUME_SIDE_MAX}"),
+                words::n3d_texture_side_side_passes_largest(side, VOLUME_SIDE_MAX),
             ));
         }
         let need = u64::from(side)
             .pow(3)
             .saturating_mul(Format::Rgba16f.bytes() as u64);
         if u64::try_from(len).ok() != Some(need) {
-            return Err(misuse(format!(
-                "a 3D texture {side} a side takes {need} bytes, not {len}"
+            return Err(misuse(words::n3d_texture_side_side_takes_need(
+                side, need, len,
             )));
         }
         let name = make()?;
@@ -294,22 +290,23 @@ impl Ledger {
     ) -> Result<T, Error> {
         let info = self.texture_info(texture)?;
         if info.volume {
-            return Err(misuse("a 3D texture takes no upload after it is made"));
+            return Err(misuse(words::N3D_TEXTURE_TAKES_NO_UPLOAD_AFTER));
         }
         if !info.size.holds(rect) {
-            return Err(misuse(format!(
-                "an upload to {rect:?} passes the {}x{} texture",
-                info.size.width, info.size.height
+            return Err(misuse(words::upload_past_texture(
+                rect,
+                info.size.width,
+                info.size.height,
             )));
         }
         let bpp = info.format.bytes();
         let row = usize::try_from(rect.width)
             .ok()
             .and_then(|w| w.checked_mul(bpp))
-            .ok_or_else(|| misuse("an upload's row is too long"))?;
+            .ok_or_else(|| misuse(words::UPLOAD_ROW_TOO_LONG))?;
         if stride < row || stride.checked_rem(bpp) != Some(0) {
-            return Err(misuse(format!(
-                "a stride of {stride} bytes does not hold whole rows of {row} bytes"
+            return Err(misuse(words::stride_stride_bytes_does_hold_whole(
+                stride, row,
             )));
         }
         let need = match usize::try_from(rect.height).unwrap_or(usize::MAX) {
@@ -321,8 +318,8 @@ impl Ledger {
                 .unwrap_or(usize::MAX),
         };
         if len < need {
-            return Err(misuse(format!(
-                "an upload of {len} bytes is short of the {need} its rectangle needs"
+            return Err(misuse(words::upload_len_bytes_short_need_rectang(
+                len, need,
             )));
         }
         fill(info)
@@ -353,10 +350,7 @@ impl Ledger {
         if !self.limits.fits_texture(size) || !self.limits.fits_viewport(size) {
             return Err(Error::new(
                 ErrorKind::Limit,
-                format!(
-                    "a {}x{} frame passes the largest texture or viewport",
-                    size.width, size.height
-                ),
+                words::frame_too_large(size.width, size.height),
             ));
         }
         let (texture, target) = make()?;
@@ -399,10 +393,7 @@ impl Ledger {
         if !self.limits.fits_buffer(size) {
             return Err(Error::new(
                 ErrorKind::Limit,
-                format!(
-                    "a {}x{} buffer passes the largest renderbuffer or viewport",
-                    size.width, size.height
-                ),
+                words::buffer_too_large(size.width, size.height),
             ));
         }
         let name = make()?;
@@ -428,7 +419,7 @@ impl Ledger {
         self.targets
             .get(&serial)
             .copied()
-            .ok_or_else(|| Error::new(ErrorKind::Handle, "the target was freed"))
+            .ok_or_else(|| Error::new(ErrorKind::Handle, words::TARGET_FREED))
     }
 
     /// Checks `target` and on success runs `free` with it and the upright
@@ -465,7 +456,7 @@ impl Ledger {
         if !self.limits.fragment_highp {
             return Err(Error::new(
                 ErrorKind::Limit,
-                "fragment shaders lack highp, which every program needs",
+                words::FRAGMENT_SHADERS_LACK_HIGHP_WHICH_EVERY,
             ));
         }
         let declared = uniforms(&source.vertex_text())
@@ -474,21 +465,16 @@ impl Ledger {
             .collect::<Vec<_>>();
         for (i, input) in source.inputs.iter().enumerate() {
             let Some(uniform) = declared.iter().find(|d| d.name == input.name) else {
-                return Err(misuse(format!(
-                    "the program declares no uniform `{}`",
-                    input.name
-                )));
+                return Err(misuse(words::no_uniform(input.name)));
             };
             if uniform.array {
-                return Err(misuse(format!(
-                    "`{}` is an array, which no input value fills",
-                    input.name
-                )));
+                return Err(misuse(words::uniform_is_array(input.name)));
             }
             if !glsl_types(input.kind).contains(&uniform.ty.as_str()) {
-                return Err(misuse(format!(
-                    "`{}` is declared a {}, not a {:?}",
-                    input.name, uniform.ty, input.kind
+                return Err(misuse(words::uniform_type(
+                    input.name,
+                    &uniform.ty,
+                    input.kind,
                 )));
             }
             if source
@@ -496,10 +482,7 @@ impl Ledger {
                 .get(..i)
                 .is_some_and(|before| before.iter().any(|b| b.name == input.name))
             {
-                return Err(misuse(format!(
-                    "the input `{}` is listed twice",
-                    input.name
-                )));
+                return Err(misuse(words::input_twice(input.name)));
             }
         }
         let name = compile()?;
@@ -522,7 +505,7 @@ impl Ledger {
         let serial = self.own(&program.0, "program")?;
         self.programs
             .get(&serial)
-            .ok_or_else(|| Error::new(ErrorKind::Handle, "the program was freed"))
+            .ok_or_else(|| Error::new(ErrorKind::Handle, words::PROGRAM_FREED))
     }
 
     /// Checks `program` and on success runs `free` with its name and forgets
@@ -548,26 +531,23 @@ impl Ledger {
         let program = self.program_info(draw.program)?;
         for (input, _) in &program.inputs {
             if !draw.inputs.iter().any(|(n, _)| n == input) {
-                return Err(misuse(format!("the draw gives no value for `{input}`")));
+                return Err(misuse(words::draw_gives_no_value_input(input)));
             }
         }
         let mut inputs = Vec::with_capacity(draw.inputs.len());
         for (i, (name, value)) in draw.inputs.iter().enumerate() {
             let Some((_, kind)) = program.inputs.iter().find(|(p, _)| p == name) else {
-                return Err(misuse(format!("the program has no input `{name}`")));
+                return Err(misuse(words::program_no_input_name(name)));
             };
             if *kind != value.kind() {
-                return Err(misuse(format!(
-                    "`{name}` takes a {kind:?}, not a {:?}",
-                    value.kind()
-                )));
+                return Err(misuse(words::value_kind(name, kind, value.kind())));
             }
             if draw
                 .inputs
                 .get(..i)
                 .is_some_and(|before| before.iter().any(|(b, _)| b == name))
             {
-                return Err(misuse(format!("`{name}` is given twice")));
+                return Err(misuse(words::name_given_twice(name)));
             }
             inputs.push((*name, self.resolve(value, &target)?));
         }
@@ -583,17 +563,17 @@ impl Ledger {
             Value::Texture(t, filter) => {
                 let info = self.texture_info(t)?;
                 if info.volume {
-                    return Err(misuse("a 2D sampler is given a 3D texture"));
+                    return Err(misuse(words::N2D_SAMPLER_GIVEN_3D_TEXTURE));
                 }
                 if target.texture == Some(t.0.serial) {
-                    return Err(misuse("a draw reads the texture it draws into"));
+                    return Err(misuse(words::DRAW));
                 }
                 Resolved::Texture(info.name, filter)
             }
             Value::Volume(t, filter) => {
                 let info = self.texture_info(t)?;
                 if !info.volume {
-                    return Err(misuse("a 3D sampler is given a 2D texture"));
+                    return Err(misuse(words::N3D_SAMPLER_GIVEN_2D_TEXTURE));
                 }
                 Resolved::Volume(info.name, filter)
             }
@@ -624,12 +604,10 @@ impl Ledger {
         let dest = self.target(to)?;
         let texture = match (&from.texture, dest.texture) {
             (Some(t), Some(_)) => self.texture_info(t)?.name,
-            _ => return Err(misuse("a copy goes from one upright frame to another")),
+            _ => return Err(misuse(words::COPY_GOES_ONE_UPRIGHT_FRAME_ANOTHER)),
         };
         if from.handle.serial == to.handle.serial {
-            return Err(misuse(
-                "a copy reads the frame it draws into; it goes through a second frame",
-            ));
+            return Err(misuse(words::COPY));
         }
         let put = Rect {
             x,
@@ -638,9 +616,7 @@ impl Ledger {
             height: src.height,
         };
         if src.area() == 0 || !source.size.holds(src) || !dest.size.holds(put) {
-            return Err(misuse(format!(
-                "a copy of {src:?} to {put:?} passes one of its frames"
-            )));
+            return Err(misuse(words::copy_src_put_passes_one_frames(src, put)));
         }
         Ok((source, texture, dest))
     }
@@ -649,13 +625,11 @@ impl Ledger {
     pub fn read(&self, target: &DrawTarget, rect: Rect, len: usize) -> Result<TargetInfo, Error> {
         let info = self.target(target)?;
         if !info.size.holds(rect) {
-            return Err(misuse(format!("a read of {rect:?} passes the target")));
+            return Err(misuse(words::read_rect_passes_target(rect)));
         }
         let need = usize::try_from(rect.area().saturating_mul(4)).unwrap_or(usize::MAX);
         if len != need {
-            return Err(misuse(format!(
-                "a read of {need} bytes is given {len} bytes"
-            )));
+            return Err(misuse(words::read_need_bytes_given_len_bytes(need, len)));
         }
         Ok(info)
     }

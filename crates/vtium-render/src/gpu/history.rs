@@ -29,6 +29,7 @@
 
 use super::gl::{DrawTarget, Error, ErrorKind, Gl, Size, Texture};
 use crate::bounds::HISTORY_TEXTURES;
+use crate::gpu::words;
 use crate::target::Rect;
 
 /// The history of one display, tile by tile.
@@ -95,12 +96,12 @@ impl History {
             .get(k)
             .filter(|(r, _)| *r == held)
             .map(|(_, t)| t)
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "a tile has no history"))?;
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::TILE_NO_HISTORY))?;
         let next = self.last.saturating_add(1).checked_rem(textures.len());
         let read = textures.get(self.last).and_then(DrawTarget::texture);
         let write = next.and_then(|n| textures.get(n));
         read.zip(write)
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "a tile's history has no texture"))
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::TILE_HISTORY_NO_TEXTURE))
     }
 
     /// Ends a frame that succeeded: the textures it wrote become the ones

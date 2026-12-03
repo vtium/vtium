@@ -27,6 +27,7 @@ use crate::mono::{self, Depth, Fallback};
 use crate::notice::Placed;
 use crate::renderer::Back;
 use crate::target::Rect;
+use crate::words;
 
 /// The next renderer's id: it tells the GPU path's glyphs whose font drew
 /// them and which history they follow, and never reaches a pixel.
@@ -183,17 +184,11 @@ impl<F: Face> Renderer<F> {
     ) -> Result<Drawn<'_>, Error> {
         let start = Instant::now();
         if self.config.depth == Depth::One {
-            return Err(Error::new(
-                ErrorKind::Misuse,
-                "the GPU path draws no 1-bit display until present reduces the depth",
-            ));
+            return Err(Error::new(ErrorKind::Misuse, words::NO_ONE_BIT));
         }
         let display = Size::new(self.layout.width, self.layout.height);
         if pipeline.size() != display || target.size() != display {
-            return Err(Error::new(
-                ErrorKind::Misuse,
-                "the pipeline or the buffer is not the renderer's display",
-            ));
+            return Err(Error::new(ErrorKind::Misuse, words::NOT_RENDERER_DISPLAY));
         }
         let turn = Turn::new(self.config.orientation, display);
         pipeline.turn(gl, turn.orientation)?;

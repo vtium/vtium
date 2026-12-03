@@ -19,17 +19,18 @@
 //! - ADR-1304 D3, its note of 2026-11-28: a filter with no shader file reads in a vtlook and does nothing.
 
 use super::{Declaration, Fixed, Given, Kind, Layer, Param};
+use crate::filter::words;
 
 const SCANLINES: Declaration = Declaration {
     name: "scanlines",
     layer: Layer::Spatial,
-    help: "Darkens the last row of every period rows of the picture.",
+    help: words::SCANLINES,
     params: &[
         Param {
             name: "period",
             kind: Kind::Integer { min: 2, max: 8 },
             default: Some(Given::Integer(3)),
-            help: "rows from one line to the next",
+            help: words::SCANLINES_PERIOD,
         },
         Param {
             name: "strength",
@@ -38,7 +39,7 @@ const SCANLINES: Declaration = Declaration {
                 max: Fixed::of(1, 0),
             },
             default: Some(Given::Number(Fixed::of(0, 3000))),
-            help: "how much each line darkens",
+            help: words::SCANLINES_STRENGTH,
         },
     ],
 };
@@ -46,7 +47,7 @@ const SCANLINES: Declaration = Declaration {
 const SHARPEN: Declaration = Declaration {
     name: "sharpen",
     layer: Layer::Spatial,
-    help: "Sharpens edges against the four nearest pixels.",
+    help: words::SHARPEN,
     params: &[Param {
         name: "amount",
         kind: Kind::Number {
@@ -54,7 +55,7 @@ const SHARPEN: Declaration = Declaration {
             max: Fixed::of(2, 0),
         },
         default: Some(Given::Number(Fixed::of(0, 5000))),
-        help: "how strongly",
+        help: words::SHARPEN_AMOUNT,
     }],
 };
 
@@ -63,13 +64,13 @@ const MASKS: &[&str] = &["grille", "grille-lite", "slot", "shadow"];
 const MASK: Declaration = Declaration {
     name: "mask",
     layer: Layer::Spatial,
-    help: "Multiplies the picture by a CRT's phosphor pattern.",
+    help: words::MASK,
     params: &[
         Param {
             name: "kind",
             kind: Kind::Choice(MASKS),
             default: Some(Given::Choice("grille")),
-            help: "the pattern",
+            help: words::MASK_KIND,
         },
         Param {
             name: "strength",
@@ -78,13 +79,13 @@ const MASK: Declaration = Declaration {
                 max: Fixed::of(1, 0),
             },
             default: Some(Given::Number(Fixed::of(0, 3000))),
-            help: "how much the pattern darkens",
+            help: words::MASK_STRENGTH,
         },
         Param {
             name: "size",
             kind: Kind::Integer { min: 1, max: 4 },
             default: Some(Given::Integer(1)),
-            help: "the pattern's scale on the panel",
+            help: words::MASK_SIZE,
         },
     ],
 };
@@ -92,7 +93,7 @@ const MASK: Declaration = Declaration {
 const CURVATURE: Declaration = Declaration {
     name: "curvature",
     layer: Layer::Spatial,
-    help: "Bends the picture as a CRT's glass did.",
+    help: words::CURVATURE,
     params: &[
         Param {
             name: "horizontal",
@@ -101,7 +102,7 @@ const CURVATURE: Declaration = Declaration {
                 max: Fixed::of(0, 1000),
             },
             default: Some(Given::Number(Fixed::of(0, 310))),
-            help: "how far the left and right sides bow",
+            help: words::CURVATURE_HORIZONTAL,
         },
         Param {
             name: "vertical",
@@ -110,7 +111,7 @@ const CURVATURE: Declaration = Declaration {
                 max: Fixed::of(0, 1000),
             },
             default: Some(Given::Number(Fixed::of(0, 420))),
-            help: "how far the top and bottom bow",
+            help: words::CURVATURE_VERTICAL,
         },
         Param {
             name: "vignette",
@@ -119,7 +120,7 @@ const CURVATURE: Declaration = Declaration {
                 max: Fixed::of(1, 0),
             },
             default: Some(Given::Number(Fixed::of(0, 2500))),
-            help: "how much the corners darken",
+            help: words::CURVATURE_VIGNETTE,
         },
     ],
 };
@@ -127,7 +128,7 @@ const CURVATURE: Declaration = Declaration {
 const GLOW: Declaration = Declaration {
     name: "glow",
     layer: Layer::Spatial,
-    help: "Spreads light from bright pixels onto their neighbors.",
+    help: words::GLOW,
     params: &[
         Param {
             name: "strength",
@@ -136,13 +137,13 @@ const GLOW: Declaration = Declaration {
                 max: Fixed::of(1, 0),
             },
             default: Some(Given::Number(Fixed::of(0, 3000))),
-            help: "how much light the glow adds",
+            help: words::GLOW_STRENGTH,
         },
         Param {
             name: "radius",
             kind: Kind::Integer { min: 1, max: 16 },
             default: Some(Given::Integer(4)),
-            help: "how far the light spreads, in pixels",
+            help: words::GLOW_RADIUS,
         },
         Param {
             name: "threshold",
@@ -151,7 +152,7 @@ const GLOW: Declaration = Declaration {
                 max: Fixed::of(1, 0),
             },
             default: Some(Given::Number(Fixed::of(0, 5000))),
-            help: "how bright a pixel must be to glow",
+            help: words::GLOW_THRESHOLD,
         },
     ],
 };
@@ -159,19 +160,19 @@ const GLOW: Declaration = Declaration {
 const CRT: Declaration = Declaration {
     name: "crt",
     layer: Layer::Spatial,
-    help: "Draws the picture as a CRT: scanlines, a phosphor mask and a warp.",
+    help: words::CRT,
     params: &[
         Param {
             name: "pitch-x",
             kind: Kind::Integer { min: 1, max: 8 },
             default: Some(Given::Integer(1)),
-            help: "pixels across one beam texel",
+            help: words::CRT_PITCH_X,
         },
         Param {
             name: "pitch-y",
             kind: Kind::Integer { min: 1, max: 8 },
             default: Some(Given::Integer(3)),
-            help: "pixels down one beam texel",
+            help: words::CRT_PITCH_Y,
         },
     ],
 };

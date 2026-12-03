@@ -94,6 +94,7 @@ mod target;
 mod timer;
 mod trig;
 mod variant;
+mod words;
 
 pub use arrow::Arrow;
 #[cfg(feature = "gpu")]

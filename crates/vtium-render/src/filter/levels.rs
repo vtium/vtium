@@ -21,23 +21,24 @@
 //! - ADR-1304 D21: the filter as that section describes it, chosen for the night light and the dim preset by its note of 2026-11-30.
 
 use super::{Declaration, Given, Kind, Layer, Param};
+use crate::filter::words;
 
 pub(super) const DECLARATION: Declaration = Declaration {
     name: "levels",
     layer: Layer::Color,
-    help: "Maps black and white to colors of its own, each channel on a line.",
+    help: words::LEVELS,
     params: &[
         Param {
             name: "black",
             kind: Kind::Color,
             default: Some(Given::Color([0, 0, 0])),
-            help: "the color black becomes",
+            help: words::LEVELS_BLACK,
         },
         Param {
             name: "white",
             kind: Kind::Color,
             default: Some(Given::Color([255, 255, 255])),
-            help: "the color white becomes",
+            help: words::LEVELS_WHITE,
         },
     ],
 };

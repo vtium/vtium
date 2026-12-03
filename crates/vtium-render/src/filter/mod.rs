@@ -57,6 +57,7 @@ mod slot;
 mod spatial;
 mod table;
 mod tint;
+pub mod words;
 
 pub use cube::{Cube, SIDES_3D, SIZES_1D, Shape};
 pub use named::{SPATIAL, spatial};
@@ -303,18 +304,18 @@ pub fn good_name(name: &str) -> bool {
 /// declaration of a list: `None` when nothing is.
 pub fn fault(d: &Declaration) -> Option<String> {
     if !good_name(d.name) {
-        return Some(format!("filter name {:?}", d.name));
+        return Some(format!("filter name {:?}", d.name)); // not on screen: a fault of a filter's declaration, which only the test of the declarations shows
     }
     for (i, p) in d.params.iter().enumerate() {
         if !good_name(p.name) {
-            return Some(format!("{}: parameter name {:?}", d.name, p.name));
+            return Some(format!("{}: parameter name {:?}", d.name, p.name)); // not on screen: a fault of a filter's declaration, which only the test of the declarations shows
         }
         if d.params
             .iter()
             .skip(i.saturating_add(1))
             .any(|q| q.name == p.name)
         {
-            return Some(format!("{}: parameter {} twice", d.name, p.name));
+            return Some(format!("{}: parameter {} twice", d.name, p.name)); // not on screen: a fault of a filter's declaration, which only the test of the declarations shows
         }
         if let Some(why) = default_fault(p) {
             return Some(format!("{}: {}: {why}", d.name, p.name));
@@ -326,17 +327,17 @@ pub fn fault(d: &Declaration) -> Option<String> {
 /// What is wrong with a parameter's range or its default.
 fn default_fault(p: &Param) -> Option<&'static str> {
     let fits = match (p.kind, p.default) {
-        (Kind::Number { min, max }, _) if min > max => return Some("range out of order"),
-        (Kind::Integer { min, max }, _) if min > max => return Some("range out of order"),
-        (Kind::Choice([]), _) => return Some("no choices"),
+        (Kind::Number { min, max }, _) if min > max => return Some("range out of order"), // not on screen: a fault of a filter's declaration, which only the test of the declarations shows
+        (Kind::Integer { min, max }, _) if min > max => return Some("range out of order"), // not on screen: a fault of a filter's declaration, which only the test of the declarations shows
+        (Kind::Choice([]), _) => return Some("no choices"), // not on screen: a fault of a filter's declaration, which only the test of the declarations shows
         (_, None) => true,
         (Kind::Number { min, max }, Some(Given::Number(n))) => (min..=max).contains(&n),
         (Kind::Integer { min, max }, Some(Given::Integer(n))) => (min..=max).contains(&n),
         (Kind::Color, Some(Given::Color(_))) | (Kind::Switch, Some(Given::Switch(_))) => true,
         (Kind::Choice(list), Some(Given::Choice(w))) => list.contains(&w),
-        _ => return Some("default of another kind"),
+        _ => return Some("default of another kind"), // not on screen: a fault of a filter's declaration, which only the test of the declarations shows
     };
-    (!fits).then_some("default out of range")
+    (!fits).then_some("default out of range") // not on screen: a fault of a filter's declaration, which only the test of the declarations shows
 }
 
 #[cfg(test)]
@@ -362,7 +363,7 @@ mod tests {
         const GOOD: Declaration = Declaration {
             name: "gamma",
             layer: Layer::Color,
-            help: "Raises each channel to the power 1 / gamma.",
+            help: words::GAMMA,
             params: &[Param {
                 name: "gamma",
                 kind: Kind::Number {
@@ -370,7 +371,7 @@ mod tests {
                     max: Fixed::of(2, 0),
                 },
                 default: Some(Given::Number(Fixed::of(1, 0))),
-                help: "above 1 lightens the middle tones",
+                help: words::GAMMA_GAMMA,
             }],
         };
         assert_eq!(fault(&GOOD), None);

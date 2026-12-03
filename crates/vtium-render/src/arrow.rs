@@ -27,6 +27,7 @@ use crate::blend::over_bg;
 use crate::bounds::POINTER_SIDE_MAX;
 use crate::compose::{Area, int};
 use crate::target::{Orientation, Target};
+use crate::words;
 
 /// The opaque white the arrow fills with.
 const FILL: u32 = 0xffff_ffff;
@@ -332,27 +333,19 @@ impl Arrow {
     ) -> Result<Arrow, String> {
         let side = 1..=POINTER_SIDE_MAX;
         if !side.contains(&width) || !side.contains(&height) {
-            return Err(format!(
-                "a picture of {width} × {height} pixels, outside 1 to {POINTER_SIDE_MAX} a side"
-            ));
+            return Err(words::picture_size(width, height, POINTER_SIDE_MAX));
         }
         let n = usize::try_from(width.saturating_mul(height)).unwrap_or(usize::MAX);
         if rgba.len() != n.saturating_mul(4) {
-            return Err(format!(
-                "a picture of {width} × {height} pixels whose rows hold {} bytes",
-                rgba.len()
-            ));
+            return Err(words::picture_bytes(width, height, rgba.len()));
         }
         if hot.0 >= width || hot.1 >= height {
-            return Err(format!(
-                "a picture whose hotspot {},{} lies outside its {width} × {height} pixels",
-                hot.0, hot.1
-            ));
+            return Err(words::hotspot_outside(hot.0, hot.1, width, height));
         }
         let mut pixels = Vec::with_capacity(n);
         for &[r, g, b, a] in rgba.as_chunks::<4>().0 {
             if r > a || g > a || b > a {
-                return Err("a picture with a color above its alpha".to_owned());
+                return Err(words::COLOR_ABOVE_ALPHA.to_owned());
             }
             pixels.push(u32::from_be_bytes([a, r, g, b]));
         }

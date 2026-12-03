@@ -25,6 +25,7 @@
 
 use std::fmt;
 
+use crate::gpu::words;
 use crate::target::Rect;
 
 /// A width and a height in pixels.
@@ -387,7 +388,7 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.batch {
-            Some(b) => write!(f, "{:?} after {:?}: {}", self.kind, b, self.detail),
+            Some(b) => words::gl_error_after(f, self.kind, b, &self.detail),
             None => write!(f, "{:?}: {}", self.kind, self.detail),
         }
     }
@@ -514,7 +515,7 @@ pub trait Gl {
     fn finish(&mut self) -> Result<(), Error> {
         Err(Error::new(
             ErrorKind::Misuse,
-            "this GL cannot wait for the GPU to finish its commands",
+            words::GL_CANNOT_WAIT_GPU_FINISH_COMMANDS,
         ))
     }
 

@@ -13,6 +13,7 @@
 //! - ADR-1310 D5, "The move pass": one draw shifts the rows already composed, through a scratch strip.
 
 use super::gl::{DrawTarget, Error, ErrorKind, Gl};
+use crate::gpu::words;
 use crate::target::Rect;
 
 /// Moves the pixels of `band`, a rectangle of the upright frame `frame`,
@@ -38,7 +39,7 @@ pub fn shift_band<G: Gl>(
     if piece == 0 || strip.size().width < band.width {
         return Err(Error::new(
             ErrorKind::Misuse,
-            "the scratch strip is narrower than the band it moves",
+            words::SCRATCH_STRIP_NARROWER_THAN_BAND_MOVES,
         ));
     }
     // the band's rows that move, and where the first of them lands
