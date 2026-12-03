@@ -167,6 +167,10 @@ impl Head {
                     Wheel::Report(button) => self.report_pointer(button, MouseEvent::Press, mods),
                     Wheel::Zoom(dir) => zoom = Some(dir),
                     Wheel::Scroll { up } => {
+                        #[cfg(feature = "smooth-scroll")]
+                        {
+                            self.view_moves.scrolls = self.view_moves.scrolls.wrapping_add(1);
+                        }
                         self.console.session.input(Input::Wheel {
                             up,
                             lines: WHEEL_LINES,
@@ -199,9 +203,59 @@ impl Head {
 
     /// The cell under the pointer, or the grid's nearest when the pointer
     /// is in the strip a display leaves past the grid, so a click there
-    /// still selects ([`cell_at`]).
+    /// still selects ([`cell_at`]). While the text slides, the row is the
+    /// one the display shows under the pointer ([`Head::pointer_row`]),
+    /// and a line the slide shows outside the terminal's rows gives the
+    /// grid's nearest row.
     fn pointer_cell(&self) -> (usize, usize) {
-        cell_at((self.pointer.x, self.pointer.y), self.cell, self.grid)
+        let (col, row) = cell_at((self.pointer.x, self.pointer.y), self.cell, self.grid);
+        #[cfg(feature = "smooth-scroll")]
+        let row = match self.lag {
+            0 => row,
+            _ => {
+                let last = self.grid.1.saturating_sub(1);
+                usize::try_from(self.pointer_row().max(0)).map_or(last, |r| r.min(last))
+            }
+        };
+        (col, row)
+    }
+
+    /// The terminal row under the pointer in the picture the display
+    /// shows: while the text slides, the picture shows each row `lag`
+    /// pixels lower than the terminal puts it, so the row under the
+    /// pointer is the one drawn there. A row below 0 or past the grid's
+    /// last row is a line outside the rows the terminal shows.
+    ///
+    /// References:
+    /// - ADR-1310 D11: t = ⌊(y − grid_top − D) / h⌋.
+    #[cfg(feature = "smooth-scroll")]
+    fn pointer_row(&self) -> i64 {
+        crate::slide::row_under(self.pointer.y, self.lag, self.cell.1)
+    }
+
+    /// The display's frame changed the lag of the picture: the head takes
+    /// the lag of its first display that slides, in the base cell's
+    /// pixels, and tells the shown console again which cell the pointer is
+    /// over, so a hover follows the line that slides under the still
+    /// pointer.
+    ///
+    /// References:
+    /// - ADR-1310 D11: the pointer is mapped again at each frame of a slide.
+    #[cfg(feature = "smooth-scroll")]
+    pub(crate) fn slide_moved(&mut self) {
+        let base = i64::from(self.cell.1);
+        self.lag = self
+            .views
+            .values()
+            .find(|v| v.slide_lag() != 0)
+            .map_or(0, |v| {
+                let height = i64::from(v.cell().height.max(1));
+                v.slide_lag()
+                    .saturating_mul(base)
+                    .checked_div(height)
+                    .unwrap_or(0)
+            });
+        self.hover(self.pointer.ctrl);
     }
 
     /// Tells the shown console's screen which cell the pointer is over,
@@ -230,25 +284,59 @@ impl Head {
     }
 
     /// The cell under the pointer while it shows and is inside the grid.
-    fn pointer_over(&self) -> Option<(usize, usize)> {
+    /// While the text slides, the row is the one the display shows under
+    /// the pointer, and a line the slide shows outside the terminal's rows
+    /// is under no cell.
+    pub(crate) fn pointer_over(&self) -> Option<(usize, usize)> {
         if !self.pointer.visible {
             return None;
         }
         let col = usize::try_from(self.pointer.x.checked_div(self.cell.0)?).ok()?;
+        #[cfg(feature = "smooth-scroll")]
+        let row = usize::try_from(self.pointer_row()).ok()?;
+        #[cfg(not(feature = "smooth-scroll"))]
         let row = usize::try_from(self.pointer.y.checked_div(self.cell.1)?).ok()?;
         (col < self.grid.0 && row < self.grid.1).then_some((col, row))
     }
 
-    /// Reports a pointer event at the pointer to the program.
+    /// Reports a pointer event at the pointer to the program. While the
+    /// text slides, the report names the terminal row of the line the
+    /// display shows under the pointer, and its pixel lies that far up, in
+    /// that line's cell. A pointer over a line the terminal has already
+    /// moved off the screen sends no report.
+    ///
+    /// References:
+    /// - ADR-1310 D11: a report names the line's terminal row, a press on a line moved off the screen sends none, and SGR-Pixels reports the place less the lag.
     fn report_pointer(&mut self, button: MouseButton, event: MouseEvent, mods: Mods) {
-        let report = Report {
+        if let Some(report) = self.pointer_report(button, event, mods) {
+            self.console.session.input(Input::Report(report));
+        }
+    }
+
+    /// The report of a pointer event at the pointer that
+    /// [`Head::report_pointer`] sends, `None` when it sends none.
+    pub(crate) fn pointer_report(
+        &self,
+        button: MouseButton,
+        event: MouseEvent,
+        mods: Mods,
+    ) -> Option<Report> {
+        let (x, y) = (self.pointer.x, self.pointer.y);
+        #[cfg(feature = "smooth-scroll")]
+        let y = {
+            let off = usize::try_from(self.pointer_row()).map_or(true, |r| r >= self.grid.1);
+            if self.lag != 0 && off {
+                return None;
+            }
+            u32::try_from(i64::from(y).saturating_sub(self.lag).max(0)).unwrap_or(y)
+        };
+        Some(Report {
             cell: self.pointer_cell(),
-            pixel: (self.pointer.x, self.pointer.y),
+            pixel: (x, y),
             button,
             event,
             mods,
-        };
-        self.console.session.input(Input::Report(report));
+        })
     }
 
     /// A button that selects or pastes: the left button

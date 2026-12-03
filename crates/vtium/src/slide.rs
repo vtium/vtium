@@ -203,6 +203,19 @@ impl Slide {
         self.pacing = pacing;
     }
 
+    /// The display's rows are now `row` pixels high, its screen `screen`
+    /// rows high, and its refresh interval `refresh`. A change of any of
+    /// them, as at a resize or a change of font, ends the slide in
+    /// progress.
+    pub fn fit(&mut self, row: u32, screen: usize, refresh: Option<Duration>) {
+        let row = i64::from(row.max(1)).saturating_mul(SUB);
+        let refresh = refresh.unwrap_or(UNKNOWN_REFRESH);
+        if (row, screen, refresh) != (self.row, self.screen, self.refresh) {
+            (self.row, self.screen, self.refresh) = (row, screen, refresh);
+            self.jump();
+        }
+    }
+
     /// The lag, in whole pixels, rounded to the nearest: 0 with no slide.
     pub fn lag(&self) -> i64 {
         let near = |lag: i64| lag.saturating_add(SUB >> 1).checked_div(SUB).unwrap_or(0);

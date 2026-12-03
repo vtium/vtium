@@ -274,6 +274,24 @@ pub struct Head {
     /// Where the grid sits on the head's displays, from the head's
     /// configured `smooth-scroll` and `partial-row` ([`placement`]).
     placement: vtium_render::Placement,
+    /// The pacing of smooth scrolling while it is on for the head, from
+    /// its configuration ([`pacing`]); `None` while it is off.
+    #[cfg(feature = "smooth-scroll")]
+    pub(crate) pacing: Option<crate::slide::Pacing>,
+    /// The moves of the view through the scrollback that the person asked
+    /// for, counted since the head started. A display that slides tells
+    /// the person's scroll from the program's output, and a jump to a
+    /// prompt from a scroll, by these counts' change between its frames.
+    #[cfg(feature = "smooth-scroll")]
+    pub(crate) view_moves: crate::head::view::ViewMoves,
+    /// The lag of the picture on the head's first display that slides, in
+    /// the pixels of the base cell, which the pointer maps through: 0
+    /// while no display slides.
+    ///
+    /// References:
+    /// - ADR-1310 D11: the pointer names the cell the display shows under it.
+    #[cfg(feature = "smooth-scroll")]
+    pub(crate) lag: i64,
     /// The base font was found once: a later failure keeps it.
     pub(crate) has_font: bool,
     /// The base font's size step, which a zoom takes.
@@ -548,6 +566,31 @@ pub(crate) fn placement(config: &Config) -> vtium_render::Placement {
     }
 }
 
+/// The pacing of smooth scrolling for the head whose configuration is
+/// `config`, while smooth scrolling is on for it, as [`placement`] reads
+/// `smooth-scroll`: the catch-up time, the minimum speed and the maximum
+/// delay from `smooth-scroll-catch-up`, `smooth-scroll-min-speed` and
+/// `smooth-scroll-max-delay`. `None` while smooth scrolling is off.
+///
+/// References:
+/// - ADR-1310 D7: the three keys, at the top level and for each head.
+#[cfg(feature = "smooth-scroll")]
+pub(crate) fn pacing(config: &Config) -> Option<crate::slide::Pacing> {
+    let on = matches!(placement(config), vtium_render::Placement::Bottom(_));
+    let default = crate::slide::Pacing::default();
+    let ms = |key: &vtium_settings::keys::Key, or: Duration| {
+        config.number(key).map_or(or, Duration::from_millis)
+    };
+    on.then(|| crate::slide::Pacing {
+        catch_up: ms(&keys::SMOOTH_SCROLL_CATCH_UP, default.catch_up),
+        min_speed: config
+            .number(&keys::SMOOTH_SCROLL_MIN_SPEED)
+            .and_then(|n| u32::try_from(n).ok())
+            .unwrap_or(default.min_speed),
+        max_delay: ms(&keys::SMOOTH_SCROLL_MAX_DELAY, default.max_delay),
+    })
+}
+
 /// The cell the head's look states, from the head's configuration
 /// `config`, the one [`Config::for_head`] gives.
 pub(crate) fn look_cell(config: &Config) -> Option<vtium_font::Cell> {
@@ -668,6 +711,12 @@ impl Head {
             line_spacing: config.font_line_spacing().map(u32::from),
             ligatures: config.font_ligatures(),
             placement: placement(config),
+            #[cfg(feature = "smooth-scroll")]
+            pacing: pacing(config),
+            #[cfg(feature = "smooth-scroll")]
+            view_moves: crate::head::view::ViewMoves::default(),
+            #[cfg(feature = "smooth-scroll")]
+            lag: 0,
             has_font: false,
             step: 16,
             cell: CELL,
@@ -1244,6 +1293,9 @@ impl Head {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, feature = "smooth-scroll"))]
+mod slide_tests;
 
 /// The settings record a console's terminal takes. Each test sets one key
 /// away from its default and checks that the key reaches two terminals

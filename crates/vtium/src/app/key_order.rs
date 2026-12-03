@@ -149,9 +149,17 @@ impl App {
                     } else {
                         1
                     };
+                    #[cfg(feature = "smooth-scroll")]
+                    {
+                        head.view_moves.scrolls = head.view_moves.scrolls.wrapping_add(1);
+                    }
                     session.input(Input::Scroll { up, lines });
                 }
                 Grab::PromptUp | Grab::PromptDown => {
+                    #[cfg(feature = "smooth-scroll")]
+                    {
+                        head.view_moves.jumps = head.view_moves.jumps.wrapping_add(1);
+                    }
                     session.input(Input::Prompt {
                         up: g == Grab::PromptUp,
                     });

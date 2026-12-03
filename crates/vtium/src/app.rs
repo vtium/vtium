@@ -177,6 +177,14 @@ pub mod reload;
 #[cfg(test)]
 mod reload_tests;
 mod sessions;
+#[cfg(all(test, feature = "smooth-scroll"))]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::disallowed_methods,
+    clippy::unwrap_used,
+    reason = "a test's times are small, its clock starts at the host's, and a test fails by panicking"
+)]
+mod slide_tests;
 mod start_glyphs;
 mod survive;
 pub(crate) mod trial;

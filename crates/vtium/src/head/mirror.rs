@@ -557,6 +557,11 @@ impl Mirror {
             order: self.order.clone(),
             #[cfg(feature = "scroll-pan")]
             above: self.above_snapshot(),
+            // a session's frames do not say how far its view is scrolled
+            // back, so a display that slides takes a key's return of the
+            // view as a scroll forward
+            #[cfg(feature = "smooth-scroll")]
+            back: 0,
         };
         (Arc::new(snapshot), self.damage.checkpoint())
     }

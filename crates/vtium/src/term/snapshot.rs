@@ -39,6 +39,11 @@ pub struct Snapshot {
     /// reaches the screen's top row.
     #[cfg(feature = "scroll-pan")]
     pub(crate) above: Above,
+    /// How many lines the view is scrolled back into the scrollback, 0 at
+    /// the newest output, so a display that slides tells a key that
+    /// returned the view, which jumps, from a scroll it slides.
+    #[cfg(feature = "smooth-scroll")]
+    pub(crate) back: usize,
 }
 
 /// What a snapshot holds of the rows of history above the screen, as the
@@ -148,6 +153,8 @@ impl Snapshot {
             order,
             #[cfg(feature = "scroll-pan")]
             above,
+            #[cfg(feature = "smooth-scroll")]
+            back: screen.scrolled_back(),
         }
     }
 

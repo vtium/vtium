@@ -505,6 +505,16 @@ fn draw_head(
     // the displays the head's frame clock asks for a frame
     #[cfg(all(feature = "gpu", feature = "filters"))]
     let clock_asks = head.frame_clock.asks(now);
+    // what the head gives each frame of a display that may slide, and
+    // whether a display's lag changed, which maps the pointer again
+    #[cfg(feature = "smooth-scroll")]
+    let slide_input = crate::head::view::SlideInput {
+        pacing: head.pacing,
+        moves: head.view_moves,
+        keys: present.keys(),
+    };
+    #[cfg(feature = "smooth-scroll")]
+    let mut slid = false;
     for ((key, view), overlay) in head.views.iter_mut().zip(&overlays) {
         let Some(video) = videos.get_mut(&key.0) else {
             continue;
@@ -513,6 +523,13 @@ fn draw_head(
         let asked = now_all || clock_asks.contains(key);
         #[cfg(not(all(feature = "gpu", feature = "filters")))]
         let asked = now_all;
+        // a display that slides asks for its next frame once its last
+        // frame's flip completes
+        #[cfg(feature = "smooth-scroll")]
+        let asked = {
+            view.slide_hold(holding, now);
+            asked || view.slide_asks(now)
+        };
         let draws = view.draws(&present, video.as_ref(), asked, frame_end, holding, now);
         // A frame the display kept from a busy swap goes out once its flip
         // ends, unless this pass composes a newer frame, which is drawn
@@ -560,6 +577,10 @@ fn draw_head(
         else {
             continue;
         };
+        #[cfg(feature = "smooth-scroll")]
+        {
+            slid |= view.slide_frame(&job, slide_input, now);
+        }
         // Every frame of a display on the clock takes the clock's tick,
         // whatever asked for it.
         #[cfg(all(feature = "gpu", feature = "filters"))]
@@ -593,6 +614,13 @@ fn draw_head(
         view.settle(videos.get(&key.0).map(|v| &**v));
     }
     present.finish(head.views.values().any(|v| v.unshown));
+    // The pointer stays still while the text slides under it, so a frame
+    // that changed the lag maps it again, and a hover follows the line
+    // that slides under it.
+    #[cfg(feature = "smooth-scroll")]
+    if slid {
+        head.slide_moved();
+    }
 }
 
 /// Head `head`'s GPU path ended during the run, for `why`: it draws on the
