@@ -50,7 +50,8 @@ impl Font {
     /// `vtium-builtin`, the built-in font's own name, and for `unifont`,
     /// the name frits wrote before GNU Unifont left the binary; the 8×8
     /// strike for `unscii-8`, the source of that strike. Read through the
-    /// strike's own face.
+    /// built-in font's own face, so U+25A1, the glyph drawn for a character
+    /// no source holds, is its hollow box, as the console draws it.
     ///
     /// References:
     /// - ADR-1204 D1: the built-in font is the only font compiled into
@@ -72,7 +73,8 @@ impl Font {
             .strikes()
             .find(|s| s.cell == cell && s.style == Style::default())
             .map(|s| s.baseline);
-        let face = vtium_font::set::SetFace::new(set, cell.height)
+        let face = vtium_font::set::own::face(cell)
+            .filter(|f| f.cell() == cell)
             .ok_or_else(|| format!("the built-in font {name} has no size to draw"))?;
         let mut font = Font {
             cell,
@@ -85,7 +87,7 @@ impl Font {
             if !face.has_glyph(c) {
                 continue;
             }
-            let Some(glyph) = face.draw_unscaled(&[c], Style::default()) else {
+            let Some(glyph) = face.draw(&[c], Style::default()) else {
                 continue;
             };
             let row = glyph.width().div_ceil(8) as usize;
@@ -143,5 +145,11 @@ mod tests {
             assert!(!u.map.contains_key(&0x4e00), "{name}");
         }
         assert!(Font::from_builtin("other").is_err());
+        // U+25A1 is the built-in font's hollow box, drawn for a character
+        // no source holds
+        let u = Font::from_builtin("vtium-builtin").expect("the built-in font");
+        let boxed = u.map[&0x25a1];
+        assert_eq!(u.glyphs[boxed as usize].0, Width::Narrow);
+        assert!(u.glyphs[boxed as usize].1.iter().any(|&b| b != 0));
     }
 }
