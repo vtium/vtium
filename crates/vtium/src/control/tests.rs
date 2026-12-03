@@ -381,8 +381,24 @@ fn vtium_reload_says_each_answer_in_words() {
             words::answered(5, "error no-such-thing"),
         ),
         ("okay", words::answered(5, "okay")),
+        ("kept", words::kept(5)),
+        ("error no-candidate", words::no_candidate(5)),
+        ("error candidate-invalid", words::candidate_invalid(5)),
+        ("error no-trial", words::no_trial(5)),
+        ("error no-supervisor", words::no_supervisor(5)),
+        ("error reverted", words::reverted(5)),
     ] {
         assert_eq!(said(5, answer), (want, false), "{answer}");
+    }
+}
+
+// Each answer the control socket's protocol knows has a sentence of its
+// own in vtium reload, and none is shown as it came.
+#[test]
+fn vtium_reload_has_a_sentence_for_each_answer_the_protocol_knows() {
+    for answer in vtium_settings::control::ANSWERS {
+        let (line, _) = said(5, answer);
+        assert_ne!(line, words::answered(5, answer), "{answer}");
     }
 }
 
