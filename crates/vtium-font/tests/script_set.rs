@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use common::{assemble, sections, with_section};
 use vtium_font::set::{PixelFormat, Set, SetBuilder, SetError, SetFace, StrikeBuilder};
+use vtium_font::words;
 use vtium_font::{Cell, Decorations, Face, Script, Style, Variant, Width};
 
 const CELL: Cell = Cell {
@@ -199,7 +200,7 @@ fn an_unknown_script_is_refused() {
     let unknown = with_section(&bytes, b"STRK", |s| s[8 + 2] = 3);
     assert!(matches!(
         Set::from_bytes(unknown),
-        Err(SetError::Malformed("an unknown script"))
+        Err(SetError::Malformed(words::UNKNOWN_SCRIPT))
     ));
     // the superscript strike given the normal one's script repeats it
     let repeated = with_section(&bytes, b"STRK", |s| s[8 + 24 + 2] = 0);

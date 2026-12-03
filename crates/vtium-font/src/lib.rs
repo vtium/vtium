@@ -94,6 +94,7 @@ pub mod sprite;
 pub mod syllable;
 #[cfg(feature = "test-unifont")]
 mod unifont;
+pub mod words;
 
 pub use bounds::{
     CELL_SIDE_MAX, CLUSTER_SCALARS_MAX, GZIP_BYTES_MAX, PSF_BYTES_MAX, PSF_ENTRIES_MAX,

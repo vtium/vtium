@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use common::{assemble, sections, with_section};
 use vtium_font::set::{PixelFormat, Set, SetBuilder, SetError, SetFace, StrikeBuilder};
+use vtium_font::words;
 use vtium_font::{
     Cell, Coverage, Decorations, Face, Font, Glyph, Psf, Sha256, Source, SpritePolicy, Style,
     Width, sha256_hex, sprite::Range,
@@ -846,7 +847,7 @@ fn a_chunk_past_the_bound_holds_one_raw_glyph() {
     });
     assert!(matches!(
         refused(joined),
-        SetError::Malformed("a chunk past SET_CHUNK_BYTES that is not one glyph")
+        SetError::Malformed(words::CHUNK_PAST_SET_CHUNK_BYTES_ONE)
     ));
 }
 
@@ -904,7 +905,7 @@ fn a_cluster_chunk_past_the_bound_holds_one_glyph() {
     });
     assert!(matches!(
         refused(joined),
-        SetError::Malformed("a malformed cluster")
+        SetError::Malformed(words::MALFORMED_CLUSTER)
     ));
 }
 

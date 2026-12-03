@@ -2,6 +2,7 @@
 //! member's header, its deflate data through `miniz_oxide`, and its trailer's
 //! CRC-32 and length checked.
 
+use crate::words;
 use miniz_oxide::inflate::stream::{InflateState, inflate};
 use miniz_oxide::{DataFormat, MZFlush, MZStatus};
 
@@ -33,11 +34,11 @@ pub(crate) fn gunzip(mut input: &[u8], limit: usize) -> Result<Vec<u8>, GzipErro
         state.reset(DataFormat::Raw);
         input = inflate_member(&mut state, &mut buf, input, &mut out, limit)?;
         let [c0, c1, c2, c3, l0, l1, l2, l3, rest @ ..] = input else {
-            return Err(GzipError::Corrupt("gzip trailer cut short"));
+            return Err(GzipError::Corrupt(words::GZIP_TRAILER_CUT_SHORT));
         };
         let member = out.get(start..).unwrap_or_default();
         if crc32(member) != u32::from_le_bytes([*c0, *c1, *c2, *c3]) {
-            return Err(GzipError::Corrupt("gzip CRC-32 mismatch"));
+            return Err(GzipError::Corrupt(words::GZIP_CRC_32_MISMATCH));
         }
         // ISIZE is the length modulo 2^32
         #[expect(
@@ -46,7 +47,7 @@ pub(crate) fn gunzip(mut input: &[u8], limit: usize) -> Result<Vec<u8>, GzipErro
         )]
         let len = member.len() as u32;
         if len != u32::from_le_bytes([*l0, *l1, *l2, *l3]) {
-            return Err(GzipError::Corrupt("gzip length mismatch"));
+            return Err(GzipError::Corrupt(words::GZIP_LENGTH_MISMATCH));
         }
         input = rest;
         if input.is_empty() {
@@ -58,34 +59,34 @@ pub(crate) fn gunzip(mut input: &[u8], limit: usize) -> Result<Vec<u8>, GzipErro
 /// `input` past a member's header (RFC 1952 2.3).
 fn skip_header(input: &[u8]) -> Result<&[u8], GzipError> {
     let [0x1f, 0x8b, cm, flg, _, _, _, _, _, _, rest @ ..] = input else {
-        return Err(GzipError::Corrupt("not a gzip member"));
+        return Err(GzipError::Corrupt(words::GZIP_MEMBER));
     };
     if *cm != 8 || flg & RESERVED != 0 {
-        return Err(GzipError::Corrupt("gzip method or flags unknown"));
+        return Err(GzipError::Corrupt(words::GZIP_METHOD_FLAGS_UNKNOWN));
     }
     let mut rest = rest;
     if flg & FEXTRA != 0 {
         let [x0, x1, more @ ..] = rest else {
-            return Err(GzipError::Corrupt("gzip extra field cut short"));
+            return Err(GzipError::Corrupt(words::GZIP_EXTRA_FIELD_CUT_SHORT));
         };
         let xlen = usize::from(u16::from_le_bytes([*x0, *x1]));
         rest = more
             .get(xlen..)
-            .ok_or(GzipError::Corrupt("gzip extra field cut short"))?;
+            .ok_or(GzipError::Corrupt(words::GZIP_EXTRA_FIELD_CUT_SHORT))?;
     }
     for flag in [FNAME, FCOMMENT] {
         if flg & flag != 0 {
             let nul = rest
                 .iter()
                 .position(|&b| b == 0)
-                .ok_or(GzipError::Corrupt("gzip name or comment unterminated"))?;
+                .ok_or(GzipError::Corrupt(words::GZIP_NAME_COMMENT_UNTERMINATED))?;
             rest = rest.get(nul.saturating_add(1)..).unwrap_or_default();
         }
     }
     if flg & FHCRC != 0 {
         rest = rest
             .get(2..)
-            .ok_or(GzipError::Corrupt("gzip header CRC cut short"))?;
+            .ok_or(GzipError::Corrupt(words::GZIP_HEADER_CRC_CUT_SHORT))?;
     }
     Ok(rest)
 }
@@ -110,7 +111,11 @@ fn inflate_member<'a>(
         match r.status {
             Ok(MZStatus::StreamEnd) => return Ok(input),
             Ok(_) if r.bytes_consumed > 0 || r.bytes_written > 0 => {}
-            _ => return Err(GzipError::Corrupt("gzip deflate data corrupt or cut short")),
+            _ => {
+                return Err(GzipError::Corrupt(
+                    words::GZIP_DEFLATE_DATA_CORRUPT_CUT_SHORT,
+                ));
+            }
         }
     }
 }

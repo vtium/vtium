@@ -25,6 +25,7 @@ use crate::set::pack::deflate;
 use std::collections::BTreeMap;
 
 use crate::sprite::spans;
+use crate::words;
 
 /// One strike as the writer takes it.
 pub(crate) struct RawStrike {
@@ -103,15 +104,15 @@ struct Laid {
 }
 
 fn u32_of(n: usize) -> Result<u32, WriteError> {
-    u32::try_from(n).map_err(|_| "a count past u32")
+    u32::try_from(n).map_err(|_| words::COUNT_PAST_U32)
 }
 
 fn u64_of(n: usize) -> Result<u64, WriteError> {
-    u64::try_from(n).map_err(|_| "a count past u64")
+    u64::try_from(n).map_err(|_| words::COUNT_PAST_U64)
 }
 
 fn checked(a: u32, b: u32) -> Result<u32, WriteError> {
-    a.checked_add(b).ok_or("a count past u32")
+    a.checked_add(b).ok_or(words::COUNT_PAST_U32)
 }
 
 /// The strike's glyphs renumbered in the order its sorted map first
@@ -122,7 +123,7 @@ fn lay_out(strike: &RawStrike) -> Result<Laid, WriteError> {
     let mut map = strike.map.clone();
     map.sort_unstable();
     if map.windows(2).any(|w| matches!(w, [a, b] if a.0 == b.0)) {
-        return Err("a codepoint mapped twice");
+        return Err(words::CODEPOINT_MAPPED_TWICE);
     }
     let mut renumbered: Vec<Option<u32>> = vec![None; strike.glyphs.len()];
     let mut stream: Vec<Vec<u8>> = Vec::new();
@@ -131,16 +132,16 @@ fn lay_out(strike: &RawStrike) -> Result<Laid, WriteError> {
     let mut last_new = false;
     for &(cp, old) in &map {
         if char::from_u32(cp).is_none() {
-            return Err("a codepoint that is not a character");
+            return Err(words::CODEPOINT_CHARACTER);
         }
-        let old_index = usize::try_from(old).map_err(|_| "a glyph index past usize")?;
+        let old_index = usize::try_from(old).map_err(|_| words::GLYPH_INDEX_PAST_USIZE)?;
         let slot = renumbered
             .get_mut(old_index)
-            .ok_or("a codepoint mapped to a glyph the strike lacks")?;
+            .ok_or(words::CODEPOINT_MAPPED_GLYPH_STRIKE_LACKS)?;
         let &(wide, ref bytes) = strike
             .glyphs
             .get(old_index)
-            .ok_or("a codepoint mapped to a glyph the strike lacks")?;
+            .ok_or(words::CODEPOINT_MAPPED_GLYPH_STRIKE_LACKS)?;
         let (index, new) = match *slot {
             Some(i) => (i, false),
             None => {
@@ -152,9 +153,9 @@ fn lay_out(strike: &RawStrike) -> Result<Laid, WriteError> {
                     u32::from(strike.cell_height),
                     cells,
                 )
-                .ok_or("an unknown pixel format")?;
+                .ok_or(words::UNKNOWN_PIXEL_FORMAT)?;
                 if u32_of(bytes.len())? != want {
-                    return Err("a glyph whose bytes do not fit its cells and format");
+                    return Err(words::GLYPH_WHOSE_BYTES_DO_FIT_CELLS);
                 }
                 stream.push(bytes.clone());
                 *slot = Some(i);
@@ -183,7 +184,7 @@ fn lay_out(strike: &RawStrike) -> Result<Laid, WriteError> {
     }
     let glyph_count = u32_of(stream.len())?;
     if glyph_count > SET_GLYPHS_MAX {
-        return Err("more glyphs in a strike than SET_GLYPHS_MAX");
+        return Err(words::MORE_GLYPHS_STRIKE_THAN_SET_GLYPHS);
     }
     let mut coverage = [(0u32, 0u32); 6];
     for (n, range) in coverage.iter_mut().zip(spans::ALL) {
@@ -223,7 +224,7 @@ struct Chunk {
 /// (ADR-1302 D6), so a chunk's decoded bytes past the bound are always
 /// bytes the set holds.
 fn chunks(stream: &[Vec<u8>], compress: bool) -> Result<(Vec<Chunk>, Vec<Place>), WriteError> {
-    let limit = usize::try_from(SET_CHUNK_BYTES).map_err(|_| "a chunk past usize")?;
+    let limit = usize::try_from(SET_CHUNK_BYTES).map_err(|_| words::CHUNK_PAST_USIZE)?;
     // each chunk's bytes, and whether they are one glyph past the bound
     let mut raws: Vec<(Vec<u8>, bool)> = Vec::new();
     let mut raw: Vec<u8> = Vec::new();
@@ -275,7 +276,7 @@ fn put_chunks(out: &mut Vec<u8>, all: &[Chunk]) -> Result<(), WriteError> {
     let mut at = u64::from(CHUNK_RECORD)
         .checked_mul(u64_of(all.len())?)
         .and_then(|n| n.checked_add(u64_of(out.len()).ok()?))
-        .ok_or("a count past u64")?;
+        .ok_or(words::COUNT_PAST_U64)?;
     for c in all {
         put64(out, at);
         put32(out, u32_of(c.stored.len())?);
@@ -283,7 +284,7 @@ fn put_chunks(out: &mut Vec<u8>, all: &[Chunk]) -> Result<(), WriteError> {
         put32(out, c.flags);
         at = at
             .checked_add(u64_of(c.stored.len())?)
-            .ok_or("a count past u64")?;
+            .ok_or(words::COUNT_PAST_U64)?;
     }
     for c in all {
         out.extend_from_slice(&c.stored);
@@ -301,31 +302,31 @@ fn clusters(order: &[&RawStrike]) -> Result<Option<(Vec<u8>, usize)>, WriteError
         if s.clusters.is_empty() {
             continue;
         }
-        let strike = u16::try_from(i).map_err(|_| "a strike past u16")?;
+        let strike = u16::try_from(i).map_err(|_| words::STRIKE_PAST_U16)?;
         let mut sorted: Vec<&(Vec<u32>, u32)> = s.clusters.iter().collect();
         sorted.sort_unstable();
         if sorted.windows(2).any(|w| matches!(w, [a, b] if a.0 == b.0)) {
-            return Err("a cluster mapped twice");
+            return Err(words::CLUSTER_MAPPED_TWICE);
         }
         // each glyph stored once, in the order the sorted keys reach it
         let mut stored: BTreeMap<u32, usize> = BTreeMap::new();
         let mut stream: Vec<Vec<u8>> = Vec::new();
         for &(_, g) in &sorted {
             if !stored.contains_key(g) {
-                let i = usize::try_from(*g).map_err(|_| "a glyph index past usize")?;
+                let i = usize::try_from(*g).map_err(|_| words::GLYPH_INDEX_PAST_USIZE)?;
                 let (wide, bytes) = s
                     .glyphs
                     .get(i)
-                    .ok_or("a cluster mapped to a glyph the strike lacks")?;
+                    .ok_or(words::CLUSTER_MAPPED_GLYPH_STRIKE_LACKS)?;
                 let want = glyph_bytes(
                     s.format,
                     u32::from(s.cell_width),
                     u32::from(s.cell_height),
                     if *wide { 2 } else { 1 },
                 )
-                .ok_or("an unknown pixel format")?;
+                .ok_or(words::UNKNOWN_PIXEL_FORMAT)?;
                 if u32_of(bytes.len())? != want {
-                    return Err("a glyph whose bytes do not fit its cells and format");
+                    return Err(words::GLYPH_WHOSE_BYTES_DO_FIT_CELLS);
                 }
                 stored.insert(*g, stream.len());
                 stream.push(bytes.clone());
@@ -335,15 +336,15 @@ fn clusters(order: &[&RawStrike]) -> Result<Option<(Vec<u8>, usize)>, WriteError
         let first = u32_of(all.len())?;
         for (key, g) in sorted {
             if key.is_empty() || u32_of(key.len())? > CLUSTER_SCALARS_MAX {
-                return Err("a cluster empty or longer than CLUSTER_SCALARS_MAX");
+                return Err(words::CLUSTER_EMPTY_LONGER_THAN_CLUSTER_SCALARS);
             }
             if key.iter().any(|&c| char::from_u32(c).is_none()) {
-                return Err("a cluster holding a codepoint that is not a character");
+                return Err(words::CLUSTER_HOLDING_CODEPOINT_CHARACTER);
             }
             let &(chunk, offset) = stored
                 .get(g)
                 .and_then(|&n| at.get(n))
-                .ok_or("a cluster mapped to a glyph the strike lacks")?;
+                .ok_or(words::CLUSTER_MAPPED_GLYPH_STRIKE_LACKS)?;
             let wide = usize::try_from(*g)
                 .ok()
                 .and_then(|g| s.glyphs.get(g))
@@ -351,7 +352,7 @@ fn clusters(order: &[&RawStrike]) -> Result<Option<(Vec<u8>, usize)>, WriteError
             put16(&mut records, strike);
             put16(
                 &mut records,
-                u16::try_from(key.len()).map_err(|_| "a key past u16")?,
+                u16::try_from(key.len()).map_err(|_| words::KEY_PAST_U16)?,
             );
             put32(&mut records, u32_of(pool.len())?);
             put32(&mut records, checked(first, chunk)?);
@@ -366,10 +367,10 @@ fn clusters(order: &[&RawStrike]) -> Result<Option<(Vec<u8>, usize)>, WriteError
     }
     let count = order.iter().map(|s| s.clusters.len()).sum::<usize>();
     if u32_of(count)? > SET_CLUSTERS_MAX {
-        return Err("more clusters than SET_CLUSTERS_MAX");
+        return Err(words::MORE_CLUSTERS_THAN_SET_CLUSTERS_MAX);
     }
     if u32_of(all.len())? > SET_CHUNKS_MAX {
-        return Err("more cluster chunks than SET_CHUNKS_MAX");
+        return Err(words::MORE_CLUSTER_CHUNKS_THAN_SET_CHUNKS);
     }
     let mut out = Vec::new();
     for v in [
@@ -405,17 +406,18 @@ fn check_ink(s: &RawStrike, wide: bool, ink: &RawInk) -> Result<(), WriteError> 
         height: i64::from(ink.height),
     };
     if s.format == FORMAT_RGBA && !boxed.is_emoji_edge(cell, wide) {
-        return Err("an ink box in a color strike past 1 pixel beside a one-cell glyph");
+        return Err(words::INK_BOX_COLOR_STRIKE_PAST_1);
     }
     if !boxed.in_reach(cell, cells) {
-        return Err("an ink box outside its glyph's reach, or not past its cells");
+        return Err(words::INK_BOX_OUTSIDE_GLYPH_REACH_PAST);
     }
-    let want = glyph_bytes(s.format, ink.width, ink.height, 1).ok_or("an unknown pixel format")?;
+    let want =
+        glyph_bytes(s.format, ink.width, ink.height, 1).ok_or(words::UNKNOWN_PIXEL_FORMAT)?;
     if u32_of(ink.bytes.len())? != want {
-        return Err("an ink box whose bytes do not fit its width and format");
+        return Err(words::INK_BOX_WHOSE_BYTES_DO_FIT);
     }
     if want > SET_CHUNK_BYTES {
-        return Err("an ink box larger than a chunk");
+        return Err(words::INK_BOX_LARGER_THAN_CHUNK);
     }
     Ok(())
 }
@@ -434,22 +436,22 @@ fn inks(order: &[&RawStrike], laid: &[Laid]) -> Result<Option<(Vec<u8>, usize)>,
     // the number of the strike's first cluster in `CLUS`
     let mut cluster_base = 0u32;
     for (i, (s, l)) in order.iter().zip(laid).enumerate() {
-        let strike = u16::try_from(i).map_err(|_| "a strike past u16")?;
+        let strike = u16::try_from(i).map_err(|_| words::STRIKE_PAST_U16)?;
         let mut sorted: Vec<&(Vec<u32>, u32)> = s.clusters.iter().collect();
         sorted.sort_unstable();
         let mut inks: Vec<&(u32, RawInk)> = s.inks.iter().collect();
         inks.sort_unstable_by_key(|(g, _)| *g);
         if inks.windows(2).any(|w| matches!(w, [a, b] if a.0 == b.0)) {
-            return Err("a glyph with two ink boxes");
+            return Err(words::GLYPH_TWO_INK_BOXES);
         }
         let mut stream: Vec<Vec<u8>> = Vec::new();
         let mut boxed: Vec<(u32, usize, &RawInk)> = Vec::new();
         for &&(g, ref ink) in &inks {
-            let gi = usize::try_from(g).map_err(|_| "a glyph index past usize")?;
+            let gi = usize::try_from(g).map_err(|_| words::GLYPH_INDEX_PAST_USIZE)?;
             let &(wide, _) = s
                 .glyphs
                 .get(gi)
-                .ok_or("an ink box for a glyph the strike lacks")?;
+                .ok_or(words::INK_BOX_FOR_GLYPH_STRIKE_LACKS)?;
             check_ink(s, wide, ink)?;
             let mapped = l.renumbered.get(gi).copied().flatten().is_some();
             let clustered = sorted.iter().any(|(_, cg)| *cg == g);
@@ -461,18 +463,18 @@ fn inks(order: &[&RawStrike], laid: &[Laid]) -> Result<Option<(Vec<u8>, usize)>,
         let (chunks, at) = self::chunks(&stream, s.compress)?;
         let first = u32_of(all.len())?;
         for &(g, n, ink) in &boxed {
-            let &(chunk, start) = at.get(n).ok_or("an ink box lost")?;
+            let &(chunk, start) = at.get(n).ok_or(words::INK_BOX_LOST)?;
             let chunk = checked(first, chunk)?;
             // the record names the box's row at the top of its glyph's row
-            let row = glyph_bytes(s.format, ink.width, 1, 1).ok_or("an unknown pixel format")?;
+            let row = glyph_bytes(s.format, ink.width, 1, 1).ok_or(words::UNKNOWN_PIXEL_FORMAT)?;
             let above = ink
                 .top
                 .unsigned_abs()
                 .checked_mul(row)
-                .ok_or("an ink box past u32")?;
+                .ok_or(words::INK_BOX_PAST_U32)?;
             let offset = checked(start, above)?;
             let at = (ink.left, ink.width, chunk, offset, ink.top, ink.height);
-            let gi = usize::try_from(g).map_err(|_| "a glyph index past usize")?;
+            let gi = usize::try_from(g).map_err(|_| words::GLYPH_INDEX_PAST_USIZE)?;
             if let Some(index) = l.renumbered.get(gi).copied().flatten() {
                 records.push((strike, INK_GLYPH, index, at));
             }
@@ -491,7 +493,7 @@ fn inks(order: &[&RawStrike], laid: &[Laid]) -> Result<Option<(Vec<u8>, usize)>,
     }
     records.sort_unstable_by_key(|r| (r.0, r.1, r.2));
     if u32_of(records.len())? > SET_INKS_MAX {
-        return Err("more ink boxes than SET_INKS_MAX");
+        return Err(words::MORE_INK_BOXES_THAN_SET_INKS);
     }
     let mut out = Vec::new();
     for v in [
@@ -524,7 +526,7 @@ fn chunks_within(counts: &[usize], max: u32) -> Result<(), WriteError> {
     let total = counts.iter().try_fold(0usize, |n, &c| n.checked_add(c));
     match total {
         Some(n) if u32_of(n)? <= max => Ok(()),
-        _ => Err("more chunks over GLYF, CLUS and INKX than SET_CHUNKS_MAX"),
+        _ => Err(words::MORE_CHUNKS_OVER_GLYF_CLUS_INKX),
     }
 }
 
@@ -552,7 +554,7 @@ fn encode_within(set: &RawSet, chunks_max: u32) -> Result<Vec<u8>, WriteError> {
     let mut meta = String::new();
     for (key, value) in &set.meta {
         if key.is_empty() || key.contains(['=', '\n', '\r']) || value.contains(['\n', '\r']) {
-            return Err("a META key or value with a line break or a misplaced '='");
+            return Err(words::META_KEY_VALUE_LINE_BREAK_MISPLACED);
         }
         meta.push_str(key);
         meta.push('=');
@@ -560,37 +562,37 @@ fn encode_within(set: &RawSet, chunks_max: u32) -> Result<Vec<u8>, WriteError> {
         meta.push('\n');
     }
     if u32_of(meta.len())? > SET_META_BYTES_MAX {
-        return Err("META larger than SET_META_BYTES_MAX");
+        return Err(words::META_LARGER_THAN_SET_META_BYTES);
     }
     if set.policy.iter().any(|&s| s > SOURCE_AUTO) {
-        return Err("an unknown sprite source");
+        return Err(words::UNKNOWN_SPRITE_SOURCE);
     }
 
     let key = |s: &RawStrike| (s.cell_height, s.cell_width, s.script, s.style, s.format);
     let mut order: Vec<&RawStrike> = set.strikes.iter().collect();
     order.sort_by_key(|s| key(s));
     if order.is_empty() || u32_of(order.len())? > SET_STRIKES_MAX {
-        return Err("no strikes, or more than SET_STRIKES_MAX");
+        return Err(words::NO_STRIKES_MORE_THAN_SET_STRIKES);
     }
     if order
         .windows(2)
         .any(|w| matches!(w, [a, b] if key(a) == key(b)))
     {
-        return Err("two strikes of one script, style, cell size and format");
+        return Err(words::TWO_STRIKES_ONE_SCRIPT_STYLE_CELL);
     }
     for s in &order {
         if !matches!(s.format, FORMAT_BITS | FORMAT_R8 | FORMAT_RGBA) {
-            return Err("an unknown pixel format");
+            return Err(words::UNKNOWN_PIXEL_FORMAT);
         }
         if s.style > 3 {
-            return Err("an unknown style");
+            return Err(words::UNKNOWN_STYLE);
         }
         if s.script > SCRIPT_SUB {
-            return Err("an unknown script");
+            return Err(words::UNKNOWN_SCRIPT);
         }
         let (w, h) = (u32::from(s.cell_width), u32::from(s.cell_height));
         if w == 0 || h == 0 || w > CELL_SIDE_MAX || h > CELL_SIDE_MAX {
-            return Err("a cell 0 pixels across or past CELL_SIDE_MAX");
+            return Err(words::CELL_0_PIXELS_ACROSS_PAST_CELL);
         }
     }
 
@@ -605,13 +607,13 @@ fn encode_within(set: &RawSet, chunks_max: u32) -> Result<Vec<u8>, WriteError> {
         .collect();
     taken.sort_unstable();
     if taken.windows(2).any(|w| matches!(w, [a, b] if a == b)) {
-        return Err("two strikes at a cell map one codepoint");
+        return Err(words::TWO_STRIKES_CELL_MAP_ONE_CODEPOINT);
     }
     let total_runs = laid
         .iter()
         .try_fold(0u32, |n, l| checked(n, u32_of(l.runs.len())?))?;
     if total_runs > SET_RUNS_MAX {
-        return Err("more runs than SET_RUNS_MAX");
+        return Err(words::MORE_RUNS_THAN_SET_RUNS_MAX);
     }
 
     let mut strk = Vec::new();
@@ -697,19 +699,19 @@ fn encode_within(set: &RawSet, chunks_max: u32) -> Result<Vec<u8>, WriteError> {
     put32(&mut out, u32_of(sections.len())?);
     let mut offset = u64::from(PRELUDE_BYTES)
         .checked_add(u64::from(SECTION_BYTES).saturating_mul(u64_of(sections.len())?))
-        .ok_or("a count past u64")?;
+        .ok_or(words::COUNT_PAST_U64)?;
     for (tag, bytes) in &sections {
         let len = u64_of(bytes.len())?;
         out.extend_from_slice(tag);
         put64(&mut out, offset);
         put64(&mut out, len);
-        offset = offset.checked_add(len).ok_or("a count past u64")?;
+        offset = offset.checked_add(len).ok_or(words::COUNT_PAST_U64)?;
     }
     for (_, bytes) in &sections {
         out.extend_from_slice(bytes);
     }
-    if u64::try_from(out.len()).map_err(|_| "a count past u64")? > u64::from(SET_BYTES_MAX) {
-        return Err("a set larger than SET_BYTES_MAX");
+    if u64::try_from(out.len()).map_err(|_| words::COUNT_PAST_U64)? > u64::from(SET_BYTES_MAX) {
+        return Err(words::SET_LARGER_THAN_SET_BYTES_MAX);
     }
     Ok(out)
 }
@@ -719,6 +721,7 @@ mod tests {
     use super::{RawInk, RawSet, RawStrike, chunks_within, encode, encode_within};
     use crate::bounds::SET_CHUNKS_MAX;
     use crate::set::format::FORMAT_R8;
+    use crate::words;
 
     // the writer holds the set's chunks over its three chunked sections to
     // SET_CHUNKS_MAX, as the reader does
@@ -944,7 +947,7 @@ mod tests {
         assert!(encode_within(&set, 5).is_ok(), "five chunks, a bound of 5");
         assert_eq!(
             encode_within(&set, 4).err(),
-            Some("more chunks over GLYF, CLUS and INKX than SET_CHUNKS_MAX"),
+            Some(words::MORE_CHUNKS_OVER_GLYF_CLUS_INKX),
             "five chunks, a bound of 4"
         );
     }

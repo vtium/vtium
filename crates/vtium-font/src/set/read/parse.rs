@@ -21,12 +21,13 @@ use crate::set::format::{
     TABLE_HEAD_BYTES, glyph_bytes, valid_name,
 };
 use crate::sprite::Range;
+use crate::words;
 
 /// `META`: UTF-8 `key=value` lines, each ended, with one valid `name`.
 pub(super) fn parse_meta(bytes: &[u8]) -> Result<String, SetError> {
-    let text = std::str::from_utf8(bytes).map_err(|_| SetError::Malformed("META is not UTF-8"))?;
+    let text = std::str::from_utf8(bytes).map_err(|_| SetError::Malformed(words::META_UTF_8))?;
     if !text.is_empty() && !text.ends_with('\n') {
-        return Err(SetError::Malformed("META's last line is not ended"));
+        return Err(SetError::Malformed(words::META_LAST_LINE_ENDED));
     }
     let mut names = 0u32;
     for line in text.lines() {
@@ -34,16 +35,16 @@ pub(super) fn parse_meta(bytes: &[u8]) -> Result<String, SetError> {
             Some((key, value)) if !key.is_empty() && !line.contains('\r') => {
                 if key == "name" {
                     if !valid_name(value) {
-                        return Err(SetError::Malformed("META's name is not a set name"));
+                        return Err(SetError::Malformed(words::META_NAME_SET_NAME));
                     }
                     names = names.saturating_add(1);
                 }
             }
-            _ => return Err(SetError::Malformed("a META line that is not key=value")),
+            _ => return Err(SetError::Malformed(words::META_LINE_KEY_VALUE)),
         }
     }
     if names != 1 {
-        return Err(SetError::Malformed("META names the set other than once"));
+        return Err(SetError::Malformed(words::META_NAMES_SET_OTHER_THAN_ONCE));
     }
     Ok(text.to_owned())
 }
@@ -53,7 +54,7 @@ pub(super) fn parse_meta(bytes: &[u8]) -> Result<String, SetError> {
 fn line(at: u16, thickness: u16, height: u32) -> Result<(u32, u32), SetError> {
     let (at, thickness) = (u32::from(at), u32::from(thickness));
     if thickness == 0 || at.saturating_add(thickness) > height {
-        return Err(SetError::Malformed("a decoration outside its cell"));
+        return Err(SetError::Malformed(words::DECORATION_OUTSIDE_CELL));
     }
     Ok((at, thickness))
 }
@@ -67,7 +68,7 @@ pub(super) fn parse_strikes(bytes: &[u8]) -> Result<Vec<Strike>, SetError> {
     let mut c = Cursor(bytes);
     let (count, size) = c.table(SET_STRIKES_MAX, "SET_STRIKES_MAX", STRIKE_RECORD)?;
     if count == 0 {
-        return Err(SetError::Malformed("a set with no strikes"));
+        return Err(SetError::Malformed(words::SET_NO_STRIKES));
     }
     let mut strikes: Vec<Strike> = Vec::new();
     let mut keys: Vec<(u16, u16, u16, u8, u8)> = Vec::new();
@@ -86,10 +87,10 @@ pub(super) fn parse_strikes(bytes: &[u8]) -> Result<Vec<Strike>, SetError> {
             SCRIPT_BASELINE => Script::Baseline,
             SCRIPT_SUPER => Script::Super,
             SCRIPT_SUB => Script::Sub,
-            _ => return Err(SetError::Malformed("an unknown script")),
+            _ => return Err(SetError::Malformed(words::UNKNOWN_SCRIPT)),
         };
         if style & !(STYLE_BOLD | STYLE_ITALIC) != 0 {
-            return Err(SetError::Malformed("an unknown style"));
+            return Err(SetError::Malformed(words::UNKNOWN_STYLE));
         }
         let code = format;
         let format = PixelFormat::from_code(format)?;
@@ -98,13 +99,13 @@ pub(super) fn parse_strikes(bytes: &[u8]) -> Result<Vec<Strike>, SetError> {
             height: u32::from(h),
         };
         if cell.width == 0 || cell.height == 0 {
-            return Err(SetError::Malformed("a cell 0 pixels across"));
+            return Err(SetError::Malformed(words::CELL_0_PIXELS_ACROSS));
         }
         if cell.width > CELL_SIDE_MAX || cell.height > CELL_SIDE_MAX {
             return Err(SetError::Bound("CELL_SIDE_MAX"));
         }
         if u32::from(baseline) > cell.height {
-            return Err(SetError::Malformed("a baseline below its cell"));
+            return Err(SetError::Malformed(words::BASELINE_BELOW_CELL));
         }
         if glyph_count > SET_GLYPHS_MAX {
             return Err(SetError::Bound("SET_GLYPHS_MAX"));
@@ -146,7 +147,7 @@ pub(super) fn parse_strikes(bytes: &[u8]) -> Result<Vec<Strike>, SetError> {
     }
     c.end()?;
     if keys.windows(2).any(|w| matches!(w, [a, b] if a >= b)) {
-        return Err(SetError::Malformed("strikes out of order or repeated"));
+        return Err(SetError::Malformed(words::STRIKES_OUT_ORDER_REPEATED));
     }
     Ok(strikes)
 }
@@ -158,7 +159,7 @@ pub(super) fn parse_cmap(bytes: &[u8], strikes: &mut [Strike]) -> Result<(), Set
     let mut c = Cursor(bytes);
     let (count, size) = c.table(SET_STRIKES_MAX, "SET_STRIKES_MAX", RUN_RECORD)?;
     if usize::try_from(count).ok() != Some(strikes.len()) {
-        return Err(SetError::Malformed("CMAP's strikes are not STRK's"));
+        return Err(SetError::Malformed(words::CMAP_STRIKES_STRK));
     }
     let mut total = 0u32;
     for strike in strikes.iter_mut() {
@@ -180,23 +181,21 @@ pub(super) fn parse_cmap(bytes: &[u8], strikes: &mut [Strike]) -> Result<(), Set
             let mut r = c.record(size)?;
             let (first, len, glyph, flags) = (r.u32()?, r.u32()?, r.u32()?, r.u32()?);
             if flags & !RUN_WIDE != 0 {
-                return Err(SetError::Malformed("an unknown run flag"));
+                return Err(SetError::Malformed(words::UNKNOWN_RUN_FLAG));
             }
             let wide = flags & RUN_WIDE != 0;
             let last = len
                 .checked_sub(1)
                 .and_then(|l| first.checked_add(l))
-                .ok_or(SetError::Malformed("an empty run or one past u32"))?;
+                .ok_or(SetError::Malformed(words::EMPTY_RUN_ONE_PAST_U32))?;
             if last > 0x10_ffff || (first <= 0xdfff && last >= 0xd800) {
-                return Err(SetError::Malformed(
-                    "a run of codepoints that are not characters",
-                ));
+                return Err(SetError::Malformed(words::RUN_CODEPOINTS_CHARACTERS));
             }
             if runs
                 .last()
                 .is_some_and(|p| first.wrapping_sub(p.first) < p.len || first < p.first)
             {
-                return Err(SetError::Malformed("runs out of order or overlapping"));
+                return Err(SetError::Malformed(words::RUNS_OUT_ORDER_OVERLAPPING));
             }
             let glyph_stored = strike.size(wide).ok_or(SetError::Truncated)?;
             if glyph == next {
@@ -211,21 +210,17 @@ pub(super) fn parse_cmap(bytes: &[u8], strikes: &mut [Strike]) -> Result<(), Set
                     .checked_add(len)
                     .ok_or(SetError::Bound("SET_GLYPHS_MAX"))?;
                 if next > strike.info.glyph_count {
-                    return Err(SetError::Malformed("a run past its strike's glyphs"));
+                    return Err(SetError::Malformed(words::RUN_PAST_STRIKE_GLYPHS));
                 }
             } else if glyph.checked_add(len).is_some_and(|end| end <= next) {
                 reuses(&spans, glyph, len, wide)?;
             } else {
-                return Err(SetError::Malformed(
-                    "a run whose glyphs are neither new nor earlier",
-                ));
+                return Err(SetError::Malformed(words::RUN_WHOSE_GLYPHS_NEITHER_NEW_NOR));
             }
             runs.push(Run { first, len, glyph });
         }
         if next != strike.info.glyph_count {
-            return Err(SetError::Malformed(
-                "a strike's glyph count is not its map's",
-            ));
+            return Err(SetError::Malformed(words::STRIKE_GLYPH_COUNT_MAP));
         }
         strike.runs = runs;
         strike.spans = spans;
@@ -255,7 +250,7 @@ fn apart(strikes: &[Strike]) -> Result<(), SetError> {
         .any(|w| matches!(w, [a, b] if (a.0, a.1, a.2) == (b.0, b.1, b.2) && b.3 <= a.4));
     if overlap {
         return Err(SetError::Malformed(
-            "two strikes at a cell map one codepoint",
+            words::TWO_STRIKES_CELL_MAP_ONE_CODEPOINT,
         ));
     }
     Ok(())
@@ -277,9 +272,7 @@ fn reuses(spans: &[Span], glyph: u32, len: u32, wide: bool) -> Result<(), SetErr
     if ok {
         Ok(())
     } else {
-        Err(SetError::Malformed(
-            "a run that reuses glyphs of another width",
-        ))
+        Err(SetError::Malformed(words::RUN_REUSES_GLYPHS_ANOTHER_WIDTH))
     }
 }
 
@@ -289,7 +282,7 @@ pub(super) fn parse_poly(bytes: &[u8], strikes: &mut [Strike]) -> Result<SpriteP
     let mut c = Cursor(bytes);
     let sources = c.array::<6>()?;
     if c.u16()? != 0 {
-        return Err(SetError::Malformed("a reserved field that is not 0"));
+        return Err(SetError::Malformed(words::RESERVED_FIELD_0));
     }
     let mut policy = SpritePolicy::SPRITES;
     for (range, code) in Range::ALL.into_iter().zip(sources) {
@@ -297,13 +290,13 @@ pub(super) fn parse_poly(bytes: &[u8], strikes: &mut [Strike]) -> Result<SpriteP
             SOURCE_FONT => Source::Font,
             SOURCE_SPRITES => Source::Sprites,
             SOURCE_AUTO => Source::Auto,
-            _ => return Err(SetError::Malformed("an unknown sprite source")),
+            _ => return Err(SetError::Malformed(words::UNKNOWN_SPRITE_SOURCE)),
         };
         policy = policy.with(range, source);
     }
     let (count, size) = c.table(SET_STRIKES_MAX, "SET_STRIKES_MAX", COVERAGE_RECORD)?;
     if usize::try_from(count).ok() != Some(strikes.len()) {
-        return Err(SetError::Malformed("POLY's strikes are not STRK's"));
+        return Err(SetError::Malformed(words::POLY_STRIKES_STRK));
     }
     for strike in strikes.iter_mut() {
         let mut r = c.record(size)?;
@@ -313,7 +306,7 @@ pub(super) fn parse_poly(bytes: &[u8], strikes: &mut [Strike]) -> Result<SpriteP
         for range in Range::ALL {
             let n = coverage.get(range);
             if (r.u32()?, r.u32()?) != (n.covered, n.total) {
-                return Err(SetError::Malformed("POLY's coverage is not CMAP's"));
+                return Err(SetError::Malformed(words::POLY_COVERAGE_CMAP));
             }
         }
         strike.coverage = coverage;
@@ -352,14 +345,14 @@ fn chunk_table(
         let offset = r.u64()?;
         let (stored, decoded, flags) = (r.u32()?, r.u32()?, r.u32()?);
         if flags & !CHUNK_DEFLATED != 0 {
-            return Err(SetError::Malformed("an unknown chunk flag"));
+            return Err(SetError::Malformed(words::UNKNOWN_CHUNK_FLAG));
         }
         let deflated = flags & CHUNK_DEFLATED != 0;
         if offset != at {
-            return Err(SetError::Malformed("chunks not packed in order"));
+            return Err(SetError::Malformed(words::CHUNKS_PACKED_ORDER));
         }
         if stored == 0 || decoded == 0 {
-            return Err(SetError::Malformed("an empty chunk"));
+            return Err(SetError::Malformed(words::EMPTY_CHUNK));
         }
         // only a raw chunk passes the bound, so its decoded bytes are bytes
         // the set holds
@@ -369,7 +362,7 @@ fn chunk_table(
             return Err(SetError::Bound("SET_CHUNK_BYTES"));
         }
         if !deflated && stored != decoded {
-            return Err(SetError::Malformed("a raw chunk whose lengths differ"));
+            return Err(SetError::Malformed(words::RAW_CHUNK_WHOSE_LENGTHS_DIFFER));
         }
         at = add(at, u64::from(stored))?;
         chunks.push(Chunk {
@@ -382,7 +375,7 @@ fn chunk_table(
         });
     }
     if at != section.1 {
-        return Err(SetError::Malformed("a section's length is not its chunks'"));
+        return Err(SetError::Malformed(words::SECTION_LENGTH_CHUNKS));
     }
     Ok(chunks)
 }
@@ -413,17 +406,15 @@ pub(super) fn parse_index(
         let mut pos = 0u64;
         while pos < strike.stored {
             if !strike.boundary(pos) {
-                return Err(SetError::Malformed("a chunk that splits a glyph"));
+                return Err(SetError::Malformed(words::CHUNK_SPLITS_GLYPH));
             }
-            let chunk = chunks
-                .get_mut(next)
-                .ok_or(SetError::Malformed("fewer chunk bytes than glyph bytes"))?;
+            let chunk = chunks.get_mut(next).ok_or(SetError::Malformed(
+                words::FEWER_CHUNK_BYTES_THAN_GLYPH_BYTES,
+            ))?;
             if chunk.decoded > SET_CHUNK_BYTES
                 && strike.glyph_at(pos) != Some(u64::from(chunk.decoded))
             {
-                return Err(SetError::Malformed(
-                    "a chunk past SET_CHUNK_BYTES that is not one glyph",
-                ));
+                return Err(SetError::Malformed(words::CHUNK_PAST_SET_CHUNK_BYTES_ONE));
             }
             chunk.strike = i;
             chunk.start = pos;
@@ -431,12 +422,14 @@ pub(super) fn parse_index(
             next = next.saturating_add(1);
         }
         if pos != strike.stored {
-            return Err(SetError::Malformed("a chunk across two strikes"));
+            return Err(SetError::Malformed(words::CHUNK_ACROSS_TWO_STRIKES));
         }
         strike.chunks = (first, next);
     }
     if next != chunks.len() {
-        return Err(SetError::Malformed("more chunk bytes than glyph bytes"));
+        return Err(SetError::Malformed(
+            words::MORE_CHUNK_BYTES_THAN_GLYPH_BYTES,
+        ));
     }
     Ok(chunks)
 }
@@ -464,7 +457,7 @@ pub(super) fn cluster_head(bytes: &[u8]) -> Result<([u32; 5], u64), SetError> {
         || chunk_size < CHUNK_RECORD
         || pool > count.saturating_mul(CLUSTER_SCALARS_MAX)
     {
-        return Err(SetError::Malformed("a malformed cluster"));
+        return Err(SetError::Malformed(words::MALFORMED_CLUSTER));
     }
     // each product is under 2^32 by the bounds above
     let len = [(count, size), (pool, 4), (chunks, chunk_size)]
@@ -652,7 +645,7 @@ pub(super) fn parse_clusters(
         }
     }
     if !ok {
-        return Err(SetError::Malformed("a malformed cluster"));
+        return Err(SetError::Malformed(words::MALFORMED_CLUSTER));
     }
     Ok((map, chunks))
 }
@@ -800,7 +793,7 @@ pub(super) fn parse_inks(
         return Err(SetError::Bound("SET_RECORD_BYTES_MAX"));
     }
     if size < INK_RECORD_MIN || chunk_size < CHUNK_RECORD {
-        return Err(SetError::Malformed("a malformed ink box"));
+        return Err(SetError::Malformed(words::MALFORMED_INK_BOX));
     }
     let (count, size) = (count as usize, size as usize);
     let records = count.saturating_mul(size);
@@ -830,7 +823,7 @@ pub(super) fn parse_inks(
             map.record(i).ok_or(SetError::Truncated)?;
         let s = strikes
             .get(usize::from(strike))
-            .ok_or(SetError::Malformed("an ink box of a strike the set lacks"))?;
+            .ok_or(SetError::Malformed(words::INK_BOX_STRIKE_SET_LACKS))?;
         let wide = match kind {
             INK_GLYPH if glyph < s.info.glyph_count => s
                 .spans
@@ -843,9 +836,7 @@ pub(super) fn parse_inks(
                 .map(|r| r[5] != 0),
             _ => None,
         }
-        .ok_or(SetError::Malformed(
-            "an ink box of a glyph the strike lacks",
-        ))?;
+        .ok_or(SetError::Malformed(words::INK_BOX_GLYPH_STRIKE_LACKS))?;
         let cell = (i64::from(s.info.cell.width), i64::from(s.info.cell.height));
         let cells = (cell.0.saturating_mul(if wide { 2 } else { 1 }), cell.1);
         let (top, height) = rows.unwrap_or((0, s.info.cell.height));
@@ -858,25 +849,21 @@ pub(super) fn parse_inks(
         // a color strike's box belongs only to a color emoji drawn in one
         // cell (ADR-1302 D5)
         if s.info.format == PixelFormat::Rgba && !boxed.is_emoji_edge(cell, wide) {
-            return Err(SetError::Malformed(
-                "an ink box in a color strike past 1 pixel beside a one-cell glyph",
-            ));
+            return Err(SetError::Malformed(words::INK_BOX_COLOR_STRIKE_PAST_1));
         }
         if !boxed.in_reach(cell, cells) {
-            return Err(SetError::Malformed(
-                "an ink box past its glyph's reach, or not past its cells",
-            ));
+            return Err(SetError::Malformed(words::INK_BOX_PAST_GLYPH_REACH_PAST));
         }
         let (start, n) = ink_span(s.info.format.code(), (top, width, height), offset)
-            .ok_or(SetError::Malformed("an ink box outside its chunk"))?;
+            .ok_or(SetError::Malformed(words::INK_BOX_OUTSIDE_CHUNK))?;
         let fits = chunks
             .get(chunk as usize)
             .is_some_and(|ch| start.saturating_add(u64::from(n)) <= u64::from(ch.decoded));
         if !fits {
-            return Err(SetError::Malformed("an ink box outside its chunk"));
+            return Err(SetError::Malformed(words::INK_BOX_OUTSIDE_CHUNK));
         }
         if before.is_some_and(|b| b >= (strike, kind, glyph)) {
-            return Err(SetError::Malformed("ink boxes out of order, or one twice"));
+            return Err(SetError::Malformed(words::INK_BOXES_OUT_ORDER_ONE_TWICE));
         }
         before = Some((strike, kind, glyph));
     }

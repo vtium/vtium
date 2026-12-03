@@ -34,7 +34,7 @@ pub use super::own_list::SET_NAME;
 /// The font's name, as its sets' provenance and vtium's documents give
 /// it. A subset of Terminus is a modified version of it, and "Terminus
 /// Font" is a reserved name, so the strikes carry vtium's own name.
-pub const NAME: &str = "vtium built-in";
+pub const NAME: &str = "vtium built-in"; // not on screen: the built-in font set's name, which vtium.conf names and vtium matches
 
 include!(concat!(env!("OUT_DIR"), "/builtin_chars.rs"));
 

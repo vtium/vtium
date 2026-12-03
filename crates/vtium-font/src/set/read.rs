@@ -18,6 +18,7 @@ use crate::set::format::{
     MAJOR, META, POLY, PRELUDE_BYTES, SECTION_BYTES, STRK, TABLE_HEAD_BYTES, glyph_bytes,
 };
 use crate::sprite::Range;
+use crate::words;
 
 mod parse;
 
@@ -49,18 +50,13 @@ pub enum SetError {
 impl fmt::Display for SetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SetError::NotSet => f.write_str("not a vitrified set"),
-            SetError::UnknownMajor(v) => write!(
-                f,
-                "the set's format version {v} is not {MAJOR}, the version this vtium reads"
-            ),
-            SetError::Truncated => f.write_str("the set is shorter than its header says"),
-            SetError::Bound(name) => write!(f, "the set passes {name}"),
-            SetError::Malformed(why) => write!(f, "malformed set: {why}"),
-            SetError::UnknownFormat(v) => write!(f, "a strike in pixel format {v}, not drawn"),
-            SetError::ChunkLength(i) => {
-                write!(f, "glyph chunk {i} does not decode to its length")
-            }
+            SetError::NotSet => f.write_str(words::NOT_SET),
+            SetError::UnknownMajor(v) => words::wrong_version(f, v, MAJOR),
+            SetError::Truncated => f.write_str(words::SET_TRUNCATED),
+            SetError::Bound(name) => words::set_passes(f, name),
+            SetError::Malformed(why) => words::malformed_set(f, why),
+            SetError::UnknownFormat(v) => words::unknown_format(f, v),
+            SetError::ChunkLength(i) => words::chunk_length(f, i),
         }
     }
 }
@@ -243,7 +239,7 @@ impl<'a> Cursor<'a> {
             return Err(SetError::Bound(bound_name));
         }
         if size < known {
-            return Err(SetError::Malformed("a record smaller than its fields"));
+            return Err(SetError::Malformed(words::RECORD_SMALLER_THAN_FIELDS));
         }
         if size > SET_RECORD_BYTES_MAX {
             return Err(SetError::Bound("SET_RECORD_BYTES_MAX"));
@@ -260,7 +256,7 @@ impl<'a> Cursor<'a> {
         if self.0.is_empty() {
             Ok(())
         } else {
-            Err(SetError::Malformed("bytes after a section's last record"))
+            Err(SetError::Malformed(words::BYTES_AFTER_SECTION_LAST_RECORD))
         }
     }
 }
@@ -271,12 +267,12 @@ fn usize_of(n: impl TryInto<usize>) -> Result<usize, SetError> {
 
 fn add(a: u64, b: u64) -> Result<u64, SetError> {
     a.checked_add(b)
-        .ok_or(SetError::Malformed("an offset past u64"))
+        .ok_or(SetError::Malformed(words::OFFSET_PAST_U64))
 }
 
 fn mul(a: u64, b: u64) -> Result<u64, SetError> {
     a.checked_mul(b)
-        .ok_or(SetError::Malformed("an offset past u64"))
+        .ok_or(SetError::Malformed(words::OFFSET_PAST_U64))
 }
 
 /// The header: versions and the section table.
@@ -320,24 +316,24 @@ impl Header {
             let (offset, length) = (c.u64()?, c.u64()?);
             if offset != at {
                 return Err(SetError::Malformed(
-                    "sections not packed in order after the header",
+                    words::SECTIONS_PACKED_ORDER_AFTER_HEADER,
                 ));
             }
             at = add(at, length)?;
             if sections.iter().any(|&(t, _, _)| t == tag) {
-                return Err(SetError::Malformed("a section listed twice"));
+                return Err(SetError::Malformed(words::SECTION_LISTED_TWICE));
             }
             sections.push((tag, offset, length));
         }
         if at < file_len {
-            return Err(SetError::Malformed("bytes after the last section"));
+            return Err(SetError::Malformed(words::BYTES_AFTER_LAST_SECTION));
         }
         if at > file_len {
             return Err(SetError::Truncated);
         }
         for tag in [META, STRK, CMAP, POLY, GLYF] {
             if !sections.iter().any(|&(t, _, _)| t == tag) {
-                return Err(SetError::Malformed("a required section missing"));
+                return Err(SetError::Malformed(words::REQUIRED_SECTION_MISSING));
             }
         }
         Ok(Header { version, sections })
@@ -348,7 +344,7 @@ impl Header {
             .iter()
             .find(|&&(t, _, _)| t == tag)
             .map(|&(_, o, l)| (o, l))
-            .ok_or(SetError::Malformed("a required section missing"))
+            .ok_or(SetError::Malformed(words::REQUIRED_SECTION_MISSING))
     }
 }
 
@@ -575,7 +571,7 @@ impl Set {
         let chunk = self
             .chunks
             .get(i)
-            .ok_or(SetError::Malformed("no such chunk"))?;
+            .ok_or(SetError::Malformed(words::NO_SUCH_CHUNK))?;
         let stored = usize_of(chunk.stored)?;
         let read_slice = |all: &[u8]| -> Result<Vec<u8>, SetError> {
             let start = usize_of(chunk.offset)?;
