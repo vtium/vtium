@@ -27,13 +27,17 @@
 //! drawn on the frame clock draws its frames at the ticks its
 //! [`Clock`] gives, set on the pipeline as the head sets them, and is
 //! judged against its golden and against tier 2's Rust version of its
-//! shader's formula ([`crate::clock`]).
+//! shader's formula ([`crate::clock`]). A screen drawn while the grid
+//! slides sets each frame's lag on the renderer through
+//! `Renderer::set_slide`, as the head sets it, and is judged against its
+//! golden and against tier 2's model of the slide ([`crate::slide`]).
 //!
 //! References:
 //! - ADR-1304 D3: the spatial filters' chain, and scanlines and the mask on the CPU path.
 //! - ADR-1304, Verification, "Tier 2 judges each filter" and "The reach holds across tiles".
 //! - ADR-1305 D5: the head sets each frame's tick on the pipeline.
 //! - ADR-1305, Verification, "Tier 2": roll at fixed ticks and afterglow through a fixed sequence of frames.
+//! - ADR-1310 D5: the row slot on the GPU path, and the lag the head hands the renderer each frame.
 
 use std::fs;
 use std::path::Path;
@@ -52,7 +56,7 @@ use crate::draw::{self, Paint, Screen};
 use crate::ppm::Image;
 use crate::report::{CaseReport, Status};
 use crate::runner::{self, Judged as GoldenJudged};
-use crate::screens::{Clock, GpuOnly, Judge, formula_name, gpu_only_name};
+use crate::screens::{Clock, GpuOnly, Judge, Slide, formula_name, gpu_only_name, model_name};
 use crate::tol::Tolerance;
 
 /// The shader files vtium ships, in `crates/vtium/install/shaders`, by
@@ -169,12 +173,14 @@ pub fn waits(screen: &Screen) -> Option<&'static str> {
 /// The GPU path on the GL `gl`, drawing pictures at another size by
 /// `step`, and a vtlook's spatial filters with the shader files `shaders`.
 /// With a `clock`, it draws the screen's frames on the frame clock instead,
-/// through the clock's shader, and gives them stacked.
+/// through the clock's shader, and gives them stacked. With a `slide`, it
+/// draws the screen's frames at the slide's lags, and gives them stacked.
 pub struct Gpu<'g, G: Gl> {
     pub gl: &'g mut G,
     pub step: PictureStep,
     pub shaders: &'g [(&'static str, &'static str)],
     pub clock: Option<&'static Clock>,
+    pub slide: Option<&'static Slide>,
 }
 
 /// A display of two buffers the GL made, each knowing the frame it holds,
@@ -343,6 +349,9 @@ impl<G: Gl> Gpu<'_, G> {
         if let Some(clock) = self.clock {
             return self.draw_clock(screen, clock, make_font, config, pipeline, buffers);
         }
+        if let Some(slide) = self.slide {
+            return self.draw_slide(screen, slide, make_font, config, pipeline, buffers);
+        }
         let gl = &mut *self.gl;
         let font = make_font();
         let made = draw::picture_cell(screen, font.cell());
@@ -444,6 +453,52 @@ impl<G: Gl> Gpu<'_, G> {
         pipeline
             .set_tick(gl, None)
             .map_err(|e| format!("the GPU path: {e}"))?;
+        crate::clock::stack(&drawn)
+    }
+
+    /// Draws `screen`'s frames while its grid slides, one at each of
+    /// `slide`'s steps, the step's lag set on the renderer before the frame
+    /// as the head sets it, and gives the picture shown after each, stacked
+    /// from the top by `clock::stack`. The screen's second part is fed
+    /// before the frame that says so. Every frame presents something: a
+    /// frame whose lag changed draws the grid's band again.
+    fn draw_slide<F: Face>(
+        &mut self,
+        screen: &Screen,
+        slide: &Slide,
+        make_font: &impl Fn() -> Font<F>,
+        config: Config,
+        pipeline: &mut Pipeline,
+        buffers: &mut Buffers,
+    ) -> Result<Image, String> {
+        let gl = &mut *self.gl;
+        let font = make_font();
+        let (term, w, h) = draw::prepare(screen, &font)?;
+        let mut term = draw::Session::new(term)?;
+        let mut r = draw::renderer(screen, font, (w, h), draw::screen_config(screen, config))?;
+        r.set_spatial_cpu(&[]);
+        let mut since = Age::NEVER;
+        let mut drawn = Vec::with_capacity(slide.steps.len());
+        for s in slide.steps {
+            if s.next {
+                let next = screen.next.ok_or("a frame feeds a second part, and none")?;
+                draw::feed_next(&mut term.term, next)?;
+            }
+            r.set_slide(Some(s.lag));
+            let shown = buffers.swaps;
+            frame(
+                gl,
+                pipeline,
+                &mut r,
+                buffers,
+                (&mut term, &mut since, screen.phase, screen.arrow),
+                &[],
+            )?;
+            if buffers.swaps == shown {
+                return Err(format!("the frame at a lag of {} presented nothing", s.lag));
+            }
+            drawn.push(read(gl, &buffers.targets[buffers.back ^ 1])?);
+        }
         crate::clock::stack(&drawn)
     }
 }
@@ -581,6 +636,7 @@ fn judge_by<G: Gl>(
             step,
             shaders: SHADERS,
             clock: None,
+            slide: None,
         },
     )?;
     let comparison = compare(&cpu, &image, &tolerance)?;
@@ -818,9 +874,10 @@ pub fn draw_only<G: Gl>(
 ) -> Result<Image, String> {
     let step = PictureStep::Scale;
     let screen = &case.screen;
-    let clock = match case.judge {
-        Judge::Clock(clock) => Some(clock),
-        _ => None,
+    let (clock, slide) = match case.judge {
+        Judge::Clock(clock) => (Some(clock), None),
+        Judge::Slide(slide) => (None, Some(slide)),
+        Judge::Reference | Judge::Golden | Judge::OneTile { .. } => (None, None),
     };
     match largest {
         None => draw::draw_on(
@@ -830,6 +887,7 @@ pub fn draw_only<G: Gl>(
                 step,
                 shaders,
                 clock,
+                slide,
             },
         ),
         Some(texture) => {
@@ -841,6 +899,7 @@ pub fn draw_only<G: Gl>(
                     step,
                     shaders,
                     clock,
+                    slide,
                 },
             )
         }
@@ -861,6 +920,10 @@ pub enum OnlyJudged {
     /// [`only_reports`] judges, and against tier 2's Rust version of its
     /// shader's formula, within the sidecar.
     Clock { golden: Image, formula: Judged },
+    /// A screen drawn while the grid slides: against its golden, which
+    /// [`only_reports`] judges, and against tier 2's model of the slide,
+    /// within the sidecar.
+    Slide { golden: Image, model: Judged },
 }
 
 /// Draws `case` on `gl` with the shader files `shaders` and judges it as
@@ -891,6 +954,22 @@ pub fn judge_only<G: Gl>(
             return Ok(OnlyJudged::Clock {
                 golden: image,
                 formula,
+            });
+        }
+        Judge::Slide(slide) => {
+            let want = crate::slide::expected(screen, slide)?;
+            let tolerance = sidecar(root, screen.name)?;
+            let image = draw_only(case, gl, shaders, None)?;
+            let comparison = compare(&want, &image, &tolerance)?;
+            let model = Judged {
+                comparison,
+                tolerance,
+                image: image.clone(),
+                area: u64::from(want.width()) * u64::from(want.height()),
+            };
+            return Ok(OnlyJudged::Slide {
+                golden: image,
+                model,
             });
         }
         Judge::Reference => {
@@ -936,7 +1015,9 @@ pub struct OnlyRun<'a> {
 /// says; against its golden as the run judges every golden, provisional
 /// until reviewed; an error when it did not draw. A screen drawn on the
 /// frame clock gives two cases: its frames against its golden, then the
-/// same frames against its Rust reference. With no GL, `gl` is the
+/// same frames against its Rust reference; a screen drawn while the grid
+/// slides gives its frames against its golden, then the same frames
+/// against tier 2's model of the slide. With no GL, `gl` is the
 /// reason, and each case is not run, never a pass.
 pub fn only_reports<G: Gl>(
     cases: &[GpuOnly],
@@ -966,6 +1047,15 @@ pub fn only_reports<G: Gl>(
                     &formula_name(c.screen.name),
                     description,
                     Ok(formula),
+                    (run.actual_dir, run.diff_dir),
+                ));
+            }
+            Ok(OnlyJudged::Slide { golden, model }) => {
+                out.push(golden_report(c, &name, description.clone(), &golden, run));
+                out.push(report(
+                    &model_name(c.screen.name),
+                    description,
+                    Ok(model),
                     (run.actual_dir, run.diff_dir),
                 ));
             }
