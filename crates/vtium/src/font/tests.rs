@@ -30,11 +30,10 @@ use vtium_font::Width;
 fn with_nothing_installed_the_login_prompt_and_a_notice_draw_in_the_built_in_font() {
     use crate::head::view::{Overlay, OverlayColors};
     use vtium_render::{Canvas, Config as RenderConfig, Notice, Orientation, Renderer, Surface};
-    // an empty vtium.conf, an empty vconsole.conf and an empty kernel
-    // command line name no font, so vtium asks for the default set;
-    // with no font sets installed it draws its built-in fonts
+    // an empty vtium.conf names no font, so vtium asks for the default
+    // set; with no font sets installed it draws its built-in fonts
     let config = crate::config::load(&[], &mut |_: &Path| Ok(None)).config;
-    let default = wanted(&config, "", "").expect("the default set");
+    let default = wanted(&config).expect("the default set");
     let none = Sources {
         frits: PathBuf::from("/nonexistent/vtium-test-frits"),
         ..Sources::default()
@@ -1180,18 +1179,12 @@ fn with_no_batch_file_the_default_set_and_the_console_font_are_active() {
     assert!(!read.batch.holds(&default_set[0]));
 }
 
+// ADR-1200 D9, ADR-1204 D2: the font is `font-name`, else the first
+// default set; vconsole's font is not asked for
 #[test]
-fn the_font_named_is_the_configurations_then_vconsoles() {
-    let conf = "FONT=ter-v16n\n";
+fn the_font_named_is_the_configurations_then_the_first_default_set() {
     assert_eq!(
-        wanted(&config(&[]), conf, ""),
-        Some(Wanted {
-            name: "ter-v16n".into(),
-            came: Came::Vconsole
-        })
-    );
-    assert_eq!(
-        wanted(&config(&[]), "", ""),
+        wanted(&config(&[])),
         Some(Wanted {
             name: DEFAULT_SETS[0].into(),
             came: Came::Default
@@ -1199,29 +1192,27 @@ fn the_font_named_is_the_configurations_then_vconsoles() {
         "with no font named, the first default set"
     );
     let path = "/usr/share/kbd/consolefonts/ter-v16n.psf.gz";
-    let named = wanted(
-        &config(&["--font-engine=psf", &format!("--font-name={path}")]),
-        conf,
-        "",
-    )
+    let named = wanted(&config(&[
+        "--font-engine=psf",
+        &format!("--font-name={path}"),
+    ]))
     .expect("named");
     assert_eq!((named.name.as_str(), named.came), (path, Came::Config));
-    let family = wanted(
-        &config(&["--font-engine=pango", "--font-name=DejaVu Sans Mono"]),
-        "",
-        "",
-    )
+    let family = wanted(&config(&[
+        "--font-engine=pango",
+        "--font-name=DejaVu Sans Mono",
+    ]))
     .expect("named");
     assert_eq!(family.came, Came::Family);
     // `font-engine=unifont` or `8x16` draws the built-ins.
     for engine in ["unifont", "8x16"] {
         let c = config(&[&format!("--font-engine={engine}"), "--font-name=x"]);
-        assert_eq!(wanted(&c, conf, ""), None, "{engine}");
+        assert_eq!(wanted(&c), None, "{engine}");
     }
 }
 
 // ADR-1200 D9: a name no frit bears is a one-source frit made on the
-// fly, named as it was named: kbd:, font: or vconsole, and a path by
+// fly, named as it was named: kbd: or font:, and a path by
 // the kind of font its extension names, whatever font-engine says
 #[test]
 fn a_name_no_frit_bears_is_a_one_source_frit() {
@@ -1264,10 +1255,6 @@ fn a_name_no_frit_bears_is_a_one_source_frit() {
         );
     }
     assert_eq!(
-        text("lat9w-16", Came::Vconsole),
-        Ok(("lat9w-16".into(), "source=vconsole\n".into()))
-    );
-    assert_eq!(
         text("DejaVu Sans Mono", Came::Family),
         Ok((
             "DejaVu Sans Mono".into(),
@@ -1302,7 +1289,7 @@ fn with_unifont(text: &str) -> String {
 }
 
 /// Every font set vtium makes on the fly, for a kbd name, a font file's
-/// path, an outline family or vconsole's font, at the start and for a
+/// path or an outline family, at the start and for a
 /// path OSC 50 gives, ends in the `unifont` layer where the layer's file
 /// is installed: its one source, then GNU Unifont, then the built-in
 /// font. Its one source still sets the cell. Where the layer's file is
@@ -1316,7 +1303,6 @@ fn with_unifont(text: &str) -> String {
 fn a_set_made_on_the_fly_ends_in_the_unifont_layer_where_it_is_installed() {
     let (_dir, sources) = with_unifont_layer("font-on-the-fly-unifont");
     for (name, came, own) in [
-        ("ter-124n", Came::Vconsole, "source=vconsole\n"),
         ("ter-v16n", Came::Config, "source=kbd:ter-v16n\n"),
         ("/fonts/a.psf", Came::Config, "source=file:/fonts/a.psf\n"),
         ("Iosevka Term", Came::Family, "source=font:Iosevka Term\n"),
@@ -1345,7 +1331,7 @@ fn a_set_made_on_the_fly_ends_in_the_unifont_layer_where_it_is_installed() {
             &sources,
             &Wanted {
                 name: "ter-124n".into(),
-                came: Came::Vconsole,
+                came: Came::Config,
             },
         )
         .expect("the set"),
@@ -1357,13 +1343,13 @@ fn a_set_made_on_the_fly_ends_in_the_unifont_layer_where_it_is_installed() {
 }
 
 /// With no font named, no default set installed and the `unifont` layer
-/// installed, vtium draws the layer alone under the built-in font's name:
-/// the built-in font draws the text, in its own cell, and GNU Unifont
-/// each character the built-in font lacks. The set holds no font of its
-/// own, so vtium asks the font helper for no cell, and the helper is
-/// handed it as a set made on the fly, since it refuses a set named for
-/// the built-in font. With neither installed, vtium draws its built-in
-/// font, with the reason.
+/// installed, vtium draws the layer alone as the set
+/// `vtium-builtin+unifont`: the built-in font draws the text, in its own
+/// cell, and GNU Unifont each character the built-in font lacks. The set
+/// holds no font of its own, so vtium asks the font helper for no cell,
+/// and the helper is handed it under its own name, which is not the
+/// built-in font's. With neither installed, vtium draws its built-in
+/// font, with the reason, which names the last default set.
 ///
 /// References:
 /// - ADR-1204 D2: Unifont, then the built-in font, where no set can be
@@ -1373,19 +1359,24 @@ fn a_set_made_on_the_fly_ends_in_the_unifont_layer_where_it_is_installed() {
 #[test]
 fn with_no_default_set_the_unifont_layer_backs_the_built_in_font() {
     let (_dir, sources) = with_unifont_layer("font-default-unifont");
-    let default = wanted(&config(&[]), "", "").expect("the default set");
+    let default = wanted(&config(&[])).expect("the default set");
     let frit = frit_named(&sources, &default).expect("the layer alone");
     assert_eq!(
         (frit.name.as_str(), frit.text.as_str()),
-        (BUILTIN_NAME, with_unifont("layer=unifont\n").as_str())
+        (
+            BUILTIN_WITH_UNIFONT,
+            with_unifont("layer=unifont\n").as_str()
+        )
     );
+    assert_eq!(BUILTIN_WITH_UNIFONT, "vtium-builtin+unifont");
+    assert_ne!(BUILTIN_WITH_UNIFONT, BUILTIN_NAME);
     let chosen = Chosen::frit(frit, false, None).expect("the font");
-    assert_eq!(chosen.name(16, "C"), BUILTIN_NAME);
+    assert_eq!(chosen.name(16, "C"), BUILTIN_WITH_UNIFONT);
     let handed = match &chosen {
         Chosen::Frit { frit, .. } => Some(frit.name.as_str()),
         Chosen::Builtin { .. } => None,
     };
-    assert_eq!(handed, Some(GENERATED));
+    assert_eq!(handed, Some(BUILTIN_WITH_UNIFONT));
     assert!(!chosen.wants_own_cell(16, false));
     for height in [8, 16, 32] {
         let face = chosen.face(height, "C").expect("a face");
@@ -1395,26 +1386,29 @@ fn with_no_default_set_the_unifont_layer_backs_the_built_in_font() {
         frits: PathBuf::from("/nonexistent/vtium-test-frits"),
         ..Sources::default()
     };
+    let last = DEFAULT_SETS.last().expect("a default set");
     assert_eq!(
         frit_named(&none, &default),
-        Err(crate::words::default_set_missing("terminus"))
+        Err(crate::words::default_set_missing(last))
     );
 }
 
 /// With no font named, vtium asks for the first default set and draws the
 /// first of the default sets installed in the catalog's console folder:
-/// `cullet-mono` and then `terminus`, or `terminus` alone in the minspec
-/// build. Where no default set is installed, vtium makes no set on the fly
-/// for the name, as it does for a kbd font's name: the read is refused
-/// with a line that names the last set, and vtium draws its built-in font.
+/// `cullet-mono` and then `terminus`, or `terminus` and then
+/// `cullet-mono` in the minspec build. Where no default set is installed,
+/// vtium makes no set on the fly for the name, as it does for a kbd
+/// font's name: the read is refused with a line that names the last set,
+/// and vtium draws its built-in font.
 ///
 /// References:
-/// - ADR-1204 D2: the order in which vtium chooses a font, with the
-///   default sets after vconsole's font and before the built-in font.
+/// - ADR-1204 D2, amended 2026-12-02: the order in which vtium chooses a
+///   font, with the default sets straight after `font-name` and before
+///   the built-in font.
 #[test]
 fn with_no_font_named_vtium_draws_the_first_default_set_installed() {
     let dir = Scratch::new("font-default");
-    let default = wanted(&config(&[]), "", "").expect("the default set");
+    let default = wanted(&config(&[])).expect("the default set");
     assert_eq!(default.name, DEFAULT_SETS[0]);
     assert_eq!(default.came, Came::Default);
     let sources = Sources {
@@ -1422,35 +1416,41 @@ fn with_no_font_named_vtium_draws_the_first_default_set_installed() {
         trust: trust().below(&dir),
         ..Sources::default()
     };
+    let last = *DEFAULT_SETS.last().expect("a default set");
     let why = frit_named(&sources, &default).expect_err("no default set is installed");
     assert_eq!(
         why,
-        "No font is named, and the default font set terminus is not installed."
+        format!("No font is named, and the default font set {last} is not installed.")
     );
+    // the last set draws when its file reads, whatever its fonts
     std::fs::create_dir_all(dir.join("console")).expect("the folder");
-    let text = "source=bdf:/usr/share/vtium/fonts/ter-u16n.bdf.gz\n";
-    std::fs::write(dir.join("console/terminus.vtfrit"), text).expect("the set");
-    let frit = frit_named(&sources, &default).expect("terminus");
-    assert_eq!((frit.name.as_str(), frit.text.as_str()), ("terminus", text));
+    let text = "source=bdf:/nonexistent/vtium-test-font.bdf.gz\n";
+    std::fs::write(dir.join(format!("console/{last}.vtfrit")), text).expect("the set");
+    let frit = frit_named(&sources, &default).expect("the last set");
+    assert_eq!((frit.name.as_str(), frit.text.as_str()), (last, text));
 }
 
 /// The default sets a build compiles in. A build that names none with
 /// `VTIUM_DEFAULT_FONT` takes `cullet-mono` and then `terminus` when it
-/// adds a feature on top of minspec, and `terminus` alone in the minspec
-/// build, so that `cargo build --profile minspec` gives `terminus`. A
-/// build that names one takes it: `cullet-mono` still falls back to
-/// `terminus`. Any other name stops the build.
+/// adds a feature on top of minspec, and `terminus` and then
+/// `cullet-mono` in the minspec build, so that `cargo build --profile
+/// minspec` gives `terminus` first. A build that names one takes it
+/// first, and the other after it. Any other name stops the build.
 ///
 /// References:
-/// - ADR-1204 D2, amended 2026-12-02: `cullet-mono` is the default, and
-///   the minspec build keeps `terminus`.
+/// - ADR-1204 D2, amended 2026-12-02: `cullet-mono` is the default, the
+///   minspec build draws `terminus` first, and each falls back to the
+///   other.
 /// - ADR-1500 D8: a default the build compiles in.
 #[test]
 fn the_minspec_build_draws_terminus_and_every_other_build_cullet_mono_first() {
-    assert_eq!(default_sets(None, false), ["terminus"]);
+    assert_eq!(default_sets(None, false), ["terminus", "cullet-mono"]);
     assert_eq!(default_sets(None, true), ["cullet-mono", "terminus"]);
     for on_top in [false, true] {
-        assert_eq!(default_sets(Some("terminus"), on_top), ["terminus"]);
+        assert_eq!(
+            default_sets(Some("terminus"), on_top),
+            ["terminus", "cullet-mono"]
+        );
         assert_eq!(
             default_sets(Some("cullet-mono"), on_top),
             ["cullet-mono", "terminus"]
@@ -1887,7 +1887,7 @@ fn by_name_finds_a_frit_made_on_the_fly_after_the_frits_directory() {
     };
     let made = |name: &str| FritText {
         name: name.to_owned(),
-        text: "source=vconsole\n".to_owned(),
+        text: "source=kbd:ter-124n\n".to_owned(),
     };
     let found = |name: &str, made: Option<&FritText>| {
         by_name(&sources, name, false, None, made, &[], &no_paths()).map(|chosen| match chosen {
@@ -1895,13 +1895,13 @@ fn by_name_finds_a_frit_made_on_the_fly_after_the_frits_directory() {
             Chosen::Builtin { name, .. } => (name.unwrap_or_default().to_owned(), String::new()),
         })
     };
-    let vconsole = made("ter-124n");
+    let kbd = made("ter-124n");
     let named = |name: &str, text: &str| Ok((name.to_owned(), text.to_owned()));
     let refused = Err("there is no font set of that name".to_owned());
     let results = [
-        found("ter-124n", Some(&vconsole)),
+        found("ter-124n", Some(&kbd)),
         found("ter-124n", None),
-        found("ter-v16n", Some(&vconsole)),
+        found("ter-v16n", Some(&kbd)),
         found("t", Some(&made("t"))),
         found(BUILTIN_NAME, Some(&made(BUILTIN_NAME))),
         found("unifont", Some(&made("unifont"))),
@@ -1910,13 +1910,13 @@ fn by_name_finds_a_frit_made_on_the_fly_after_the_frits_directory() {
     assert_eq!(
         results,
         [
-            named("ter-124n", "source=vconsole\n"),
+            named("ter-124n", "source=kbd:ter-124n\n"),
             refused.clone(),
             refused.clone(),
             named("t", "source=kbd:x\n"),
             named(BUILTIN_NAME, ""),
             // unifont names no built-in font now
-            named("unifont", "source=vconsole\n"),
+            named("unifont", "source=kbd:ter-124n\n"),
             Err(OUTSIDE.to_owned()),
         ]
     );

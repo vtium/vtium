@@ -114,10 +114,7 @@ impl Chosen {
     /// outline frit only: points do not apply to bitmap fonts (the
     /// operator's decision on vtium/vtium#145). A name that is not a
     /// frit's goes to the helper as [`GENERATED`]. The error is why they
-    /// cannot be read. The built-in font's name, [`BUILTIN_NAME`], which
-    /// the fallback of the `unifont` layer alone goes by, goes to the
-    /// helper as [`GENERATED`] too, since the helper refuses a set of that
-    /// name.
+    /// cannot be read.
     pub fn frit(mut frit: FritText, sized: bool, look: Option<Cell>) -> Result<Chosen, String> {
         let cell = frit_cell(&frit.text)?;
         let size = frit_size(&frit.text)?;
@@ -127,7 +124,7 @@ impl Chosen {
         let struck = frit_struck(&frit.text);
         let layers_only = frit_layers_only(&frit.text);
         let name = frit.name.clone();
-        if !frit_name(&name) || name == BUILTIN_NAME {
+        if !frit_name(&name) {
             GENERATED.clone_into(&mut frit.name);
         }
         Ok(Chosen::Frit {

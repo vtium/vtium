@@ -38,12 +38,12 @@ The install gives vtium each VT from 2 to 6 that no other program holds, and sta
 
 ## Choose the font (optional)
 
-vtium already renders in Cullet Mono when no font is named, so you can skip this step. vtium renders only the active fonts. vtium's own fonts are active from the start, and the list from `vtium-fonts` activates JetBrains Mono, Monoid, the emoji and the icons.
+vtium already renders in Cullet Mono when no font is named, so you can skip this step. It does so whatever console font `/etc/vconsole.conf` names. vtium renders only the active fonts. vtium's own fonts are active from the start, and the list from `vtium-fonts` activates JetBrains Mono, Monoid, the emoji and the icons.
 
-A console font that `/etc/vconsole.conf` names comes before Cullet Mono. Run `grep FONT= /etc/vconsole.conf` to see whether it names one. If it does, or if you want another font set, one command chooses the font and installs the result:
+If you want another font set, such as `monoid`, one command chooses the font and installs the result:
 
 ```
-$ vtium config set font-name cullet-mono --install
+$ vtium config set font-name monoid --install
 ```
 
 `vtium config` runs vtium-config, vtium's setup tool, which keeps your changes in a draft in your home directory. `--install` checks the draft, then asks sudo for your password once and writes `/etc/vtium/vtium.conf`. Every other setting keeps its default: vtium renders through the GPU, picks a font size to suit the display, and lets you switch fonts. [Configuration keys](config.md) describes every key.

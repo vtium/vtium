@@ -15,8 +15,7 @@ use crate::helper::FritText;
 
 use super::frits::{frit_line, layer_present, with_layers};
 use super::{
-    BUILTIN_NAME, Came, Chosen, DEFAULT_SET, DEFAULT_SETS, Sources, Wanted, frit, frit_text, gate,
-    log_layer_note,
+    Came, Chosen, DEFAULT_SET, DEFAULT_SETS, Sources, Wanted, frit, frit_text, gate, log_layer_note,
 };
 
 /// The layer that ends every font set vtium makes on the fly: GNU
@@ -29,15 +28,30 @@ use super::{
 /// - ADR-1204 D5: the `unifont` layer and its file.
 pub const FALLBACK_LAYER: &str = "unifont";
 
-/// The font the configuration asks for (ADR-1200 D9): `font-name`, set in
-/// a file or on the command line; unset, vconsole's font; else the first
-/// default set, [`DEFAULT_SET`], which [`frit_named`] follows with the
-/// rest of the [`DEFAULT_SETS`]. When `font-engine` names the built-in
-/// unifont or the 8x16 font, none, and vtium draws its built-in font.
+/// The name of the font set vtium makes when no font is named and it can
+/// use none of the [`DEFAULT_SETS`]: the [`FALLBACK_LAYER`] alone, so the
+/// built-in font draws the text in its own cell, and GNU Unifont each
+/// character the built-in font lacks. The name is not the built-in font's,
+/// [`super::BUILTIN_NAME`], which names the font compiled into vtium
+/// alone.
 ///
 /// References:
-/// - ADR-1204 D2: the default sets come after vconsole's font.
-pub fn wanted(config: &Config, vconsole_conf: &str, cmdline: &str) -> Option<Wanted> {
+/// - ADR-1204 D2, amended 2026-12-02: the set's name, and Unifont before
+///   the built-in font where no default set can be used.
+pub const BUILTIN_WITH_UNIFONT: &str = "vtium-builtin+unifont";
+
+/// The font the configuration asks for (ADR-1200 D9): `font-name`, set in
+/// a file or on the command line; unset, the first default set,
+/// [`DEFAULT_SET`], which [`frit_named`] follows with the rest of the
+/// [`DEFAULT_SETS`]. vconsole's font is not read here: a kbd font is
+/// reached by its name in `font-name`. When `font-engine` names the
+/// built-in unifont or the 8x16 font, none, and vtium draws its built-in
+/// font.
+///
+/// References:
+/// - ADR-1204 D2, amended 2026-12-02: the default sets come straight
+///   after `font-name`, and vconsole's `FONT=` is not in the order.
+pub fn wanted(config: &Config) -> Option<Wanted> {
     if matches!(config.text(&FONT_ENGINE), Some("unifont" | "8x16")) {
         return None;
     }
@@ -50,32 +64,27 @@ pub fn wanted(config: &Config, vconsole_conf: &str, cmdline: &str) -> Option<Wan
                 _ => Came::Config,
             },
         }),
-        _ => Some(batch::vconsole(vconsole_conf, cmdline).font.map_or_else(
-            || Wanted {
-                name: DEFAULT_SET.to_owned(),
-                came: Came::Default,
-            },
-            |name| Wanted {
-                name,
-                came: Came::Vconsole,
-            },
-        )),
+        _ => Some(Wanted {
+            name: DEFAULT_SET.to_owned(),
+            came: Came::Default,
+        }),
     }
 }
 
 /// The frit `wanted` names (ADR-1200 D9): the frit of that name in the
 /// frits' directory, read under the sources' ownership check; else a kbd
-/// name, a path, an outline family or vconsole's font as a frit made on
-/// the fly, named as it was named, which holds that one font and then the
-/// [`FALLBACK_LAYER`] where its file is installed. With no font named, it is the
-/// first of the [`DEFAULT_SETS`] that vtium can use ([`default_frit`]),
-/// where a font file counts as active when it is there and the console's
-/// gate holds it. When none can be used, it is the [`FALLBACK_LAYER`]
-/// alone, named [`BUILTIN_NAME`], where the layer's file is installed:
-/// the built-in font draws the text, and Unifont each character the
-/// built-in font lacks. The error is why the frit of that name cannot be
-/// read, or why the last default set cannot be used with no
-/// [`FALLBACK_LAYER`] installed: vtium then draws its built-in font.
+/// name, a path or an outline family as a frit made on the fly, named as
+/// it was named, which holds that one font and then the
+/// [`FALLBACK_LAYER`] where its file is installed. With no font named, it
+/// is the first of the [`DEFAULT_SETS`] that vtium can use
+/// ([`default_frit`]), where a font file counts as active when it is there
+/// and the console's gate holds it. When none can be used, it is the
+/// [`FALLBACK_LAYER`] alone, named [`BUILTIN_WITH_UNIFONT`], where the
+/// layer's file is installed: the built-in font draws the text, and
+/// Unifont each character the built-in font lacks. The error is why the
+/// frit of that name cannot be read, or why the last default set cannot be
+/// used with no [`FALLBACK_LAYER`] installed: vtium then draws its
+/// built-in font.
 ///
 /// References:
 /// - ADR-1204 D2: a set vtium makes on the fly, and the fallback when no
@@ -83,30 +92,25 @@ pub fn wanted(config: &Config, vconsole_conf: &str, cmdline: &str) -> Option<Wan
 ///   then Unifont, then the built-in font.
 pub fn frit_named(sources: &Sources, wanted: &Wanted) -> Result<FritText, String> {
     if wanted.came == Came::Default {
-        let found = match DEFAULT_SETS {
-            // one set, as in the minspec build, draws as the last set does
-            // in default_frit; this arm leaves default_frit's move from set
-            // to set out of that build's binary, which is held to a size
-            // budget
-            [set] => match frit(&sources.frits, set) {
-                Some(path) => FritText::read(&path, &sources.frits, &sources.trust),
-                None => Err(crate::words::default_set_missing(set)),
-            },
-            sets => {
-                let gate = gate();
-                default_frit(sources, sets, &|path| path.is_file() && gate.holds(path))
-            }
-        };
-        return found.or_else(|why| match with_fallback_layer(BUILTIN_NAME, "", sources) {
-            Some(text) => {
-                log::warn!("{}", crate::words::default_set_fallback_layer(&why));
-                Ok(FritText {
-                    name: BUILTIN_NAME.to_owned(),
-                    text,
-                })
-            }
-            None => Err(why),
+        let gate = gate();
+        let found = default_frit(sources, DEFAULT_SETS, &|path| {
+            path.is_file() && gate.holds(path)
         });
+        return found.or_else(
+            |why| match with_fallback_layer(BUILTIN_WITH_UNIFONT, "", sources) {
+                Some(text) => {
+                    log::warn!(
+                        "{}",
+                        crate::words::default_set_fallback_layer(&why, BUILTIN_WITH_UNIFONT)
+                    );
+                    Ok(FritText {
+                        name: BUILTIN_WITH_UNIFONT.to_owned(),
+                        text,
+                    })
+                }
+                None => Err(why),
+            },
+        );
     }
     if let Some(path) = frit(&sources.frits, &wanted.name) {
         return FritText::read(&path, &sources.frits, &sources.trust);

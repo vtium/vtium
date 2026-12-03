@@ -215,8 +215,6 @@ impl Seat {
             frits: dir.to_path_buf(),
             trust: vtium::font::trust().below(&dir),
             helper: Some(real_helper(&kinds, held.then_some(go.as_path()))),
-            vconsole_conf: PathBuf::from("/dev/null"),
-            kernel_cmdline: PathBuf::from("/dev/null"),
         };
         let size = format!("--font-size={size}");
         let args: Vec<OsString> = [size.as_str(), "--font-name=t"]

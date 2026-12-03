@@ -8,7 +8,9 @@ vtium takes its fonts from font set files, called frits. A frit is a short text 
 
 The console does not read any font file itself. Instead, it starts the font helper, `vtium-font-helper`. The font helper reads the frit's sources and turns them into ready-made glyphs, the images of the characters. It sends the console glyphs at the size of the console's character cell, the box on the screen that holds one character.
 
-When `font-name` is not set, vtium uses the console font that the system names. That name comes from `vconsole.font=` on the kernel command line, or from `FONT=` in `/etc/vconsole.conf`. When neither names a font, vtium uses the outline font set `cullet-mono`, which scales to any size and adds Nerd Fonts icons and color emoji. vtium cannot use `cullet-mono` when the set or its font files are missing, or when its fonts are not active. It then uses the font set `terminus`, bitmap Terminus in nine sizes from 12 to 32 pixels. The minspec build uses `terminus` from the start, because bitmap fonts render fastest. Every build installs both sets, with GNU Unifont for the characters that Terminus lacks.
+When `font-name` is not set, vtium uses the outline font set `cullet-mono`, which scales to any size and adds Nerd Fonts icons and color emoji. vtium cannot use `cullet-mono` when the set or its font files are missing, or when its fonts are not active. It then uses the font set `terminus`, bitmap Terminus in nine sizes from 12 to 32 pixels. The minspec build tries `terminus` first, because bitmap fonts render fastest, and `cullet-mono` after it. Every build installs both sets, with GNU Unifont for the characters that Terminus lacks. Only when vtium can use neither set does it fall back to its built-in font.
+
+vtium does not use the console font that `FONT=` in `/etc/vconsole.conf` names. To keep that font, name it in vtium.conf, for example `font-name=ter-v16n`.
 
 ## An outline font
 
