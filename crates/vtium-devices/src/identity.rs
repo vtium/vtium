@@ -6,6 +6,7 @@
 //! `vtium check-config` reads the devices present through the same mapping,
 //! so a rule matches the same device in both.
 
+use crate::words;
 use vtium_platform::display::{self, Serial};
 use vtium_platform::input::Class as Udev;
 use vtium_platform::udev::InputIdentity;
@@ -79,9 +80,9 @@ pub fn why_unnamed(id: &Identity, udev_daemon: bool) -> String {
     let writes = |part: Identity| vtium_settings::rule_for(&part, "x").is_some();
     let mut reasons = Vec::new();
     match &id.edid {
-        None => reasons.push("its monitor reports no EDID"),
+        None => reasons.push(words::NO_EDID),
         Some(e) if e.serial.is_empty() => {
-            reasons.push("its monitor's EDID carries no serial number");
+            reasons.push(words::NO_SERIAL);
         }
         Some(_) => {
             let edid = Identity {
@@ -89,9 +90,7 @@ pub fn why_unnamed(id: &Identity, udev_daemon: bool) -> String {
                 ..Identity::display()
             };
             if !writes(edid) {
-                reasons.push(
-                    "its monitor's EDID names a maker or serial number that a rule cannot hold",
-                );
+                reasons.push(words::EDID_UNWRITABLE);
             }
         }
     }
@@ -100,7 +99,7 @@ pub fn why_unnamed(id: &Identity, udev_daemon: bool) -> String {
         ..Identity::display()
     };
     if id.connector_path.is_some() && !writes(hub) {
-        reasons.push("its DisplayPort hub's path has a character that a rule cannot hold");
+        reasons.push(words::HUB_UNWRITABLE);
     }
     let port = Identity {
         card: id.card.clone(),
@@ -108,21 +107,19 @@ pub fn why_unnamed(id: &Identity, udev_daemon: bool) -> String {
         ..Identity::display()
     };
     match &id.card {
-        None if udev_daemon => reasons.push("udev gave its card no path (ID_PATH)"),
-        None => reasons.push("no udev daemon runs to give its card a path (ID_PATH)"),
+        None if udev_daemon => reasons.push(words::NO_CARD_PATH),
+        None => reasons.push(words::NO_UDEV),
         Some(_) if !writes(port) => {
-            reasons.push(
-                "its card's path or its connector's name has a character that a rule cannot hold",
-            );
+            reasons.push(words::PORT_UNWRITABLE);
         }
         Some(_) => {}
     }
     let because = match reasons.as_slice() {
-        [] => String::from("it reports nothing a rule can match"),
+        [] => String::from(words::NOTHING_TO_MATCH),
         [one] => (*one).to_owned(),
-        [first @ .., last] => format!("{}, and {last}", first.join(", ")),
+        [first @ .., last] => words::reasons_and(first.join(", "), last),
     };
-    format!("vtium cannot write a rule that names this display, because {because}.")
+    words::no_rule(&because)
 }
 
 /// The EDID's maker, product code and serial as `edid:` matches them: the

@@ -30,3 +30,5 @@ vtium-settings
 # check-config, crates/vtium/src/check.rs and check/; the console's words
 # move in a later card
 vtium/src/check
+vtium-clipboard
+vtium-devices

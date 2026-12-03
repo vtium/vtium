@@ -7,50 +7,50 @@
 //! - ADR-1007 D3: the messages for a refused copy, for paste and for a
 //!   terminal that did not answer as vtium.
 
-/// The help page, for `--help`.
-pub fn help(name: &str, max: usize) -> String {
-    format!(
-        "\
-Usage: {name} copy [FILE]
-       {name} paste
-       {name} --help
-       {name} --version
-
-{name} copy copies text to the console's clipboard. It reads the text from
-FILE, or from its standard input when you name no FILE. It sends the text to
-this terminal as an OSC 52 sequence, so the copy also works over ssh and
-through a terminal multiplexer that passes OSC 52 on. It never writes the
-copy to its standard output.
-
-For example: git rev-parse HEAD | {name} copy
-
-The text can be at most {max} bytes, the most vtium's clipboard holds.
-vtium puts the replacement character U+FFFD, which takes 3 bytes, in place
-of each part of the text that is not valid UTF-8, and the limit counts the
-text with those characters.
-
-While {name} waits for this terminal's answer, it reads
-the keys you type, so keys you type before the copy ends are lost. That
-includes keys you type during an earlier command on the same command line.
-
-{name} cannot see whether vtium kept the text, because OSC 52 has no answer.
-When clipboard-write is off in vtium.conf, vtium ignores the copies that
-programs send.
-
-Paste is not available yet: vtium does not let programs read the clipboard.
-Paste with Shift+Insert or the middle mouse button.
-
-Exit status:
-  0  The copy was sent, and the terminal answered as vtium.
-  1  Nothing was copied: the text was too large, the file could not be read,
-     there was no terminal, or the terminal did not take the copy.
-  2  The command line was wrong, or the command was paste.
-  3  The copy was sent, but the terminal did not answer as vtium. Under tmux
-     or screen, the multiplexer answers for itself, so a copy there exits 3
-     even when the copy reached vtium. In a background job, {name}
-     cannot ask the terminal, so a copy there exits 3 too.
-"
-    )
+/// The help page, for `--help`: a line of the screen to each item, and
+/// an empty item between paragraphs and last.
+pub fn help(name: &str, max: usize) -> [String; 39] {
+    [
+        format!("Usage: {name} copy [FILE]"),
+        format!("       {name} paste"),
+        format!("       {name} --help"),
+        format!("       {name} --version"),
+        String::new(),
+        format!("{name} copy copies text to the console's clipboard. It reads the text from"),
+        "FILE, or from its standard input when you name no FILE. It sends the text to".to_owned(),
+        "this terminal as an OSC 52 sequence, so the copy also works over ssh and".to_owned(),
+        "through a terminal multiplexer that passes OSC 52 on. It never writes the".to_owned(),
+        "copy to its standard output.".to_owned(),
+        String::new(),
+        format!("For example: git rev-parse HEAD | {name} copy"),
+        String::new(),
+        format!("The text can be at most {max} bytes, the most vtium's clipboard holds."),
+        "vtium puts the replacement character U+FFFD, which takes 3 bytes, in place".to_owned(),
+        "of each part of the text that is not valid UTF-8, and the limit counts the".to_owned(),
+        "text with those characters.".to_owned(),
+        String::new(),
+        format!("While {name} waits for this terminal's answer, it reads"),
+        "the keys you type, so keys you type before the copy ends are lost. That".to_owned(),
+        "includes keys you type during an earlier command on the same command line.".to_owned(),
+        String::new(),
+        format!("{name} cannot see whether vtium kept the text, because OSC 52 has no answer."),
+        "When clipboard-write is off in vtium.conf, vtium ignores the copies that".to_owned(),
+        "programs send.".to_owned(),
+        String::new(),
+        "Paste is not available yet: vtium does not let programs read the clipboard.".to_owned(),
+        "Paste with Shift+Insert or the middle mouse button.".to_owned(),
+        String::new(),
+        "Exit status:".to_owned(),
+        "  0  The copy was sent, and the terminal answered as vtium.".to_owned(),
+        "  1  Nothing was copied: the text was too large, the file could not be read,".to_owned(),
+        "     there was no terminal, or the terminal did not take the copy.".to_owned(),
+        "  2  The command line was wrong, or the command was paste.".to_owned(),
+        "  3  The copy was sent, but the terminal did not answer as vtium. Under tmux".to_owned(),
+        "     or screen, the multiplexer answers for itself, so a copy there exits 3".to_owned(),
+        format!("     even when the copy reached vtium. In a background job, {name}"),
+        "     cannot ask the terminal, so a copy there exits 3 too.".to_owned(),
+        String::new(),
+    ]
 }
 
 /// The command line names no command.

@@ -41,7 +41,7 @@ The program cannot see whether vtium kept the text. OSC 52 has no answer, and wi
 |---|---|
 | `src/lib.rs` | The command line, the sequence and its base64, the read of the text up to the bound and its length once vtium has replaced what is not valid UTF-8, and the reading of the replies. |
 | `src/tty.rs` | `/dev/tty`: the bounded writes, the check for a background job, the terminal's mode while the program waits, and the bounded wait for the replies. Its unit test checks that a wait that runs out discards the input left unread. |
-| `src/messages.rs` | Every message the program shows, each a whole message. |
+| `src/words.rs` | Every message the program shows, each a whole message, and its help page. |
 | `src/main.rs` | The entry point. |
 | `tests/bytes.rs` | The exact bytes for each text, written with coreutils' base64(1); the check that tier 1's scenario feeds vtium those same bytes; vtium-term taking each copy, the empty text and the largest one included, and answering as vtium; and the program refusing exactly the texts that vtium-term drops once it has replaced what is not valid UTF-8. |
 | `tests/pty.rs` | The program on a pty that is its controlling terminal, with vtium-term playing vtium, the same terminal named as tmux, and a terminal that never answers: exit 0, 3 and 3, the bytes that reached the terminal, and the terminal's mode put back. Also text past the bound as it is and once replaced, an unreadable file, no terminal, paste, a wrong command line, and the messages under the name `vticlip`. A terminal that stops reading ends the copy with exit 1, or with Ctrl+C. Ctrl+C during the wait for the replies is read as a byte, a flood of replies leaves nothing for the shell, and a copy in a background job exits 3. |
