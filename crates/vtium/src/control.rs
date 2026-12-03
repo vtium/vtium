@@ -1,5 +1,6 @@
 //! The control socket, through which a person or a tool asks a running
-//! vtium to reload its configuration, and `vtium reload`, which asks.
+//! vtium to reload its configuration or to try a new one, and `vtium
+//! reload`, which asks for a reload.
 //!
 //! vtium listens on `/run/vtium/ttyN/control`, a Unix socket of the
 //! `SOCK_SEQPACKET` kind, so each request and each answer is one packet
@@ -9,26 +10,34 @@
 //! the user it runs as, and from a user logged in on one of its consoles:
 //! a user who owns a process whose controlling terminal is one of those
 //! consoles' ptys. Everyone else gets `error not-allowed`, whatever they
-//! asked for.
+//! asked for. `trial` and `preview` are narrower: vtium takes them from
+//! root alone.
 //!
-//! The one request is `reload`. vtium reloads between two turns of its
-//! loop and answers on the same connection once the reload has applied:
-//! `ok`, with an item `next-session=KEY` or `restart=KEY` for each changed
-//! key that waits, or `error not-applied` and why the file did not apply.
-//! A request vtium does not know, or one that is not a short line of
-//! text, gets `error unknown-request`, and vtium goes on serving. The
-//! answers are fixed codes, never sentences, so a tool can read them and
-//! say them in a person's language; `vtium reload` says them in English.
+//! `reload` reloads between two turns of its loop and answers on the same
+//! connection once the reload has applied: `ok`, with an item
+//! `next-session=KEY` or `restart=KEY` for each changed key that waits, or
+//! `error not-applied` and why the file did not apply. `trial` and
+//! `preview` try the candidate that root staged in the VT's `trial/`, and
+//! vtium holds their connection while the trial runs, answers on it
+//! again, and goes back when it closes too early (`app/conf_trial.rs`).
+//! `revert` ends a trial on any connection. `installed` is a line of a
+//! trial's connection, and no request of its own. A request vtium does
+//! not know, or one that is not a short line of text, gets `error
+//! unknown-request`, and vtium goes on serving. The answers are fixed
+//! codes, never sentences, so a tool can read them and say them in a
+//! person's language; `vtium reload` says them in English.
 //!
 //! The console that holds the session listens: vtium itself in one
 //! process, and under the privilege split the root process, which runs as
-//! root. A vtium that runs as an ordinary user has no run directory under
-//! `/run/vtium`, so it does not listen, and SIGHUP is its only trigger.
-//! A crashed vtium leaves its socket behind, and the vtium that starts
-//! next on that VT replaces it, unless a vtium still answers there.
+//! root. The root process serves `reload` alone so far, and answers each
+//! other request `error unknown-request`. A vtium that runs as an
+//! ordinary user has no run directory under `/run/vtium`, so it does not
+//! listen, and SIGHUP is its only trigger. A crashed vtium leaves its
+//! socket behind, and the vtium that starts next on that VT replaces it,
+//! unless a vtium still answers there.
 //!
 //! References:
-//! - ADR-1401 D12: the control socket, who may use it, and answers that are codes.
+//! - ADR-1401 D12: the control socket, who may use it, `trial` and `preview` from root alone, the trial's connection, and answers that are codes.
 //! - ADR-1406 D1: the request `reload` and `vtium reload --vt N`; the unit carries no `ExecReload=` (see ADR-1406 D1's note of 2026-12-01).
 //! - ADR-1406 D7: who may ask for a reload, and the answer's codes.
 //! - ADR-1406 D8: which process listens under the privilege split.
@@ -49,6 +58,7 @@ use rustix::net::{
 };
 use vtium_platform::calloop::generic::Generic;
 use vtium_platform::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken};
+pub use vtium_settings::control::Request;
 use vtium_settings::control::{Answer, RELOAD, Reason, Wait};
 
 use crate::app::reload::{Refused, Reloaded, Waits};
@@ -159,32 +169,22 @@ pub fn bind_for(dir: &Path, vt: u16) -> Option<OwnedFd> {
     }
 }
 
-/// A request vtium knows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Request {
-    /// Read vtium.conf and the batch again and apply them.
-    Reload,
-}
-
-impl Request {
-    /// The request a packet of `bytes` holds: its text, with a line's end
-    /// allowed after it. `None` for anything else.
-    fn parse(bytes: &[u8]) -> Option<Request> {
-        let text = std::str::from_utf8(bytes).ok()?;
-        match text.strip_suffix('\n').unwrap_or(text) {
-            RELOAD => Some(Request::Reload),
-            _ => None,
-        }
-    }
+/// The request a packet of `bytes` holds: its text, with a line's end
+/// allowed after it. `None` for anything else.
+fn request_of(bytes: &[u8]) -> Option<Request> {
+    Request::parse(std::str::from_utf8(bytes).ok()?)
 }
 
 /// Who may ask vtium for anything: root, the user vtium runs as, and a
-/// user logged in on one of its consoles.
+/// user logged in on one of its consoles; and who may ask for a trial:
+/// root alone.
 pub struct Who {
     /// The user vtium runs as.
     me: u32,
     /// Where the processes are listed, `/proc`.
     proc: PathBuf,
+    /// The user who counts as root: root, or a test's user.
+    root: u32,
 }
 
 impl Who {
@@ -193,6 +193,7 @@ impl Who {
         Who {
             me: rustix::process::geteuid().as_raw(),
             proc: PathBuf::from("/proc"),
+            root: 0,
         }
     }
 
@@ -204,13 +205,27 @@ impl Who {
         Who {
             me,
             proc: proc.to_owned(),
+            root: 0,
         }
+    }
+
+    /// The same, with `uid` counted as root as well, for a test that
+    /// stands in for root.
+    #[cfg(any(test, feature = "test-hooks"))]
+    #[must_use]
+    pub fn root_is(self, uid: u32) -> Who {
+        Who { root: uid, ..self }
     }
 
     /// Whether `uid` may ask, where `consoles` lists the numbers of the
     /// consoles' ptys, `/dev/pts/N`.
     pub fn allows(&self, uid: u32, consoles: &[u32]) -> bool {
-        uid == 0 || uid == self.me || on_a_console(&self.proc, uid, consoles)
+        self.is_root(uid) || uid == self.me || on_a_console(&self.proc, uid, consoles)
+    }
+
+    /// Whether `uid` is root, who alone may ask for a trial or a preview.
+    pub fn is_root(&self, uid: u32) -> bool {
+        uid == 0 || uid == self.root
     }
 }
 
@@ -290,7 +305,7 @@ pub fn pts_number(master: BorrowedFd<'_>) -> Option<u32> {
     name.to_str().ok()?.strip_prefix("/dev/pts/")?.parse().ok()
 }
 
-/// A connection that asked for a reload, which waits for its answer.
+/// A connection that asked for something, which waits for its answer.
 #[derive(Debug)]
 pub struct Asked {
     conn: OwnedFd,
@@ -301,6 +316,90 @@ impl Asked {
     /// gone gets nothing, and that is no error of vtium's.
     pub fn answer(self, line: &str) {
         say(self.conn.as_fd(), line);
+    }
+}
+
+/// What came on a connection vtium holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Heard {
+    /// A line, with the request it holds where vtium knows it.
+    Line(Option<Request>),
+    /// The peer closed the connection, or it failed.
+    Closed,
+}
+
+/// A connection vtium holds after its request: a trial's or a preview's,
+/// on which vtium answers again later, and whose close it watches in the
+/// loop. Dropping it closes the connection.
+pub struct Held<D: 'static> {
+    conn: OwnedFd,
+    heard: Rc<RefCell<Vec<Heard>>>,
+    source: Option<(LoopHandle<'static, D>, RegistrationToken)>,
+}
+
+impl<D: 'static> Held<D> {
+    /// Holds the connection of `asked` and watches it in the loop behind
+    /// `handle`. A connection the loop cannot watch reads as closed at
+    /// once, so a trial never runs on a connection whose close vtium
+    /// would miss.
+    pub fn watch(asked: Asked, handle: &LoopHandle<'static, D>) -> Held<D> {
+        let conn = asked.conn;
+        let heard = Rc::new(RefCell::new(Vec::new()));
+        let theirs = Rc::clone(&heard);
+        let watched = conn
+            .try_clone()
+            .map_err(|e| e.to_string())
+            .and_then(|watched| {
+                handle
+                    .insert_source(
+                        Generic::new(watched, Interest::READ, Mode::Level),
+                        move |_, watched, _: &mut D| {
+                            let got = match read(watched.as_fd()) {
+                                Read::Nothing => return Ok(PostAction::Continue),
+                                Read::Request(request) => Heard::Line(request),
+                                Read::Closed => Heard::Closed,
+                            };
+                            theirs.borrow_mut().push(got);
+                            Ok(if got == Heard::Closed {
+                                PostAction::Remove
+                            } else {
+                                PostAction::Continue
+                            })
+                        },
+                    )
+                    .map_err(|e| e.error.to_string())
+            });
+        let source = match watched {
+            Ok(token) => Some((handle.clone(), token)),
+            Err(e) => {
+                log::debug!("vtium cannot watch a trial's connection on its control socket: {e}");
+                heard.borrow_mut().push(Heard::Closed);
+                None
+            }
+        };
+        Held {
+            conn,
+            heard,
+            source,
+        }
+    }
+
+    /// Sends `line` on the connection.
+    pub fn say(&self, line: &str) {
+        say(self.conn.as_fd(), line);
+    }
+
+    /// What came since the last call, in order.
+    pub fn heard(&self) -> Vec<Heard> {
+        std::mem::take(&mut *self.heard.borrow_mut())
+    }
+}
+
+impl<D: 'static> Drop for Held<D> {
+    fn drop(&mut self) {
+        if let Some((handle, token)) = self.source.take() {
+            handle.remove(token);
+        }
     }
 }
 
@@ -333,7 +432,7 @@ struct Shared {
 }
 
 /// The control socket in a loop: it takes connections and their requests
-/// as they come, and [`Listener::reloads`] takes what came at the end of
+/// as they come, and [`Listener::requests`] takes what came at the end of
 /// a turn. vtium never removes the socket's file, because the vtium that
 /// starts next on the VT may already have put its own in that place.
 pub struct Listener {
@@ -362,11 +461,14 @@ impl Listener {
     }
 
     /// Takes the requests that came since the last call. Each one from
-    /// someone [`Who`] refuses gets `error not-allowed` and each one vtium
-    /// does not know gets `error unknown-request`, at once. The requests
-    /// to reload are returned, to be answered once the reload has applied.
-    /// `consoles` lists the numbers of the consoles' ptys.
-    pub fn reloads(&self, who: &Who, consoles: &[u32]) -> Vec<Asked> {
+    /// someone [`Who`] refuses gets `error not-allowed`, and so does a
+    /// trial or a preview from anyone but root. Each one vtium does not
+    /// know gets `error unknown-request`, as does `installed`, which is a
+    /// line of a trial's connection and no request of its own. These are
+    /// answered at once; the others are returned, each to be answered
+    /// once it is done. `consoles` lists the numbers of the consoles'
+    /// ptys.
+    pub fn requests(&self, who: &Who, consoles: &[u32]) -> Vec<(Request, Asked)> {
         let came = std::mem::take(&mut self.shared.borrow_mut().came);
         let mut asked = Vec::new();
         for c in came {
@@ -379,11 +481,34 @@ impl Listener {
                 continue;
             }
             match c.request {
-                Some(Request::Reload) => asked.push(Asked { conn: c.conn }),
-                None => say(c.conn.as_fd(), "error unknown-request"),
+                Some(Request::Trial | Request::Preview) if !who.is_root(c.uid) => {
+                    log::info!(
+                        "vtium refuses a trial on its control socket from user {}, since it takes a trial from root alone",
+                        c.uid
+                    );
+                    say(c.conn.as_fd(), "error not-allowed");
+                }
+                Some(Request::Installed) | None => say(c.conn.as_fd(), "error unknown-request"),
+                Some(request) => asked.push((request, Asked { conn: c.conn })),
             }
         }
         asked
+    }
+
+    /// [`Listener::requests`] for a console that serves `reload` alone,
+    /// as the root process under the privilege split does so far: each
+    /// other request gets `error unknown-request`. The requests to reload
+    /// are returned, to be answered once the reload has applied.
+    pub fn reloads(&self, who: &Who, consoles: &[u32]) -> Vec<Asked> {
+        let mut reloads = Vec::new();
+        for (request, asked) in self.requests(who, consoles) {
+            if request == Request::Reload {
+                reloads.push(asked);
+            } else {
+                asked.answer("error unknown-request");
+            }
+        }
+        reloads
     }
 }
 
@@ -436,9 +561,7 @@ fn read(conn: BorrowedFd<'_>) -> Read {
         return match recv(conn, &mut bytes, RecvFlags::DONTWAIT | RecvFlags::TRUNC) {
             // An empty packet reads as the peer's close.
             Ok((_, 0)) => Read::Closed,
-            Ok((got, full)) if got == full => {
-                Read::Request(bytes.get(..got).and_then(Request::parse))
-            }
+            Ok((got, full)) if got == full => Read::Request(bytes.get(..got).and_then(request_of)),
             Ok(_) => Read::Request(None),
             Err(Errno::INTR) => continue,
             Err(Errno::AGAIN) => Read::Nothing,
