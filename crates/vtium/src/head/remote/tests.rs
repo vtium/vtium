@@ -567,6 +567,22 @@ fn a_restarted_session_process_gets_its_state_and_an_empty_screen() {
     );
 }
 
+// A session process that has ended, as vtium's root process ends it when
+// the console's program exits, leaves the compositor a socket whose other
+// end is closed. The first send that finds it so counts the socket closed,
+// and the remote sends nothing more.
+//
+// References:
+// - ADR-1400 D4, the note of 2026-12-02 on a restarted session process: a send to an ended session process.
+#[test]
+fn a_send_to_a_session_process_that_ended_counts_its_socket_closed() {
+    let (stand, mut remote) = pair(10, 4, 0);
+    assert!(!remote.closed());
+    drop(stand);
+    remote.input(Input::Focus(true));
+    assert!(remote.closed(), "the send found the socket closed");
+}
+
 // Each check the compositor makes of a session process's messages
 // refuses the message it fails, and changes nothing: a screen file for
 // another grid or without its seals, a frame before any screen file or

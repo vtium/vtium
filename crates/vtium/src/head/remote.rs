@@ -1009,6 +1009,14 @@ impl Remote {
     /// Sends `message` with `fd`. The socket never blocks, so a session
     /// process that reads nothing loses the message, which the journal
     /// records.
+    ///
+    /// A send that finds the socket's other end closed means the session
+    /// process has ended. vtium's root process ends it when the console's
+    /// program exits, and reports that exit to the compositor a moment
+    /// later, so the compositor may still send in between; and when the
+    /// process dies, the root process logs its end and starts it again.
+    /// The remote then counts the socket closed and sends nothing more,
+    /// with no line in the journal.
     fn send_with(&mut self, message: &ToSession, fd: Option<std::os::fd::BorrowedFd<'_>>) {
         if self.closed {
             return;
@@ -1017,6 +1025,10 @@ impl Remote {
             match e.kind() {
                 io::ErrorKind::WouldBlock => {
                     log::warn!(target: "session", "a console's session process reads nothing, so vtium drops a message to it")
+                }
+                io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset => {
+                    log::debug!(target: "session", "a console's session process has ended, so vtium sends it nothing more: {e}");
+                    self.closed = true;
                 }
                 _ => {
                     log::warn!(target: "session", "vtium cannot send to a console's session process: {e}");
