@@ -153,7 +153,8 @@ impl Encoder {
     /// Writes `terminal`'s frame into the screen file: the rows that
     /// changed since the last frame, the palette when it changed, the
     /// placements, the rows above the screen and the labels of link
-    /// hints. Gives the frame message that names them, whose `answered`
+    /// hints. The message carries the cursor's blink interval the program
+    /// set too. Gives the frame message that names them, whose `answered`
     /// the session sets. `picture` names the id of the picture each
     /// placement shows, as the session's table of pictures holds it.
     ///
@@ -185,6 +186,10 @@ impl Encoder {
         let pointer = pointer_to(terminal.pointer_shape());
         let tracking = tracking_to(terminal.mouse_tracking());
         let captures_shift = terminal.mouse_captures_shift();
+        // vtium-term keeps the interval within 50 to 65535 ms
+        let cursor_blink_ms = terminal
+            .cursor_blink_ms()
+            .and_then(|ms| u16::try_from(ms).ok());
         let palette = terminal.palette().clone();
         let screen = terminal.screen();
         let alternate = screen.alternate();
@@ -330,6 +335,7 @@ impl Encoder {
             hints,
             bytes,
             above_bytes,
+            cursor_blink_ms,
         };
         drop(frame);
         self.palette = Some(wire_palette);

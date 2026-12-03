@@ -30,9 +30,9 @@
 //!   session process still drops a repeat while its program turned
 //!   auto-repeat off.
 //! - The cursor's blink starts again at each key from the compositor's
-//!   own phases, which follow whether the newest frame's cursor blinks.
-//!   The interval a program sets with `CSI 16 ; n ]` does not cross, so
-//!   the cursor blinks at the `blink` key's interval.
+//!   own phases, which follow whether the newest frame's cursor blinks,
+//!   at the interval the program set with `CSI 16 ; n ]`, which the
+//!   frame carries, or else at the `blink` key's.
 //! - A copy is asked for and answered later: the head puts the text in
 //!   the seat's selection once it comes, and an empty answer copies
 //!   nothing. The right button's copy of a command's output is taken at
@@ -40,12 +40,18 @@
 //! - Link hints start at once, and the next frame's labels say whether
 //!   any link had one: with none, the head ends the hints and says so.
 //!
+//! A session process's frame carries no overlay row, so the compositor
+//! makes the row from the pointer, vtium's note and the hovered link's
+//! address, which a copy brings (`overlay`).
+//!
 //! References:
 //! - ADR-1400 D4, "One process for each session": the two sides, and what crosses between them.
 //! - ADR-1400 D4, the later note of 2026-12-02 on the routing: what the compositor keeps, and the answers it gives itself.
+//! - ADR-1400 D4, the later note of 2026-12-02 on the overlay row and the blink: the row the compositor makes, and the interval a frame carries.
 
 use std::collections::VecDeque;
 use std::os::fd::BorrowedFd;
+#[cfg(feature = "scroll-pan")]
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -53,16 +59,22 @@ use std::time::{Duration, Instant};
 use std::process::ExitStatus;
 
 use vtium_platform::pty::Pty;
-use vtium_term::{Age, Attrs, Frame, GridRequest, KeyEvent, LinkHint, MouseTracking, PointerShape};
+use vtium_term::{Age, Attrs, Frame, GridRequest, KeyEvent, LinkHint, MouseTracking};
 
 use crate::blink::{Arm, Blink, TEXT_PERIOD, Timer};
 use crate::head::remote::{Read, Remote};
-use crate::sync::{Coalesce, Draw, Wait};
+use crate::sync::Coalesce;
 use crate::term::requests::{self, Kind, Request};
 use crate::term::{
-    Answer, Clock, Copy, EchoFigures, Hints, Input, Local, Phases, Present, Recolor, Select,
-    Settings, Snapshot, Term, Tick,
+    Answer, Clock, Copy, EchoFigures, Hints, Input, Local, Phases, Recolor, Select, Settings,
+    Snapshot, Term, Tick,
 };
+
+mod overlay;
+mod pass;
+
+use overlay::Overlay;
+pub use pass::{Pass, RemotePass};
 
 /// How many keys' send times the compositor keeps for the key-to-present
 /// figure, as a session's terminal keeps them.
@@ -94,6 +106,9 @@ pub struct Session {
     hints_asked: bool,
     /// A frame after the start of link hints labelled no link.
     no_links: bool,
+    /// What the overlay row of a console in a session process is made
+    /// from.
+    overlay: Overlay,
 }
 
 /// What the head gave the session last that sets its state.
@@ -224,6 +239,7 @@ impl Session {
             shown: None,
             hints_asked: false,
             no_links: false,
+            overlay: Overlay::default(),
         }
     }
 
@@ -255,6 +271,7 @@ impl Session {
         self.generation = self.generation.wrapping_add(1);
         self.copies.clear();
         self.shown = None;
+        self.overlay.forget();
         self.send_kept();
     }
 
@@ -266,6 +283,7 @@ impl Session {
             self.generation = self.generation.wrapping_add(1);
             self.copies.clear();
             self.shown = None;
+            self.overlay.forget();
         }
     }
 
@@ -314,31 +332,40 @@ impl Session {
         if let Some(shown) = kept.shown {
             remote.input(Input::Shown(shown));
         }
+        if let Some((at, ctrl)) = self.overlay.pointer() {
+            remote.input(Input::Hover { at: Some(at), ctrl });
+        }
     }
 
     /// Reads what the console's session process sent, if it runs in one.
     /// A frame marks the screen changed for the turn and gives the keys
     /// it answers; the answers to copies wait for [`Session::take_copied`],
-    /// and the notices for [`Session::take_notices`].
+    /// and the notices for [`Session::take_notices`]. The overlay row
+    /// follows the frame and the hovered link's address, and a change of
+    /// it marks the screen changed too.
     pub fn read_remote(&mut self) -> Option<Read> {
         let remote = self.remote.as_mut()?;
         let read = remote.read();
-        if read.frames > 0
-            && let Some(own) = &mut self.own
-        {
-            own.changed = true;
-            own.answered = remote.answered();
-            self.shown = Some(remote.mirror().snapshot());
-            if std::mem::take(&mut self.hints_asked) {
-                self.no_links = remote.screen().link_hints().is_empty();
-            }
-        }
         while let Some(copied) = remote.take_copied() {
+            if self.overlay.answered(copied.id, &copied.text) {
+                continue;
+            }
             let at = self.copies.iter().position(|(id, _)| *id == copied.id);
             if let Some((_, copying)) = at.and_then(|at| self.copies.remove(at))
                 && !copied.text.is_empty()
             {
                 self.copied.push((copying, copied.text));
+            }
+        }
+        let overlaid = self.overlay.update(remote, read.frames > 0);
+        if let Some(own) = &mut self.own {
+            own.changed |= overlaid || read.frames > 0;
+            if read.frames > 0 {
+                own.answered = remote.answered();
+                self.shown = Some(remote.mirror().snapshot());
+                if std::mem::take(&mut self.hints_asked) {
+                    self.no_links = remote.screen().link_hints().is_empty();
+                }
             }
         }
         Some(read)
@@ -368,22 +395,44 @@ impl Session {
     fn remote_cursor_blinks(&self) -> bool {
         self.shown.as_ref().is_some_and(|(s, _)| s.cursor.blink)
     }
+
+    /// How long each phase of the cursor's blink lasts in a session
+    /// process: the interval its program set, which the newest frame
+    /// carries, or [`TEXT_PERIOD`], the `blink` key's, while it set none.
+    fn remote_cursor_period(&self) -> Duration {
+        self.remote
+            .as_ref()
+            .and_then(|r| r.modes().cursor_blink_ms)
+            .map_or(TEXT_PERIOD, |ms| Duration::from_millis(ms.into()))
+    }
 }
 
 /// The calls whose meaning differs once a session process runs the
 /// terminal. Each goes to the local terminal while none does.
 impl Session {
     /// Takes `input`, as [`Local::input`] does. See the module's comment
-    /// for the answer a session process's input gives.
+    /// for the answer a session process's input gives. The pointer's cell
+    /// and vtium's note change the overlay row the compositor makes for a
+    /// session process at once.
     pub fn input(&mut self, input: Input<'_>) -> Answer {
-        match input {
-            Input::Size { cell, display } => self.kept.size = Some((cell, display)),
-            Input::Resize { cols, rows } => self.kept.grid = Some((cols, rows)),
-            Input::Focus(focus) => self.kept.focus = Some(focus),
-            Input::Shown(shown) => self.kept.shown = Some(shown),
+        let mut overlay = false;
+        match &input {
+            Input::Size { cell, display } => self.kept.size = Some((*cell, *display)),
+            Input::Resize { cols, rows } => self.kept.grid = Some((*cols, *rows)),
+            Input::Focus(focus) => self.kept.focus = Some(*focus),
+            Input::Shown(shown) => self.kept.shown = Some(*shown),
+            Input::Hover { at, ctrl } => {
+                self.overlay.hover(*at, *ctrl);
+                overlay = true;
+            }
+            Input::Note(note) => {
+                self.overlay.note(note.clone());
+                overlay = true;
+            }
             _ => {}
         }
         let blinks = self.remote_cursor_blinks();
+        let period = self.remote_cursor_period();
         let (Some(remote), Some(own)) = (&mut self.remote, &mut self.own) else {
             return self.local.input(input);
         };
@@ -392,7 +441,7 @@ impl Session {
             Input::Key(key) if key.event != KeyEvent::Release => {
                 answer.took = true;
                 own.key_sent();
-                answer.blink = own.blink.key(TEXT_PERIOD, blinks);
+                answer.blink = own.blink.key(period, blinks);
             }
             Input::Select(Select::Output(..)) => answer.took = true,
             Input::Hints(Hints::Start) => {
@@ -402,6 +451,9 @@ impl Session {
             _ => {}
         }
         remote.input(input);
+        if overlay {
+            own.changed |= self.overlay.update(remote, false);
+        }
         answer
     }
 
@@ -481,12 +533,9 @@ impl Session {
     /// drawing.
     pub fn present(&mut self) -> Pass<'_> {
         match (&mut self.remote, &mut self.own) {
-            (Some(remote), Some(own)) => Pass::Remote(RemotePass {
-                own,
-                remote,
-                shown: &mut self.shown,
-                frame: None,
-            }),
+            (Some(remote), Some(own)) => {
+                Pass::Remote(RemotePass::new(own, remote, &mut self.shown))
+            }
             _ => Pass::Local(self.local.present()),
         }
     }
@@ -599,8 +648,9 @@ impl Session {
     /// Whether the cursor's blink runs, and the length of each phase.
     pub fn cursor_blink(&mut self, awake: bool) -> (bool, Duration) {
         let blinks = self.remote_cursor_blinks();
+        let period = self.remote_cursor_period();
         match &mut self.own {
-            Some(own) => (own.blink.cursor_runs(blinks, awake), TEXT_PERIOD),
+            Some(own) => (own.blink.cursor_runs(blinks, awake), period),
             None => self.local.cursor_blink(awake),
         }
     }
@@ -608,8 +658,9 @@ impl Session {
     /// The blink timers to arm when the terminal activates.
     pub(crate) fn blink_timers(&self) -> impl Iterator<Item = (Timer, Arm)> + use<> {
         let blinks = self.remote_cursor_blinks();
+        let period = self.remote_cursor_period();
         let timers: Vec<(Timer, Arm)> = match &self.own {
-            Some(own) => own.blink.activate(TEXT_PERIOD, blinks).collect(),
+            Some(own) => own.blink.activate(period, blinks).collect(),
             None => self.local.blink_timers().collect(),
         };
         timers.into_iter()
@@ -674,6 +725,7 @@ impl Session {
         self.copies.clear();
         self.shown = None;
         self.hints_asked = false;
+        self.overlay.forget();
         self.local.end_session(restart);
     }
 
@@ -757,165 +809,6 @@ fn rapid_in(frame: &Frame<'_>) -> bool {
             .take(cols)
             .any(|&cell| line.style(cell).attrs.contains(Attrs::RAPID_BLINK))
     })
-}
-
-/// What a session gives its head's displays for one pass of drawing:
-/// its terminal's [`Present`], or the screen its session process sent.
-pub enum Pass<'a> {
-    Local(Present<'a>),
-    Remote(RemotePass<'a>),
-}
-
-/// A pass of drawing over the screen a session process sent: the
-/// mirror's screen, with what the compositor keeps of the console.
-pub struct RemotePass<'a> {
-    own: &'a mut Own,
-    remote: &'a mut Remote,
-    /// The session's newest screen, which the pass's frame replaces.
-    shown: &'a mut Option<(Arc<Snapshot>, Age)>,
-    /// The screen this pass draws, once the first display took it.
-    frame: Option<(Arc<Snapshot>, Age)>,
-}
-
-/// The methods of [`Present`], whose comments say what each gives. A
-/// session process holds a synchronized update itself and sends no frame
-/// until it ends, so its screen is never held and its end asks nothing
-/// more of the displays.
-impl Pass<'_> {
-    pub fn held(&self) -> bool {
-        match self {
-            Pass::Local(p) => p.held(),
-            Pass::Remote(_) => false,
-        }
-    }
-
-    pub fn take_frame_end(&mut self) -> bool {
-        match self {
-            Pass::Local(p) => p.take_frame_end(),
-            Pass::Remote(_) => false,
-        }
-    }
-
-    pub fn keys(&self) -> u64 {
-        match self {
-            Pass::Local(p) => p.keys(),
-            Pass::Remote(r) => r.own.keys,
-        }
-    }
-
-    pub fn pointer(&self) -> PointerShape {
-        match self {
-            Pass::Local(p) => p.pointer(),
-            Pass::Remote(r) => r.remote.screen().pointer(),
-        }
-    }
-
-    #[cfg(feature = "scroll-pan")]
-    pub fn grid(&self) -> (usize, usize) {
-        match self {
-            Pass::Local(p) => p.grid(),
-            Pass::Remote(r) => {
-                let layout = r.remote.screen().layout();
-                (usize::from(layout.cols), usize::from(layout.rows))
-            }
-        }
-    }
-
-    /// Notes the rows above the screen a display asks for. A session
-    /// process is asked for the most that any display asks for.
-    #[cfg(feature = "scroll-pan")]
-    pub fn ask_rows_above(&mut self, ask: &Rc<std::cell::Cell<usize>>) {
-        match self {
-            Pass::Local(p) => p.ask_rows_above(ask),
-            Pass::Remote(r) => {
-                let above = r.own.rows_above(ask);
-                r.remote.reach(above);
-            }
-        }
-    }
-
-    pub fn draw_after_output(
-        &self,
-        holding: bool,
-        wait: &mut Wait,
-        after_key: bool,
-        now: Instant,
-        refresh: Option<Duration>,
-    ) -> Option<Draw> {
-        match self {
-            Pass::Local(p) => p.draw_after_output(holding, wait, after_key, now, refresh),
-            Pass::Remote(r) => r.own.changed.then(|| {
-                r.own
-                    .pacing
-                    .decide(holding, wait, false, after_key, now, refresh)
-            }),
-        }
-    }
-
-    pub fn frame(&mut self) -> (Arc<Snapshot>, Age) {
-        match self {
-            Pass::Local(p) => p.frame(),
-            Pass::Remote(r) => {
-                let (remote, shown) = (&mut *r.remote, &mut *r.shown);
-                let (snapshot, age) = r.frame.get_or_insert_with(|| {
-                    let taken = remote.mirror().snapshot();
-                    *shown = Some((Arc::clone(&taken.0), taken.1));
-                    taken
-                });
-                (Arc::clone(snapshot), *age)
-            }
-        }
-    }
-
-    pub fn answered(&self) -> u64 {
-        match self {
-            Pass::Local(p) => p.answered(),
-            Pass::Remote(r) => r.own.answered,
-        }
-    }
-
-    pub fn first_key_after(&self, seen: u64) -> Option<Instant> {
-        match self {
-            Pass::Local(p) => p.first_key_after(seen),
-            Pass::Remote(r) => r.own.first_key_after(seen),
-        }
-    }
-
-    pub fn clock(&self) -> Clock {
-        match self {
-            Pass::Local(p) => p.clock(),
-            Pass::Remote(r) => Rc::clone(&r.own.clock),
-        }
-    }
-
-    pub fn echoed(&mut self, key: Option<Instant>, clock: &dyn Fn() -> Instant) {
-        match self {
-            Pass::Local(p) => p.echoed(key, clock),
-            Pass::Remote(r) => {
-                if let Some(key) = key {
-                    let time = clock().saturating_duration_since(key);
-                    let f = &mut r.own.figures;
-                    f.count = f.count.saturating_add(1);
-                    f.sum = f.sum.saturating_add(time);
-                    f.max = f.max.max(time);
-                }
-            }
-        }
-    }
-
-    pub fn drawn(&mut self, wait: &mut Wait, start: Instant, end: Instant, presented: bool) {
-        match self {
-            Pass::Local(p) => p.drawn(wait, start, end, presented),
-            Pass::Remote(r) => r.own.pacing.drawn(wait, start, end, presented),
-        }
-    }
-
-    pub fn finish(self, owed: bool) {
-        match self {
-            Pass::Local(p) => p.finish(owed),
-            Pass::Remote(_) => {}
-        }
-    }
 }
 
 #[cfg(test)]

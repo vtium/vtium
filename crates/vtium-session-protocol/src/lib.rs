@@ -208,6 +208,10 @@ pub const VIEW_SCROLL_MAX: u32 = 1 << 17;
 /// console caps it.
 pub const BLANK_MINUTES_MAX: u8 = 60;
 
+/// The shortest cursor blink interval a frame names, in milliseconds,
+/// as the Linux console takes `CSI 16 ; n ]`: from 50 to 65535.
+pub const CURSOR_BLINK_MS_MIN: u16 = 50;
+
 /// The most bytes of vtium's note on the overlay row: the longest note
 /// is a copied link's address of [`ADDRESS_BYTES_MAX`] bytes after the
 /// note's words, and this holds the words in any language.
