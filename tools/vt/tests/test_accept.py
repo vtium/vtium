@@ -1391,7 +1391,7 @@ exit 3
 """
 
 LOOKS_PAGES = ["64-look-pointer.sh", "74-looks-sizes.sh", "76-looks-font-set.sh"]
-STAGE_CONF = "version = 1\nallow-window-ops\n"
+STAGE_CONF = "version = 1\nallow-font-ops\n"
 
 
 def looks_conf(dir, top=()):
@@ -1414,7 +1414,7 @@ class Looks(Case):
         self.stage = os.path.join(self.tmp, "stage")
         os.makedirs(os.path.join(self.stage, "config"))
         os.makedirs(os.path.join(self.stage, "frits"))
-        # the pass's own vtium.conf turns allow-window-ops on, for page 74
+        # the pass's own vtium.conf keeps allow-font-ops on, for page 74
         write(os.path.join(self.stage, "config", "vtium.conf"), STAGE_CONF)
         write(os.path.join(self.stage, "frits", "acceptance-outline.frit"), "outline\n")
         write(os.path.join(self.stage, "frits", "acceptance-bitmap.frit"), "bitmap\n")

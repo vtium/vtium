@@ -160,7 +160,7 @@ These are the pages, and the ADR-1000 rows each one shows:
 | 71-kitty-animation | two kitty animations of three frames, one looping for ever and one that plays twice and stops | `image.kitty-animation` |
 | 72-kitty-placeholders | one kitty picture placed virtually and shown three times by its placeholder characters, the third copy with its rows swapped | `image.kitty-placeholders` |
 | 73-kitty-relative | a kitty picture placed relative to another, which follows it when the other moves | `image.kitty-relative` |
-| 74-looks-sizes | vtium-config's Looks tab on a vtium.conf of the page's own: a look card's size list with the preview of the highlighted size below it | none: a screen of vtium-config |
+| 74-looks-sizes | vtium-config's Looks tab on a vtium.conf of the page's own: a look card's line naming the cell and the grid of its size, the same line beside the card's size list following the highlighted size, and `u` using the look on the console for 10 seconds | none: a screen of vtium-config |
 | 76-looks-font-set | vtium-config's Looks tab on a vtium.conf of the page's own: the form for a new font set by role, and the new font set in the list of font sets and in a look card's list | none: a screen of vtium-config |
 | 75-cursor-shape | DECSCUSR 4, a steady underline cursor | `cursor.style` |
 | 77-reverse-screen | DECSCNM, the whole screen in reverse video | `DEC-5` |
@@ -189,6 +189,8 @@ These rows have a visible effect and no page yet. Each page comes with the chang
 > Edited 2026-11-21: the maintainer's look at the wave that builds skip-ink underlines, the color scheme Ink, a pointer theme for each look, and the Looks tab's size preview and new-font-set form. D2's table gains the pages 21-skip-ink, 26-ink-scheme, 64-look-pointer, 74-looks-sizes and 76-looks-font-set. The last three run the review run's own vtium-config, which a review run stages beside its copy of vtium.conf, on a vtium.conf and a home of the page's own (`common.inc`'s `looks_tui`). Each prints its steps and waits for a key before the TUI starts, so these three pages take keys, and away from a review run each is a skip that says why.
 
 > Edited 2026-12-01: the slice of ADR-1304 that judges a vtlook on a VT. D2's table gains the page 63-vtlook. `make vt-accept LOOK=NAME` runs the pass with the vtlook NAME: the review run writes `vtlook = NAME` into its copy of vtium.conf, and the walk gives the pages the name as `ACCEPT_LOOK`. The record's list then holds a `vtlook:` line after the render path, and a pass resumes only a pass of the same vtlook, or of none (D3). The comparison names a vtlook that differs (D4), and a committed pass of a vtlook has `-<vtlook>` after the render path in its file name (D8). Without `LOOK`, the pass and its record are as before.
+
+> Edited 2026-12-03: page 74-looks-sizes judges what vtium-config's Looks tab does now (ADR-1201 D4, its note of 2026-11-29; ADR-1403 D11, the note of 2026-12-03 under its Looks bullet). A look's card names the cell and the grid of its size on the line under its lines. In the card's size list that line stands beside the list, which covers the card's own line, and follows the highlighted size. `u` uses the look: vtium-config sends the console the look's font set at its size in OSC 50's trial form, which `allow-font-ops`, on by default, lets through, and counts down 10 seconds before the console goes back. The row read: "vtium-config's Looks tab on a vtium.conf of the page's own: a look card's size list with the preview of the highlighted size below it".
 
 ### D3: the pass record
 
