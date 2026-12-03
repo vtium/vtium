@@ -96,6 +96,41 @@ pub struct Encoder {
     pub(crate) converted: usize,
 }
 
+/// The flags of a frame that a program can change with no cell changed:
+/// the pointer's shape, the pointer events it asked for, whether Shift
+/// reaches its mouse reports, the alternate screen, reverse video and the
+/// cursor's blink interval. A session process sends a frame when any of
+/// them changed since the last frame, so a program that turns mouse
+/// tracking on, and draws nothing, still gets the clicks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Flags {
+    pub pointer: protocol::PointerShape,
+    pub tracking: protocol::MouseTracking,
+    pub captures_shift: bool,
+    pub alternate: bool,
+    pub reverse: bool,
+    /// The interval the program set with `CSI 16 ; n ]`, in milliseconds,
+    /// which vtium-term keeps within 50 to 65535.
+    pub cursor_blink_ms: Option<u16>,
+}
+
+impl Flags {
+    /// The flags `terminal` holds now.
+    pub fn of(terminal: &Terminal) -> Flags {
+        let screen = terminal.screen();
+        Flags {
+            pointer: pointer_to(terminal.pointer_shape()),
+            tracking: tracking_to(terminal.mouse_tracking()),
+            captures_shift: terminal.mouse_captures_shift(),
+            alternate: screen.alternate(),
+            reverse: screen.reverse_video(),
+            cursor_blink_ms: terminal
+                .cursor_blink_ms()
+                .and_then(|ms| u16::try_from(ms).ok()),
+        }
+    }
+}
+
 /// The record a frame wrote for one row of the screen, and what it was
 /// written from.
 #[derive(Default)]
@@ -153,8 +188,7 @@ impl Encoder {
     /// Writes `terminal`'s frame into the screen file: the rows that
     /// changed since the last frame, the palette when it changed, the
     /// placements, the rows above the screen and the labels of link
-    /// hints. The message carries the cursor's blink interval the program
-    /// set too. Gives the frame message that names them, whose `answered`
+    /// hints. The message carries the terminal's [`Flags`] too. Gives the frame message that names them, whose `answered`
     /// the session sets. `picture` names the id of the picture each
     /// placement shows, as the session's table of pictures holds it.
     ///
@@ -183,16 +217,9 @@ impl Encoder {
         };
         #[cfg(feature = "scroll-pan")]
         terminal.screen_mut().set_reach(reach);
-        let pointer = pointer_to(terminal.pointer_shape());
-        let tracking = tracking_to(terminal.mouse_tracking());
-        let captures_shift = terminal.mouse_captures_shift();
-        // vtium-term keeps the interval within 50 to 65535 ms
-        let cursor_blink_ms = terminal
-            .cursor_blink_ms()
-            .and_then(|ms| u16::try_from(ms).ok());
+        let flags = Flags::of(terminal);
         let palette = terminal.palette().clone();
         let screen = terminal.screen();
-        let alternate = screen.alternate();
         #[cfg(not(feature = "scroll-pan"))]
         let frame = screen.frame(&palette, self.since);
         #[cfg(feature = "scroll-pan")]
@@ -311,7 +338,7 @@ impl Encoder {
             first: n16(first, "row")?,
             end: n16(end, "row")?,
             cursor: cursor_to(frame.cursor(), rows)?,
-            reverse: frame.reverse(),
+            reverse: flags.reverse,
             palette: palette_changed,
             placements,
             hovered: frame
@@ -323,10 +350,10 @@ impl Encoder {
                     )
                 })
                 .transpose()?,
-            pointer,
-            tracking,
-            captures_shift,
-            alternate,
+            pointer: flags.pointer,
+            tracking: flags.tracking,
+            captures_shift: flags.captures_shift,
+            alternate: flags.alternate,
             answered: 0,
             above,
             above_first: 0,
@@ -335,7 +362,7 @@ impl Encoder {
             hints,
             bytes,
             above_bytes,
-            cursor_blink_ms,
+            cursor_blink_ms: flags.cursor_blink_ms,
         };
         drop(frame);
         self.palette = Some(wire_palette);

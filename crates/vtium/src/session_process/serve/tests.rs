@@ -467,6 +467,29 @@ fn a_blink_interval_alone_sends_a_frame_that_carries_it() {
     harness.until(|_, m| matches!(m, FromSession::Frame(f) if f.cursor_blink_ms.is_none()));
 }
 
+// A program that turns on mouse tracking or asks that Shift reach its
+// mouse reports changes no cell, and the session process still sends a
+// frame that carries the mode, so the compositor routes the pointer's
+// events to the program before the program draws anything.
+//
+// References:
+// - ADR-1400 D4, the note of 2026-12-02 on a restarted session process: a frame goes when a flag it carries changed.
+#[test]
+fn a_mode_change_alone_sends_a_frame_that_carries_it() {
+    use vtium_session_protocol::MouseTracking;
+    let mut harness = Harness::start();
+    harness.output(b"\x1b[5n");
+    harness.frames_until_parsed();
+    harness.output(b"\x1b[?1000h");
+    harness.until(
+        |_, m| matches!(m, FromSession::Frame(f) if f.tracking == MouseTracking::Normal),
+    );
+    harness.output(b"\x1b[>1s");
+    harness.until(|_, m| matches!(m, FromSession::Frame(f) if f.captures_shift));
+    harness.output(b"\x1b[?1000l");
+    harness.until(|_, m| matches!(m, FromSession::Frame(f) if f.tracking == MouseTracking::Off));
+}
+
 // A font request keeps the program's output back until the compositor's
 // `Answered`, so a query that follows it is answered after the
 // compositor carried the request out.
