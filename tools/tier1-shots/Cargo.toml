@@ -42,11 +42,11 @@ vtium-specimens = { path = "../specimens" }
 vtium-platform.workspace = true
 
 [features]
-# vtium-replay with images and right-to-left text, the build tier 1's
-# goldens hold, which make tier1-shots turns on. Opt-in, so a workspace
+# vtium-replay with images, right-to-left text and DECSCLM, the build tier
+# 1's goldens hold, which make tier1-shots turns on. Opt-in, so a workspace
 # build without features keeps vtium-conformance without images, as its
 # README describes
-draw = ["vtium-conformance/images", "vtium-conformance/bidi"]
+draw = ["vtium-conformance/images", "vtium-conformance/bidi", "vtium-conformance/smooth-scroll"]
 
 [[bin]]
 name = "tier1-shots"

@@ -14,8 +14,8 @@
 //! the blink phases, the hold of mode 2026, the image limits, the palette
 //! and the scrollback's bounds where they rose. The keys that wait for a
 //! console's next session ride in the record too: `backspace-delete`,
-//! `TERM`'s table, `text-direction`, `cluster-width` and the cursor's
-//! blink, and a scrollback bound that fell. The running session keeps the
+//! `TERM`'s table, `text-direction`, `cluster-width`, the cursor's blink
+//! and the state DECSCLM starts in, and a scrollback bound that fell. The running session keeps the
 //! values it started with, and the reset that starts the console's next
 //! session gives the terminal the last record's values. A session process starts with each session, so
 //! its terminal is made from the newest record.
@@ -24,6 +24,7 @@
 //! - ADR-1400 D4, "One process for each session": a session process opens no file of its own.
 //! - ADR-1406 D3: the keys a reload applies at once, on every console, and those that wait for a console's next session, its edit of 2026-12-02.
 //! - ADR-1406 D4: at a reload the palette applies at once, and a program's own colors stay.
+//! - ADR-1310 D8: `smooth-scroll` sets DECSCLM's start, as `blink` sets the cursor's.
 
 use std::time::Duration;
 
@@ -83,6 +84,11 @@ pub(crate) struct Settings {
     pub(crate) cluster_width: ClusterWidth,
     /// `TERM`, whose table answers XTGETTCAP where vtium has one.
     pub(crate) term: String,
+    /// `smooth-scroll`: the state DECSCLM starts in, set for smooth
+    /// scroll, which DECSTR and RIS return to. A program changes it
+    /// afterwards.
+    #[cfg(feature = "smooth-scroll")]
+    pub(crate) smooth_scroll: bool,
     /// `sync-timeout`: how long mode 2026 holds an update; 0 offers no
     /// mode 2026.
     pub(crate) sync_timeout: Duration,
@@ -178,7 +184,8 @@ impl Settings {
 
     /// Gives `term` the keys a session takes as it starts, which a reload
     /// leaves until the console's next session: `backspace-delete`, the
-    /// cursor's blink, `text-direction`, `cluster-width` and the table
+    /// cursor's blink, DECSCLM's start from `smooth-scroll`,
+    /// `text-direction`, `cluster-width` and the table
     /// that XTGETTCAP answers from for `TERM`, which is empty for a `TERM`
     /// vtium has no table for.
     fn start_keys(&self, term: &mut Term) {
@@ -188,6 +195,8 @@ impl Settings {
         #[cfg(feature = "bidi")]
         terminal.set_text_direction(self.text_direction);
         terminal.set_cluster_width(self.cluster_width);
+        #[cfg(feature = "smooth-scroll")]
+        terminal.set_smooth_scroll(self.smooth_scroll);
         terminal.set_termcap(
             crate::termcap::for_term(&self.term)
                 .and_then(Result::ok)

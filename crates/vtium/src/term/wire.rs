@@ -98,8 +98,8 @@ pub struct Encoder {
 
 /// The flags of a frame that a program can change with no cell changed:
 /// the pointer's shape, the pointer events it asked for, whether Shift
-/// reaches its mouse reports, the alternate screen, reverse video and the
-/// cursor's blink interval. A session process sends a frame when any of
+/// reaches its mouse reports, the alternate screen, reverse video, the
+/// cursor's blink interval and DECSCLM. A session process sends a frame when any of
 /// them changed since the last frame, so a program that turns mouse
 /// tracking on, and draws nothing, still gets the clicks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -112,6 +112,9 @@ pub struct Flags {
     /// The interval the program set with `CSI 16 ; n ]`, in milliseconds,
     /// which vtium-term keeps within 50 to 65535.
     pub cursor_blink_ms: Option<u16>,
+    /// DECSCLM is set, so the compositor slides the console's scrolls;
+    /// never in a build without smooth scrolling.
+    pub smooth_scroll: bool,
 }
 
 impl Flags {
@@ -127,6 +130,10 @@ impl Flags {
             cursor_blink_ms: terminal
                 .cursor_blink_ms()
                 .and_then(|ms| u16::try_from(ms).ok()),
+            #[cfg(feature = "smooth-scroll")]
+            smooth_scroll: terminal.smooth_scroll(),
+            #[cfg(not(feature = "smooth-scroll"))]
+            smooth_scroll: false,
         }
     }
 }
@@ -374,6 +381,7 @@ impl Encoder {
             bytes,
             above_bytes,
             cursor_blink_ms: flags.cursor_blink_ms,
+            smooth_scroll: flags.smooth_scroll,
         };
         drop(frame);
         self.palette = Some(wire_palette);

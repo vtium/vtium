@@ -897,7 +897,11 @@ fn each_input_crosses_as_its_message() {
 
 // The settings record carries what the console's terminal takes from
 // vtium.conf, `blink-text` among them, which the record reads back from
-// the blink phases.
+// the blink phases, and `smooth-scroll`, DECSCLM's start, in a build that
+// slides.
+//
+// References:
+// - ADR-1310 D8: `smooth-scroll` sets DECSCLM's start.
 #[test]
 fn the_settings_record_carries_the_configuration() {
     let config = |args: &[&str]| {
@@ -924,6 +928,9 @@ fn the_settings_record_carries_the_configuration() {
     assert!(!plain.window_ops && plain.backspace_delete);
     let term = record(&settings(&["--term=vtium-test"]));
     assert_eq!(term.term, "vtium-test");
+    let smooth = record(&settings(&["--smooth-scroll=on"]));
+    assert!(!plain.smooth_scroll);
+    assert_eq!(smooth.smooth_scroll, cfg!(feature = "smooth-scroll"));
     // the record reads back as the protocol's reader checks it
     let bytes = plain.encode();
     assert_eq!(protocol::Settings::decode(&bytes).unwrap(), plain);

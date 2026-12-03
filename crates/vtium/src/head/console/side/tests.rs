@@ -490,3 +490,77 @@ fn a_session_process_that_starts_again_takes_the_reloaded_record() {
     terminal.key(&Key::press(0xff08, 0, Mods::empty(), None));
     assert_eq!(terminal.take_replies(), [0x08]);
 }
+
+/// Whether the screen the displays draw for `session` slides its scrolls,
+/// as its DECSCLM says.
+#[cfg(feature = "smooth-scroll")]
+fn slides(session: &mut Session) -> bool {
+    let mut pass = session.present();
+    let (snapshot, _) = pass.frame();
+    pass.finish(false);
+    snapshot.smooth
+}
+
+// A console whose session runs in a session process slides its scrolls
+// by the DECSCLM the process's frames carry, as a console in this process
+// slides by its terminal's. Both terminals are made from one settings
+// record whose `smooth-scroll` is on, so both start set. `CSI ? 4 l` asks
+// for jump scroll and `CSI ? 4 h` for smooth scroll again, and RIS returns
+// to the record's state. The display's slide reads this state from the
+// screen it draws.
+//
+// References:
+// - ADR-1310 D8: DECSCLM changes whether a scroll slides, after the key sets its start.
+// - ADR-1400 D4, "One process for each session": the compositor decides from the modes the frames carry.
+// covers: DEC-4
+#[cfg(feature = "smooth-scroll")]
+#[test]
+#[expect(clippy::disallowed_methods, reason = "a test's clock is the host's")]
+fn decsclm_in_a_session_process_reaches_the_screen_the_head_slides() {
+    let args = [std::ffi::OsString::from("--smooth-scroll=on")];
+    let config = crate::config::load(&args, &mut |_: &std::path::Path| Ok(None)).config;
+    let settings = crate::head::terminal_settings(
+        &config,
+        crate::term::Scrollback::default(),
+        config.palette(),
+    );
+    let mut remote = session();
+    remote.take_settings(settings, Recolor::Now);
+    let (mut stand, link) = stand(GRID.0, GRID.1, 0);
+    remote.attach(Remote::new(link));
+    let messages = stand.messages();
+    let Some((ToSession::Settings { bytes, .. }, Some(file))) = messages.first() else {
+        panic!("the settings come first, with their record");
+    };
+    let record = protocol::read_sealed(file, u64::from(*bytes)).unwrap();
+    let record = protocol::Settings::decode(&record).unwrap();
+    let mut made = Local::from_record(&record, GRID, Rc::new(Instant::now));
+    stand.terminal = std::mem::replace(
+        &mut made.term_mut().terminal,
+        vtium_term::Terminal::new(1, 1, 0),
+    );
+    let mut local = Session::new(Local::from_record(&record, GRID, Rc::new(Instant::now)));
+    sends_frame(&mut stand, &mut remote, 0);
+    assert!(slides(&mut local), "the record's smooth-scroll is on");
+    assert!(slides(&mut remote), "the session process starts set");
+    for (bytes, want) in [
+        ("\x1b[?4l", false),
+        ("\x1b[?4h", true),
+        ("\x1b[?4l\x1bc", true),
+    ] {
+        feed(&mut local.term_mut().terminal, bytes);
+        feed(&mut stand.terminal, bytes);
+        stand.frame(0);
+        remote.read_remote().unwrap();
+        assert_eq!(
+            slides(&mut local),
+            want,
+            "the local console after {bytes:?}"
+        );
+        assert_eq!(
+            slides(&mut remote),
+            want,
+            "the remote console after {bytes:?}"
+        );
+    }
+}

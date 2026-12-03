@@ -37,6 +37,7 @@ fn frame() -> Frame {
         bytes: 1000,
         above_bytes: 500,
         cursor_blink_ms: Some(u16::MAX),
+        smooth_scroll: true,
     }
 }
 
@@ -157,6 +158,7 @@ fn settings() -> Settings {
         graphic_height: 9_000,
         registers: 1024,
         private_registers: true,
+        smooth_scroll: true,
         palette: palette(),
         term: "xterm-vtium".into(),
     }
@@ -546,6 +548,15 @@ fn every_field_a_session_process_sends_is_bounded() {
         d(&patch(f, 57, &le16(0))),
         Ok(FromSession::Frame(Frame {
             cursor_blink_ms: None,
+            ..
+        }))
+    ));
+    // DECSCLM's state, a switch
+    bound(d, f, 59, &[1], &[2], words::SMOOTH_SCROLL);
+    assert!(matches!(
+        d(&patch(f, 59, &[0])),
+        Ok(FromSession::Frame(Frame {
+            smooth_scroll: false,
             ..
         }))
     ));
@@ -1321,6 +1332,7 @@ fn the_settings_record_reads_back_and_each_field_is_bounded() {
         (17, "allow-window-ops"),
         (18, "allow-display-ops"),
         (21, "private-color-registers"),
+        (38, "smooth-scroll"),
     ] {
         assert!(set(at, &[1]).is_ok(), "{field}");
         assert_eq!(set(at, &[2]), Err(Refusal::Field(field)));
@@ -1334,7 +1346,7 @@ fn the_settings_record_reads_back_and_each_field_is_bounded() {
         assert_eq!(set(at, &[last + 1]), Err(Refusal::Field(field)));
         assert_eq!(set(at, &[0]), Err(Refusal::Field(field)));
     }
-    assert_eq!(set(38, &[1]), Err(Refusal::Padding));
+    assert_eq!(set(39, &[1]), Err(Refusal::Padding));
     // the palette is checked as the screen file's is
     assert_eq!(set(40 + 3, &[1]), Err(Refusal::Field("palette")));
     // TERM's length is the record's, and TERM is UTF-8

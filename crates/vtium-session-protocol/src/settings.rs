@@ -48,8 +48,9 @@ pub enum ClusterWidth {
 /// 1,096 bytes and then `TERM`'s, in this order: the scrollback's three
 /// bounds (three `u32`s), ten switches and choices (a byte each), the
 /// hold of mode 2026 (a `u16`), the largest picture and the color
-/// registers (three `u32`s), the length of `TERM` (a `u16`), two zero
-/// bytes, the palette, and `TERM`'s bytes.
+/// registers (three `u32`s), the length of `TERM` (a `u16`),
+/// `smooth-scroll` (a byte), a zero byte, the palette, and `TERM`'s
+/// bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     /// The most lines the scrollback can ever hold, which the terminal
@@ -95,6 +96,9 @@ pub struct Settings {
     pub registers: u32,
     /// `private-color-registers`.
     pub private_registers: bool,
+    /// `smooth-scroll`: the state DECSCLM starts in, set for smooth
+    /// scroll, which a reset of the terminal returns to.
+    pub smooth_scroll: bool,
     /// The head's configured palette: its look's, else the top level's.
     pub palette: Palette,
     /// `TERM`, whose table answers XTGETTCAP: UTF-8, at most
@@ -143,7 +147,8 @@ impl Settings {
         o.u32(self.graphic_height);
         o.u32(self.registers);
         o.u16(u16::try_from(term.len()).unwrap_or(u16::MAX));
-        o.u16(0);
+        o.bool(self.smooth_scroll);
+        o.u8(0);
         o.put(&self.palette.encode());
         o.put(term);
         o.bytes
@@ -193,7 +198,8 @@ impl Settings {
             "num-color-registers",
         )?;
         let term_len = usize::from(r.u16("TERM")?);
-        if r.u16("settings")? != 0 {
+        let smooth_scroll = r.bool("smooth-scroll")?;
+        if r.u8("settings")? != 0 {
             return Err(Refusal::Padding);
         }
         let palette = Palette::decode(r.take(Palette::BYTES, "palette")?)?;
@@ -222,6 +228,7 @@ impl Settings {
             graphic_height,
             registers,
             private_registers,
+            smooth_scroll,
             palette,
             term,
         })

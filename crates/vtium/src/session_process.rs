@@ -365,6 +365,7 @@ pub(crate) mod tests {
             graphic_height: 1000,
             registers: 256,
             private_registers: true,
+            smooth_scroll: false,
             palette,
             term: "vtium".to_owned(),
         }

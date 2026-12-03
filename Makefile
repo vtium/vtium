@@ -1001,12 +1001,12 @@ gpu-scroll-bench: ## Time the frame after a scroll, a scroll in margins or on th
 # tools/conformance/.
 .PHONY: conformance
 conformance: ## Judge vtium against tier 1's goldens
-	cargo build --release -p vtium-conformance --features images,bidi --bins
+	cargo build --release -p vtium-conformance --features images,bidi,smooth-scroll --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/conformance run
 
 .PHONY: conformance-probes
 conformance-probes: ## Run the capability probes through vtium-replay
-	cargo build --release -p vtium-conformance --features images,bidi --bins
+	cargo build --release -p vtium-conformance --features images,bidi,smooth-scroll --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/conformance probes
 
 # Records real programs through a pty with this machine's bash, less, vim

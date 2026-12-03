@@ -62,7 +62,8 @@ pub enum FromSession {
 /// `answered` (a `u64`), then `above`, `above_first`, `above_end`,
 /// `above_placements` and `hints` (five `u16`s), then `bytes` and
 /// `above_bytes` (two `u32`s), then `cursor_blink_ms` (a `u16`, 0 for
-/// none). That makes 55 bytes past the kind.
+/// none) and `smooth_scroll` (a byte). That makes 56 bytes past the
+/// kind.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Frame {
     /// The first changed row.
@@ -125,6 +126,10 @@ pub struct Frame {
     /// [`CURSOR_BLINK_MS_MIN`] to 65535; `None` while it set none, and
     /// the cursor blinks at the `blink` key's pace.
     pub cursor_blink_ms: Option<u16>,
+    /// DECSCLM is set: the console's scrolls slide. The compositor slides
+    /// the frames by it, and the session's terminal starts it as the
+    /// settings record's `smooth_scroll` says.
+    pub smooth_scroll: bool,
 }
 
 /// The most bytes the records of `rows` rows take: as many slots of the
@@ -351,6 +356,7 @@ impl FromSession {
                 o.u32(f.bytes);
                 o.u32(f.above_bytes);
                 o.u16(f.cursor_blink_ms.unwrap_or(0));
+                o.bool(f.smooth_scroll);
             }
             FromSession::Picture { id, width, height } => {
                 o = Out::message(PICTURE);
@@ -437,6 +443,7 @@ impl FromSession {
                     ms if ms >= CURSOR_BLINK_MS_MIN => Some(ms),
                     _ => return Err(Refusal::Field(words::CURSOR_BLINK_INTERVAL)),
                 };
+                let smooth_scroll = r.bool(words::SMOOTH_SCROLL)?;
                 FromSession::Frame(Frame {
                     first,
                     end,
@@ -458,6 +465,7 @@ impl FromSession {
                     bytes,
                     above_bytes,
                     cursor_blink_ms,
+                    smooth_scroll,
                 })
             }
             PICTURE => {

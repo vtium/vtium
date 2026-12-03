@@ -345,6 +345,10 @@ pub const ROWS_ABOVES_BYTES: &str = "rows above's bytes";
 /// which the log line of a refused one names.
 pub const CURSOR_BLINK_INTERVAL: &str = "cursor blink interval";
 
+/// The field "smooth scroll" of a message, a row or a memory file, which
+/// the log line of a refused one names.
+pub const SMOOTH_SCROLL: &str = "smooth scroll";
+
 /// The field "text bytes" of a message, a row or a memory file, which the
 /// log line of a refused one names.
 pub const TEXT_BYTES: &str = "text bytes";

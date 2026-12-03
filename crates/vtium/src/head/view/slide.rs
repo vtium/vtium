@@ -12,12 +12,19 @@
 //! leaves it, a jump to a prompt, and a key the program receives that
 //! returns the view from the scrollback.
 //!
-//! A display slides only while smooth scrolling is on for its head and
-//! the display's path draws the row slot, which shows the lag: the GPU
-//! path does, at any depth but 1 bit, and the CPU path does not yet.
-//! Elsewhere the view keeps no slide, its lag is 0, and it asks the loop
-//! for nothing. Each frame of a display that slides carries the lag to
-//! the renderer, which draws the grid's rows moved by it.
+//! A display slides only while its console's scrolls slide and the
+//! display's path draws the row slot, which shows the lag: the GPU path
+//! does, at any depth but 1 bit, and the CPU path does not yet. A
+//! console's scrolls slide while its DECSCLM is set. The console's
+//! `smooth-scroll` sets the state it starts in, and a program changes it
+//! with DECSCLM. While it is reset, which a program asks for with
+//! `CSI ? 4 l`, both the program's output and the person's scroll through
+//! the scrollback jump by whole rows, and a slide in progress ends with its lag at 0. A
+//! session process's frame carries its terminal's state, as the
+//! terminal's snapshot does in one process. Where a display does not
+//! slide, the view keeps no slide, its lag is 0, and it asks the loop for
+//! nothing. Each frame of a display that slides carries the lag to the
+//! renderer, which draws the grid's rows moved by it.
 //!
 //! References:
 //! - ADR-1310 D1: the scrolls that slide, and every other change that jumps.
@@ -25,6 +32,7 @@
 //! - ADR-1310 D3: the person's scroll, the hold and the pacing by flips.
 //! - ADR-1310 D4, "Proposed, requirements": a display whose path does not draw the effect draws without it.
 //! - ADR-1310 D5: the row slot on the GPU path, which draws the lag.
+//! - ADR-1310 D8: DECSCLM switches the slide, from the start `smooth-scroll` sets.
 
 use std::time::Instant;
 
@@ -57,9 +65,8 @@ pub(super) struct Seen {
 /// What the head gives each frame of one of its displays.
 #[derive(Clone, Copy, Debug)]
 pub struct SlideInput {
-    /// The pacing while smooth scrolling is on for the head; `None` while
-    /// it is off.
-    pub pacing: Option<Pacing>,
+    /// The pacing of the head's slides.
+    pub pacing: Pacing,
     /// The person's moves of the view so far.
     pub moves: ViewMoves,
     /// The keys sent to the program so far.
@@ -75,7 +82,8 @@ impl View {
     /// maps the pointer again.
     pub fn slide_frame(&mut self, job: &mut Job, input: SlideInput, now: Instant) -> bool {
         let before = self.slide_lag();
-        let Some(pacing) = input.pacing.filter(|_| self.row_slot) else {
+        let pacing = input.pacing;
+        if !(job.snapshot.smooth && self.row_slot) {
             self.slide = None;
             self.seen = None;
             #[cfg(feature = "gpu")]
@@ -83,7 +91,7 @@ impl View {
                 job.slide = None;
             }
             return before != 0;
-        };
+        }
         let frame = job.snapshot.frame(job.since);
         let back = job.snapshot.back;
         let seen = self.seen.replace(Seen {

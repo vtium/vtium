@@ -941,8 +941,8 @@ pub const SMOOTH_SCROLL: Key = Key {
     reload: Reload::HeadRebuilt,
     what: "Turn smooth scrolling on.\n\n\
            [docs] It takes a build with the `smooth-scroll` feature. When off, the default, vtium centres the text on the screen. A screen whose size is not a whole number of character cells leaves pixels over, and they form bars of the border's color on both sides of the text. When on, the text's last row touches the bottom of the screen, and `partial-row` sets what the pixel lines left over above the text show. A build without the `smooth-scroll` feature always centres the text.\n\n\
-           [docs] A head's value wins over its look's, and both win over the top level's. vtium ignores DECSCLM (mode 4), the sequence a program sends to switch smooth scrolling, so no program can move the text.\n\n\
-           [docs] vtium does not slide the text by pixels yet, so it scrolls by whole rows either way.",
+           [docs] A head's value wins over its look's, and both win over the top level's. The key also sets whether a console's scrolls slide when it starts. A program can then switch the slide with DECSCLM (mode 4): `CSI ? 4 h` asks for smooth scroll and `CSI ? 4 l` for jump scroll, and a reset of the terminal returns to the key's value. DECSCLM never moves the text: where it sits follows the key alone.\n\n\
+           [docs] On the GPU path the text slides by pixels when it scrolls. The CPU path still scrolls by whole rows.",
 };
 
 pub const SMOOTH_SCROLL_CATCH_UP: Key = Key {
@@ -960,7 +960,7 @@ pub const SMOOTH_SCROLL_CATCH_UP: Key = Key {
     reload: Reload::HeadRebuilt,
     what: "How long a smooth scroll takes to catch up.\n\n\
            [docs] While `smooth-scroll` is on, the text slides to where the program put it in about this time. At each frame the text moves by the distance it still has to go, times the time since the last frame, over this time. A shorter time makes the text follow the program more closely, and a longer one makes it glide.\n\n\
-           [docs] vtium does not slide the text by pixels yet, so it scrolls by whole rows whatever this key says.",
+           [docs] The CPU path does not slide the text yet, so there it scrolls by whole rows whatever this key says.",
 };
 
 pub const SMOOTH_SCROLL_MIN_SPEED: Key = Key {
@@ -978,7 +978,7 @@ pub const SMOOTH_SCROLL_MIN_SPEED: Key = Key {
     reload: Reload::HeadRebuilt,
     what: "A smooth scroll's slowest speed.\n\n\
            [docs] While `smooth-scroll` is on, the text slides at least this many rows a second. The last pixels of a scroll move at least this fast, so the text does not crawl into place. At the default, one new line slides into place in three frames of a 60 Hz display.\n\n\
-           [docs] vtium does not slide the text by pixels yet, so it scrolls by whole rows whatever this key says.",
+           [docs] The CPU path does not slide the text yet, so there it scrolls by whole rows whatever this key says.",
 };
 
 pub const SMOOTH_SCROLL_MAX_DELAY: Key = Key {
@@ -996,7 +996,7 @@ pub const SMOOTH_SCROLL_MAX_DELAY: Key = Key {
     reload: Reload::HeadRebuilt,
     what: "How far a smooth scroll may fall behind.\n\n\
            [docs] While `smooth-scroll` is on, the text never falls further behind the program than this time. When the screen would show the program's output later than this, the text jumps by whole rows to catch up, and only the last part of a row slides. Text also jumps when it falls 4 rows behind, and when a program prints a row a frame or faster, so a fast program never waits for the scroll.\n\n\
-           [docs] vtium does not slide the text by pixels yet, so it scrolls by whole rows whatever this key says.",
+           [docs] The CPU path does not slide the text yet, so there it scrolls by whole rows whatever this key says.",
 };
 
 pub const PARTIAL_ROW: Key = Key {
