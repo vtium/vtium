@@ -430,7 +430,6 @@ In a review run, a page is a regression when:
 
 - the run did not stage something it provides: vtium-config, vtium, the frits, or the image helper of a build with images;
 - the page could not make its folder in the runtime directory that the run gives the pass;
-- the console's vtium.conf, which the run stages, leaves `allow-window-ops` off;
 - vtium did not answer a query that every build answers, did not switch to a staged font set, or did not switch back to the font it started in.
 
 A regression is recorded with the answer no. Its comment starts with `regression:` and gives the reason, as in `regression: The review run did not stage vtium-config in /run/vtium-vt.` So `feedback.sh --compare` reports a page that went from yes to a regression as a page that went from yes to no. The record's list counts the no answers, the regressions among them, and the skips. The summary at the end of the pass shows the same counts. `feedback.sh` lists the pages answered no, with each regression marked, and then the skipped pages.
