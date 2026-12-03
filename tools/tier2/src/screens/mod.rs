@@ -25,6 +25,7 @@ use looks::{GPU_ONLY_CASES, LOOK_CASES};
 use outline::OUTLINE_CASES;
 use overlays::OVERLAY_CASES;
 use pointer::POINTER_CASES;
+use slide::SLIDE_CASES;
 use small::SMALL_CASES;
 use text::{MORE_TEXT_CASES, TEXT_CASES};
 
@@ -41,6 +42,7 @@ mod looks;
 mod outline;
 mod overlays;
 mod pointer;
+mod slide;
 mod small;
 mod text;
 
@@ -86,6 +88,39 @@ pub enum Judge {
     /// 2's own Rust version of the shader's formula, run through the same
     /// ticks and inputs, within the sidecar `gpu/<name>.tol`.
     Clock(&'static Clock),
+    /// Frames drawn while the grid slides, each with the lag `Slide`
+    /// gives, stacked below the one before into one picture. The picture
+    /// is judged twice: against its own golden, `goldens/<name>.ppm`,
+    /// which stays provisional until the maintainer reviews it, and
+    /// against tier 2's own model of the slide built from the CPU path's
+    /// drawings of the screen (`crate::slide`), within the sidecar
+    /// `gpu/<name>.tol`.
+    Slide(&'static Slide),
+}
+
+/// The frames of a screen drawn while the grid slides, on a console with
+/// smooth scrolling on: the lag of each frame, set on the renderer before
+/// the frame as the head sets it. The screen's second part, `Screen::next`,
+/// is fed before the frame that says so, and the frames after it show it
+/// too.
+///
+/// References:
+/// - ADR-1310 D5: the row slot on the GPU path draws the grid's rows moved by the lag, from the ring of drawn rows.
+/// - ADR-1310, Verification, "What moves and what stays".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slide {
+    /// Each frame's step, in the order they are drawn.
+    pub steps: &'static [SlideStep],
+}
+
+/// One frame of a slide.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SlideStep {
+    /// The lag in the display's pixels along the rows, positive while the
+    /// text shows below its place, as `Renderer::set_slide` takes it.
+    pub lag: i64,
+    /// Whether the screen's second part is fed before this frame.
+    pub next: bool,
 }
 
 /// The frames of a screen drawn on the frame clock: the shader its
@@ -120,7 +155,7 @@ pub struct ClockTick {
 impl Judge {
     /// Whether the screen has a golden of its own.
     pub fn by_golden(self) -> bool {
-        matches!(self, Judge::Golden | Judge::Clock(_))
+        matches!(self, Judge::Golden | Judge::Clock(_) | Judge::Slide(_))
     }
 
     /// Whether the screen has a sidecar of its own in `gpu/`, for a
@@ -136,30 +171,33 @@ impl Judge {
             Judge::Golden => "against its golden",
             Judge::OneTile { .. } => "against its drawing in one tile",
             Judge::Clock(_) => "against its golden and against its Rust reference",
+            Judge::Slide(_) => "against its golden and against tier 2's model of the slide",
         }
     }
 }
 
 /// The screens only the GPU path draws, in the order the report lists
 /// them, after every screen's GPU case: the shaders' screens, then the
-/// frame clock's.
-pub const GPU_ONLY: &[GpuOnly] =
-    &join_only::<{ GPU_ONLY_CASES.len() + CLOCK_CASES.len() }>(GPU_ONLY_CASES, CLOCK_CASES);
+/// frame clock's, then the slide's.
+pub const GPU_ONLY: &[GpuOnly] = &join_only::<
+    { GPU_ONLY_CASES.len() + CLOCK_CASES.len() + SLIDE_CASES.len() },
+>(&[GPU_ONLY_CASES, CLOCK_CASES, SLIDE_CASES]);
 
-/// `a` followed by `b`, `N` in all.
-const fn join_only<const N: usize>(a: &[GpuOnly], b: &[GpuOnly]) -> [GpuOnly; N] {
-    assert!(N == a.len() + b.len(), "every case once");
-    let mut all = [a[0]; N];
+/// Each of `parts`' cases in order, `N` in all.
+const fn join_only<const N: usize>(parts: &[&[GpuOnly]]) -> [GpuOnly; N] {
+    let mut all = [parts[0][0]; N];
     let mut i = 0;
-    while i < a.len() {
-        all[i] = a[i];
-        i += 1;
+    let mut p = 0;
+    while p < parts.len() {
+        let mut j = 0;
+        while j < parts[p].len() {
+            all[i] = parts[p][j];
+            i += 1;
+            j += 1;
+        }
+        p += 1;
     }
-    i = 0;
-    while i < b.len() {
-        all[a.len() + i] = b[i];
-        i += 1;
-    }
+    assert!(i == N, "every case once");
     all
 }
 
@@ -176,12 +214,21 @@ pub fn formula_name(screen: &str) -> String {
     format!("{screen}@gpu-formula")
 }
 
-/// Every case of the report that `case` gives: its `@gpu` case, and for
-/// a screen drawn on the frame clock its `@gpu-formula` case after it.
+/// The case of a [`Judge::Slide`] screen judged against tier 2's model of
+/// the slide: its name, with `@gpu-model` after it.
+pub fn model_name(screen: &str) -> String {
+    format!("{screen}@gpu-model")
+}
+
+/// Every case of the report that `case` gives: its `@gpu` case, and after
+/// it, for a screen drawn on the frame clock its `@gpu-formula` case, and
+/// for a screen drawn while the grid slides its `@gpu-model` case.
 pub fn gpu_only_names(case: &GpuOnly) -> Vec<String> {
     let mut names = vec![gpu_only_name(case.screen.name)];
-    if let Judge::Clock(_) = case.judge {
-        names.push(formula_name(case.screen.name));
+    match case.judge {
+        Judge::Clock(_) => names.push(formula_name(case.screen.name)),
+        Judge::Slide(_) => names.push(model_name(case.screen.name)),
+        Judge::Reference | Judge::Golden | Judge::OneTile { .. } => {}
     }
     names
 }

@@ -154,16 +154,19 @@ fn with_no_gl_each_screen_only_the_gpu_path_draws_is_not_run_with_the_reason() {
 fn each_screen_only_the_gpu_path_draws_has_its_judge_s_files() {
     // a screen judged against a drawing has a sidecar and no golden; one
     // judged against its golden has no sidecar here, since its golden's
-    // own sidecar, if any, lies beside it; one drawn on the frame clock is
-    // judged against both, so it has both
+    // own sidecar, if any, lies beside it; one drawn on the frame clock or
+    // while the grid slides is judged against both, so it has both
     for c in GPU_ONLY {
         let name = c.screen.name;
         let golden = root().join("goldens").join(format!("{name}.ppm"));
         let sidecar = root().join("gpu").join(format!("{name}.tol"));
-        let clock = matches!(c.judge, Judge::Clock(_));
+        let look = matches!(
+            c.judge,
+            Judge::Reference | Judge::Golden | Judge::OneTile { .. }
+        );
         assert!(
-            c.screen.vtlook.is_some() != clock,
-            "{name} draws a vtlook, or its clock's shader"
+            c.screen.vtlook.is_some() == look,
+            "{name} draws a vtlook, or its clock's shader, or a slide"
         );
         assert_eq!(golden.exists(), c.judge.by_golden(), "{name}: its golden");
         if c.judge.by_sidecar() {

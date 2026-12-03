@@ -203,18 +203,19 @@ blink_line() {
 # folder on the way out.
 # The vtium.conf has two looks: big, in the outline font set at 20 points,
 # which the head desk uses, and small, in the bitmap font set, with vtium's
-# own pointer pictures. A page that needs more top-level settings in it,
-# such as allow-window-ops, sets the array looks_top to those lines before
-# it calls looks_tui. Each page sets its own, so the other pages' vtium.conf
-# stays as it is. The vtium.conf also carries the display-mode lines of the
-# console's own vtium.conf, which a review run gives the machine's modes, so
-# vtium-config is given the mode each display runs at. A page whose looks_top
-# sets a mode keeps its own. The page prints its steps and waits for a key before
-# the TUI starts, so the steps can be read first. The TUI draws on the
-# alternate screen, so the steps show again when it quits. Away from a
-# review run, or off a terminal, the page cannot show and is a skip. In a
-# review run that did not stage vtium-config, vtium or the frits, or that
-# gave the page no folder for its vtium.conf, the page is a regression.
+# own pointer pictures. A page that needs more top-level settings in it sets
+# the array looks_top to those lines before it calls looks_tui; none of the
+# three Looks pages needs any. Each page sets its own, so the other pages'
+# vtium.conf stays as it is. The vtium.conf also carries the display-mode
+# lines of the console's own vtium.conf, which a review run gives the
+# machine's modes, so vtium-config is given the mode each display runs at. A
+# page whose looks_top sets a mode keeps its own. The page prints its steps
+# and waits for a key before the TUI starts, so the steps can be read first.
+# The TUI draws on the alternate screen, so the steps show again when it
+# quits. Away from a review run, or off a terminal, the page cannot show and
+# is a skip. In a review run that did not stage vtium-config, vtium or the
+# frits, or that gave the page no folder for its vtium.conf, the page is a
+# regression.
 looks_top=()
 looks_tui() {
 	local stage=${ACCEPT_VTIUM_CONF:-} dir status modes=() name
@@ -226,7 +227,7 @@ looks_tui() {
 	[ -d "$stage/frits" ] || regression "The review run did not stage its frits in $stage/frits."
 	[ -t 0 ] || cannot_show "vtium-config's TUI needs a terminal."
 	printf '%s\n' "$@"
-	printf '\n  Press a key to open vtium-config. Quit it with q, then n if it asks.\n'
+	printf '\n  Press a key to open vtium-config. Quit it with q, then q again if it asks.\n'
 	read -rsn1 </dev/tty
 	dir=$(mktemp -d "${XDG_RUNTIME_DIR:-$HOME}/vtium-looks.XXXXXX") ||
 		regression "The page could not make a folder for its vtium.conf in ${XDG_RUNTIME_DIR:-$HOME}."

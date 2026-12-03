@@ -17,7 +17,7 @@ target/release/tier2 fetch-fonts # what make tier2-fonts runs
 
 | Path | What it is |
 |---|---|
-| `src/screens/` | The screens, with where each one's golden lives. `mod.rs` holds `Case` and the list of every screen in the report's order, and each module beside it holds one kind of screen with its bytes and descriptions: `grid.rs` the block screens and the grid on its display, `text.rs` the text screens in unifont, `pointer.rs` the pointer and link screens, `small.rs` the small displays, `overlays.rs` the on-screen display, notices and panic screens, `images.rs` the picture screens, `isolated.rs` the small picture screens that each show one interaction, `outline.rs` the outline screens, `font_sets.rs` the screens of whole font sets, `lines.rs` the line size and sized run screens, `login.rs` the login picture screens, `looks.rs` the color filter, palette and shader screens, `clock.rs` the screens drawn on the frame clock, `ink.rs` the ink screens, and `bidi.rs` the right-to-left screens. |
+| `src/screens/` | The screens, with where each one's golden lives. `mod.rs` holds `Case` and the list of every screen in the report's order, and each module beside it holds one kind of screen with its bytes and descriptions: `grid.rs` the block screens and the grid on its display, `text.rs` the text screens in unifont, `pointer.rs` the pointer and link screens, `small.rs` the small displays, `overlays.rs` the on-screen display, notices and panic screens, `images.rs` the picture screens, `isolated.rs` the small picture screens that each show one interaction, `outline.rs` the outline screens, `font_sets.rs` the screens of whole font sets, `lines.rs` the line size and sized run screens, `login.rs` the login picture screens, `looks.rs` the color filter, palette and shader screens, `clock.rs` the screens drawn on the frame clock, `slide.rs` the screens drawn while the grid slides, `ink.rs` the ink screens, and `bidi.rs` the right-to-left screens. |
 | `src/draw.rs` | Drawing a screen: the terminal, the frames, the two buffers, and the configurations that must draw the same bytes. |
 | `src/wire.rs` | The wire option: each frame through the session's encoder, the screen file and the compositor's mirror before it draws. |
 | `src/fonts.rs` | The outline fonts the outline screens draw with, each pinned by its URL and SHA-256 and fetched into a cache, and the console's face over the glyphs vtium-config's engine generates from them. |
@@ -36,6 +36,7 @@ target/release/tier2 fetch-fonts # what make tier2-fonts runs
 | `src/gpu.rs` | The GPU path's screens: each drawn through `Renderer::draw_gpu` on a GL and judged against the CPU path's drawing within its own sidecar, a vtlook's spatial filters drawn through the chain of the packaged shader files, and the screens only the GPU path draws, each judged as its kind says. |
 | `src/reference.rs` | Tier 2's own Rust versions of the formulas of sharpen, roll and afterglow, which their screens are judged against. |
 | `src/clock.rs` | What the screens drawn on the frame clock draw and should show: the vtlook of each one's shader, built from the shader file's header, and each frame worked out by the shader's Rust version from the CPU path's drawing and the frame's tick. |
+| `src/slide.rs` | What the screens drawn while the grid slides should show: each frame built by tier 2's model of the slide from the CPU path's drawings of the screen at rest. |
 | `gpu/` | The GPU path's sidecars, `<screen>.tol`, one for each screen the GPU path draws and for each screen only the GPU path draws that is judged against a drawing: exact for now, `max_delta=0` and `max_pixels=0`, the maintainer's decision of 2026-11-03, and provisional. |
 | `src/bin/tier2.rs` | The commands. |
 | `pending.tsv` | Each screen tier 2 owes and no screen draws yet, with the issue that owes it: a case the run reports as pending. |
@@ -226,6 +227,23 @@ Roll and afterglow draw on the frame clock. Their screens draw several frames at
 vtium-settings's vtlook reader knows a spatial filter by a declaration built into vtium-render, or by its shader file in a folder on disk. Roll and afterglow declare themselves only in their files' headers. So `src/clock.rs` builds each screen's vtlook from the shader file's header, with every parameter at its declared default, as the reader would from a folder that holds the file.
 
 Afterglow takes the larger of its input and its faded last frame, so its frames are the same whether an empty history reads as the current frame or as zero. `tests/clock.rs` therefore draws a shader that draws only its last frame, through afterglow's frames. From an empty history every frame shows the first frame's input, and a version that reads zero from an empty history fails (ADR-1305 D2).
+
+### The slide
+
+On a console with smooth scrolling on, the GPU path draws the grid's rows moved by the slide's lag, from a ring of the rows it drew, through the row slot (ADR-1310 D5). Tier 2 builds vtium-render with its `smooth-scroll` feature under `gpu`, so the slide's screens draw through the same path. Before each frame, `src/gpu.rs` sets the frame's lag on the renderer through `Renderer::set_slide`, as the head does, and reads back the picture the display shows after it. A screen that never sets a lag draws as it did before. The screen's picture is its frames stacked from the top, with a gray band 4 pixels high between two frames, as on the frame clock. Each screen is a `screens::GPU_ONLY` screen judged `Judge::Slide`, and gives two cases:
+
+| Case | Judged against |
+|---|---|
+| `<screen>@gpu` | its own golden in `goldens/`, drawn on llvmpipe, provisional until the maintainer reviews it |
+| `<screen>@gpu-model` | tier 2's model of the slide in `src/slide.rs`, within the sidecar in `gpu/`, which is exact |
+
+The model builds each frame from the CPU path's drawings of the screen at rest, before its second part and with both parts. A frame at rest is the drawing at rest. A frame with a lag after a line feed on the bottom row is the drawing after the line feed, with the grid's columns moved down by the lag, and the bottom of the row the line feed took off the screen above them, from the drawing before it. The columns beside the grid stay as at rest. The model covers one line's slide, a lag from 0 to a row's height, with the grid unturned at the display's bottom. Its screen keeps no scrollback, so the spare lines show the border's color at rest on both paths.
+
+| Screen | What it draws |
+|---|---|
+| `slide-half-row` | 32 by 5 cells in unifont at the bottom of a 261x87 display: the screen at rest, then a line feed on the bottom row drawn half a row, 8 lines, into its slide, then the screen at rest |
+
+`tests/slide.rs` judges the screen against the model on llvmpipe, and draws it twice for the same pixels. The same frames drawn with no lag fail the model.
 
 ## The wire option
 
