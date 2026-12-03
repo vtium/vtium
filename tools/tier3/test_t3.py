@@ -9138,8 +9138,8 @@ class SessionsTest(unittest.TestCase):
     def test_the_agent_answers_the_session_requests(self):
         with open(os.path.join(t3_common.GUEST, "t3-agent")) as f:
             agent = f.read()
-        for request in ("sessions)", "sixel-file)", "kill-session)", "session-reach)",
-                        "session-restart)"):
+        for request in ("sessions)", "sixel-file)", "anim-file)", "kill-session)",
+                        "session-reach)", "session-restart)"):
             self.assertIn("\n        %s" % request, agent)
         self.assertIn("--kills %d" % t3_sessions.KILLS, agent)
 

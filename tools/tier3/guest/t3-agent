@@ -1018,6 +1018,22 @@ while True:
             chmod 644 /tmp/t3-sixel.six
             echo "sixel /tmp/t3-sixel.six $(stat -c %s /tmp/t3-sixel.six)"
             ;;
+        # session-screen's kitty animation: a 16x16 square placed over 20
+        # by 4 cells, red, then blue, 3 s each, for ever, which the
+        # session's shell prints with cat.
+        anim-file)
+            square() { for _ in $(seq 256); do printf '%b' "$1"; done | base64 -w0; }
+            {
+                printf '\033_Ga=T,i=31,q=2,f=24,s=16,v=16,c=20,r=4;%s\033\\' \
+                    "$(square '\xff\x00\x00')"
+                printf '\033_Ga=f,i=31,q=2,f=24,s=16,v=16,z=3000;%s\033\\' \
+                    "$(square '\x00\x00\xff')"
+                printf '\033_Ga=a,i=31,q=2,r=1,z=3000\033\\'
+                printf '\033_Ga=a,i=31,q=2,s=3,v=1\033\\'
+            } > /tmp/t3-anim.kitty
+            chmod 644 /tmp/t3-anim.kitty
+            echo "anim /tmp/t3-anim.kitty $(stat -c %s /tmp/t3-anim.kitty)"
+            ;;
         # Kills tty2's session process and waits up to 5 s for the root
         # process to start another.
         kill-session)

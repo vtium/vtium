@@ -31,13 +31,15 @@ Then its checks ask the agent (guest/t3-agent), which runs as root:
   typed but not yet entered must change the screen, so the typed keys
   echo, and once entered it must reach the shell. A sixel picture, a red
   block of 240×120 pixels that the agent writes to a file and the shell
-  prints with cat, must draw. Then the shell fills the screen, the agent
-  kills tty2's session process, and the root process must start another
-  within 5 s. The screen must then show nothing below its top rows, where
-  the program's redraw may print its prompt: the new process starts from
-  an empty terminal. A line typed after must reach the shell again. The
-  check then waits past a quick death's 2 s, so session-restart's first
-  kill is not a quick one.
+  prints with cat, must draw. A kitty animation that the agent writes the
+  same way, a square that turns from red to blue and back every 3 s, must
+  play: the screen must show its red frame, then its blue one. Then the
+  shell fills the screen, the agent kills tty2's session process, and the
+  root process must start another within 5 s. The screen must then show
+  nothing below its top rows, where the program's redraw may print its
+  prompt: the new process starts from an empty terminal. A line typed
+  after must reach the shell again. The check then waits past a quick
+  death's 2 s, so session-restart's first kill is not a quick one.
 - session-reach has t3-probe attach to tty2's session process with ptrace
   and make it call, as itself, getpid, which must return its own pid, so
   the calls run in it; kill on tty3's session process with signal 0; and
@@ -80,8 +82,9 @@ CHECKS = {
             "own console's pty master, while the drawing process holds no pty (ADR-1400 D4, "
             "\"One process for each session\")",
     SCREEN: "Through its session process, a console echoes a typed line, draws a sixel picture, "
-            "and comes back to an empty screen that takes input when its session process is "
-            "killed (ADR-1400 D4, \"One process for each session\" and \"When the drawer dies\")",
+            "plays a kitty animation (ADR-1102 D3), and comes back to an empty screen that "
+            "takes input when its session process is killed (ADR-1400 D4, \"One process for "
+            "each session\" and \"When the drawer dies\")",
     REACH: "A session process, made to call kill on the other console's session process and "
            "to connect to an abstract unix socket outside its domain through ptrace, gets "
            "ENOSYS from its seccomp filter for kill, socket and connect; nothing reaches the "
@@ -233,6 +236,12 @@ BACK = "T3-SESSION-BACK"
 SIXEL_RGB = (255, 0, 0)
 SIXEL_PIXELS = 240 * 120
 SHOWN = 0.9
+# The kitty animation the agent writes (guest/t3-agent, anim-file): a square
+# over 20 by 4 cells, red, then blue, 3 s each, for ever. Each frame must
+# show at least this many pixels of its color, a share of the 20 by 4 cells
+# that holds at any cell of 8 by 16 pixels or more.
+ANIM_FRAMES = (("anim-red", (255, 0, 0)), ("anim-blue", (0, 0, 255)))
+ANIM_PIXELS = 8000
 # The rows at the top of an empty screen where a program's redraw may print
 # its prompt, in pixels: two rows of the minimal configuration's cell.
 TOP = 64
@@ -302,6 +311,13 @@ def check_screen(v, vm, work, caps, errors, log):
         shot("sixel", "the sixel picture did not draw: fewer than %d%% of its %d red pixels"
              % (SHOWN * 100, SIXEL_PIXELS),
              lambda img: pixels_of(img, SIXEL_RGB) >= SHOWN * SIXEL_PIXELS)
+        for line in vm.ask("anim-file"):
+            log("%s: %s" % (SCREEN, line))
+        vm.type("clear; cat /tmp/t3-anim.kitty\n")
+        for name, rgb in ANIM_FRAMES:
+            shot(name, "the kitty animation did not play: its %s frame never showed %d pixels"
+                 % (name, ANIM_PIXELS),
+                 lambda img, rgb=rgb: pixels_of(img, rgb) >= ANIM_PIXELS)
         vm.type("clear; seq 1 200\n")
         shot("filled", "the shell did not fill the screen",
              lambda img: drawn_below(img, TOP) > 0)

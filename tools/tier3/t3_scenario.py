@@ -399,11 +399,11 @@ VARIANTS["split-direct"] = dict(SEAT, tree_features=["split"],
 # does, judged by its goldens; the switch starts vtium on tty3 too, so two
 # consoles run on two VTs. Its checks (t3_sessions.CHECKS) read each session
 # process's confinement and the drawing process's descriptors from /proc,
-# type into tty2's shell, draw a sixel picture there and kill its session
-# process once, have the probe make tty2's session process call kill on
-# tty3's and connect outside its domain through ptrace, and kill tty2's
-# session process until vtium stops starting it again. The variant runs
-# only when named.
+# type into tty2's shell, draw a sixel picture and play a kitty animation
+# there and kill its session process once, have the probe make tty2's
+# session process call kill on tty3's and connect outside its domain
+# through ptrace, and kill tty2's session process until vtium stops
+# starting it again. The variant runs only when named.
 VARIANTS["split-sessions"] = dict(SEAT, tree_features=["split"],
                                   features="images,session-processes,split",
                                   checks=[t3_sessions.STATUS, t3_sessions.SCREEN,
