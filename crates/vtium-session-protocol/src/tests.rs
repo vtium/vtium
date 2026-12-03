@@ -35,6 +35,7 @@ fn frame() -> Frame {
         hints: 2,
         bytes: 1000,
         above_bytes: 500,
+        cursor_blink_ms: Some(u16::MAX),
     }
 }
 
@@ -484,6 +485,24 @@ fn every_field_a_session_process_sends_is_bounded() {
     let most = u32::from(ROWS_MAX) * slot;
     bound(d, all_rows, 49, &le32(most), &le32(most + 1), "row bytes");
     bound(d, f, 53, &le32(0), &le32(1), "rows above's bytes");
+    // a program sets the cursor's blink interval from 50 ms to 65535 ms,
+    // as the Linux console takes it, and 0 says it set none
+    bound(d, f, 57, &le16(u16::MAX), &le16(1), "cursor blink interval");
+    bound(
+        d,
+        f,
+        57,
+        &le16(CURSOR_BLINK_MS_MIN),
+        &le16(49),
+        "cursor blink interval",
+    );
+    assert!(matches!(
+        d(&patch(f, 57, &le16(0))),
+        Ok(FromSession::Frame(Frame {
+            cursor_blink_ms: None,
+            ..
+        }))
+    ));
     bound(
         d,
         to_three,

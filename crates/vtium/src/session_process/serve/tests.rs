@@ -468,6 +468,23 @@ fn a_synchronized_update_sends_its_screen_at_its_end() {
     });
 }
 
+// A program's `CSI 16 ; n ]` changes no cell, and the session process
+// still sends a frame for it, which carries the cursor's new blink
+// interval to the compositor; a reset takes the interval away again.
+//
+// References:
+// - ADR-1400 D4, the later note of 2026-12-02 on the overlay row and the blink: a frame carries the interval.
+#[test]
+fn a_blink_interval_alone_sends_a_frame_that_carries_it() {
+    let mut harness = Harness::start();
+    harness.output(b"\x1b[5n");
+    harness.frames_until_parsed();
+    harness.output(b"\x1b[16;250]");
+    harness.until(|_, m| matches!(m, FromSession::Frame(f) if f.cursor_blink_ms == Some(250)));
+    harness.output(b"\x1bc");
+    harness.until(|_, m| matches!(m, FromSession::Frame(f) if f.cursor_blink_ms.is_none()));
+}
+
 // A font request keeps the program's output back until the compositor's
 // `Answered`, so a query that follows it is answered after the
 // compositor carried the request out.

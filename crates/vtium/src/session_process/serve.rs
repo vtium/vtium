@@ -9,7 +9,8 @@
 //! is made from: until then it reads no output from the pty, so a drawing
 //! process that still reads the pty itself never shares it. At each turn
 //! it runs the session's timers, sends the requests the program made, and
-//! sends a frame when the screen changed or a synchronized update ended.
+//! sends a frame when the screen changed, a synchronized update ended,
+//! or the program set another blink interval for the cursor.
 //! It writes the screen file only for a frame and sends one frame at a
 //! time: after a frame it writes no row again until the compositor's
 //! `Drawn` says the compositor copied the rows out, and the changes in
@@ -79,6 +80,8 @@ pub(super) struct Serve {
     in_flight: bool,
     /// What a frame shows changed since the last frame.
     dirty: bool,
+    /// The cursor's blink interval the last frame carried.
+    blink_sent: Option<u32>,
     /// The requests sent whose `Answered` has not come, which keep the
     /// program's output back.
     waits: Vec<Asked>,
@@ -122,6 +125,7 @@ pub(super) fn serve(link: Link, master: OwnedFd, clock: Clock) -> Result<(), Str
         focused: false,
         in_flight: false,
         dirty: true,
+        blink_sent: None,
         waits: Vec::new(),
         #[cfg(feature = "images")]
         pictures: pictures::Pictures::default(),
@@ -534,6 +538,9 @@ impl Serve {
         // the turn's end forgets that the output changed the screen, so
         // a change made while a frame waits is kept for the next
         self.dirty |= session.changed();
+        // `CSI 16 ; n ]` changes no cell, and the next frame carries it
+        let blink = session.term().terminal.cursor_blink_ms();
+        self.dirty |= blink != self.blink_sent;
         if self.in_flight {
             return;
         }
@@ -564,6 +571,7 @@ impl Serve {
         }
         self.in_flight = true;
         self.dirty = false;
+        self.blink_sent = blink;
     }
 }
 
