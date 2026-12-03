@@ -562,6 +562,10 @@ impl Mirror {
             // view as a scroll forward
             #[cfg(feature = "smooth-scroll")]
             back: 0,
+            // nor whether its program asked for jump scroll, so the head's
+            // `smooth-scroll` decides whether the frames slide
+            #[cfg(feature = "smooth-scroll")]
+            smooth: None,
         };
         (Arc::new(snapshot), self.damage.checkpoint())
     }

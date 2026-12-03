@@ -82,6 +82,11 @@ impl Settings {
                 protocol::ClusterWidth::Double => ClusterWidth::Double,
             },
             term: record.term.clone(),
+            // the record carries no `smooth-scroll`, so a session process's
+            // terminal starts in jump scroll, and the head slides its
+            // frames by the head's own key
+            #[cfg(feature = "smooth-scroll")]
+            smooth_scroll: false,
             sync_timeout: Duration::from_millis(u64::from(record.sync_timeout_ms)),
             #[cfg(feature = "images")]
             image_limits: vtium_image::Limits {

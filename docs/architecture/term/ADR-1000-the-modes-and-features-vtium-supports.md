@@ -123,7 +123,7 @@ The C reference recognised 34 modes in one declarative table (libtsm's `tsm-mode
 
 ### The target set
 
-The tables are `ADR-1000-modes.tsv` (131 rows: 44 supported, 10 ignored, 76 refused, 1 weighed) and `ADR-1000-features.tsv` (188 rows: 133 supported, 1 partial, 44 ignored, 8 refused, 2 planned). Both tables use the same statuses:
+The tables are `ADR-1000-modes.tsv` (131 rows: 45 supported, 9 ignored, 76 refused, 1 weighed) and `ADR-1000-features.tsv` (188 rows: 133 supported, 1 partial, 44 ignored, 8 refused, 2 planned). Both tables use the same statuses:
 
 - **supported**: set and reset, or the feature, do what the specification says.
 - **partial**: vtium does part of it; the note says what is missing, and the issue column names the work that builds the rest.
@@ -155,6 +155,8 @@ DECRQM, the query by which a program asks whether a mode is set, answers from vt
 > Edited 2026-11-13: the features table gains `ctl.linux-blink-interval`, planned. The Linux console sets how fast the cursor blinks with `CSI 16 ; n ]`. The maintainer decided that vtium honors the sequence, and the work on the cursor blink interval builds it. A survey of an outside collection of terminal test scenarios found the sequence. Before this edit the counts above read 185 feature rows, 122 supported, 3 partial and 8 planned. Those counts did not match the table's 123 supported and 2 partial.
 
 > Edited 2026-11-24: the counts above, and those in the first item of Consequences' Negative list, now match the tables. Edits since 2026-11-13 changed rows without changing the counts, among them the maintainer's decision of 2026-11-20 that mode 2034 is refused, where it was weighed. Before this edit the counts above read 75 refused and 2 weighed modes, and 186 feature rows, 123 supported, 2 partial and 9 planned. Consequences read 69 refused and 6 weighed modes with no row in vtium's mode table, the counts of 2026-11-06.
+
+> Edited 2026-12-03: DECSCLM (DEC 4), ignored before with the reason that a console has no smooth scroll to switch, is supported, in the layer top, since the work on smooth scrolling (ADR-1310 D8) builds the mode. vtium.conf's `smooth-scroll` sets the state each console starts in, DECSCLM changes it afterwards, and DECSTR and RIS return it to the configured state. Only a build with the cargo feature `smooth-scroll` switches the mode. A build without it keeps the row and answers DECRQM 4, permanently reset, as before, so the row did not pass through planned, which would have taken it out of vtium's mode table and made DECRQM answer 0. Before this edit the counts above read 44 supported and 10 ignored modes.
 
 Each row names the layer it lands in, from the project's plan: minspec, text, images, gpu, seat or top, or `bidi` for a row that only a build with the cargo feature `bidi` has (ADR-1004 D13).
 

@@ -274,10 +274,15 @@ pub struct Head {
     /// Where the grid sits on the head's displays, from the head's
     /// configured `smooth-scroll` and `partial-row` ([`placement`]).
     placement: vtium_render::Placement,
-    /// The pacing of smooth scrolling while it is on for the head, from
-    /// its configuration ([`pacing`]); `None` while it is off.
+    /// The pacing of smooth scrolling, from the head's configuration
+    /// ([`pacing`]), which a display's slide takes while its console's
+    /// DECSCLM asks for smooth scroll.
     #[cfg(feature = "smooth-scroll")]
-    pub(crate) pacing: Option<crate::slide::Pacing>,
+    pub(crate) pacing: crate::slide::Pacing,
+    /// The head's configured `smooth-scroll` is on: whether a frame that
+    /// does not carry its console's DECSCLM, a session process's, slides.
+    #[cfg(feature = "smooth-scroll")]
+    pub(crate) smooth_configured: bool,
     /// The moves of the view through the scrollback that the person asked
     /// for, counted since the head started. A display that slides tells
     /// the person's scroll from the program's output, and a jump to a
@@ -452,6 +457,8 @@ pub(crate) fn terminal_settings(
             _ => vtium_term::ClusterWidth::Double,
         },
         term: config.text(&keys::TERM).unwrap_or_default().to_owned(),
+        #[cfg(feature = "smooth-scroll")]
+        smooth_scroll: config.text(&keys::SMOOTH_SCROLL) == Some("on"),
         sync_timeout: Duration::from_millis(config.number(&keys::SYNC_TIMEOUT).unwrap_or(200)),
         #[cfg(feature = "images")]
         image_limits: images::limits(&pictures),
@@ -567,28 +574,29 @@ pub(crate) fn placement(config: &Config) -> vtium_render::Placement {
 }
 
 /// The pacing of smooth scrolling for the head whose configuration is
-/// `config`, while smooth scrolling is on for it, as [`placement`] reads
-/// `smooth-scroll`: the catch-up time, the minimum speed and the maximum
-/// delay from `smooth-scroll-catch-up`, `smooth-scroll-min-speed` and
-/// `smooth-scroll-max-delay`. `None` while smooth scrolling is off.
+/// `config`: the catch-up time, the minimum speed and the maximum delay
+/// from `smooth-scroll-catch-up`, `smooth-scroll-min-speed` and
+/// `smooth-scroll-max-delay`. The head keeps it whether its
+/// `smooth-scroll` is on or off, since a program can ask for smooth scroll
+/// with DECSCLM on a console whose key is off.
 ///
 /// References:
 /// - ADR-1310 D7: the three keys, at the top level and for each head.
+/// - ADR-1310 D8: DECSCLM switches the slide after the key sets its start.
 #[cfg(feature = "smooth-scroll")]
-pub(crate) fn pacing(config: &Config) -> Option<crate::slide::Pacing> {
+pub(crate) fn pacing(config: &Config) -> crate::slide::Pacing {
     let default = crate::slide::Pacing::default();
     let ms = |key: &vtium_settings::keys::Key, or: Duration| {
         config.number(key).map_or(or, Duration::from_millis)
     };
-    let pacing = crate::slide::Pacing {
+    crate::slide::Pacing {
         catch_up: ms(&keys::SMOOTH_SCROLL_CATCH_UP, default.catch_up),
         min_speed: config
             .number(&keys::SMOOTH_SCROLL_MIN_SPEED)
             .and_then(|n| u32::try_from(n).ok())
             .unwrap_or(default.min_speed),
         max_delay: ms(&keys::SMOOTH_SCROLL_MAX_DELAY, default.max_delay),
-    };
-    matches!(placement(config), vtium_render::Placement::Bottom(_)).then_some(pacing)
+    }
 }
 
 /// The cell the head's look states, from the head's configuration
@@ -713,6 +721,8 @@ impl Head {
             placement: placement(config),
             #[cfg(feature = "smooth-scroll")]
             pacing: pacing(config),
+            #[cfg(feature = "smooth-scroll")]
+            smooth_configured: matches!(placement(config), vtium_render::Placement::Bottom(_)),
             #[cfg(feature = "smooth-scroll")]
             view_moves: crate::head::view::ViewMoves::default(),
             #[cfg(feature = "smooth-scroll")]
@@ -1412,6 +1422,20 @@ mod settings_tests {
         reaches(&["--text-direction=rtl"], |t| {
             t.terminal.screen().paragraph()
         });
+    }
+
+    // DECRQM for DECSCLM answers 1, smooth scroll, on a console whose
+    // `smooth-scroll` is on, where the defaults' console answers 2.
+    //
+    // References:
+    // - ADR-1310 D8: vtium.conf sets the state each console starts in.
+    #[cfg(feature = "smooth-scroll")]
+    #[test]
+    fn smooth_scroll_reaches_decsclm() {
+        reaches(&["--smooth-scroll=on"], |t| replies(t, b"\x1b[?4$p"));
+        let on = config(&["--smooth-scroll=on"]);
+        let mut term = terminal(&on, LINES, BYTES, clock());
+        assert_eq!(replies(&mut term, b"\x1b[?4$p"), b"\x1b[?4;1$y");
     }
 
     #[test]

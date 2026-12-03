@@ -44,6 +44,15 @@ pub struct Snapshot {
     /// returned the view, which jumps, from a scroll it slides.
     #[cfg(feature = "smooth-scroll")]
     pub(crate) back: usize,
+    /// Whether the console's scrolls slide, as its DECSCLM says, which
+    /// starts as its `smooth-scroll` says; `None` where the frame does not
+    /// say, as a session process's frame does not, and the head's
+    /// configured key decides.
+    ///
+    /// References:
+    /// - ADR-1310 D8: DECSCLM switches whether a scroll slides, after the key sets its start.
+    #[cfg(feature = "smooth-scroll")]
+    pub(crate) smooth: Option<bool>,
 }
 
 /// What a snapshot holds of the rows of history above the screen, as the
@@ -155,6 +164,8 @@ impl Snapshot {
             above,
             #[cfg(feature = "smooth-scroll")]
             back: screen.scrolled_back(),
+            #[cfg(feature = "smooth-scroll")]
+            smooth: Some(terminal.smooth_scroll()),
         }
     }
 

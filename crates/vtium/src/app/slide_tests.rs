@@ -29,11 +29,13 @@ fn at(t0: Instant, nanos: u64) -> Instant {
 /// scrolls it, and drawn once. With `row_slot`, the display draws the
 /// row slot, as a path that shows the slide does.
 fn seat(t0: Instant, row_slot: bool) -> (Loop<App>, App) {
-    let (mut lp, mut app) = seat_with(
-        &["--smooth-scroll=on", "--blink-text=off"],
-        Some(ONE_HEAD),
-        no_fonts(),
-    );
+    seat_keyed(t0, row_slot, "on")
+}
+
+/// [`seat`], with head `a`'s `smooth-scroll` set to `key`.
+fn seat_keyed(t0: Instant, row_slot: bool, key: &str) -> (Loop<App>, App) {
+    let smooth = format!("--smooth-scroll={key}");
+    let (mut lp, mut app) = seat_with(&[&smooth, "--blink-text=off"], Some(ONE_HEAD), no_fonts());
     let mut video = Still::new(&[(1, "A")]);
     video.refresh_mhz = Some(60_000);
     app.add_video(PathBuf::from("/dev/mem0"), Box::new(video));
@@ -234,6 +236,105 @@ fn a_clear_a_switch_of_screens_a_reset_a_resize_or_a_scroll_in_margins_ends_the_
         step(&mut lp, &mut app, at(t0, start + HZ60));
         assert_eq!(lags(&app), (0, 0), "{what}");
     }
+}
+
+/// The program writes `bytes`, and the loop draws the display at its
+/// next turn.
+fn program(app: &mut App, bytes: &[u8]) {
+    let head = app.heads.first_mut().unwrap();
+    head.console.session.term_mut().terminal.input(bytes);
+    head.draw_now = true;
+}
+
+/// The person turns the wheel one step back through the scrollback.
+fn wheel_back(app: &mut App) {
+    use vtium_platform::input::PointerEvent;
+    let head = app.heads.first_mut().unwrap();
+    head.pointer_event(
+        PointerEvent::Wheel(1),
+        vtium_term::Mods::empty(),
+        false,
+        &mut None,
+    );
+}
+
+// A program asks for jump scroll with DECSCLM reset, `CSI ? 4 l`, on a
+// console whose `smooth-scroll` is on. The slide in progress ends with its
+// lag at 0, and from then on both kinds of scroll jump by whole rows: a
+// new line of output, and the person's wheel step back through the
+// scrollback. Set again, `CSI ? 4 h`, the next wheel step slides. This
+// test takes the reading that DECSCLM is the console's one state, which
+// decides whether each of its scrolls slides, the person's included.
+//
+// References:
+// - ADR-1310 D8: DECSCLM changes whether a scroll slides, after the key sets its start.
+// - ADR-1310 D1: the two kinds of scroll that slide.
+// - ADR-1310, Verification, "DECSCLM": CSI ? 4 l stops the slide for that console, and CSI ? 4 h starts it.
+// covers: DEC-4
+#[test]
+fn jump_scroll_from_decsclm_ends_the_slide_and_jumps_output_and_the_wheel() {
+    let t0 = Instant::now();
+    let (mut lp, mut app) = seat(t0, true);
+    let start = HZ60 * 60;
+    print_line(&mut app);
+    step(&mut lp, &mut app, at(t0, start));
+    assert_eq!(lags(&app), (5, 5), "the line slides");
+    flip(&mut app);
+    program(&mut app, b"\x1b[?4l");
+    step(&mut lp, &mut app, at(t0, start + HZ60));
+    assert_eq!(lags(&app), (0, 0), "jump scroll ends the slide");
+    flip(&mut app);
+    print_line(&mut app);
+    step(&mut lp, &mut app, at(t0, start + 2 * HZ60));
+    assert_eq!(lags(&app), (0, 0), "a new line jumps");
+    flip(&mut app);
+    wheel_back(&mut app);
+    step(&mut lp, &mut app, at(t0, start + 3 * HZ60));
+    assert_eq!(lags(&app), (0, 0), "the wheel jumps");
+    flip(&mut app);
+    program(&mut app, b"\x1b[?4h");
+    step(&mut lp, &mut app, at(t0, start + 4 * HZ60));
+    flip(&mut app);
+    wheel_back(&mut app);
+    step(&mut lp, &mut app, at(t0, start + 5 * HZ60));
+    let (lag, pointer) = lags(&app);
+    assert!(lag < 0, "smooth scroll again: the wheel slides, {lag}");
+    assert_eq!(pointer, lag);
+}
+
+// A program asks for smooth scroll with DECSCLM set, `CSI ? 4 h`, on a
+// console whose `smooth-scroll` is off, so its scrolls start out jumping.
+// From then on a new line slides, as on a console whose key is on, and
+// after RIS, which returns DECSCLM to the key's state, the next line
+// jumps again.
+//
+// References:
+// - ADR-1310 D8: the key sets the start, DECSCLM is respected after, and RIS returns to the configured state.
+// - ADR-1310 D10, "Every build": a console whose key is off slides when a program asks for smooth scroll.
+// covers: DEC-4
+#[test]
+fn smooth_scroll_from_decsclm_slides_a_console_whose_key_is_off_until_a_reset() {
+    let t0 = Instant::now();
+    let (mut lp, mut app) = seat_keyed(t0, true, "off");
+    let start = HZ60 * 60;
+    print_line(&mut app);
+    step(&mut lp, &mut app, at(t0, start));
+    assert_eq!(lags(&app), (0, 0), "the key is off: the line jumps");
+    flip(&mut app);
+    program(&mut app, b"\x1b[?4h");
+    step(&mut lp, &mut app, at(t0, start + HZ60));
+    flip(&mut app);
+    print_line(&mut app);
+    step(&mut lp, &mut app, at(t0, start + 2 * HZ60));
+    assert_eq!(lags(&app), (5, 5), "smooth scroll: the line slides");
+    flip(&mut app);
+    let text: String = (0..30).map(|n| format!("\r\nline {n}")).collect();
+    program(&mut app, format!("\x1bc{text}").as_bytes());
+    step(&mut lp, &mut app, at(t0, start + 3 * HZ60));
+    flip(&mut app);
+    print_line(&mut app);
+    step(&mut lp, &mut app, at(t0, start + 4 * HZ60));
+    assert_eq!(lags(&app), (0, 0), "after RIS the line jumps");
 }
 
 // A wheel step back through the scrollback slides the picture the other
