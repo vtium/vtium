@@ -1,13 +1,14 @@
 //! The small displays: the 320x240 floor and a 640x480 display, drawn
 //! in the PSF test fonts that `tools/testfont` writes, each also on a
-//! 1-bit display, and the same screens drawn from a font set whose fill
-//! font holds the characters the PSF font lacks.
+//! 1-bit display, and the same screens drawn from a font set filled as a
+//! default install fills it; and the font floor, vtium with no font file
+//! at all.
 
 use vtium_render::Depth;
 
 use super::Case;
 use super::text::{LEGACY, PALETTE, UNDERLINE};
-use crate::draw::{FontKind, Screen, TestFont};
+use crate::draw::{Fill, FontKind, Screen, TestFont};
 
 /// The 320x240 floor (vtium/vtium#75): a full-width title, a shell session
 /// with a line that wraps, a box of sprites around styled words, the 16
@@ -43,6 +44,37 @@ const SMALL_40: &[u8] = concat!(
     "\x1b[1;32mpi@sbc\x1b[0m:\x1b[1;34m~\x1b[0m$ vi notes.txt",
     "\x1b[28;31H\x1b[42mright edge\x1b[0m",
     "\x1b[30;1H\x1b[7m\"notes.txt\" 3L, 42B            1,1   All\x1b[0m",
+)
+.as_bytes();
+
+/// The font floor's screen: what a person sees with only the vtium binary
+/// and no font file, a login, a shell and the characters the built-in
+/// font holds, and a line of those it lacks.
+const FLOOR: &[u8] = concat!(
+    "\x1b[7m vtium alone, with no font file: its built-in font, 80x30 cells of 8x16          \x1b[0m\r\n",
+    "\r\n",
+    "sbc login: pi\r\n",
+    "Password:\r\n",
+    "\x1b[1;32mpi@sbc\x1b[0m:\x1b[1;34m~\x1b[0m$ ls\r\n",
+    "\x1b[1;34mbin\x1b[0m  \x1b[1;32mrun.sh\x1b[0m  notes.txt  \x1b[36mlib.so\x1b[0m\r\n",
+    "\x1b[1;32mpi@sbc\x1b[0m:\x1b[1;34m~\x1b[0m$ cat /etc/vtium/vtium.conf\r\n",
+    "cat: /etc/vtium/vtium.conf: No such file or directory\r\n",
+    "\r\n",
+    "ASCII     !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ\r\n",
+    "          [\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\r\n",
+    "Latin-1   ¡¢£¤¥¦§¨©ª«¬®¯°±²³´µ¶·¸¹º»¼½¾¿ ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×\r\n",
+    "          ØÙÚÛÜÝÞß àáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ\r\n",
+    "cp437     ☺☻♥♦♣♠•◘○◙♂♀♪♫☼►◄↕‼▬↨↑↓→←∟↔▲▼⌂ ₧ƒ αΓπΣστΦΘΩδ∞φε∩≡≥≤⌠⌡≈∙√ⁿ■\r\n",
+    "\r\n",
+    "\x1b[1mbold\x1b[0m \x1b[2mdim\x1b[0m \x1b[3mitalic\x1b[0m \x1b[4munderline\x1b[0m \x1b[4:3;58:5:196mcurl\x1b[0m \x1b[9mstruck\x1b[0m \x1b[7mreverse\x1b[0m ",
+    "\x1b[31mred\x1b[32m green\x1b[34m blue\x1b[0m \x1b[30;47m black on white \x1b[0m\r\n",
+    "\r\n",
+    "┌──────┬──────┐ ╔══════╗  ░▒▓█ ▀▄▌▐\r\n",
+    "│ box  │ line │ ║ dbl  ║  ⠁⠃⠇⡇⣇⣧⣷⣿\r\n",
+    "└──────┴──────┘ ╚══════╝  🬀🬁🬂🬃🬄🬅\r\n",
+    "\r\n",
+    "the font lacks: 中文 日本語 한국어 wide, 😀🚀 emoji, λЖש narrow\r\n",
+    "\x1b[1;32mpi@sbc\x1b[0m:\x1b[1;34m~\x1b[0m$ ",
 )
 .as_bytes();
 
@@ -205,11 +237,11 @@ pub(super) const SMALL_CASES: &[Case] = &[
         screen: Screen {
             font: FontKind::Set {
                 font: TestFont::Small8x8,
-                fill: Some("unscii-8"),
+                fill: Fill::DefaultInstall("unscii-8"),
             },
             ..Screen::new(
                 "vitrified-320x240",
-                "The small-320x240 screen drawn from the glyphs vtium-config's engine generates from a frit naming the 8x8 PSF2 test font, with a builtin:unscii-8 source, the built-in font's 8x8 strike, filling the characters it lacks (ADR-1301 D2, ADR-1204 D1, vtium/vtium#126, vtium/vtium#145). Correct: as small-320x240 in the same 40 by 30 cells of 8x8, the box, shades, Braille and sextants still sprites, since the sprites win over a fill font's glyphs; but `中` and the snowman, which neither font holds, drawn as the missing glyph.",
+                "The small-320x240 screen drawn from the glyphs vtium-config's engine generates from a frit naming the 8x8 PSF2 test font, filled as a default install fills a font set (ADR-1301 D2, ADR-1204 D1, D2, vtium/vtium#126, vtium/vtium#145): the layer unifont's 8x16 glyphs do not fit the 8x8 cell, so the built-in font's 8x8 strike, a builtin:unscii-8 source, fills the characters the font lacks. Correct: as small-320x240 in the same 40 by 30 cells of 8x8, the box, shades, Braille and sextants still sprites, since the sprites win over a fill font's glyphs; but `中` and the snowman, which neither font holds, drawn as the built-in font's hollow box.",
                 SMALL_40,
                 40,
                 30,
@@ -221,12 +253,25 @@ pub(super) const SMALL_CASES: &[Case] = &[
             display: Some((640, 480)),
             font: FontKind::Set {
                 font: TestFont::Small8x16,
-                fill: Some("unifont"),
+                fill: Fill::DefaultInstall("unifont"),
             },
             ..Screen::new(
                 "vitrified-640x480",
-                "The small-640x480 screen drawn from the glyphs vtium-config's engine generates from a frit naming the 8x16 PSF1 test font, with a builtin:unifont source, the built-in font's 8x16 strike, filling the characters it lacks (ADR-1301 D2, ADR-1204 D1, vtium/vtium#126, vtium/vtium#145). Correct: as small-640x480 in the same 80 by 30 cells of 8x16, the boxes, shades and Braille still sprites, since the sprites win over a fill font's glyphs; the characters the built-in font holds in its own glyphs, and `中文`, the snowman and the note, which neither font holds, drawn as the missing glyph.",
+                "The small-640x480 screen drawn from the glyphs vtium-config's engine generates from a frit naming the 8x16 PSF1 test font, filled as a default install fills a font set (ADR-1301 D2, ADR-1204 D1, D2, D5, vtium/vtium#126, vtium/vtium#145): GNU Unifont, the layer unifont every build installs, then the built-in font's 8x16 strike, a builtin:unifont source. Correct: as small-640x480 in the same 80 by 30 cells of 8x16, the boxes, shades and Braille still sprites, since the sprites win over a fill font's glyphs; the characters the test font lacks, `中文`, the snowman and the note among them, in Unifont's glyphs, `中文` two cells wide.",
                 SMALL_80,
+                80,
+                30,
+            )
+        },
+    },
+    Case {
+        screen: Screen {
+            display: Some((640, 480)),
+            font: FontKind::Floor,
+            ..Screen::new(
+                "builtin-floor",
+                "The font floor: vtium with no font file at all, only its binary, as the console draws when every font set, font file and configuration file is missing (ADR-1204 D1). A login and a shell, then each block the built-in font holds: ASCII, Latin-1, code page 437's symbols, styles and colors, and box lines, shades, Braille and sextants; then characters it lacks. In the built-in font's 8x16 strike, cut from Terminus, 80 by 30 cells of 8x16 on a 640x480 display. Correct: every character of ASCII, Latin-1 and code page 437 in the strike's own glyphs, bold heavier; the box lines, shades, Braille and sextants as vtium's sprites; `中文`, `日本語`, `한국어` and the two emoji each as a hollow box two cells wide, and λ, Ж and ש each as a hollow box one cell wide.",
+                FLOOR,
                 80,
                 30,
             )

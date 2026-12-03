@@ -10,7 +10,7 @@ A 1-bit 320×240 panel, such as an SSD130x OLED or a memory LCD: 320×240, 1-bit
 
 ## Why this font
 
-A 1-bit panel lights a pixel or does not, so a bitmap font, 1-bit already, draws on it exactly: the built-in font's 8×8 strike gives the same 40×30 cells as the color profile, for the reasons that profile gives. vtium-render maps each cell's colors to lit or unlit by the cell, never by brightness, with polarity from the default background, and cuts every coverage at half. See [the issue about 1-bit and gray displays](https://github.com/vtium/vtium/issues/135). Colors show only where a cell's background differs from the default, dim draws as plain text, and the shades draw as ordered patterns.
+A 1-bit panel lights a pixel or does not, so a bitmap font, 1-bit already, draws on it exactly. On a default install, vtium draws the built-in font's 8×8 strike here, in the same 40×30 cells as the color profile, for the reasons that profile gives. vtium-render maps each cell's colors to lit or unlit by the cell, never by brightness, with polarity from the default background, and cuts every coverage at half. See [the issue about 1-bit and gray displays](https://github.com/vtium/vtium/issues/135). Colors show only where a cell's background differs from the default, dim draws as plain text, and the shades draw as ordered patterns.
 
 ## Configuration
 
@@ -18,6 +18,7 @@ A 1-bit panel lights a pixel or does not, so a bitmap font, 1-bit already, draws
 
 ```ini
 # A panel the platform does not report as 1-bit takes the key.
+# With no font named, vtium draws the built-in font's 8x8 strike here.
 display-depth=1
 font-size=0
 ```

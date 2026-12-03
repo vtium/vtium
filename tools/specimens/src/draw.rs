@@ -49,10 +49,13 @@ impl Image {
     }
 }
 
-/// What the profiles draw from beyond the built-in sets: the desktop
-/// frit's glyphs at each outline profile's cell, and the tiny5 frit's at
-/// its own, each or why the caller does not have them (`crate::fonts`).
+/// What the profiles draw from beyond the built-in font: the default set's
+/// glyphs, as a default install has it, at each cell a profile draws it
+/// in, the desktop frit's at each outline profile's cell, and the tiny5
+/// frit's at its own, each or why the caller does not have them
+/// (`crate::fonts`).
 pub struct Sources {
+    pub default: Generated,
     pub desktop: Generated,
     pub tiny5: Generated,
 }
@@ -103,6 +106,7 @@ impl Sources {
     fn generated(&self, glyphs: Glyphs) -> Option<&Generated> {
         match glyphs {
             Glyphs::Builtin { .. } => None,
+            Glyphs::Default { .. } => Some(&self.default),
             Glyphs::Desktop { .. } => Some(&self.desktop),
             Glyphs::Tiny5 { .. } => Some(&self.tiny5),
         }
@@ -134,7 +138,7 @@ pub fn font(profile: &Profile, sources: &Sources) -> Result<Font<CardFace>, Stri
                 own: Some(own),
             }))
         }
-        glyphs @ (Glyphs::Desktop { .. } | Glyphs::Tiny5 { .. }) => {
+        glyphs @ (Glyphs::Default { .. } | Glyphs::Desktop { .. } | Glyphs::Tiny5 { .. }) => {
             let (width, height) = profile.cell;
             let sets = sources
                 .generated(glyphs)
@@ -163,7 +167,9 @@ pub fn font(profile: &Profile, sources: &Sources) -> Result<Font<CardFace>, Stri
             // an outline frit's clusters draw through the console's own
             // face over the store it holds
             let console = match glyphs {
-                Glyphs::Desktop { .. } => Some(std::rc::Rc::new(console_face(at, height)?)),
+                Glyphs::Default { .. } | Glyphs::Desktop { .. } => {
+                    Some(std::rc::Rc::new(console_face(at, height)?))
+                }
                 _ => None,
             };
             Ok(Font::new(CardFace {
@@ -321,6 +327,9 @@ impl Face for CardFace {
 
     fn draw_cells(&self, cluster: &[char], style: Style, cells: u32) -> Option<Glyph> {
         match (cluster, &self.console) {
+            ([c], Some(console)) if !self.base.has_glyph(*c) => {
+                console.draw_cells(cluster, style, cells)
+            }
             ([_] | [], _) => match &self.own {
                 Some(own) => own.draw_cells(cluster, style, cells),
                 None => self.base.draw(cluster, style),
@@ -352,6 +361,7 @@ impl Face for CardFace {
     // so a cluster's glyph is already unscaled
     fn draw_unscaled(&self, cluster: &[char], style: Style) -> Option<Glyph> {
         match (cluster, &self.console) {
+            ([c], Some(console)) if !self.base.has_glyph(*c) => console.draw(cluster, style),
             ([_] | [], _) => match &self.own {
                 Some(own) => own.draw_unscaled(cluster, style),
                 None => self.base.draw_unscaled(cluster, style),

@@ -10,15 +10,16 @@ minspec's display floor, a 320×240 SPI panel: 320×240, 24-bit color, drawn in 
 
 ## Why this font
 
-With no font installed, vtium draws its built-in font, the only font compiled into it. In character cells under 16 pixels high it draws the font's 8×8 strike, cut from Unscii-8. See [the issue that sets how vtium organizes its fonts](https://github.com/vtium/vtium/issues/413). With `font-size=0`, vtium takes the font's own smallest height where 16-pixel cells would leave fewer than 80×25 of them. See [the issue that sets the size `font-size=0` picks](https://github.com/vtium/vtium/issues/118). So vtium draws this display in 8×8 cells with no font keys at all. That is the most text the display holds at a size a person can still read. It costs no disk, because the built-in font is part of the vtium binary. The built-in font holds printable ASCII, Latin-1, box drawing, blocks and IBM code page 437, and nothing else, so every other character, CJK, Hangul, emoji and the private-use symbols among them, draws as a hollow box as wide as its cells.
+This is what vtium draws here on a default install, with nothing configured. vtium's package installs Cullet Mono, Terminus and GNU Unifont. With no font named, vtium draws the font set cullet-mono, or terminus in the minspec build. But 16-pixel cells would leave this display fewer than 80×25 of them. So `font-size=0` takes 8-pixel rows, and vtium draws its built-in font's 8×8 strike, cut from Unscii-8, in place of the font set. See [the issue that sets the size `font-size=0` picks](https://github.com/vtium/vtium/issues/118) and [the issue that sets how vtium organizes its fonts](https://github.com/vtium/vtium/issues/413). That gives 40 columns to 320 pixels, the most text such a display holds at a size a person can still read. GNU Unifont's glyphs are 8×16 and 16×16, too tall for an 8×8 cell, so Unifont draws nothing here. The built-in font holds printable ASCII, Latin-1, box drawing, blocks and IBM code page 437, and nothing else. So every other character, CJK, Hangul, emoji and the private-use symbols among them, draws as a hollow box as wide as its cells.
 
 ## Configuration
 
 [vtium.conf](vtium.conf):
 
 ```ini
-# vtium's defaults: font-size=0 picks 8 pixels here, which
-# draws the built-in font's 8x8 strike.
+# vtium's defaults, with no font named: font-size=0 picks 8 pixels
+# here, and on so small a display vtium draws the built-in font's
+# 8x8 strike in place of the default font set.
 font-size=0
 ```
 
