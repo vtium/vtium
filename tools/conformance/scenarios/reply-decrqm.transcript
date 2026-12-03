@@ -14,7 +14,7 @@
 > send "\e[?3$p"
 < reply "\e[?3;4$y"
 > send "\e[?4$p"
-< reply "\e[?4;4$y"
+< reply "\e[?4;2$y"
 > send "\e[?5$p"
 < reply "\e[?5;2$y"
 > send "\e[?6$p"
