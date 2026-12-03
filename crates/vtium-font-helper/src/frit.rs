@@ -61,10 +61,12 @@ pub const CP_SIZES: [u32; 3] = [8, 14, 16];
 /// - ADR-1204 D1: the built-in font and its name.
 pub const RESERVED: [&str; 1] = [vtium_font::set::own::SET_NAME];
 
-/// The names a `builtin:` source takes: the built-in font's own, then
-/// `unifont` and `unscii-8`, which frits wrote before GNU Unifont and
-/// Unscii-8 left the binary and which now draw the built-in font's 8×16
-/// and 8×8 strikes ([`crate::font::Font::from_builtin`]).
+/// The names a `builtin:` source takes: the built-in font's own, which
+/// draws the strike that fits the cell, then `unifont` and `unscii-8`,
+/// which frits wrote before GNU Unifont and Unscii-8 left the binary and
+/// which now draw the built-in font's 8×16 and 8×8 strikes
+/// ([`crate::font::Font::from_builtin`],
+/// [`crate::font::Font::builtin_strikes`]).
 ///
 /// References:
 /// - ADR-1204 D1: the built-in font is the only font compiled in.

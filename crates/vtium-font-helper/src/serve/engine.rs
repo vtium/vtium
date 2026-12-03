@@ -546,7 +546,8 @@ struct Report<'a> {
 }
 
 /// The strikes that `source`'s `strike=` lines name, read and parsed,
-/// each a [`Loaded::Bitmap`]. A strike this machine does not have is left
+/// each a [`Loaded::Bitmap`], after the built-in font's other strikes for
+/// a `builtin:vtium-builtin` source ([`Font::builtin_strikes`]). A strike this machine does not have is left
 /// out and reported as a missing font is: a warning that the console logs
 /// once a boot, and a missing font in the answer to a sources query, under
 /// the strike's own line and spelling. A strike that is here and is
@@ -565,6 +566,16 @@ fn strike_fonts(
     report: &mut Report<'_>,
 ) -> Vec<Loaded> {
     let mut fonts = Vec::new();
+    if let crate::frit::Origin::Builtin(name) = &source.origin {
+        match Font::builtin_strikes(name) {
+            Ok(strikes) => fonts.extend(strikes.into_iter().map(Loaded::Bitmap)),
+            Err(e) => report.warnings.push(format!(
+                "{}: source={}: {e}. Because of this error, vtium draws only the strike of its own cell.",
+                frit.at(source.line),
+                source.spelling
+            )),
+        }
+    }
     for strike in &source.strikes {
         let file = Source {
             spelling: strike.spelling.clone(),

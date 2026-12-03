@@ -1232,8 +1232,9 @@ class Pages(Case):
 
     def test_double_size_shows_powerline_only_in_a_font_set_with_a_powerline_font(self):
         # A font set without a font for the Powerline range draws U+E0B0
-        # from the built-in unifont, whose Private Use Area holds unrelated
-        # letters, so the page cannot pass there.
+        # as a hollow box: the tour's frits give Unifont only cover= ranges
+        # outside the Private Use Area, and the built-in font does not hold
+        # it. So the page cannot pass there.
         powerline = ""
         for frit, shown in (("glyph-fit-default", True), ("acceptance-outline", False),
                             ("acceptance-bitmap", False), ("", False)):
@@ -1932,6 +1933,9 @@ class Packages(Case):
         self.root = os.path.join(self.tmp, "root")
         self.font = os.path.join(self.tmp, "DejaVuSansMono.ttf")
         write(self.font, "the outline font's bytes\n")
+        # the Unifont file a hex: source names, as the tour's frits name it
+        self.hex = os.path.join(self.tmp, "unifont_all-17.0.03.hex")
+        write(self.hex, "0041:0000000018242442427E424242420000\n")
         # Terminus in kbd's folder and in Debian's, and Uni2-Terminus16 in
         # Debian's alone
         self.files = {}
@@ -1943,7 +1947,8 @@ class Packages(Case):
             write(path, f"{folder}/{name}\n")
             self.files[folder, name] = path
         write(os.path.join(self.pages, "frits", "both.vtfrit"),
-              f"name=both\nsource=outline:{self.font}\nsource=kbd:ter-v16n\nsource=kbd:Uni2-Terminus16\n")
+              f"name=both\nsource=outline:{self.font}\nsource=kbd:ter-v16n\nsource=kbd:Uni2-Terminus16\n"
+              f"source=hex:{self.hex}\ncover=U+0000-U+DFFF\n")
         write(os.path.join(self.pages, "10-lang.sh"),
               "# look-for: the words\n# wrong-looks-like: anything else\n# frits: both\n"
               "printf 'drawn in %s\\n' \"$ACCEPT_FRIT\"\n")
@@ -1977,6 +1982,7 @@ class Packages(Case):
             f"- font: both {self.font} sha256 {self.sha(self.font)} package fonts-dejavu-mono 2.37-8",
             f"- font: both {kbd} sha256 {self.sha(kbd)}",
             f"- font: both {deb} sha256 {self.sha(deb)} package console-setup-linux 1.240, console-setup-mini 1.239",
+            f"- font: both {self.hex} sha256 {self.sha(self.hex)}",
         ])
 
     def test_with_pacman_the_record_is_pacmans_and_dpkg_query_is_never_asked(self):
@@ -1987,12 +1993,13 @@ class Packages(Case):
             f"- font: both {self.font} sha256 {self.sha(self.font)} package ttf-dejavu 2.37+18+g9b5d1b2f-7",
             f"- font: both {kbd} sha256 {self.sha(kbd)} package terminus-font 4.49.1-7",
             f"- font: both {deb} sha256 {self.sha(deb)}",
+            f"- font: both {self.hex} sha256 {self.sha(self.hex)}",
         ])
         self.assertNotIn("dpkg-query", read(self.called))
 
     def test_with_neither_tool_the_record_names_no_package(self):
         lines = self.font_lines({}, names=("pacman", "dpkg-query"))
-        self.assertEqual([line.split(" sha256 ")[1].split(" ", 1)[1:] for line in lines], [[], [], []])
+        self.assertEqual([line.split(" sha256 ")[1].split(" ", 1)[1:] for line in lines], [[], [], [], []])
 
 
 class Languages(Case):
