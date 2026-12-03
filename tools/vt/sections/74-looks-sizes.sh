@@ -44,7 +44,7 @@ console_window_ops() {
 }
 conf=${ACCEPT_VTIUM_CONF:-}
 if [ -n "$conf" ] && [ -r "$conf" ] && ! console_window_ops "$conf"; then
-	cannot_show "The console's vtium.conf leaves allow-window-ops off, so vtium ignores vtium-config's requests to try a size."
+	regression "The console's vtium.conf leaves allow-window-ops off, so vtium ignores vtium-config's requests to try a size."
 fi
 looks_top=(allow-window-ops)
 looks_tui \

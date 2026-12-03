@@ -23,11 +23,11 @@ frit=$(sed -n 's/^# font-switch: //p' "$0")
 	cannot_show "This page switches the font set, which only a walk with prompts puts back."
 font=$(ask "$esc]50;?"$'\a' $'\a')
 [[ $font == *']50;'* ]] ||
-	cannot_show "The terminal does not answer OSC 50's query, so it cannot switch fonts."
+	regression "The terminal does not answer OSC 50's query, so it cannot switch fonts."
 # The grid's size as the terminal sets it: rows, then columns.
 size() { stty size </dev/tty 2>/dev/null; }
 read -r rows0 cols0 <<<"$(size)"
-[[ $cols0 =~ ^[1-9][0-9]*$ ]] || cannot_show "The terminal does not give its size."
+[[ $cols0 =~ ^[1-9][0-9]*$ ]] || regression "The terminal does not give its size."
 # Numbers 001, 002 and on, each four columns with its space, enough to fill
 # two and a half rows of the grid as it is now.
 numbers() {
@@ -41,7 +41,7 @@ printf '%s[?2028lB: %s\r\n%s[?2028h' "$esc" "$(numbers)" "$esc"
 printf '%s]50;%s\a' "$esc" "$frit"
 now=$(ask "$esc]50;?"$'\a' $'\a')
 [ "${now##*]50;}" = "$frit" ] ||
-	cannot_show "vtium did not switch to the font set $frit: OSC 50 named '${now##*]50;}'."
+	regression "vtium did not switch to the font set $frit: OSC 50 named '${now##*]50;}'."
 # vtium switches at once, but it sets the font set's own cell only when the
 # font helper tells it that cell, which can come a moment after the switch.
 # It then changes the grid's size, and the kernel sends this page SIGWINCH.
@@ -61,5 +61,5 @@ while :; do
 done
 trap - WINCH
 [ "$cols1" != "$cols0" ] ||
-	cannot_show "The font set $frit left the grid at $cols0 columns, so nothing rewrapped."
+	regression "The font set $frit left the grid at $cols0 columns, so nothing rewrapped."
 printf '  The grid went from %s by %s to %s by %s characters.\n' "$cols0" "$rows0" "$cols1" "$rows1"
