@@ -1,9 +1,9 @@
 # DECSCLM, mode 4, answers DECRQM 2 at the start, since the reference
 # host leaves smooth scroll off, as vtium.conf's `smooth-scroll` does by
-# default. Set, it answers 1, and reset, 2. Set once more, DECSTR returns
-# it to the start, 2. Set again, RIS returns it to the start too, and the
-# screen then shows only the text written after RIS.
-# spec: ctlseqs, CSI ? 4 h, "Smooth (Slow) Scroll (DECSCLM), VT100", and CSI ? 4 l, "Jump (Fast) Scroll (DECSCLM), VT100"; ctlseqs, DECRQM, "Ps = 1 means set" and "Ps = 2 means reset"; ADR-1310 D8: vtium.conf sets the state each console starts in, DECSCLM changes it afterwards, and DECSTR and RIS return it to the configured state
+# default. Set, it answers 1, and reset, 2. Set once more, DECSTR keeps
+# it, 1. Set again, RIS returns it to the start, 2, and the screen then
+# shows only the text written after RIS.
+# spec: ctlseqs, CSI ? 4 h, "Smooth (Slow) Scroll (DECSCLM), VT100", and CSI ? 4 l, "Jump (Fast) Scroll (DECSCLM), VT100"; ctlseqs, DECRQM, "Ps = 1 means set" and "Ps = 2 means reset"; the VT510 manual, DECSTR, whose table of the settings a soft reset changes leaves out DECSCLM; ADR-1310 D8 as amended on 2026-12-03: vtium.conf sets the state each console starts in, DECSCLM changes it afterwards, RIS returns it to the configured state, and DECSTR keeps it
 # covers: DEC-4
 size 8 2
 send "\e[?4$p"
