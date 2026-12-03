@@ -225,8 +225,10 @@ impl Slide {
         }
     }
 
-    /// Whether a slide is in progress.
-    pub fn sliding(&self) -> bool {
+    /// Whether a slide is in progress, for the tests: a lag of less than
+    /// half a pixel slides too, though [`Slide::lag`] gives 0.
+    #[cfg(test)]
+    pub(crate) fn sliding(&self) -> bool {
         self.lag != 0
     }
 
