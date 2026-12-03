@@ -22,6 +22,7 @@
 /// both ends link numbers.
 pub use vtium_image::decode::wire::{NoLandlock, NoSeccomp};
 
+use crate::words;
 /// The landlock version the kernel offers, 0 for none.
 pub use vtium_sandbox::landlock_version;
 
@@ -64,7 +65,7 @@ pub fn kernel_lacks_landlock() -> NoLandlock {
 pub fn lock_in() -> Result<bool, String> {
     vtium_sandbox::enter(vtium_sandbox::Handled::All)
         .map(|refused| refused.is_none())
-        .map_err(|e| format!("the worker cannot enter its landlock domain: {e}"))
+        .map_err(|e| words::no_landlock(&e))
 }
 
 /// Proof that the calling worker has locked itself in, which only [`lock`]
@@ -157,6 +158,8 @@ pub const SECCOMP: bool = cfg!(any(
 ))]
 mod filter {
     use std::collections::BTreeMap;
+
+    use crate::words;
 
     use seccompiler::{
         BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
@@ -320,13 +323,13 @@ mod filter {
     fn on(arg: u8, op: SeccompCmpOp, value: i32) -> Result<SeccompCondition, String> {
         let value = u64::from(u32::from_ne_bytes(value.to_ne_bytes()));
         SeccompCondition::new(arg, SeccompCmpArgLen::Dword, op, value)
-            .map_err(|e| format!("cannot build a seccomp rule: {e}"))
+            .map_err(|e| words::cannot_build_rule(&e))
     }
 
     /// A rule that matches when argument `arg` is `value`.
     fn is(arg: u8, value: i32) -> Result<SeccompRule, String> {
         SeccompRule::new(vec![on(arg, SeccompCmpOp::Eq, value)?])
-            .map_err(|e| format!("cannot build a seccomp rule: {e}"))
+            .map_err(|e| words::cannot_build_rule(&e))
     }
 
     /// A rule that matches when argument `arg` has none of `bits` set.
@@ -363,9 +366,8 @@ mod filter {
     /// - `mmap` and `mprotect` without `PROT_EXEC`, so no memory becomes
     ///   executable.
     fn conditional() -> Result<Vec<(i64, SeccompRule)>, String> {
-        let rule = |conditions| {
-            SeccompRule::new(conditions).map_err(|e| format!("cannot build a seccomp rule: {e}"))
-        };
+        let rule =
+            |conditions| SeccompRule::new(conditions).map_err(|e| words::cannot_build_rule(&e));
         let nofile = i32::try_from(libc::RLIMIT_NOFILE).unwrap_or(7);
         let mut rules = vec![
             (
@@ -398,7 +400,7 @@ mod filter {
                 rule(vec![
                     on(0, SeccompCmpOp::Eq, 0)?,
                     SeccompCondition::new(2, SeccompCmpArgLen::Qword, SeccompCmpOp::Eq, 0)
-                        .map_err(|e| format!("cannot build a seccomp rule: {e}"))?,
+                        .map_err(|e| words::cannot_build_rule(&e))?,
                 ])?,
             ),
         ];
@@ -416,11 +418,11 @@ mod filter {
             on(1, SeccompCmpOp::Eq, libc::F_SETFL)?,
             without(2, libc::O_ASYNC)?,
         ])
-        .map_err(|e| format!("cannot build a seccomp rule: {e}"))?;
+        .map_err(|e| words::cannot_build_rule(&e))?;
         rules.push((libc::SYS_fcntl, setfl));
         for call in [libc::SYS_mmap, libc::SYS_mprotect] {
             let rule = SeccompRule::new(vec![without(2, libc::PROT_EXEC)?])
-                .map_err(|e| format!("cannot build a seccomp rule: {e}"))?;
+                .map_err(|e| words::cannot_build_rule(&e))?;
             rules.push((call, rule));
         }
         Ok(rules)
@@ -433,7 +435,7 @@ mod filter {
     ) -> Result<BpfProgram, String> {
         SeccompFilter::new(rules, mismatch, matched, ARCH)
             .and_then(BpfProgram::try_from)
-            .map_err(|e| format!("cannot build the seccomp filter: {e}"))
+            .map_err(|e| words::cannot_build_filter(&e))
     }
 
     /// The helper's allow-list, compiled: any call outside it answers
@@ -509,8 +511,7 @@ mod filter {
     }
 
     pub fn install(program: &BpfProgram) -> Result<(), String> {
-        seccompiler::apply_filter(program)
-            .map_err(|e| format!("cannot install the seccomp filter: {e}"))
+        seccompiler::apply_filter(program).map_err(|e| words::cannot_install_filter(&e))
     }
 }
 

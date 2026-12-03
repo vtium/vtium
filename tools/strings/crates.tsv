@@ -49,3 +49,4 @@ vtium-script-samples
 vtium-image
 # the bounds table, whose text only the crate's README shows
 !vtium-image/src/bounds.rs
+vtium-image-helper

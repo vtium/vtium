@@ -52,6 +52,7 @@ use crate::bounds::{
 use crate::channel::{self, Outcome, Received};
 use crate::fork::{self, Forked};
 use crate::job::{self, ReplyFile, Source};
+use crate::words;
 use crate::{files, sandbox};
 
 /// The exit status for a request vtium would not build.
@@ -180,7 +181,7 @@ impl Run {
         if reaped(stream.pid) {
             Ok(())
         } else {
-            Err("the stream worker was killed by a signal".to_owned())
+            Err(words::WORKER_KILLED.to_owned())
         }
     }
 }
@@ -209,7 +210,7 @@ fn pooled_file(len: u64) -> std::io::Result<OwnedFd> {
         let n = usize::try_from(len.saturating_sub(at).min(1 << 16)).unwrap_or(0);
         let wrote = rustix::io::pwrite(&fd, zeros.get(..n).unwrap_or_default(), at)?;
         if wrote == 0 {
-            return Err(std::io::Error::other("no space for the pool"));
+            return Err(std::io::Error::other(words::NO_POOL_SPACE));
         }
         at = at.saturating_add(u64::try_from(wrote).unwrap_or(0));
     }
@@ -385,7 +386,7 @@ fn serve_one(
     let reply = if request.discard {
         None
     } else {
-        Some(job::memory_file("vtium-image-reply").map_err(|e| format!("no reply file: {e}"))?)
+        Some(job::memory_file("vtium-image-reply").map_err(|e| words::no_reply_file(&e))?)
     };
     let (outcome, worker) = one_off(socket, packet, reply.as_ref(), inline, settings)?;
     Ok(Served {
@@ -410,7 +411,7 @@ fn frame(
         .pool
         .get(stream.next.checked_rem(len).unwrap_or(0))
         .and_then(|fd| fd.try_clone().ok())
-        .ok_or("no pooled file")?;
+        .ok_or(words::NO_POOLED_FILE)?;
     stream.next = stream.next.wrapping_add(1);
     let outcome = exchange(&stream.channel, JOB_POOLED, packet, Some(&pooled), inline)?;
     Ok((outcome, pooled))
@@ -438,7 +439,7 @@ fn remove_shm(request: &Request, mut outcome: Outcome) -> Outcome {
     };
     let path = Path::new(SHM_DIR).join(OsStr::from_bytes(bare));
     if let Err(why) = files::remove_checked(&path, id, files::me()) {
-        outcome.reason = format!("shared memory not removed: {why}");
+        outcome.reason = words::shm_not_removed(&why);
     }
     outcome
 }
@@ -491,7 +492,7 @@ fn pair() -> Result<(OwnedFd, OwnedFd), String> {
         SocketFlags::CLOEXEC,
         None,
     )
-    .map_err(|e| format!("cannot make the worker's channel: {e}"))
+    .map_err(words::cannot_make_channel)
 }
 
 /// Sends a worker on `channel` one job, the request `packet` behind its
@@ -509,11 +510,9 @@ fn exchange(
     job.extend_from_slice(packet);
     let mut handed: Vec<BorrowedFd<'_>> = reply.iter().map(|fd| fd.as_fd()).collect();
     handed.extend_from_slice(inline);
-    channel::send(channel, &job, &handed)
-        .map_err(|e| format!("cannot send the worker its request: {e}"))?;
-    let got = channel::receive(channel, channel::OUTCOME_MAX)
-        .map_err(|e| format!("the worker gave no outcome: {e:?}"))?;
-    channel::decode_outcome(&got.bytes).ok_or_else(|| "a malformed outcome".to_owned())
+    channel::send(channel, &job, &handed).map_err(|e| words::cannot_send_request(&e))?;
+    let got = channel::receive(channel, channel::OUTCOME_MAX).map_err(|e| words::no_outcome(&e))?;
+    channel::decode_outcome(&got.bytes).ok_or_else(|| words::MALFORMED_OUTCOME.to_owned())
 }
 
 /// Forks a one-off worker for one request and returns its outcome and its
@@ -530,7 +529,7 @@ fn one_off(
 ) -> Result<(Outcome, Pid), String> {
     let (ours, theirs) = pair()?;
     let close = [socket.as_raw_fd(), ours.as_raw_fd()];
-    match fork::fork(&close).map_err(|e| format!("cannot fork a worker: {e}"))? {
+    match fork::fork(&close).map_err(|e| words::cannot_fork(&e))? {
         Forked::Child => std::process::exit(worker(&theirs, settings)),
         Forked::Parent(pid) => {
             drop(theirs);

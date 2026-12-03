@@ -14,6 +14,7 @@ use vtium_image::decode::wire::Status;
 
 use crate::job::Failure;
 use crate::sandbox::Locked;
+use crate::words;
 
 /// Where inflating stops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,7 +46,7 @@ fn over(why: String) -> Failure {
 /// `buf` grown to `size` bytes, or `OVER_BUDGET` when memory refuses.
 fn grow(buf: &mut Vec<u8>, size: usize) -> Result<(), Failure> {
     buf.try_reserve_exact(size.saturating_sub(buf.len()))
-        .map_err(|_| over(format!("cannot allocate {size} bytes to inflate into")))?;
+        .map_err(|_| over(words::cannot_allocate_inflate(size)))?;
     buf.resize(size, 0);
     Ok(())
 }
@@ -56,7 +57,7 @@ pub fn inflate_bounded(input: &[u8], goal: Goal, _: &Locked) -> Result<Inflated,
         Goal::Stop(n) | Goal::Exact(n) => (n, n),
         Goal::Budget { min, max } => (min, max),
     };
-    let limit = usize::try_from(limit).map_err(|_| over(format!("{limit} bytes to inflate")))?;
+    let limit = usize::try_from(limit).map_err(|_| over(words::inflate_limit(limit)))?;
     // raw pixels need exactly their bytes, which are allocated at once;
     // a PNG starts with room for four times the input, at least 4 KiB,
     // and grows toward the budget
@@ -92,8 +93,8 @@ pub fn inflate_bounded(input: &[u8], goal: Goal, _: &Locked) -> Result<Inflated,
             Ok(MZStatus::StreamEnd) => break true,
             Ok(MZStatus::Ok) if r.bytes_consumed > 0 || r.bytes_written > 0 => {}
             Err(MZError::Buf) if total == out.len() => {}
-            Ok(MZStatus::Ok) | Err(MZError::Buf) => return Err(corrupt("truncated zlib data")),
-            _ => return Err(corrupt("corrupt zlib data")),
+            Ok(MZStatus::Ok) | Err(MZError::Buf) => return Err(corrupt(words::TRUNCATED_ZLIB)),
+            _ => return Err(corrupt(words::CORRUPT_ZLIB)),
         }
     };
     if !ended {
@@ -103,7 +104,7 @@ pub fn inflate_bounded(input: &[u8], goal: Goal, _: &Locked) -> Result<Inflated,
     if u64::try_from(total).unwrap_or(u64::MAX) < min {
         return Err(Failure::new(
             Status::TooShort,
-            format!("zlib data inflates to {total} bytes, {min} needed"),
+            words::inflates_short(total, min),
         ));
     }
     Ok(Inflated {
@@ -133,8 +134,8 @@ fn past_limit(
         if r.bytes_written > 0 {
             return match goal {
                 Goal::Stop(_) => Ok(used),
-                Goal::Exact(n) => Err(corrupt(&format!("zlib data inflates past {n} bytes"))),
-                Goal::Budget { .. } => Err(over("zlib data inflates past the budget".to_owned())),
+                Goal::Exact(n) => Err(corrupt(&words::inflates_past(n))),
+                Goal::Budget { .. } => Err(over(words::INFLATES_PAST_BUDGET.to_owned())),
             };
         }
         used = used.saturating_add(r.bytes_consumed);
@@ -142,8 +143,8 @@ fn past_limit(
             Ok(MZStatus::StreamEnd) => return Ok(used),
             Ok(MZStatus::Ok) if r.bytes_consumed > 0 => {}
             _ if matches!(goal, Goal::Stop(_)) => return Ok(used),
-            Ok(MZStatus::Ok) | Err(MZError::Buf) => return Err(corrupt("truncated zlib data")),
-            _ => return Err(corrupt("corrupt zlib data")),
+            Ok(MZStatus::Ok) | Err(MZError::Buf) => return Err(corrupt(words::TRUNCATED_ZLIB)),
+            _ => return Err(corrupt(words::CORRUPT_ZLIB)),
         }
     }
 }
