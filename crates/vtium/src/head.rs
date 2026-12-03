@@ -576,19 +576,19 @@ pub(crate) fn placement(config: &Config) -> vtium_render::Placement {
 /// - ADR-1310 D7: the three keys, at the top level and for each head.
 #[cfg(feature = "smooth-scroll")]
 pub(crate) fn pacing(config: &Config) -> Option<crate::slide::Pacing> {
-    let on = matches!(placement(config), vtium_render::Placement::Bottom(_));
     let default = crate::slide::Pacing::default();
     let ms = |key: &vtium_settings::keys::Key, or: Duration| {
         config.number(key).map_or(or, Duration::from_millis)
     };
-    on.then(|| crate::slide::Pacing {
+    let pacing = crate::slide::Pacing {
         catch_up: ms(&keys::SMOOTH_SCROLL_CATCH_UP, default.catch_up),
         min_speed: config
             .number(&keys::SMOOTH_SCROLL_MIN_SPEED)
             .and_then(|n| u32::try_from(n).ok())
             .unwrap_or(default.min_speed),
         max_delay: ms(&keys::SMOOTH_SCROLL_MAX_DELAY, default.max_delay),
-    })
+    };
+    matches!(placement(config), vtium_render::Placement::Bottom(_)).then_some(pacing)
 }
 
 /// The cell the head's look states, from the head's configuration

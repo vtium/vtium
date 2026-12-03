@@ -3863,6 +3863,17 @@ fn every_key_a_file_sets_is_read_or_listed_as_not_built() {
             cfg!(all(feature = "gpu", feature = "filters"))
                 || ![keys::LOOK_CLOCK.name, keys::LOOK_MIN_FPS.name].contains(name)
         })
+        // smooth scrolling's pacing keys are read only in a build with
+        // smooth scrolling
+        .filter(|name| {
+            cfg!(feature = "smooth-scroll")
+                || ![
+                    keys::SMOOTH_SCROLL_CATCH_UP.name,
+                    keys::SMOOTH_SCROLL_MIN_SPEED.name,
+                    keys::SMOOTH_SCROLL_MAX_DELAY.name,
+                ]
+                .contains(name)
+        })
         // a key vtium-config reads, such as allow-macro-live, vtium ignores
         .filter(|name| {
             !vtium_settings::keys::notes::NOTES
