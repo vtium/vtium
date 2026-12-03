@@ -2,19 +2,28 @@
 //! scope, localed and following the seat's active session, which the
 //! console logs.
 //!
+//! A function for a log line takes the log call last, as `out`, and hands
+//! it the text: `words::name(.., crate::log_to::warn("vt"))` logs a line
+//! under the target `vt`. The logger formats the text once, as a
+//! `log::warn!` at the call site would, and no `String` is made for it.
+//!
 //! References:
 //! - ADR-1514 D1, D2: each text lives beside the code that shows it, as a
 //!   constant, or a function whose arguments are named inside its text,
 //!   with a comment that says what it is for and where it shows.
+//! - ADR-1514 D6: what moving the console's words may cost its binary.
 
 use std::fmt;
 
 /// An error or a note about logind and vtium's session, which the console
 /// logs.
-pub fn keyboard_layout_stays_localed_announced_new(e: impl fmt::Display) -> String {
-    format!(
+pub fn keyboard_layout_stays_localed_announced_new(
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!(
         "The keyboard layout stays as it is. localed announced a new layout, but vtium cannot read it: {e}."
-    )
+    ))
 }
 
 /// An error or a note about logind and vtium's session, which the console
@@ -51,14 +60,14 @@ pub const XKB_DEFAULT_BECAUSE_SYSTEM_SETS_NONE: &str =
 
 /// An error or a note about logind and vtium's session, which the console
 /// logs.
-pub fn cannot_bound_bus_answer(errno: impl fmt::Display) -> String {
-    format!("cannot bound the bus's answer: {errno}")
+pub fn cannot_bound_bus_answer(errno: impl fmt::Display, out: impl FnOnce(fmt::Arguments<'_>)) {
+    out(format_args!("cannot bound the bus's answer: {errno}"))
 }
 
 /// An error or a note about logind and vtium's session, which the console
 /// logs.
-pub fn cannot_bound_localed_answer(n: impl fmt::Display) -> String {
-    format!("cannot bound localed's answer: {n}")
+pub fn cannot_bound_localed_answer(n: impl fmt::Display, out: impl FnOnce(fmt::Arguments<'_>)) {
+    out(format_args!("cannot bound localed's answer: {n}"))
 }
 
 /// An error or a note about logind and vtium's session, which the console
@@ -66,10 +75,11 @@ pub fn cannot_bound_localed_answer(n: impl fmt::Display) -> String {
 pub fn system_keyboard_layout_read_because_localed(
     name: impl fmt::Display,
     message: impl fmt::Display,
-) -> String {
-    format!(
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!(
         "The system's keyboard layout is not read, because localed refused: {name}: {message}. vtium uses xkb's default layout unless vtium.conf sets one."
-    )
+    ))
 }
 
 /// An error or a note about logind and vtium's session, which the console
@@ -161,6 +171,6 @@ pub fn logind_bus_name(f: &mut fmt::Formatter<'_>, name: impl fmt::Display) -> f
 
 /// An error or a note about logind and vtium's session, which the console
 /// logs.
-pub fn cannot_bound_logind_answer(n: impl fmt::Display) -> String {
-    format!("cannot bound logind's answer: {n}")
+pub fn cannot_bound_logind_answer(n: impl fmt::Display, out: impl FnOnce(fmt::Arguments<'_>)) {
+    out(format_args!("cannot bound logind's answer: {n}"))
 }

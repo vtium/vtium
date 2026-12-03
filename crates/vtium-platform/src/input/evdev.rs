@@ -246,7 +246,7 @@ impl EventDevice for Evdev {
             Err(e) => return Err(e.into()),
         };
         if len % EVENT_SIZE != 0 {
-            log::warn!(target: "input", "{}", words::short_input_event_len_bytes(len));
+            words::short_input_event_len_bytes(len, crate::log_to::warn("input"));
             return Ok(Some(0));
         }
         let chunks = bytes

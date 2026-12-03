@@ -264,7 +264,7 @@ impl<C: Console, N: Nodes> Holder<C, N> {
                 if self.vt.is_active()
                     && let Err(e) = self.vt.restore()
                 {
-                    log::warn!(target: "broker", "{}", words::vtium_cannot_put_vt_modes_back(&e));
+                    words::vtium_cannot_put_vt_modes_back(&e, crate::log_to::warn("broker"));
                 }
             }
             other => {
@@ -387,7 +387,7 @@ impl<C: Console, N: Nodes> Holder<C, N> {
         self.releasing = None;
         self.let_go_all();
         if let Err(e) = self.vt.acknowledge_release() {
-            log::warn!(target: "broker", "{}", words::vtium_cannot_let_vt_go_e(&e));
+            words::vtium_cannot_let_vt_go_e(&e, crate::log_to::warn("broker"));
         }
         self.events(out, now);
     }
@@ -430,7 +430,11 @@ impl<C: Console, N: Nodes> Holder<C, N> {
                             ));
                         }
                         Err(e) => {
-                            log::warn!(target: "broker", "{}", words::vtium_cannot_open_again_e(held.path.as_str(), &e));
+                            words::vtium_cannot_open_again_e(
+                                held.path.as_str(),
+                                &e,
+                                crate::log_to::warn("broker"),
+                            );
                             out.push((
                                 Order::Device {
                                     device: id,
@@ -488,9 +492,10 @@ impl<C: Console, N: Nodes> Holder<C, N> {
         if let Some(by) = self.releasing
             && now >= by
         {
-            log::warn!(
-                target: "broker",
-                "{}", words::vtium_drawing_process_did_let_vt(self.bound.as_millis()));
+            words::vtium_drawing_process_did_let_vt(
+                self.bound.as_millis(),
+                crate::log_to::warn("broker"),
+            );
             log::warn!(
                 target: "broker",
                 "{}", words::VTIUM_STOPS_DRAWING_PROCESS_WHICH_DID);
@@ -541,7 +546,7 @@ impl<C: Console, N: Nodes> Holder<C, N> {
 /// Logs a switch to VT `vt` for the drawer that failed.
 fn switched(vt: u8, done: io::Result<()>) {
     if let Err(e) = done {
-        log::warn!(target: "broker", "{}", words::vtium_cannot_switch_vt_vt_drawing(vt, &e));
+        words::vtium_cannot_switch_vt_vt_drawing(vt, &e, crate::log_to::warn("broker"));
     }
 }
 

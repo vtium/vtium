@@ -645,7 +645,7 @@ impl<O: Open + 'static> Input<O> {
                 return true;
             }
             Err(e) => {
-                log::warn!(target: "input", "{}", words::cannot_open_e(device.node.display(), &e));
+                words::cannot_open_e(device.node.display(), &e, crate::log_to::warn("input"));
                 return false;
             }
         };
@@ -693,7 +693,7 @@ impl<O: Open + 'static> Input<O> {
         device.watch = match (&self.link, dev.watch()) {
             (Some(link), Some(Ok(fd))) => link.watch(device.id, fd),
             (Some(_), Some(Err(e))) => {
-                log::warn!(target: "input", "{}", words::cannot_watch_e(device.node.display(), &e));
+                words::cannot_watch_e(device.node.display(), &e, crate::log_to::warn("input"));
                 None
             }
             _ => None,
@@ -802,7 +802,7 @@ impl<O: Open + 'static> Input<O> {
                     return;
                 }
                 Err(e) => {
-                    log::warn!(target: "input", "{}", words::cannot_read_e(device.node.display(), &e));
+                    words::cannot_read_e(device.node.display(), &e, crate::log_to::warn("input"));
                     self.close(id);
                     return;
                 }
@@ -951,7 +951,11 @@ impl<O: Open + 'static> Input<O> {
         let down = match device.open.as_ref().map(EventDevice::keys_down) {
             Some(Ok(down)) => down,
             Some(Err(e)) => {
-                log::warn!(target: "input", "{}", words::cannot_read_which_keys_down_e(device.node.display(), &e));
+                words::cannot_read_which_keys_down_e(
+                    device.node.display(),
+                    &e,
+                    crate::log_to::warn("input"),
+                );
                 Vec::new()
             }
             None => return,
@@ -1151,13 +1155,11 @@ fn probe<E: EventDevice>(
     let caps = match dev.bits() {
         Ok(bits) => Capabilities::from_bits(&bits),
         Err(e) if rustix::io::Errno::from_io_error(&e) == Some(rustix::io::Errno::NODEV) => {
-            log::warn!(
-                target: "input",
-                "{}", words::cannot_probe_label_e_vtium_skips(&label, &e));
+            words::cannot_probe_label_e_vtium_skips(&label, &e, crate::log_to::warn("input"));
             return Probe::Later;
         }
         Err(e) => {
-            log::warn!(target: "input", "{}", words::cannot_probe_label_e_vtium_does(&label, &e));
+            words::cannot_probe_label_e_vtium_does(&label, &e, crate::log_to::warn("input"));
             return Probe::Dropped;
         }
     };
@@ -1200,7 +1202,7 @@ fn pixel(width: u32, height: u32) -> (i32, i32) {
 
 fn write_leds<E: EventDevice>(dev: &mut E, node: &Path, leds: Leds) {
     if let Err(e) = dev.write_leds(&leds.codes()) {
-        log::warn!(target: "input", "{}", words::cannot_set_leds_e(node.display(), &e));
+        words::cannot_set_leds_e(node.display(), &e, crate::log_to::warn("input"));
     }
 }
 

@@ -242,7 +242,7 @@ pub(crate) fn attributes(read: impl Fn(&str) -> Option<String>) -> BTreeMap<Stri
         .filter_map(|name| {
             let value = read(name)?;
             if value.len() > UDEV_PROPERTY_MAX {
-                log::warn!(target: "monitor", "{}", words::left_out_sysfs_name_past_bound(name));
+                words::left_out_sysfs_name_past_bound(name, crate::log_to::warn("monitor"));
                 return None;
             }
             Some((name.to_owned(), value))
@@ -298,7 +298,7 @@ pub(crate) fn properties(
         kept.insert(name, value);
     }
     if dropped > 0 {
-        log::warn!(target: "monitor", "{}", words::left_out_dropped_udev_properties_past(dropped));
+        words::left_out_dropped_udev_properties_past(dropped, crate::log_to::warn("monitor"));
     }
     kept
 }
@@ -544,7 +544,7 @@ fn drm_flags(dev: &Uevent, node: &Path, probe: &mut dyn Probe) -> Option<DeviceF
         }
         Err(e) if e.raw_os_error() == Some(Errno::NODEV.raw_os_error()) => return None,
         Err(e) => {
-            log::warn!(target: "monitor", "{}", words::cannot_get_driver_e(node.display(), &e));
+            words::cannot_get_driver_e(node.display(), &e, crate::log_to::warn("monitor"));
             false
         }
     };
@@ -561,7 +561,7 @@ fn fb_flags(node: &Path, probe: &mut dyn Probe) -> DeviceFlags {
     match probe.fb_id(node) {
         Ok(id) => fb_id_flags(Some(&id)),
         Err(e) => {
-            log::warn!(target: "monitor", "{}", words::cannot_read_id_e(node.display(), &e));
+            words::cannot_read_id_e(node.display(), &e, crate::log_to::warn("monitor"));
             fb_id_flags(None)
         }
     }

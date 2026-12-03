@@ -378,7 +378,7 @@ impl Egl {
         // SAFETY: as in `wait`: a fence of this display, destroyed once.
         #[expect(unsafe_code, reason = "eglDestroySync on a fence of this display")]
         if let Err(e) = unsafe { self.api.destroy_sync(self.display, sync) } {
-            log::warn!("{}", words::egldestroysync_e(e));
+            words::egldestroysync_e(e, crate::log_to::warn(module_path!()));
         }
     }
 
@@ -456,7 +456,7 @@ impl Egl {
     /// Destroys an image [`Egl::import`] made.
     pub(super) fn destroy_image(&self, image: egl::Image) {
         if let Err(e) = self.api.destroy_image(self.display, image) {
-            log::warn!("{}", words::egldestroyimage_e(e));
+            words::egldestroyimage_e(e, crate::log_to::warn(module_path!()));
         }
     }
 }

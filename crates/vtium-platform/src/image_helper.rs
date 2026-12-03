@@ -403,9 +403,11 @@ impl ImageHost {
         let (account, disagree) = self.launch.account(session, file);
         if let Some(pair) = disagree.filter(|&p| self.disagreement != Some(p)) {
             self.disagreement = Some(pair);
-            log::warn!(
-                "{}",
-                words::pty_belongs_uid_but_logind_session(pair.0, pair.1, pair.1)
+            words::pty_belongs_uid_but_logind_session(
+                pair.0,
+                pair.1,
+                pair.1,
+                crate::log_to::warn(module_path!()),
             );
         }
         let account = account.map_err(|why| {
@@ -422,12 +424,15 @@ impl ImageHost {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1).max(1);
         let packet = wire::encode_request(id, request).map_err(|why| {
-            log::warn!("{}", words::image_request_vtium_would_send_why(why));
+            words::image_request_vtium_would_send_why(why, crate::log_to::warn(module_path!()));
             Reply::Failed
         })?;
         let inline = match &request.medium {
             Medium::Direct(bytes) => Some(inline_file(bytes).map_err(|e| {
-                log::warn!("{}", words::cannot_hand_inline_bytes_image_helper(&e));
+                words::cannot_hand_inline_bytes_image_helper(
+                    &e,
+                    crate::log_to::warn(module_path!()),
+                );
                 Reply::Unreadable
             })?),
             _ => None,
@@ -441,7 +446,7 @@ impl ImageHost {
         // schedules the two processes, so a failed send fails the request,
         // as a socket found closed while a request is out does.
         if let Err(e) = send_packet(running.process.socket(), &packet, inline.as_ref()) {
-            log::warn!("{}", words::cannot_send_image_request_id_e(id, &e));
+            words::cannot_send_image_request_id_e(id, &e, crate::log_to::warn(module_path!()));
             self.retire(true);
             return Err(Reply::Failed);
         }
@@ -520,7 +525,7 @@ impl ImageHost {
     /// The request out fails with `why`: the helper is stopped and the
     /// crash counted.
     fn crash(&mut self, why: &str) -> Reply {
-        log::warn!("{}", words::image_helper_why_stopping(why));
+        words::image_helper_why_stopping(why, crate::log_to::warn(module_path!()));
         self.kill();
         self.out = None;
         self.count_crash();
@@ -546,7 +551,10 @@ impl ImageHost {
         match process.finish() {
             Finish::Clean => {}
             Finish::Failed => {
-                log::warn!("{}", words::image_helper_pid_ended_another_status(pid));
+                words::image_helper_pid_ended_another_status(
+                    pid,
+                    crate::log_to::warn(module_path!()),
+                );
                 self.count_crash();
             }
             Finish::Unknown(process) => self.ending.push(process),
@@ -569,9 +577,9 @@ impl ImageHost {
     fn count_crash(&mut self) {
         self.crashes = self.crashes.saturating_add(1);
         if self.crashes == IMAGE_CRASHES_MAX {
-            log::warn!(
-                "{}",
-                words::image_helper_crashed_image_crashes_max(IMAGE_CRASHES_MAX)
+            words::image_helper_crashed_image_crashes_max(
+                IMAGE_CRASHES_MAX,
+                crate::log_to::warn(module_path!()),
             );
         }
     }
@@ -581,7 +589,7 @@ impl ImageHost {
     /// helper.
     pub fn stop(&mut self) {
         if let Some(out) = self.out.take() {
-            log::warn!("{}", words::image_request_had_no_reply_time(out.id));
+            words::image_request_had_no_reply_time(out.id, crate::log_to::warn(module_path!()));
         }
         self.kill();
     }

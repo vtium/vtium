@@ -334,7 +334,12 @@ impl<K: Kms> Drm2d<K> {
         let _ = card.set_client_cap(DRM_CLIENT_CAP_CURSOR_PLANE_HOTSPOT, true);
         let dumb = card
             .cap(DRM_CAP_DUMB_BUFFER)
-            .inspect_err(|e| log::warn!("{}", words::cannot_read_card_dumb_buffer_capability(e)))
+            .inspect_err(|e| {
+                words::cannot_read_card_dumb_buffer_capability(
+                    e,
+                    crate::log_to::warn(module_path!()),
+                )
+            })
             .unwrap_or(0);
         if dumb == 0 {
             return Err(io::Error::new(

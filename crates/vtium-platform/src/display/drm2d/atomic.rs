@@ -35,7 +35,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     fn hide_planes(&self, req: &mut Request, off: &[u32], others: bool) {
         let all = self.card.planes().unwrap_or_else(|e| {
             if !card_removed(&e) {
-                log::warn!("{}", words::cannot_list_card_planes_e(&e));
+                words::cannot_list_card_planes_e(&e, crate::log_to::warn(module_path!()));
             }
             Vec::new()
         });
@@ -44,7 +44,11 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 Ok(props) => props,
                 Err(_) if self.card.removed() => return,
                 Err(e) => {
-                    log::warn!("{}", words::cannot_read_properties_plane_plane_e(plane, &e));
+                    words::cannot_read_properties_plane_plane_e(
+                        plane,
+                        &e,
+                        crate::log_to::warn(module_path!()),
+                    );
                     continue;
                 }
             };
@@ -58,7 +62,11 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                     .set(req, plane, "CRTC_ID", 0)
                     .and_then(|()| props.set(req, plane, "FB_ID", 0));
                 if let Err(e) = cleared {
-                    log::warn!("{}", words::cannot_hide_plane_plane_e(plane, &e));
+                    words::cannot_hide_plane_plane_e(
+                        plane,
+                        &e,
+                        crate::log_to::warn(module_path!()),
+                    );
                 }
             }
         }
@@ -101,7 +109,10 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                     Failure::Test(e)
                 } else {
                     if !card_removed(&e) {
-                        log::error!("{}", words::cannot_turn_off_what_modeset_would(&e));
+                        words::cannot_turn_off_what_modeset_would(
+                            &e,
+                            crate::log_to::error(module_path!()),
+                        );
                     }
                     Failure::Other(e)
                 }
@@ -158,7 +169,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         })();
         prepared.map_err(|e| {
             if !card_removed(&e) {
-                log::error!("{}", words::cannot_turn_off_what_modeset_would(&e));
+                words::cannot_turn_off_what_modeset_would(&e, crate::log_to::error(module_path!()));
             }
             Failure::Other(e)
         })?;
@@ -186,7 +197,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         let connectors = match self.card.resources() {
             Ok(r) => r.connectors,
             Err(e) => {
-                log::warn!("{}", words::cannot_list_card_connectors_e(&e));
+                words::cannot_list_card_connectors_e(&e, crate::log_to::warn(module_path!()));
                 return Vec::new();
             }
         };
@@ -204,7 +215,11 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 Ok(0) => {}
                 Ok(crtc) => on.push((id, crtc)),
                 Err(e) => {
-                    log::warn!("{}", words::cannot_read_which_crtc_connector_id(id, &e));
+                    words::cannot_read_which_crtc_connector_id(
+                        id,
+                        &e,
+                        crate::log_to::warn(module_path!()),
+                    );
                     return Vec::new();
                 }
             }
@@ -250,7 +265,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         let connectors = match self.card.resources() {
             Ok(r) => r.connectors,
             Err(e) => {
-                log::warn!("{}", words::cannot_list_card_connectors_e(&e));
+                words::cannot_list_card_connectors_e(&e, crate::log_to::warn(module_path!()));
                 return;
             }
         };
@@ -266,9 +281,12 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 Err(_) if self.card.removed() => return,
                 Err(e) => {
                     match self.connector_crtc(id).filter(|&c| taken(c)) {
-                        Some(crtc) => {
-                            log::warn!("{}", words::cannot_take_connector_id_off_crtc(id, crtc, &e))
-                        }
+                        Some(crtc) => words::cannot_take_connector_id_off_crtc(
+                            id,
+                            crtc,
+                            &e,
+                            crate::log_to::warn(module_path!()),
+                        ),
                         None => log::debug!("cannot read the properties of connector {id}: {e}"),
                     }
                     continue;
@@ -279,7 +297,12 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 continue;
             };
             if let Err(e) = Props::new(&props).set(req, id, "CRTC_ID", 0) {
-                log::warn!("{}", words::cannot_take_connector_id_off_crtc(id, crtc, &e));
+                words::cannot_take_connector_id_off_crtc(
+                    id,
+                    crtc,
+                    &e,
+                    crate::log_to::warn(module_path!()),
+                );
             }
         }
     }
@@ -393,7 +416,10 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 )
                 .map_err(|e| {
                     if !card_removed(&e) {
-                        log::error!("{}", words::modeset_atomic_commit_failed_e(&e));
+                        words::modeset_atomic_commit_failed_e(
+                            &e,
+                            crate::log_to::error(module_path!()),
+                        );
                     }
                     Failure::Other(e)
                 })
@@ -533,7 +559,10 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                     // EACCES while another process holds master is expected.
                     log::debug!("test-only atomic commit refused: {e}");
                 } else {
-                    log::error!("{}", words::test_only_atomic_commit_failed_e(&e));
+                    words::test_only_atomic_commit_failed_e(
+                        &e,
+                        crate::log_to::error(module_path!()),
+                    );
                 }
                 Failure::Test(e)
             })

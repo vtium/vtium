@@ -55,9 +55,10 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 Err(e) if card_removed(&e) => return Err(e),
                 Err(e) => {
                     o.gpu.refused = true;
-                    log::warn!(
-                        "{}",
-                        super::words::gpu_buffers_refused(&o.name, &e.to_string())
+                    super::words::gpu_buffers_refused(
+                        &o.name,
+                        &e.to_string(),
+                        crate::log_to::warn(module_path!()),
                     );
                 }
             }
@@ -138,9 +139,10 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     /// Logs why `o` gives up its tall buffers.
     #[cfg(feature = "scroll-pan")]
     pub(super) fn log_pan_refused(o: &Output<S::Memory>, why: &str) {
-        log::warn!(
-            "{}",
-            super::words::display_cannot_scroll_moving_window_over(&o.name, why)
+        super::words::display_cannot_scroll_moving_window_over(
+            &o.name,
+            why,
+            crate::log_to::warn(module_path!()),
         );
     }
 

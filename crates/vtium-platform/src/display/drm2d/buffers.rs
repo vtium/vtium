@@ -182,7 +182,7 @@ impl<K: Kms> Source<K> for Dumbs {
         if let Err(e) = card.destroy_dumb(buffer.handle)
             && !card.removed()
         {
-            log::warn!("{}", words::cannot_destroy_dumb_buffer_e(&e));
+            words::cannot_destroy_dumb_buffer_e(&e, crate::log_to::warn(module_path!()));
         }
     }
 }

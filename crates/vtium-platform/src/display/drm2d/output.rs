@@ -508,9 +508,11 @@ impl<M: AsMut<[u8]>> Output<M> {
         let Some(owed) = self.owed.take() else {
             return;
         };
-        log::warn!(
-            "{}",
-            words::cannot_set_display_x_stays_mode(&self.name, owed.size().0, owed.size().1)
+        words::cannot_set_display_x_stays_mode(
+            &self.name,
+            owed.size().0,
+            owed.size().1,
+            crate::log_to::warn(module_path!()),
         );
         self.held = Some(owed);
         if let Some(set) = self.set {

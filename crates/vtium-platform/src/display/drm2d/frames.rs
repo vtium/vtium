@@ -175,7 +175,10 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                         // The commit after it fails the same way.
                         Err(e) if card_removed(&e) => None,
                         Err(e) => {
-                            log::warn!("{}", words::cannot_create_damage_blob_e(&e));
+                            words::cannot_create_damage_blob_e(
+                                &e,
+                                crate::log_to::warn(module_path!()),
+                            );
                             None
                         }
                     }
@@ -197,7 +200,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             if let Some(blob) = clips
                 && let Err(e) = self.card.destroy_blob(blob)
             {
-                log::warn!("{}", words::cannot_destroy_damage_blob_e(&e));
+                words::cannot_destroy_damage_blob_e(&e, crate::log_to::warn(module_path!()));
             }
             sent
         };
@@ -229,7 +232,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 }
                 self.settle();
             } else {
-                log::warn!("{}", words::cannot_flip_e(&o.name, &e));
+                words::cannot_flip_e(&o.name, &e, crate::log_to::warn(module_path!()));
             }
             return Err(e.into());
         }

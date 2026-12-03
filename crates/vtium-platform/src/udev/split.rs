@@ -204,7 +204,11 @@ fn node_facts(path: &Path) -> io::Result<(NodeFacts, u64)> {
 /// `EACCES`.
 pub fn open_seat_node(path: &Path, seat: &str) -> io::Result<(DeviceKind, OwnedFd)> {
     let refuse = |why: NodeRefusal| {
-        log::warn!(target: "broker", "{}", words::vtium_does_open_drawing_process_because(path.display(), &why));
+        words::vtium_does_open_drawing_process_because(
+            path.display(),
+            &why,
+            crate::log_to::warn("broker"),
+        );
         io::Error::from(Errno::ACCESS)
     };
     let (facts, rdev) = node_facts(path)?;

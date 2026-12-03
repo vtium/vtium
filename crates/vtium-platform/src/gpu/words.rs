@@ -2,10 +2,16 @@
 //! the context's textures, frames, shaders and draws, which the console
 //! logs when the GPU path cannot start or draw.
 //!
+//! A function for a log line takes the log call last, as `out`, and hands
+//! it the text: `words::name(.., crate::log_to::warn("vt"))` logs a line
+//! under the target `vt`. The logger formats the text once, as a
+//! `log::warn!` at the call site would, and no `String` is made for it.
+//!
 //! References:
 //! - ADR-1514 D1, D2: each text lives beside the code that shows it, as a
 //!   constant, or a function whose arguments are named inside its text,
 //!   with a comment that says what it is for and where it shows.
+//! - ADR-1514 D6: what moving the console's words may cost its binary.
 
 use std::fmt;
 
@@ -306,8 +312,8 @@ pub fn eglmakecurrent_e(e: impl fmt::Display) -> String {
 
 /// An error of the GPU context, which the console logs when the GPU path
 /// cannot start or draw.
-pub fn egldestroysync_e(e: impl fmt::Display) -> String {
-    format!("eglDestroySync: {e}")
+pub fn egldestroysync_e(e: impl fmt::Display, out: impl FnOnce(fmt::Arguments<'_>)) {
+    out(format_args!("eglDestroySync: {e}"))
 }
 
 /// An error of the GPU context, which the console logs when the GPU path
@@ -329,8 +335,8 @@ pub fn eglcreateimage_egl_linux_dma_buf_ext(e: impl fmt::Display) -> String {
 
 /// An error of the GPU context, which the console logs when the GPU path
 /// cannot start or draw.
-pub fn egldestroyimage_e(e: impl fmt::Display) -> String {
-    format!("eglDestroyImage: {e}")
+pub fn egldestroyimage_e(e: impl fmt::Display, out: impl FnOnce(fmt::Arguments<'_>)) {
+    out(format_args!("eglDestroyImage: {e}"))
 }
 
 /// An error of the GPU context, which the console logs when the GPU path

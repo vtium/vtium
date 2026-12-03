@@ -95,7 +95,10 @@ impl<K: Kms + 'static, S: Source<K> + 'static> Drm2d<K, S> {
                             return Ok(PostAction::Remove);
                         }
                         if let Err(e) = video.dispatch() {
-                            log::warn!("{}", words::cannot_read_drm_card_events_e(&e));
+                            words::cannot_read_drm_card_events_e(
+                                &e,
+                                crate::log_to::warn(module_path!()),
+                            );
                         }
                         Ok(PostAction::Continue)
                     }
@@ -159,7 +162,9 @@ where
                 },
                 || TimeoutAction::Drop,
             )
-            .inspect_err(|e| log::error!("{}", words::cannot_arm_display_timer(&e.error)))
+            .inspect_err(|e| {
+                words::cannot_arm_display_timer(&e.error, crate::log_to::error(module_path!()))
+            })
             .ok()
     }
 

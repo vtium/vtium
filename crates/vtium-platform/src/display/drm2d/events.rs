@@ -123,9 +123,11 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         } else if std::mem::replace(&mut self.lost_flip, true) {
             log::debug!("no {event} event for {}; taking the flip as done", o.name);
         } else {
-            log::warn!(
-                "{}",
-                words::no_event_event_within_ms_taking(event, &o.name, crate::FLIP_WAIT_MS)
+            words::no_event_event_within_ms_taking(
+                event,
+                &o.name,
+                crate::FLIP_WAIT_MS,
+                crate::log_to::warn(module_path!()),
             );
         }
         self.flipped(crtc, frame);

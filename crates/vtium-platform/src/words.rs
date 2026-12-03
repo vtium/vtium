@@ -3,6 +3,11 @@
 //! descriptors, which the console logs, and the errors of the PAM session
 //! that vtium's root process opens (`pam`), which vtium logs when the
 //! session cannot open or close.
+//!
+//! A function for a log line takes the log call last, as `out`, and hands
+//! it the text: `words::name(.., crate::log_to::warn("vt"))` logs a line
+//! under the target `vt`. The logger formats the text once, as a
+//! `log::warn!` at the call site would, and no `String` is made for it.
 
 use std::fmt;
 
@@ -47,8 +52,8 @@ pub fn cannot_mark_inherited_descriptors_close_exec(e: impl fmt::Display) -> Str
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
-pub fn cannot_unmap_framebuffer_e(e: impl fmt::Display) -> String {
-    format!("cannot unmap a framebuffer: {e}")
+pub fn cannot_unmap_framebuffer_e(e: impl fmt::Display, out: impl FnOnce(fmt::Arguments<'_>)) {
+    out(format_args!("cannot unmap a framebuffer: {e}"))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
@@ -57,8 +62,13 @@ pub const ECHO_MEM_SYS_POWER_STATE: &str = "echo mem > /sys/power/state";
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
-pub fn write_sys_power_state_failed_status(status: impl fmt::Display) -> String {
-    format!("the write to /sys/power/state failed: {status}")
+pub fn write_sys_power_state_failed_status(
+    status: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!(
+        "the write to /sys/power/state failed: {status}"
+    ))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
@@ -67,8 +77,13 @@ pub const SESSION_PTY_ENDED: &str = "the session on the pty has ended";
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
-pub fn cannot_set_size_session_taken_back(e: impl fmt::Display) -> String {
-    format!("cannot set the size of a session taken back: {e}")
+pub fn cannot_set_size_session_taken_back(
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!(
+        "cannot set the size of a session taken back: {e}"
+    ))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
@@ -104,24 +119,30 @@ pub const VTIUM_NO_LOGIND_SESSION_OWN_SO_2: &str = "vtium is in no logind sessio
 pub fn cannot_close_through_seat_manager_e(
     path: impl fmt::Display,
     e: impl fmt::Display,
-) -> String {
-    format!("cannot close {path} through the seat manager: {e}")
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!(
+        "cannot close {path} through the seat manager: {e}"
+    ))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
 #[cfg(feature = "libseat")]
-pub fn cannot_read_vt_shown_e(e: impl fmt::Display) -> String {
-    format!("cannot read the VT shown: {e}")
+pub fn cannot_read_vt_shown_e(e: impl fmt::Display, out: impl FnOnce(fmt::Arguments<'_>)) {
+    out(format_args!("cannot read the VT shown: {e}"))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
 #[cfg(feature = "libseat")]
-pub fn vtium_cannot_watch_which_vt_shown(e: impl fmt::Display) -> String {
-    format!(
+pub fn vtium_cannot_watch_which_vt_shown(
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!(
         "vtium cannot watch which VT is shown, so it cannot tell when seatd can give it the seat: {e}"
-    )
+    ))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
@@ -130,29 +151,35 @@ pub fn vtium_cannot_watch_which_vt_shown(e: impl fmt::Display) -> String {
 pub fn cannot_open_seat_after_tries_e(
     saturating_add: impl fmt::Display,
     e: impl fmt::Display,
-) -> String {
-    format!("cannot open the seat after {saturating_add} tries: {e}")
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!(
+        "cannot open the seat after {saturating_add} tries: {e}"
+    ))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
 #[cfg(feature = "libseat")]
-pub fn cannot_watch_seat_e(e: impl fmt::Display) -> String {
-    format!("cannot watch the seat: {e}")
+pub fn cannot_watch_seat_e(e: impl fmt::Display, out: impl FnOnce(fmt::Arguments<'_>)) {
+    out(format_args!("cannot watch the seat: {e}"))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
 #[cfg(feature = "libseat")]
-pub fn seat_manager_connection_failed_e(e: impl fmt::Display) -> String {
-    format!("the seat manager's connection failed: {e}")
+pub fn seat_manager_connection_failed_e(
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!("the seat manager's connection failed: {e}"))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
 #[cfg(feature = "libseat")]
-pub fn cannot_let_seat_go_e(e: impl fmt::Display) -> String {
-    format!("cannot let the seat go: {e}")
+pub fn cannot_let_seat_go_e(e: impl fmt::Display, out: impl FnOnce(fmt::Arguments<'_>)) {
+    out(format_args!("cannot let the seat go: {e}"))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
@@ -162,71 +189,106 @@ pub fn cannot_open_through_seat_manager_after(
     path: impl fmt::Display,
     tried: impl fmt::Display,
     e: impl fmt::Display,
-) -> String {
-    format!("cannot open {path} through the seat manager after {tried} tries: {e}")
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!(
+        "cannot open {path} through the seat manager after {tried} tries: {e}"
+    ))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
 #[cfg(feature = "libseat")]
-pub fn cannot_set_seat_timer_e(e: impl fmt::Display) -> String {
-    format!("cannot set the seat's timer: {e}")
+pub fn cannot_set_seat_timer_e(e: impl fmt::Display, out: impl FnOnce(fmt::Arguments<'_>)) {
+    out(format_args!("cannot set the seat's timer: {e}"))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
 #[cfg(feature = "libseat")]
-pub fn cannot_put_vt_num_graphics_mode(num: impl fmt::Display, e: impl fmt::Display) -> String {
-    format!("cannot put VT {num} in graphics mode: {e}")
+pub fn cannot_put_vt_num_graphics_mode(
+    num: impl fmt::Display,
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!("cannot put VT {num} in graphics mode: {e}"))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
 #[cfg(feature = "libseat")]
-pub fn cannot_turn_vt_num_keyboard_off(num: impl fmt::Display, e: impl fmt::Display) -> String {
-    format!("cannot turn VT {num}'s keyboard off: {e}")
+pub fn cannot_turn_vt_num_keyboard_off(
+    num: impl fmt::Display,
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!("cannot turn VT {num}'s keyboard off: {e}"))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
 #[cfg(feature = "libseat")]
-pub fn cannot_restore_vt_num_keyboard_mode(num: impl fmt::Display, e: impl fmt::Display) -> String {
-    format!("cannot restore VT {num}'s keyboard mode: {e}")
+pub fn cannot_restore_vt_num_keyboard_mode(
+    num: impl fmt::Display,
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!("cannot restore VT {num}'s keyboard mode: {e}"))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
 #[cfg(feature = "libseat")]
-pub fn cannot_put_vt_num_back_text(num: impl fmt::Display, e: impl fmt::Display) -> String {
-    format!("cannot put VT {num} back in text mode: {e}")
+pub fn cannot_put_vt_num_back_text(
+    num: impl fmt::Display,
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!("cannot put VT {num} back in text mode: {e}"))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
 #[cfg(feature = "libseat")]
-pub fn cannot_enter_vt_num_e(num: impl fmt::Display, e: impl fmt::Display) -> String {
-    format!("cannot enter VT {num}: {e}")
+pub fn cannot_enter_vt_num_e(
+    num: impl fmt::Display,
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!("cannot enter VT {num}: {e}"))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
 #[cfg(all(feature = "libseat", feature = "split"))]
-pub fn cannot_switch_vt_target_e(target: impl fmt::Display, e: impl fmt::Display) -> String {
-    format!("cannot switch to VT {target}: {e}")
+pub fn cannot_switch_vt_target_e(
+    target: impl fmt::Display,
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!("cannot switch to VT {target}: {e}"))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
 #[cfg(feature = "libseat")]
-pub fn cannot_switch_session_target_e(target: impl fmt::Display, e: impl fmt::Display) -> String {
-    format!("cannot switch to session {target}: {e}")
+pub fn cannot_switch_session_target_e(
+    target: impl fmt::Display,
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!("cannot switch to session {target}: {e}"))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
 #[cfg(feature = "libseat")]
-pub fn cannot_ring_vt_num_bell_e(num: impl fmt::Display, e: impl fmt::Display) -> String {
-    format!("cannot ring VT {num}'s bell: {e}")
+pub fn cannot_ring_vt_num_bell_e(
+    num: impl fmt::Display,
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!("cannot ring VT {num}'s bell: {e}"))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
@@ -236,8 +298,11 @@ pub fn cannot_open_through_seat_manager_after_2(
     node: impl fmt::Display,
     tried: impl fmt::Display,
     e: impl fmt::Display,
-) -> String {
-    format!("cannot open {node} through the seat manager after {tried} tries: {e}")
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!(
+        "cannot open {node} through the seat manager after {tried} tries: {e}"
+    ))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
@@ -246,8 +311,11 @@ pub fn cannot_open_through_seat_manager_after_2(
 pub fn cannot_close_through_seat_manager_e_2(
     node: impl fmt::Display,
     e: impl fmt::Display,
-) -> String {
-    format!("cannot close {node} through the seat manager: {e}")
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!(
+        "cannot close {node} through the seat manager: {e}"
+    ))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
@@ -304,32 +372,51 @@ pub const CHANGED_WHILE_VTIUM_OPENED: &str = "it changed while vtium opened it";
 pub fn vtium_does_open_drawing_process_because(
     path: impl fmt::Display,
     why: impl fmt::Display,
-) -> String {
-    format!("vtium does not open {path} for its drawing process, because {why}")
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!(
+        "vtium does not open {path} for its drawing process, because {why}"
+    ))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
-pub fn left_out_sysfs_name_past_bound(name: impl fmt::Display) -> String {
-    format!("left out the sysfs {name} past the bound")
+pub fn left_out_sysfs_name_past_bound(
+    name: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!("left out the sysfs {name} past the bound"))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
-pub fn left_out_dropped_udev_properties_past(dropped: impl fmt::Display) -> String {
-    format!("left out {dropped} udev properties past the bounds")
+pub fn left_out_dropped_udev_properties_past(
+    dropped: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!(
+        "left out {dropped} udev properties past the bounds"
+    ))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
-pub fn cannot_get_driver_e(node: impl fmt::Display, e: impl fmt::Display) -> String {
-    format!("cannot get the driver of {node}: {e}")
+pub fn cannot_get_driver_e(
+    node: impl fmt::Display,
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!("cannot get the driver of {node}: {e}"))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty
 /// or power, which the console logs.
-pub fn cannot_read_id_e(node: impl fmt::Display, e: impl fmt::Display) -> String {
-    format!("cannot read the id of {node}: {e}")
+pub fn cannot_read_id_e(
+    node: impl fmt::Display,
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!("cannot read the id of {node}: {e}"))
 }
 
 /// An error or a note of vtium's platform layer about the seat, udev, a pty

@@ -537,7 +537,7 @@ impl Pty {
         if let Some(size) = self.redraw_to.take()
             && let Err(e) = tcsetwinsize(&*self.master, size.winsize())
         {
-            log::warn!("{}", words::cannot_set_size_session_taken_back(e));
+            words::cannot_set_size_session_taken_back(e, crate::log_to::warn(module_path!()));
         }
     }
 

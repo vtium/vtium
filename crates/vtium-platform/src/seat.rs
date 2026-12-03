@@ -370,7 +370,11 @@ impl<S: Seat> Shared<S> {
             if let Some(seat) = self.seat.as_mut()
                 && let Err(e) = seat.close_device(device)
             {
-                log::warn!(target: "seat", "{}", words::cannot_close_through_seat_manager_e(path.display(), &e));
+                words::cannot_close_through_seat_manager_e(
+                    path.display(),
+                    &e,
+                    crate::log_to::warn("seat"),
+                );
             }
         }
         self.active = false;
@@ -847,7 +851,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
         match console.active() {
             Ok(active) => active == *num,
             Err(e) => {
-                log::warn!(target: "seat", "{}", words::cannot_read_vt_shown_e(&e));
+                words::cannot_read_vt_shown_e(&e, crate::log_to::warn("seat"));
                 false
             }
         }
@@ -877,7 +881,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
         match fd.and_then(|fd| (self.hooks.watch_shown)(fd)) {
             Ok(token) => self.shown_watched = Some(token),
             Err(e) => {
-                log::error!(target: "seat", "{}", words::vtium_cannot_watch_which_vt_shown(&e));
+                words::vtium_cannot_watch_which_vt_shown(&e, crate::log_to::error("seat"));
                 self.gone();
             }
         }
@@ -896,7 +900,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
             Ok(shown) if shown == num => {}
             Ok(_) => return true,
             Err(e) => {
-                log::warn!(target: "seat", "{}", words::cannot_read_vt_shown_e(&e));
+                words::cannot_read_vt_shown_e(&e, crate::log_to::warn("seat"));
                 return true;
             }
         }
@@ -932,7 +936,11 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
             }
             Err(e) => {
                 report(said, false);
-                log::error!(target: "seat", "{}", words::cannot_open_seat_after_tries_e(tried.saturating_add(1), &e));
+                words::cannot_open_seat_after_tries_e(
+                    tried.saturating_add(1),
+                    &e,
+                    crate::log_to::error("seat"),
+                );
                 self.gone();
             }
         }
@@ -955,7 +963,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
         match watched {
             Ok(token) => self.watched = Some(token),
             Err(e) => {
-                log::error!(target: "seat", "{}", words::cannot_watch_seat_e(&e));
+                words::cannot_watch_seat_e(&e, crate::log_to::error("seat"));
                 self.gone();
                 return;
             }
@@ -971,7 +979,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
             None => return false,
         };
         if let Err(e) = dispatched {
-            log::error!(target: "seat", "{}", words::seat_manager_connection_failed_e(&e));
+            words::seat_manager_connection_failed_e(&e, crate::log_to::error("seat"));
             self.gone();
             return false;
         }
@@ -1025,7 +1033,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
     fn let_go(&mut self) {
         let disabled = self.shared.borrow_mut().seat.as_mut().map(Seat::disable);
         if let Some(Err(e)) = disabled {
-            log::warn!(target: "seat", "{}", words::cannot_let_seat_go_e(&e));
+            words::cannot_let_seat_go_e(&e, crate::log_to::warn("seat"));
         }
         self.tty_text();
         self.set_state(State::Inactive);
@@ -1085,7 +1093,12 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
                 Err(e) if refused_while_disabling(&e) => *p = Pending::Seat,
                 Err(e) if retryable(&e) && tried < self.tries.device => *p = Pending::Tries(tried),
                 Err(e) => {
-                    log::warn!(target: "seat", "{}", words::cannot_open_through_seat_manager_after(path.display(), tried, &e));
+                    words::cannot_open_through_seat_manager_after(
+                        path.display(),
+                        tried,
+                        &e,
+                        crate::log_to::warn("seat"),
+                    );
                     *p = Pending::Failed(e);
                     self.settled.push(path.clone());
                 }
@@ -1106,7 +1119,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
         match (self.hooks.arm)(self.tries.every) {
             Ok(()) => self.armed = true,
             Err(e) => {
-                log::error!(target: "seat", "{}", words::cannot_set_seat_timer_e(&e));
+                words::cannot_set_seat_timer_e(&e, crate::log_to::error("seat"));
                 self.gone();
             }
         }
@@ -1119,10 +1132,10 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
             return;
         };
         if let Err(e) = console.set_display_mode(DisplayMode::Graphics) {
-            log::warn!(target: "seat", "{}", words::cannot_put_vt_num_graphics_mode(num, &e));
+            words::cannot_put_vt_num_graphics_mode(num, &e, crate::log_to::warn("seat"));
         }
         if let Err(e) = console.set_keyboard_mode(KbMode::Off) {
-            log::warn!(target: "seat", "{}", words::cannot_turn_vt_num_keyboard_off(num, &e));
+            words::cannot_turn_vt_num_keyboard_off(num, &e, crate::log_to::warn("seat"));
         }
     }
 
@@ -1132,10 +1145,10 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
             return;
         };
         if let Err(e) = console.set_keyboard_mode(self.kb_mode) {
-            log::warn!(target: "seat", "{}", words::cannot_restore_vt_num_keyboard_mode(num, &e));
+            words::cannot_restore_vt_num_keyboard_mode(num, &e, crate::log_to::warn("seat"));
         }
         if let Err(e) = console.set_display_mode(DisplayMode::Text) {
-            log::warn!(target: "seat", "{}", words::cannot_put_vt_num_back_text(num, &e));
+            words::cannot_put_vt_num_back_text(num, &e, crate::log_to::warn("seat"));
         }
     }
 
@@ -1185,7 +1198,7 @@ impl<M: Manager, C: Console> Vt for LibseatVt<M, C> {
             let shown = console.active()?;
             if shown != *num {
                 console.activate(*num).inspect_err(|e| {
-                    log::warn!(target: "seat", "{}", words::cannot_enter_vt_num_e(num, e));
+                    words::cannot_enter_vt_num_e(num, e, crate::log_to::warn("seat"));
                 })?;
                 self.back = Some(shown);
             }
@@ -1246,14 +1259,14 @@ impl<M: Manager, C: Console> Vt for LibseatVt<M, C> {
             if let Some((console, _)) = &self.tty
                 && let Err(e) = console.activate(target)
             {
-                log::warn!(target: "seat", "{}", words::cannot_switch_vt_target_e(target, &e));
+                words::cannot_switch_vt_target_e(target, &e, crate::log_to::warn("seat"));
             }
             return true;
         }
         if Some(target) != self.number() {
             log::debug!(target: "seat", "switching to session {target} on a key");
             if let Err(e) = self.with_seat(|seat| seat.switch_session(target)) {
-                log::warn!(target: "seat", "{}", words::cannot_switch_session_target_e(target, &e));
+                words::cannot_switch_session_target_e(target, &e, crate::log_to::warn("seat"));
             }
         }
         true
@@ -1274,7 +1287,7 @@ impl<M: Manager, C: Console> Vt for LibseatVt<M, C> {
         if let Some((console, num)) = &self.tty
             && let Err(e) = console.bell()
         {
-            log::warn!(target: "seat", "{}", words::cannot_ring_vt_num_bell_e(num, &e));
+            words::cannot_ring_vt_num_bell_e(num, &e, crate::log_to::warn("seat"));
         }
     }
 
@@ -1363,7 +1376,11 @@ impl<M: Manager, C: Console> Vt for LibseatVt<M, C> {
             return;
         };
         if let Err(e) = self.with_seat(|seat| seat.close_device(device)) {
-            log::warn!(target: "seat", "{}", words::cannot_close_through_seat_manager_e(path.display(), &e));
+            words::cannot_close_through_seat_manager_e(
+                path.display(),
+                &e,
+                crate::log_to::warn("seat"),
+            );
         }
     }
 
@@ -1493,7 +1510,12 @@ impl<S: Seat, E: EventDevice> Open for SeatInput<S, E> {
                 return Ok(Opening::Retry);
             }
             Err(e) => {
-                log::warn!(target: "seat", "{}", words::cannot_open_through_seat_manager_after_2(node.display(), tried, &e));
+                words::cannot_open_through_seat_manager_after_2(
+                    node.display(),
+                    tried,
+                    &e,
+                    crate::log_to::warn("seat"),
+                );
                 return Err(e);
             }
         };
@@ -1528,7 +1550,11 @@ impl<S: Seat, E: EventDevice> Open for SeatInput<S, E> {
         if let Some(seat) = shared.seat.as_mut()
             && let Err(e) = seat.close_device(device)
         {
-            log::warn!(target: "seat", "{}", words::cannot_close_through_seat_manager_e_2(node.display(), &e));
+            words::cannot_close_through_seat_manager_e_2(
+                node.display(),
+                &e,
+                crate::log_to::warn("seat"),
+            );
         }
     }
 

@@ -80,9 +80,7 @@ where
                 },
                 || Ok(PostAction::Continue),
             )
-            .inspect_err(
-                |e| log::warn!(target: "input", "{}", words::cannot_watch_device(&e.error)),
-            )
+            .inspect_err(|e| words::cannot_watch_device(&e.error, crate::log_to::warn("input")))
             .ok()
     }
 
@@ -102,7 +100,7 @@ where
                 }
             });
         if let Err(e) = inserted {
-            log::warn!(target: "input", "{}", words::cannot_start_key_repeat(&e.error));
+            words::cannot_start_key_repeat(&e.error, crate::log_to::warn("input"));
         }
     }
 
@@ -130,7 +128,7 @@ where
             });
         if let Err(e) = inserted {
             self.hide_armed.set(false);
-            log::warn!(target: "input", "{}", words::cannot_arm_pointer_hide_timer(&e.error));
+            words::cannot_arm_pointer_hide_timer(&e.error, crate::log_to::warn("input"));
         }
     }
 
@@ -148,7 +146,7 @@ where
         match inserted {
             Ok(_) => true,
             Err(e) => {
-                log::warn!(target: "input", "{}", words::cannot_arm_timer_tries_devices_again(&e.error));
+                words::cannot_arm_timer_tries_devices_again(&e.error, crate::log_to::warn("input"));
                 false
             }
         }

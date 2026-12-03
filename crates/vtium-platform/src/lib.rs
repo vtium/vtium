@@ -103,6 +103,7 @@ mod ioctl;
 #[cfg(feature = "split")]
 pub mod landlock;
 pub mod listing;
+mod log_to;
 #[cfg(feature = "logind")]
 pub mod logind;
 mod mmap;

@@ -179,7 +179,10 @@ impl<S: Signals> LayoutFollow<S> {
         let found = match system::find(root, Some(localed)) {
             Ok(found) => found,
             Err(e) => {
-                log::warn!(target: "input", "{}", words::keyboard_layout_stays_localed_announced_new(&e));
+                words::keyboard_layout_stays_localed_announced_new(
+                    &e,
+                    crate::log_to::warn("input"),
+                );
                 return Ok(false);
             }
         };
@@ -286,7 +289,7 @@ impl SystemSignals {
         // SAFETY: `signals.bus` is the connection just opened.
         let timed = unsafe { sd_bus_set_method_call_timeout(signals.bus, CALL_TIMEOUT_US) };
         if timed < 0 {
-            log::warn!(target: "input", "{}", words::cannot_bound_bus_answer(errno(timed)));
+            words::cannot_bound_bus_answer(errno(timed), crate::log_to::warn("input"));
         }
         Ok(signals)
     }

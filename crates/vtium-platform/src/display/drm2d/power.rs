@@ -77,7 +77,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             done
         };
         if let Err(e) = &done {
-            log::warn!("{}", words::cannot_power_displays_e_trying_modeset(e));
+            words::cannot_power_displays_e_trying_modeset(e, crate::log_to::warn(module_path!()));
             self.owed = true;
             self.retry(false);
         }

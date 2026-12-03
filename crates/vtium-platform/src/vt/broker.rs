@@ -273,7 +273,10 @@ impl Shared {
                 // The drawer holds nothing of the VT, so it lets go at once.
                 State::Inactive => {
                     if let Err(e) = self.send(&Request::Released) {
-                        log::warn!(target: "vt", "{}", words::cannot_tell_vtium_root_process_devices(&e));
+                        words::cannot_tell_vtium_root_process_devices(
+                            &e,
+                            crate::log_to::warn("vt"),
+                        );
                     }
                 }
                 State::Releasing => {}
@@ -578,7 +581,7 @@ impl Vt for BrokerVt {
         if target != self.num
             && let Err(e) = self.switch(target)
         {
-            log::warn!(target: "vt", "{}", words::cannot_leave_vt_vt_target_e(self.num, target, &e));
+            words::cannot_leave_vt_vt_target_e(self.num, target, &e, crate::log_to::warn("vt"));
         }
         true
     }

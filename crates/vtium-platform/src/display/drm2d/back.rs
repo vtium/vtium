@@ -198,7 +198,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     pub(super) fn leave_off(&mut self, new: Vec<Output<S::Memory>>, why: &str) -> Vec<(u32, u32)> {
         let mut sat = Vec::with_capacity(new.len());
         for o in new {
-            log::warn!("{}", words::stays_off_why_next_scan_tries(&o.name, why));
+            words::stays_off_why_next_scan_tries(&o.name, why, crate::log_to::warn(module_path!()));
             sat.push((o.id.0, o.crtc));
             self.keep_left_off(&o);
             self.identities.retain(|(i, _)| *i != o.id);

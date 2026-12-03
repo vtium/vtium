@@ -88,7 +88,7 @@ impl Drop for MappedDumb {
     fn drop(&mut self) {
         drop(self.map.take());
         if let Err(e) = dumbbuffer::destroy(self.fd.as_fd(), self.handle) {
-            log::warn!("{}", words::cannot_destroy_dumb_buffer_e(&e));
+            words::cannot_destroy_dumb_buffer_e(&e, crate::log_to::warn(module_path!()));
         }
     }
 }

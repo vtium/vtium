@@ -143,7 +143,10 @@ pub fn watch<D: 'static>(
                 if status.success() {
                     log::info!(target: "power", "resumed: the write to /sys/power/state returned");
                 } else {
-                    log::error!(target: "power", "{}", words::write_sys_power_state_failed_status(status));
+                    words::write_sys_power_state_failed_status(
+                        status,
+                        crate::log_to::error("power"),
+                    );
                 }
                 Ok(PostAction::Remove)
             },

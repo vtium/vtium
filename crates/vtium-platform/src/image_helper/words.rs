@@ -2,10 +2,16 @@
 //! to it: the errors of its start, its socket and its replies, which the
 //! console logs.
 //!
+//! A function for a log line takes the log call last, as `out`, and hands
+//! it the text: `words::name(.., crate::log_to::warn("vt"))` logs a line
+//! under the target `vt`. The logger formats the text once, as a
+//! `log::warn!` at the call site would, and no `String` is made for it.
+//!
 //! References:
 //! - ADR-1514 D1, D2: each text lives beside the code that shows it, as a
 //!   constant, or a function whose arguments are named inside its text,
 //!   with a comment that says what it is for and where it shows.
+//! - ADR-1514 D6: what moving the console's words may cost its binary.
 
 use std::fmt;
 
@@ -145,54 +151,80 @@ pub fn pty_belongs_uid_but_logind_session(
     n: impl fmt::Display,
     n2: impl fmt::Display,
     n3: impl fmt::Display,
-) -> String {
-    format!(
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!(
         "the pty belongs to uid {n}, but logind's session is uid {n2}'s; the image helper runs as {n3}"
-    )
+    ))
 }
 
 /// An error or a note about the image helper, as the console starts it and
 /// talks to it. The console logs it.
-pub fn image_request_vtium_would_send_why(why: impl fmt::Display) -> String {
-    format!("an image request vtium would not send: {why}")
+pub fn image_request_vtium_would_send_why(
+    why: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!("an image request vtium would not send: {why}"))
 }
 
 /// An error or a note about the image helper, as the console starts it and
 /// talks to it. The console logs it.
-pub fn cannot_hand_inline_bytes_image_helper(e: impl fmt::Display) -> String {
-    format!("cannot hand inline bytes to the image helper: {e}")
+pub fn cannot_hand_inline_bytes_image_helper(
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!(
+        "cannot hand inline bytes to the image helper: {e}"
+    ))
 }
 
 /// An error or a note about the image helper, as the console starts it and
 /// talks to it. The console logs it.
-pub fn cannot_send_image_request_id_e(id: impl fmt::Display, e: impl fmt::Display) -> String {
-    format!("cannot send image request {id}: {e}")
+pub fn cannot_send_image_request_id_e(
+    id: impl fmt::Display,
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!("cannot send image request {id}: {e}"))
 }
 
 /// An error or a note about the image helper, as the console starts it and
 /// talks to it. The console logs it.
-pub fn image_helper_why_stopping(why: impl fmt::Display) -> String {
-    format!("image helper: {why}; stopping it")
+pub fn image_helper_why_stopping(why: impl fmt::Display, out: impl FnOnce(fmt::Arguments<'_>)) {
+    out(format_args!("image helper: {why}; stopping it"))
 }
 
 /// An error or a note about the image helper, as the console starts it and
 /// talks to it. The console logs it.
-pub fn image_helper_pid_ended_another_status(pid: impl fmt::Debug) -> String {
-    format!("image helper {pid:?} ended with another status than 0")
+pub fn image_helper_pid_ended_another_status(
+    pid: impl fmt::Debug,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!(
+        "image helper {pid:?} ended with another status than 0"
+    ))
 }
 
 /// An error or a note about the image helper, as the console starts it and
 /// talks to it. The console logs it.
-pub fn image_helper_crashed_image_crashes_max(image_crashes_max: impl fmt::Display) -> String {
-    format!(
+pub fn image_helper_crashed_image_crashes_max(
+    image_crashes_max: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!(
         "the image helper crashed {image_crashes_max} times on this console; it starts no more until the console's session ends"
-    )
+    ))
 }
 
 /// An error or a note about the image helper, as the console starts it and
 /// talks to it. The console logs it.
-pub fn image_request_had_no_reply_time(id: impl fmt::Display) -> String {
-    format!("image request {id} had no reply in time; stopping the image helper")
+pub fn image_request_had_no_reply_time(
+    id: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!(
+        "image request {id} had no reply in time; stopping the image helper"
+    ))
 }
 
 /// An error or a note about the image helper, as the console starts it and

@@ -122,7 +122,10 @@ pub fn suspend() -> Result<(), Error> {
     // SAFETY: `bus` is the connection just opened.
     let timed = unsafe { sd_bus_set_method_call_timeout(bus, CALL_TIMEOUT_US) };
     if timed < 0 {
-        log::warn!(target: "power", "{}", words::cannot_bound_logind_answer(io::Error::from_raw_os_error(timed.saturating_neg())));
+        words::cannot_bound_logind_answer(
+            io::Error::from_raw_os_error(timed.saturating_neg()),
+            crate::log_to::warn("power"),
+        );
     }
     let mut error = BusError {
         name: ptr::null(),

@@ -188,12 +188,10 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 Ok(found) => found,
                 Err(e) if card_removed(&e) => return Err(e),
                 Err(e) => {
-                    log::warn!(
-                        "{}",
-                        words::cannot_read_properties_connector_e(
-                            connector_name(conn.kind, conn.kind_id),
-                            &e
-                        )
+                    words::cannot_read_properties_connector_e(
+                        connector_name(conn.kind, conn.kind_id),
+                        &e,
+                        crate::log_to::warn(module_path!()),
                     );
                     continue;
                 }
@@ -370,7 +368,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             } else if e.kind() == io::ErrorKind::NotFound {
                 log::debug!("connector {id} is gone: {e}");
             } else {
-                log::warn!("{}", words::cannot_read_connector_id_e(id, e));
+                words::cannot_read_connector_id_e(id, e, crate::log_to::warn(module_path!()));
             }
         })
         .ok()
@@ -387,7 +385,11 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             self.card
                 .crtc_mode(e.crtc)
                 .inspect_err(|err| {
-                    log::warn!("{}", words::cannot_read_mode_crtc_err(e.crtc, err));
+                    words::cannot_read_mode_crtc_err(
+                        e.crtc,
+                        err,
+                        crate::log_to::warn(module_path!()),
+                    );
                 })
                 .ok()
                 .flatten()
@@ -402,7 +404,11 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 .card
                 .properties(crtc, Object::Crtc)
                 .inspect_err(|e| {
-                    log::warn!("{}", words::cannot_read_properties_crtc_crtc_e(crtc, e));
+                    words::cannot_read_properties_crtc_crtc_e(
+                        crtc,
+                        e,
+                        crate::log_to::warn(module_path!()),
+                    );
                 })
                 .ok()
                 .and_then(|p| value(&p, "ACTIVE"))
@@ -432,7 +438,13 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         let bytes = self
             .card
             .blob(blob)
-            .inspect_err(|e| log::warn!("{}", words::cannot_read_path_connector_name_e(name, e)))
+            .inspect_err(|e| {
+                words::cannot_read_path_connector_name_e(
+                    name,
+                    e,
+                    crate::log_to::warn(module_path!()),
+                )
+            })
             .ok()?;
         path::text(&bytes)
     }
@@ -493,7 +505,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             None
         } else {
             let Some(mut planes) = self.find_planes(crtc, pipe) else {
-                log::error!("{}", words::no_primary_plane_name(&name));
+                words::no_primary_plane_name(&name, crate::log_to::error(module_path!()));
                 return None;
             };
             planes.connector_props = Props::new(&connector_props);
@@ -511,7 +523,13 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         let color = ColorProps::new(&connector_props, |id| {
             self.card
                 .property_range(id)
-                .inspect_err(|e| log::warn!("{}", words::cannot_read_range_max_bpc_name(&name, e)))
+                .inspect_err(|e| {
+                    words::cannot_read_range_max_bpc_name(
+                        &name,
+                        e,
+                        crate::log_to::warn(module_path!()),
+                    )
+                })
                 .ok()
                 .flatten()
         });
@@ -570,7 +588,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             .encoder(id)
             .inspect_err(|e| {
                 if !card_removed(e) {
-                    log::warn!("{}", words::cannot_read_encoder_id_e(id, e));
+                    words::cannot_read_encoder_id_e(id, e, crate::log_to::warn(module_path!()));
                 }
             })
             .ok()
@@ -887,21 +905,31 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         let all = self
             .card
             .planes()
-            .inspect_err(|e| log::warn!("{}", words::cannot_list_card_planes_e(e)))
+            .inspect_err(|e| {
+                words::cannot_list_card_planes_e(e, crate::log_to::warn(module_path!()))
+            })
             .ok()?;
         for plane in all {
             match self.card.plane_crtcs(plane) {
                 Ok(crtcs) if crtcs & bit != 0 => {}
                 Ok(_) => continue,
                 Err(e) => {
-                    log::warn!("{}", words::cannot_read_crtcs_plane_plane_e(plane, &e));
+                    words::cannot_read_crtcs_plane_plane_e(
+                        plane,
+                        &e,
+                        crate::log_to::warn(module_path!()),
+                    );
                     continue;
                 }
             }
             let props = match self.card.properties(plane, Object::Plane) {
                 Ok(props) => props,
                 Err(e) => {
-                    log::warn!("{}", words::cannot_read_properties_plane_plane_e(plane, &e));
+                    words::cannot_read_properties_plane_plane_e(
+                        plane,
+                        &e,
+                        crate::log_to::warn(module_path!()),
+                    );
                     continue;
                 }
             };
@@ -924,7 +952,13 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         let crtc_props = self
             .card
             .properties(crtc, Object::Crtc)
-            .inspect_err(|e| log::warn!("{}", words::cannot_read_properties_crtc_crtc_e(crtc, e)))
+            .inspect_err(|e| {
+                words::cannot_read_properties_crtc_crtc_e(
+                    crtc,
+                    e,
+                    crate::log_to::warn(module_path!()),
+                )
+            })
             .ok()?;
         planes.crtc_props = Props::new(&crtc_props);
         Some(planes)

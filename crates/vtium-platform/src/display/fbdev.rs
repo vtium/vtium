@@ -391,9 +391,10 @@ impl<F: Framebuffer> Fbdev<F> {
         };
         if let Err(e) = self.unblank() {
             if tried.saturating_add(1) >= crate::WAKE_RETRIES {
-                log::error!(
-                    "{}",
-                    words::cannot_unblank_framebuffer_after_tried_retries(tried, &e)
+                words::cannot_unblank_framebuffer_after_tried_retries(
+                    tried,
+                    &e,
+                    crate::log_to::error(module_path!()),
                 );
                 self.retries = None;
                 self.wake_failed = true;
@@ -524,7 +525,7 @@ impl<F: Framebuffer> Fbdev<F> {
             match self.dev.blank(FB_BLANK_UNBLANK) {
                 Ok(()) => self.dpms = Some(Dpms::On),
                 Err(e) => {
-                    log::warn!("{}", words::cannot_unblank_framebuffer_e(&e));
+                    words::cannot_unblank_framebuffer_e(&e, crate::log_to::warn(module_path!()));
                     self.retries = Some(0);
                     self.settle();
                 }
@@ -600,9 +601,9 @@ impl<F: Framebuffer> Fbdev<F> {
     /// next try of an unblank that failed.
     fn fired(&mut self) {
         if self.closing.is_some() {
-            log::warn!(
-                "{}",
-                words::render_thread_held_framebuffer_ms_past(crate::FLIP_WAIT_MS)
+            words::render_thread_held_framebuffer_ms_past(
+                crate::FLIP_WAIT_MS,
+                crate::log_to::warn(module_path!()),
             );
             self.close(true);
         } else if self.vblank {
@@ -951,7 +952,9 @@ where
                 },
                 || TimeoutAction::Drop,
             )
-            .inspect_err(|e| log::error!("{}", words::cannot_arm_framebuffer_timer(&e.error)))
+            .inspect_err(|e| {
+                words::cannot_arm_framebuffer_timer(&e.error, crate::log_to::error(module_path!()))
+            })
             .ok()
     }
 

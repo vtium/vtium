@@ -2,10 +2,16 @@
 //! two-dimensional KMS path: the errors and notes of the card, of fbdev and
 //! of KMS's blobs and properties, which the console logs.
 //!
+//! A function for a log line takes the log call last, as `out`, and hands
+//! it the text: `words::name(.., crate::log_to::warn("vt"))` logs a line
+//! under the target `vt`. The logger formats the text once, as a
+//! `log::warn!` at the call site would, and no `String` is made for it.
+//!
 //! References:
 //! - ADR-1514 D1, D2: each text lives beside the code that shows it, as a
 //!   constant, or a function whose arguments are named inside its text,
 //!   with a comment that says what it is for and where it shows.
+//! - ADR-1514 D6: what moving the console's words may cost its binary.
 
 use std::fmt;
 
@@ -23,8 +29,8 @@ pub fn card_takes_no_layout_modifier_buffer(modifier: impl fmt::LowerHex) -> Str
 
 /// A message of the display path about a card or a display. The console
 /// logs it.
-pub fn cannot_destroy_dumb_buffer_e(e: impl fmt::Display) -> String {
-    format!("cannot destroy a dumb buffer: {e}")
+pub fn cannot_destroy_dumb_buffer_e(e: impl fmt::Display, out: impl FnOnce(fmt::Arguments<'_>)) {
+    out(format_args!("cannot destroy a dumb buffer: {e}"))
 }
 
 /// A message of the display path about a card or a display. The console
@@ -36,20 +42,28 @@ pub const DISPLAY_ONLINE: &str = "the display is not online";
 pub fn cannot_unblank_framebuffer_after_tried_retries(
     tried: impl fmt::Display,
     e: impl fmt::Display,
-) -> String {
-    format!("cannot unblank the framebuffer after {tried} retries: {e}")
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!(
+        "cannot unblank the framebuffer after {tried} retries: {e}"
+    ))
 }
 
 /// A message of the display path about a card or a display. The console
 /// logs it.
-pub fn cannot_unblank_framebuffer_e(e: impl fmt::Display) -> String {
-    format!("cannot unblank the framebuffer: {e}")
+pub fn cannot_unblank_framebuffer_e(e: impl fmt::Display, out: impl FnOnce(fmt::Arguments<'_>)) {
+    out(format_args!("cannot unblank the framebuffer: {e}"))
 }
 
 /// A message of the display path about a card or a display. The console
 /// logs it.
-pub fn render_thread_held_framebuffer_ms_past(n: impl fmt::Display) -> String {
-    format!("the render thread held the framebuffer for {n} ms past the VT release")
+pub fn render_thread_held_framebuffer_ms_past(
+    n: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!(
+        "the render thread held the framebuffer for {n} ms past the VT release"
+    ))
 }
 
 /// A message of the display path about a card or a display. The console
@@ -81,8 +95,11 @@ pub const CANNOT_READ_REFRESH_RATE_TAKING_60: &str = "cannot read the refresh ra
 
 /// A message of the display path about a card or a display. The console
 /// logs it.
-pub fn cannot_arm_framebuffer_timer(error: impl fmt::Display) -> String {
-    format!("cannot arm the framebuffer's timer: {error}")
+pub fn cannot_arm_framebuffer_timer(
+    error: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>),
+) {
+    out(format_args!("cannot arm the framebuffer's timer: {error}"))
 }
 
 /// A message of the display path about a card or a display. The console

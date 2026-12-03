@@ -96,7 +96,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             };
             self.take_master().inspect_err(|e| {
                 if !card_removed(e) {
-                    log::log!(level, "{}", words::no_drm_master(e));
+                    words::no_drm_master(e, crate::log_to::at(level, module_path!()));
                 }
             })?;
             self.master = Master::Held;
@@ -168,12 +168,10 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                     o.hold_back_owed();
                 }
             } else {
-                log::error!(
-                    "{}",
-                    words::cannot_wake_display_after_tried_retries(
-                        tried,
-                        crate::WAKE_RETRY_SLOW_MS
-                    )
+                words::cannot_wake_display_after_tried_retries(
+                    tried,
+                    crate::WAKE_RETRY_SLOW_MS,
+                    crate::log_to::error(module_path!()),
                 );
                 self.wake_failed = true;
                 self.events.push(Event::WakeFailed);
@@ -317,7 +315,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             && let Err(e) = self.card.commit(&hide, DRM_MODE_ATOMIC_NONBLOCK)
             && !card_removed(&e)
         {
-            log::warn!("{}", words::cannot_hide_cursor_overlay_planes_e(&e));
+            words::cannot_hide_cursor_overlay_planes_e(&e, crate::log_to::warn(module_path!()));
         }
         self.release_master();
         self.awake = false;
@@ -342,7 +340,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         }
         let all = self.card.planes().unwrap_or_else(|e| {
             if !card_removed(&e) {
-                log::warn!("{}", words::cannot_list_card_planes_e(&e));
+                words::cannot_list_card_planes_e(&e, crate::log_to::warn(module_path!()));
             }
             Vec::new()
         });
@@ -353,7 +351,11 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                     return Request::default();
                 }
                 Err(e) => {
-                    log::warn!("{}", words::cannot_read_properties_plane_plane_e(plane, &e));
+                    words::cannot_read_properties_plane_plane_e(
+                        plane,
+                        &e,
+                        crate::log_to::warn(module_path!()),
+                    );
                     continue;
                 }
             };
@@ -367,7 +369,11 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                     .set(&mut req, plane, "CRTC_ID", 0)
                     .and_then(|()| props.set(&mut req, plane, "FB_ID", 0));
                 if let Err(e) = hidden {
-                    log::warn!("{}", words::cannot_hide_plane_plane_e(plane, &e));
+                    words::cannot_hide_plane_plane_e(
+                        plane,
+                        &e,
+                        crate::log_to::warn(module_path!()),
+                    );
                 }
             }
         }

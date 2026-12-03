@@ -142,9 +142,7 @@ impl Keymap {
             None => from_names(&context, config)
                 .map(|keymap| (keymap, Compiled::Names(config.names())))
                 .or_else(|| {
-                    log::warn!(
-                        target: "input",
-                        "{}", words::cannot_compile_keymap_taking_syst(&config.model, &config.layout, &config.variant, &config.options));
+                    words::cannot_compile_keymap_taking_syst(&config.model, &config.layout, &config.variant, &config.options, crate::log_to::warn("input"));
                     let default = KeymapConfig::default();
                     Some((from_names(&context, &default)?, Compiled::Names(default.names())))
                 })
@@ -189,7 +187,11 @@ impl Keymap {
             match std::fs::read(path) {
                 Ok(text) => self.set_compose_table(&text, &config.locale),
                 Err(e) => {
-                    log::error!(target: "input", "{}", words::cannot_read_compose_file_e(path.display(), &e));
+                    words::cannot_read_compose_file_e(
+                        path.display(),
+                        &e,
+                        crate::log_to::error("input"),
+                    );
                     return;
                 }
             }
@@ -333,7 +335,7 @@ fn checked_context(flags: xkb::ContextFlags) -> Option<xkb::Context> {
 
 fn from_file(context: &xkb::Context, path: &Path) -> Option<xkb::Keymap> {
     let Ok(mut file) = std::fs::File::open(path) else {
-        log::error!(target: "input", "{}", words::cannot_open_keymap_file(path.display()));
+        words::cannot_open_keymap_file(path.display(), crate::log_to::error("input"));
         return None;
     };
     let keymap = xkb::Keymap::new_from_file(
@@ -343,7 +345,7 @@ fn from_file(context: &xkb::Context, path: &Path) -> Option<xkb::Keymap> {
         xkb::KEYMAP_COMPILE_NO_FLAGS,
     );
     if keymap.is_none() {
-        log::error!(target: "input", "{}", words::cannot_compile_keymap_file(path.display()));
+        words::cannot_compile_keymap_file(path.display(), crate::log_to::error("input"));
     }
     keymap
 }
@@ -413,7 +415,7 @@ fn new_compose_state(table: &compose::Table) -> compose::State {
 
 /// Stops vtium because libxkbcommon could not allocate `what`.
 fn out_of_memory(what: &str) -> ! {
-    log::error!(target: "input", "{}", words::libxkbcommon_out_memory_cannot_create_what(what));
+    words::libxkbcommon_out_memory_cannot_create_what(what, crate::log_to::error("input"));
     std::process::abort()
 }
 

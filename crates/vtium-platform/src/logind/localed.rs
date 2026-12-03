@@ -71,7 +71,10 @@ impl SystemBus {
         // SAFETY: `bus.0` is the connection just opened.
         let timed = unsafe { sd_bus_set_method_call_timeout(bus.0, CALL_TIMEOUT_US) };
         if timed < 0 {
-            log::warn!(target: "input", "{}", words::cannot_bound_localed_answer(io::Error::from_raw_os_error(timed.saturating_neg())));
+            words::cannot_bound_localed_answer(
+                io::Error::from_raw_os_error(timed.saturating_neg()),
+                crate::log_to::warn("input"),
+            );
         }
         Ok(bus)
     }
@@ -179,7 +182,11 @@ fn names_or_default(read: Result<RuleNames, Error>) -> RuleNames {
             RuleNames::default()
         }
         Err(Error::Refused { name, message }) => {
-            log::warn!(target: "input", "{}", words::system_keyboard_layout_read_because_localed(&name, &message));
+            words::system_keyboard_layout_read_because_localed(
+                &name,
+                &message,
+                crate::log_to::warn("input"),
+            );
             RuleNames::default()
         }
     }

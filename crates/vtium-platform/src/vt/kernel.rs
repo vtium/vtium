@@ -137,7 +137,7 @@ impl<C: Console + 'static> KernelVt<C> {
                             match vt.console.shown(fd.as_fd()) {
                                 Ok(n) => vt.shown_changed(n),
                                 Err(e) => {
-                                    log::warn!(target: "vt", "{}", words::cannot_read_vt_shown_e(&e));
+                                    words::cannot_read_vt_shown_e(&e, crate::log_to::warn("vt"));
                                 }
                             }
                         });
@@ -204,25 +204,27 @@ impl<C: Console> KernelVt<C> {
             events: Vec::new(),
         };
         let shown = vt.console.active().inspect_err(|e| {
-            log::warn!(target: "vt", "{}", words::cannot_find_vt_screen_e(e));
+            words::cannot_find_vt_screen_e(e, crate::log_to::warn("vt"));
         })?;
         vt.console
             .set_display_mode(DisplayMode::Graphics)
-            .inspect_err(
-                |e| log::error!(target: "vt", "{}", words::cannot_put_vt_num_graphics_mode(num, e)),
-            )?;
+            .inspect_err(|e| {
+                words::cannot_put_vt_num_graphics_mode(num, e, crate::log_to::error("vt"))
+            })?;
         vt.set.graphics = true;
-        vt.console.set_switching(Switching::Process).inspect_err(
-            |e| log::error!(target: "vt", "{}", words::cannot_take_vt_num_switching_e(num, e)),
-        )?;
+        vt.console
+            .set_switching(Switching::Process)
+            .inspect_err(|e| {
+                words::cannot_take_vt_num_switching_e(num, e, crate::log_to::error("vt"))
+            })?;
         vt.set.process = true;
         let kb_mode = vt.console.keyboard_mode().inspect_err(|e| {
-            log::error!(target: "vt", "{}", words::cannot_read_vt_num_keyboard_mode(num, e));
+            words::cannot_read_vt_num_keyboard_mode(num, e, crate::log_to::error("vt"));
         })?;
         log::debug!(target: "vt", "VT {num}'s keyboard mode was {kb_mode:?}");
         vt.kb_mode = match kb_mode {
             KbMode::Off | KbMode::Raw | KbMode::MediumRaw => {
-                log::warn!(target: "vt", "{}", words::vt_num_keyboard_mode_kb_mode(num, kb_mode));
+                words::vt_num_keyboard_mode_kb_mode(num, kb_mode, crate::log_to::warn("vt"));
                 KbMode::Unicode
             }
             other => other,
@@ -239,12 +241,14 @@ impl<C: Console> KernelVt<C> {
     /// `K_RAW`, then `K_OFF`, whose failure leaves `K_RAW` with a warning.
     fn keyboard_off(&mut self) -> io::Result<()> {
         let num = self.num;
-        self.console.set_keyboard_mode(KbMode::Raw).inspect_err(
-            |e| log::error!(target: "vt", "{}", words::cannot_set_vt_num_keyboard_k(num, e)),
-        )?;
+        self.console
+            .set_keyboard_mode(KbMode::Raw)
+            .inspect_err(|e| {
+                words::cannot_set_vt_num_keyboard_k(num, e, crate::log_to::error("vt"))
+            })?;
         self.set.keyboard = true;
         if let Err(e) = self.console.set_keyboard_mode(KbMode::Off) {
-            log::warn!(target: "vt", "{}", words::cannot_set_vt_num_keyboard_k_2(num, &e));
+            words::cannot_set_vt_num_keyboard_k_2(num, &e, crate::log_to::warn("vt"));
         }
         Ok(())
     }
@@ -257,13 +261,13 @@ impl<C: Console> KernelVt<C> {
         let found = match self.console.termios() {
             Ok(found) => found,
             Err(e) => {
-                log::warn!(target: "vt", "{}", words::cannot_read_vt_num_line_settings(num, &e));
+                words::cannot_read_vt_num_line_settings(num, &e, crate::log_to::warn("vt"));
                 return;
             }
         };
         match self.console.set_termios(&C::silent(&found)) {
             Ok(()) => self.termios = Some(found),
-            Err(e) => log::warn!(target: "vt", "{}", words::cannot_silence_vt_num_tty_e(num, &e)),
+            Err(e) => words::cannot_silence_vt_num_tty_e(num, &e, crate::log_to::warn("vt")),
         }
     }
 
@@ -281,7 +285,9 @@ impl<C: Console> KernelVt<C> {
     fn retake(&mut self) -> io::Result<()> {
         let num = self.num;
         let logged = |what: &str, r: io::Result<()>| {
-            r.inspect_err(|e| log::error!(target: "vt", "{}", words::cannot_take_vt_num_what_again(num, what, e)))
+            r.inspect_err(|e| {
+                words::cannot_take_vt_num_what_again(num, what, e, crate::log_to::error("vt"))
+            })
         };
         let graphics = logged(
             words::GRAPHICS_MODE,
@@ -304,7 +310,7 @@ impl<C: Console> KernelVt<C> {
         if self.console.switching_is_ours()? {
             return Ok(());
         }
-        log::warn!(target: "vt", "{}", words::vt_switching_vtium_taking(self.num));
+        words::vt_switching_vtium_taking(self.num, crate::log_to::warn("vt"));
         self.console.set_switching(Switching::Process)?;
         self.set.process = true;
         Ok(())
@@ -320,7 +326,7 @@ impl<C: Console> KernelVt<C> {
     fn shown(&self) -> Option<u16> {
         self.console
             .active()
-            .inspect_err(|e| log::warn!(target: "vt", "{}", words::cannot_find_vt_screen_e(e)))
+            .inspect_err(|e| words::cannot_find_vt_screen_e(e, crate::log_to::warn("vt")))
             .ok()
     }
 
@@ -359,7 +365,7 @@ impl<C: Console> KernelVt<C> {
             }
             State::Releasing => {}
             State::Inactive => {
-                log::warn!(target: "vt", "{}", words::leaving_vt_though_ours(self.num));
+                words::leaving_vt_though_ours(self.num, crate::log_to::warn("vt"));
                 self.answer(Reldisp::Allow);
             }
         }
@@ -367,7 +373,7 @@ impl<C: Console> KernelVt<C> {
 
     fn answer(&self, answer: Reldisp) {
         if let Err(e) = self.console.reldisp(answer) {
-            log::warn!(target: "vt", "{}", words::cannot_answer_vt_release_e(self.num, &e));
+            words::cannot_answer_vt_release_e(self.num, &e, crate::log_to::warn("vt"));
         }
     }
 
@@ -378,9 +384,17 @@ impl<C: Console> KernelVt<C> {
     /// VT again either way: `VT_SETMODE` on a VT not shown cancels nothing,
     /// and the next switch to it signals the acquire.
     fn release_gone(&self, e: io::Error) -> io::Result<bool> {
-        log::warn!(target: "vt", "{}", words::cannot_answer_vt_release_e(self.num, &e));
+        words::cannot_answer_vt_release_e(self.num, &e, crate::log_to::warn("vt"));
         let shown = self.on_screen().ok_or(e)?;
-        log::warn!(target: "vt", "{}", words::taking_vt_again(self.num, if shown { words::STILL_SHOWN } else { words::IN_THE_BACKGROUND }));
+        words::taking_vt_again(
+            self.num,
+            if shown {
+                words::STILL_SHOWN
+            } else {
+                words::IN_THE_BACKGROUND
+            },
+            crate::log_to::warn("vt"),
+        );
         Ok(shown)
     }
 
@@ -398,7 +412,7 @@ impl<C: Console> KernelVt<C> {
     pub(crate) fn tty_ready(&mut self, readable: bool, error: bool, now: Instant) -> bool {
         if readable && !error {
             if self.retakes.note(now) {
-                log::warn!(target: "vt", "{}", words::input_vt_tty_taking_vt_again(self.num));
+                words::input_vt_tty_taking_vt_again(self.num, crate::log_to::warn("vt"));
             } else {
                 log::debug!(target: "vt", "taking VT {} again, {} times since the warning", self.num, self.retakes.count);
             }
@@ -452,7 +466,7 @@ impl<C: Console> KernelVt<C> {
                 let _ = self.retake();
             }
             State::Active if shown != num => {
-                log::warn!(target: "vt", "{}", words::vt_shown_shown_no_release_vt(shown, num));
+                words::vt_shown_shown_no_release_vt(shown, num, crate::log_to::warn("vt"));
                 self.state = State::Releasing;
                 self.retaken = false;
                 self.events.push(VtEvent::Release);
@@ -492,7 +506,7 @@ impl<C: Console> KernelVt<C> {
             if let Err(e) = r
                 && !quiet
             {
-                log::warn!(target: "vt", "{}", words::cannot_reset_vt_num_what_e(num, what, &e));
+                words::cannot_reset_vt_num_what_e(num, what, &e, crate::log_to::warn("vt"));
             }
         };
         let set = std::mem::take(&mut self.set);
@@ -635,10 +649,10 @@ impl<C: Console> Vt for KernelVt<C> {
             return Ok(Switch::Done);
         }
         if self.state == State::Active {
-            log::warn!(target: "vt", "{}", words::entering_vt_though_ours(self.num));
+            words::entering_vt_though_ours(self.num, crate::log_to::warn("vt"));
         }
         self.console.activate(self.num).inspect_err(|e| {
-            log::warn!(target: "vt", "{}", words::cannot_enter_vt_e(self.num, e));
+            words::cannot_enter_vt_e(self.num, e, crate::log_to::warn("vt"));
         })?;
         log::debug!(target: "vt", "entering VT {} on demand", self.num);
         self.back = shown;
@@ -655,10 +669,10 @@ impl<C: Console> Vt for KernelVt<C> {
             return Ok(Switch::Done);
         }
         if self.state == State::Inactive {
-            log::warn!(target: "vt", "{}", words::leaving_vt_though_ours(self.num));
+            words::leaving_vt_though_ours(self.num, crate::log_to::warn("vt"));
         }
         self.console.activate(back).inspect_err(|e| {
-            log::warn!(target: "vt", "{}", words::cannot_leave_vt_vt_back_e(self.num, back, e));
+            words::cannot_leave_vt_vt_back_e(self.num, back, e, crate::log_to::warn("vt"));
         })?;
         log::debug!(target: "vt", "leaving VT {} on demand for VT {back}", self.num);
         Ok(Switch::Pending)
@@ -700,10 +714,10 @@ impl<C: Console> Vt for KernelVt<C> {
         if target != self.num {
             log::debug!(target: "vt", "leaving VT {} for VT {target} on a key", self.num);
             if let Err(e) = self.take_switching() {
-                log::warn!(target: "vt", "{}", words::cannot_take_vt_switching_e(self.num, &e));
+                words::cannot_take_vt_switching_e(self.num, &e, crate::log_to::warn("vt"));
             }
             if let Err(e) = self.console.activate(target) {
-                log::warn!(target: "vt", "{}", words::cannot_leave_vt_vt_target_e(self.num, target, &e));
+                words::cannot_leave_vt_vt_target_e(self.num, target, &e, crate::log_to::warn("vt"));
             }
         }
         true
@@ -724,7 +738,7 @@ impl<C: Console> Vt for KernelVt<C> {
 
     fn bell(&mut self) {
         if let Err(e) = self.console.bell() {
-            log::warn!(target: "vt", "{}", words::cannot_ring_vt_bell_e(self.num, &e));
+            words::cannot_ring_vt_bell_e(self.num, &e, crate::log_to::warn("vt"));
         }
     }
 
@@ -749,7 +763,7 @@ impl<C: Console> Drop for KernelVt<C> {
         put_back(&self.console, self.num, &saved, self.set, quiet);
         for signal in [rustix::process::Signal::USR1, rustix::process::Signal::USR2] {
             if let Err(e) = ignore(signal) {
-                log::warn!(target: "vt", "{}", words::cannot_ignore_signal_e(signal, &e));
+                words::cannot_ignore_signal_e(signal, &e, crate::log_to::warn("vt"));
             }
         }
     }
@@ -758,7 +772,7 @@ impl<C: Console> Drop for KernelVt<C> {
 /// Without tty0's `active`, a switch the kernel makes with no signal goes
 /// unseen until the next signal, key or tty input.
 fn warn_unwatched(e: &io::Error) {
-    log::warn!(target: "vt", "{}", words::cannot_watch_vt_shown_running_without(e));
+    words::cannot_watch_vt_shown_running_without(e, crate::log_to::warn("vt"));
 }
 
 /// Whether SIGUSR2, the kernel's request for the VT, waits among the
@@ -858,7 +872,7 @@ fn put_back<C: Console>(
 ) {
     let report = |what: &str, e: io::Error| {
         if !quiet {
-            log::warn!(target: "vt", "{}", words::cannot_reset_vt_num_what_e(num, what, &e));
+            words::cannot_reset_vt_num_what_e(num, what, &e, crate::log_to::warn("vt"));
         }
     };
     if let Some(termios) = saved.termios

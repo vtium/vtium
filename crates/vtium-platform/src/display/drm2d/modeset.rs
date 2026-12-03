@@ -233,7 +233,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             return;
         }
         if let Err(e) = self.card.disable_crtc(crtc) {
-            log::warn!("{}", words::cannot_turn_off_crtc_display_name(name, &e));
+            words::cannot_turn_off_crtc_display_name(name, &e, crate::log_to::warn(module_path!()));
         }
     }
 
@@ -241,7 +241,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     /// for `why`: it stays off until a scan finds a CRTC for it, present
     /// but dark ([`Self::keep_left_off`]).
     pub(super) fn let_go(&mut self, o: Output<S::Memory>, why: &str) {
-        log::warn!("{}", words::why_stays_off_until_scan_finds(why));
+        words::why_stays_off_until_scan_finds(why, crate::log_to::warn(module_path!()));
         self.keep_left_off(&o);
         self.identities.retain(|(i, _)| *i != o.id);
         self.free(o);
@@ -413,7 +413,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             o.size().1
         );
         let made = self.stage(o).map_err(|e| {
-            log::error!("{}", words::cannot_allocate_buffers_e(&o.name, &e));
+            words::cannot_allocate_buffers_e(&o.name, &e, crate::log_to::error(module_path!()));
             Failure::Other(e)
         })?;
         // A display that returns is set from off, as the atomic modeset
@@ -429,7 +429,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         }
         // Another program may have left its cursor on the CRTC.
         if let Err(e) = self.card.hide_cursor(o.crtc) {
-            log::warn!("{}", words::cannot_hide_hardware_cursor_e(&e));
+            words::cannot_hide_hardware_cursor_e(&e, crate::log_to::warn(module_path!()));
         }
         // The legacy calls set the color properties one at a time, before
         // the CRTC, as they set DPMS. Only atomic drivers attach these
@@ -459,7 +459,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             }
             Err(e) => {
                 if !card_removed(&e) {
-                    log::error!("{}", words::cannot_set_crtc_e(&o.name, &e));
+                    words::cannot_set_crtc_e(&o.name, &e, crate::log_to::error(module_path!()));
                 }
                 self.release(made.unwrap_or_default());
                 if errno(&e) == Some(Errno::INVAL) {

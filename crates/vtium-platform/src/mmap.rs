@@ -77,7 +77,7 @@ impl Drop for Mapping {
         // here, and no slice of it outlives this value.
         let unmapped = unsafe { munmap(self.ptr.as_ptr().cast(), self.len) };
         if let Err(e) = unmapped {
-            log::warn!("{}", words::cannot_unmap_framebuffer_e(e));
+            words::cannot_unmap_framebuffer_e(e, crate::log_to::warn(module_path!()));
         }
     }
 }
