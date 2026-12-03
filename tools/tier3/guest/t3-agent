@@ -545,7 +545,7 @@ bare() {
 apply_bundle() {
     local etc=$bare_root/etc/vtium
     mkdir -m 700 "$1" "$1/fonts"
-    printf '# tier 3 apply-root: the built-in Unscii-8 alone, in its 8x8 cell\nsource=builtin:unscii-8\ncell=8x8\n' \
+    printf '# tier 3 apply-root: vtium built-in'"'"'s 8x8 strike alone, in its 8x8 cell\nsource=builtin:unscii-8\ncell=8x8\n' \
         > "$1/fonts/$2.vtfrit"
     { cat "$etc/vtium.conf"; printf 'font-name=%s\n' "$2"; } > "$1/vtium.conf"
     printf 'write\tfonts/%s.vtfrit\tnew\nwrite\tvtium.conf\t%s\n' "$2" \
