@@ -3,7 +3,7 @@
 //! process makes the file, writes it and keeps writing it. The compositor
 //! only reads it, copying out what each frame names before it checks it.
 //!
-//! The file has six areas, laid out by the screen's columns and rows
+//! The file has seven areas, laid out by the screen's columns and rows
 //! alone, so its size is known before it is read. A [`Frame`] names how
 //! much of each table and of the rows above is in use:
 //!
@@ -14,6 +14,10 @@
 //!   of the same size;
 //! - the table of the labels of link hints, [`HINTS_MAX`] slots of
 //!   [`Hint::BYTES`];
+//! - the table of the moves of rows since the last frame: the span of
+//!   the rows that changed in place once the lines moved, in
+//!   [`MoveTable::HEAD_BYTES`], then [`MOVES_MAX`] slots of
+//!   [`Move::BYTES`];
 //! - [`ABOVE_MAX`] slots for the rows of history above the screen, of
 //!   [`Row::slot_bytes`];
 //! - one slot for each row of the screen, of [`Row::slot_bytes`].
@@ -43,6 +47,7 @@
 //! - ADR-1400 D4, the later note of 2026-12-02 on the budget: a frame of plain text copies and checks only the bytes its rows use.
 //! - ADR-1310 D2: the rows above the screen that a frame holds.
 //! - ADR-1002, section 7: the labels of link hints, each placed where its link first appears in the view.
+//! - ADR-1310 D2, "A scroll record in every build" and "Moves of a range of rows": the moves of rows that cross with each frame.
 
 use std::io::{self, IoSlice};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -53,8 +58,8 @@ use crate::sealed::{held, read_at};
 use crate::wire::{In, Out};
 use crate::words;
 use crate::{
-    ABOVE_MAX, CELL_MAX, COLUMNS_MAX, Frame, HINTS_MAX, LABEL_BYTES_MAX, PICTURE_SIDE_MAX,
-    PLACEMENTS_MAX, ROWS_MAX, Refusal, Rgb, Row,
+    ABOVE_MAX, CELL_MAX, COLUMNS_MAX, Frame, HINTS_MAX, LABEL_BYTES_MAX, MOVES_MAX,
+    PICTURE_SIDE_MAX, PLACEMENTS_MAX, ROWS_MAX, Refusal, Rgb, Row,
 };
 
 /// The grid a screen file is laid out for.
@@ -78,7 +83,9 @@ impl Layout {
     const TABLE: u64 = PLACEMENTS_MAX as u64 * Placement::BYTES as u64;
     const ABOVE_PLACEMENTS_AT: u64 = Self::PLACEMENTS_AT + Self::TABLE;
     const HINTS_AT: u64 = Self::ABOVE_PLACEMENTS_AT + Self::TABLE;
-    const ABOVE_AT: u64 = Self::HINTS_AT + HINTS_MAX as u64 * Hint::BYTES as u64;
+    const MOVES_AT: u64 = Self::HINTS_AT + HINTS_MAX as u64 * Hint::BYTES as u64;
+    const ABOVE_AT: u64 =
+        Self::MOVES_AT + MoveTable::HEAD_BYTES as u64 + MOVES_MAX as u64 * Move::BYTES as u64;
 
     fn slot(&self) -> u64 {
         u64::try_from(Row::slot_bytes(self.cols)).unwrap_or(u64::MAX)
@@ -422,6 +429,95 @@ impl Hint {
     }
 }
 
+/// One move of rows since the last frame, as vtium-term's scroll record
+/// keeps it: the rows from `top` to `bottom` moved `rows` rows up, or
+/// down, while the rows outside them stayed. The `rows` rows that came in
+/// at the range's other edge are new. A move by the range's height
+/// replaces every row in it. Its 8 bytes are `top`, `bottom` and `rows`
+/// (three `u16`s), then `up` and `counted` (a byte each).
+///
+/// References:
+/// - ADR-1310 D2, "Moves of a range of rows": the move's top row, bottom row and count of rows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Move {
+    /// The range's first row, counted from the screen's first row.
+    pub top: u16,
+    /// The range's last row, from `top` to the screen's last row.
+    pub bottom: u16,
+    /// How many rows the range moved, 1 to its height.
+    pub rows: u16,
+    /// The range moved up, as a line feed on its bottom row moves it.
+    pub up: bool,
+    /// The move is one of the whole main screen, which the record counts
+    /// as a scroll: its range is every row of the screen.
+    pub counted: bool,
+}
+
+impl Move {
+    /// The bytes one move takes in the table.
+    pub const BYTES: usize = 8;
+
+    /// The move's bytes.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut o = Out::plain(Self::BYTES);
+        o.u16(self.top);
+        o.u16(self.bottom);
+        o.u16(self.rows);
+        o.bool(self.up);
+        o.bool(self.counted);
+        o.bytes
+    }
+
+    /// The move in `bytes`, exactly [`Move::BYTES`] of them, once every
+    /// field is checked against `layout`'s grid: its range lies on the
+    /// screen, it moves 1 row to the range's height, and a move the record
+    /// counts covers every row.
+    pub fn decode(bytes: &[u8], layout: &Layout) -> Result<Move, Refusal> {
+        if bytes.len() != Self::BYTES {
+            return Err(Refusal::Size(bytes.len()));
+        }
+        let last = layout.rows.saturating_sub(1);
+        let mut r = In::plain(bytes);
+        let top = r.u16_in(0, last, words::MOVE_TOP)?;
+        let bottom = r.u16_in(top, last, words::MOVE_BOTTOM)?;
+        let height = bottom.saturating_sub(top).saturating_add(1);
+        let rows = r.u16_in(1, height, words::MOVE_ROWS)?;
+        let up = r.bool(words::MOVE_UP)?;
+        let counted = r.bool(words::MOVE_OF_THE_SCREEN)?;
+        if counted && (top, bottom) != (0, last) {
+            return Err(Refusal::Field(words::MOVE_OF_THE_SCREEN));
+        }
+        r.end(Move {
+            top,
+            bottom,
+            rows,
+            up,
+            counted,
+        })
+    }
+}
+
+/// What the table of moves holds for one frame: the moves of rows since
+/// the last frame, oldest first, and the span of the rows that still
+/// changed once the lines moved by them. Its head, 4 bytes, is the span's
+/// first row and the row after its last (two `u16`s), and the moves
+/// follow it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MoveTable {
+    /// The rows that changed in place, inside the rows the frame sends;
+    /// an empty span when every row it sends only moved. A session process
+    /// whose record cannot say where its lines went names no move and
+    /// every row it sends.
+    pub in_place: std::ops::Range<u16>,
+    /// At most [`MOVES_MAX`].
+    pub moves: Vec<Move>,
+}
+
+impl MoveTable {
+    /// The bytes the table's head takes.
+    pub const HEAD_BYTES: usize = 4;
+}
+
 /// The compositor's side of a screen file: the file, checked against its
 /// layout, and the reads that copy a frame's parts out of it.
 #[derive(Debug)]
@@ -599,6 +695,31 @@ impl ScreenFile {
             .chunks(Hint::BYTES)
             .map(|record| Hint::decode(record, &self.layout))
             .collect()
+    }
+
+    /// The table of moves, with as many moves as `frame` names, copied
+    /// out of the file and then checked: the span of the rows changed in
+    /// place lies inside the rows the frame sends, and each move inside
+    /// the file's layout.
+    pub fn moves(&self, frame: &Frame) -> Result<MoveTable, Refusal> {
+        if frame.moves > MOVES_MAX {
+            return Err(Refusal::Field("moves"));
+        }
+        let entries = Move::BYTES.saturating_mul(usize::from(frame.moves));
+        let mut bytes = vec![0u8; MoveTable::HEAD_BYTES.saturating_add(entries)];
+        read_at(&self.file, &mut bytes, Layout::MOVES_AT)?;
+        let (head, entries) = bytes.split_at(MoveTable::HEAD_BYTES.min(bytes.len()));
+        let mut r = In::plain(head);
+        let first = r.u16_in(frame.first, frame.end, words::ROWS_IN_PLACE)?;
+        let end = r.u16_in(first, frame.end, words::ROWS_IN_PLACE)?;
+        let moves = entries
+            .chunks(Move::BYTES)
+            .map(|record| Move::decode(record, &self.layout))
+            .collect::<Result<_, _>>()?;
+        r.end(MoveTable {
+            in_place: first..end,
+            moves,
+        })
     }
 }
 
@@ -783,6 +904,27 @@ impl ScreenWriter {
     /// what the frame's `hints` names.
     pub fn write_hints(&self, hints: &[Hint]) -> io::Result<u16> {
         self.write_table(hints, HINTS_MAX, Layout::HINTS_AT, Hint::encode)
+    }
+
+    /// Writes `table`, the moves of rows since the last frame and the
+    /// rows that changed in place once the lines moved, and gives how
+    /// many moves it wrote, which the frame's `moves` names. A table of
+    /// more than [`MOVES_MAX`] moves is not written.
+    pub fn write_moves(&self, table: &MoveTable) -> io::Result<u8> {
+        let count = u8::try_from(table.moves.len())
+            .ok()
+            .filter(|&n| n <= MOVES_MAX)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, words::TOO_MANY_MOVES))?;
+        let mut o = Out::plain(
+            MoveTable::HEAD_BYTES.saturating_add(Move::BYTES.saturating_mul(table.moves.len())),
+        );
+        o.u16(table.in_place.start);
+        o.u16(table.in_place.end);
+        for m in &table.moves {
+            o.put(&m.encode());
+        }
+        self.write_at(&o.bytes, Layout::MOVES_AT)?;
+        Ok(count)
     }
 
     /// Writes the first `max` of `items` at `at`, and gives how many it

@@ -81,6 +81,10 @@ pub const ROW_UNFIT: &str = "the row does not fit the screen file";
 /// longer than a 32-bit count.
 pub const SPAN_TOO_LONG: &str = "the span is too long";
 
+/// A screen file's writer's error when a frame has more moves of rows
+/// than the table holds.
+pub const TOO_MANY_MOVES: &str = "the frame has more moves of rows than the table holds";
+
 /// The field "picture budget" of a message, a row or a memory file, which
 /// the log line of a refused one names.
 pub const PICTURE_BUDGET: &str = "picture budget";
@@ -348,6 +352,30 @@ pub const CURSOR_BLINK_INTERVAL: &str = "cursor blink interval";
 /// The field "smooth scroll" of a message, a row or a memory file, which
 /// the log line of a refused one names.
 pub const SMOOTH_SCROLL: &str = "smooth scroll";
+
+/// The field "rows changed in place" of a message, a row or a memory file,
+/// which the log line of a refused one names.
+pub const ROWS_IN_PLACE: &str = "rows changed in place";
+
+/// The field "move's top row" of a message, a row or a memory file, which
+/// the log line of a refused one names.
+pub const MOVE_TOP: &str = "move's top row";
+
+/// The field "move's bottom row" of a message, a row or a memory file,
+/// which the log line of a refused one names.
+pub const MOVE_BOTTOM: &str = "move's bottom row";
+
+/// The field "move's rows" of a message, a row or a memory file, which the
+/// log line of a refused one names.
+pub const MOVE_ROWS: &str = "move's rows";
+
+/// The field "move's direction" of a message, a row or a memory file,
+/// which the log line of a refused one names.
+pub const MOVE_UP: &str = "move's direction";
+
+/// The field "move of the screen" of a message, a row or a memory file,
+/// which the log line of a refused one names.
+pub const MOVE_OF_THE_SCREEN: &str = "move of the screen";
 
 /// The field "text bytes" of a message, a row or a memory file, which the
 /// log line of a refused one names.

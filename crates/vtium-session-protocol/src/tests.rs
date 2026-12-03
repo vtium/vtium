@@ -38,6 +38,7 @@ fn frame() -> Frame {
         above_bytes: 500,
         cursor_blink_ms: Some(u16::MAX),
         smooth_scroll: true,
+        moves: MOVES_MAX,
     }
 }
 
@@ -560,6 +561,8 @@ fn every_field_a_session_process_sends_is_bounded() {
             ..
         }))
     ));
+    // the table of moves holds at most 64, as vtium-term's record keeps
+    bound(d, f, 60, &[MOVES_MAX], &[MOVES_MAX + 1], "moves");
     bound(
         d,
         to_three,
@@ -2259,6 +2262,192 @@ fn a_label_reads_back_and_each_field_is_bounded() {
     );
 }
 
+// --- moves of rows ------------------------------------------------------
+
+fn a_move() -> Move {
+    Move {
+        top: 1,
+        bottom: 3,
+        rows: 2,
+        up: true,
+        counted: false,
+    }
+}
+
+/// A screen of five rows, whose moves the tests check.
+const MOVE_LAYOUT: Layout = Layout { cols: 6, rows: 5 };
+
+// A move reads back as written, and each field is held to the screen: its
+// range lies on the screen's rows, top to bottom, it moves 1 row to the
+// range's height, and a move the record counts as a scroll of the whole
+// screen covers every row.
+#[test]
+fn a_move_reads_back_and_each_field_is_bounded() {
+    let bytes = a_move().encode();
+    assert_eq!(bytes.len(), Move::BYTES);
+    assert_eq!(Move::decode(&bytes, &MOVE_LAYOUT), Ok(a_move()));
+    let ok = |m: Move| assert_eq!(Move::decode(&m.encode(), &MOVE_LAYOUT), Ok(m), "{m:?}");
+    let bad = |m: Move, field| {
+        let read = Move::decode(&m.encode(), &MOVE_LAYOUT);
+        assert_eq!(read, Err(Refusal::Field(field)), "{m:?}");
+    };
+    let m = a_move();
+    ok(Move {
+        top: 4,
+        bottom: 4,
+        rows: 1,
+        ..m
+    });
+    bad(
+        Move {
+            top: 5,
+            bottom: 5,
+            ..m
+        },
+        words::MOVE_TOP,
+    );
+    bad(Move { bottom: 5, ..m }, words::MOVE_BOTTOM);
+    bad(Move { bottom: 0, ..m }, words::MOVE_BOTTOM);
+    // rows 1 to 3 are three rows high
+    ok(Move { rows: 3, ..m });
+    bad(Move { rows: 4, ..m }, words::MOVE_ROWS);
+    bad(Move { rows: 0, ..m }, words::MOVE_ROWS);
+    ok(Move { up: false, ..m });
+    let whole = Move {
+        top: 0,
+        bottom: 4,
+        rows: 5,
+        up: false,
+        counted: true,
+    };
+    ok(whole);
+    bad(
+        Move {
+            top: 1,
+            rows: 4,
+            ..whole
+        },
+        words::MOVE_OF_THE_SCREEN,
+    );
+    bad(
+        Move {
+            bottom: 3,
+            rows: 4,
+            ..whole
+        },
+        words::MOVE_OF_THE_SCREEN,
+    );
+    let mut flag = m.encode();
+    flag[6] = 2;
+    assert_eq!(
+        Move::decode(&flag, &MOVE_LAYOUT),
+        Err(Refusal::Field(words::MOVE_UP))
+    );
+    flag[6] = 1;
+    flag[7] = 2;
+    assert_eq!(
+        Move::decode(&flag, &MOVE_LAYOUT),
+        Err(Refusal::Field(words::MOVE_OF_THE_SCREEN))
+    );
+    assert_eq!(
+        Move::decode(&bytes[..7], &MOVE_LAYOUT),
+        Err(Refusal::Size(7))
+    );
+    let mut long = bytes.clone();
+    long.push(0);
+    assert_eq!(Move::decode(&long, &MOVE_LAYOUT), Err(Refusal::Size(9)));
+}
+
+// The moves of a frame and the rows that changed in place once the lines
+// moved cross the screen file's table, as many moves as the frame names.
+// The rows changed in place lie inside the rows the frame sends, and the
+// table holds at most 64 moves.
+#[test]
+fn the_moves_and_the_rows_changed_in_place_cross_the_screen_file() {
+    let writer = ScreenWriter::new(MOVE_LAYOUT).unwrap();
+    let file = ScreenFile::open(rustix::io::dup(&writer).unwrap(), MOVE_LAYOUT).unwrap();
+    let whole = Move {
+        top: 0,
+        bottom: 4,
+        rows: 1,
+        up: true,
+        counted: true,
+    };
+    let table = MoveTable {
+        in_place: 3..5,
+        moves: vec![whole, a_move()],
+    };
+    assert_eq!(writer.write_moves(&table).unwrap(), 2);
+    let frame = Frame {
+        first: 0,
+        end: 5,
+        moves: 2,
+        ..Frame::default()
+    };
+    assert_eq!(file.moves(&frame), Ok(table.clone()));
+    // a frame that names one move reads the first
+    let one = Frame { moves: 1, ..frame };
+    assert_eq!(file.moves(&one).unwrap().moves, vec![whole]);
+    // the rows changed in place lie inside the rows the frame sends
+    for (first, end) in [(4, 5), (0, 4)] {
+        let fewer = Frame {
+            first,
+            end,
+            ..frame
+        };
+        assert_eq!(
+            file.moves(&fewer),
+            Err(Refusal::Field(words::ROWS_IN_PLACE)),
+            "rows {first} to {end}"
+        );
+    }
+    // a span that ends before it starts
+    let backwards = MoveTable {
+        in_place: std::ops::Range { start: 4, end: 3 },
+        moves: Vec::new(),
+    };
+    writer.write_moves(&backwards).unwrap();
+    assert_eq!(
+        file.moves(&Frame { moves: 0, ..frame }),
+        Err(Refusal::Field(words::ROWS_IN_PLACE))
+    );
+    // a move off the screen is refused once copied
+    let off = MoveTable {
+        in_place: 0..0,
+        moves: vec![Move {
+            bottom: 5,
+            ..a_move()
+        }],
+    };
+    writer.write_moves(&off).unwrap();
+    assert_eq!(
+        file.moves(&Frame { moves: 1, ..frame }),
+        Err(Refusal::Field(words::MOVE_BOTTOM))
+    );
+    // 64 moves fit the table, and a writer given more writes none
+    let most = MoveTable {
+        in_place: 0..0,
+        moves: vec![a_move(); usize::from(MOVES_MAX)],
+    };
+    assert_eq!(writer.write_moves(&most).unwrap(), MOVES_MAX);
+    let all = Frame {
+        moves: MOVES_MAX,
+        ..frame
+    };
+    assert_eq!(file.moves(&all), Ok(most));
+    let more = MoveTable {
+        in_place: 0..0,
+        moves: vec![a_move(); usize::from(MOVES_MAX) + 1],
+    };
+    assert!(writer.write_moves(&more).is_err());
+    assert_eq!(file.moves(&all).unwrap().moves.len(), 64, "nothing written");
+    let past = Frame {
+        moves: MOVES_MAX + 1,
+        ..frame
+    };
+    assert_eq!(file.moves(&past), Err(Refusal::Field("moves")));
+}
+
 // --- placements and the palette ----------------------------------------
 
 fn placement() -> Placement {
@@ -3017,8 +3206,8 @@ fn file_row_at(layout: Layout, row: u16) -> u64 {
 
 fn file_above_at(layout: Layout, row: u16) -> usize {
     // the palette, two tables of 4096 placements, a table of 4096 labels,
-    // then the rows above
-    let above_at = Palette::BYTES + 2 * 4096 * Placement::BYTES + 4096 * 16;
+    // the table of 64 moves after its head of 4 bytes, then the rows above
+    let above_at = Palette::BYTES + 2 * 4096 * Placement::BYTES + 4096 * 16 + 4 + 64 * 8;
     above_at + usize::from(row) * Row::slot_bytes(layout.cols)
 }
 
@@ -3217,6 +3406,7 @@ fn seeds() -> Vec<(String, Vec<u8>)> {
     seeds.push(("placement".into(), placement().encode()));
     seeds.push(("palette".into(), palette().encode()));
     seeds.push(("hint".into(), hint().encode()));
+    seeds.push(("move".into(), a_move().encode()));
     seeds.push(("settings".into(), settings().encode()));
     seeds
 }
@@ -3240,6 +3430,7 @@ fn the_fuzz_seeds_are_the_accepted_messages() {
             || Placement::decode(&bytes, pictures).is_ok()
             || Palette::decode(&bytes).is_ok()
             || Hint::decode(&bytes, &HINT_LAYOUT).is_ok()
+            || Move::decode(&bytes, &MOVE_LAYOUT).is_ok()
             || Settings::decode(&bytes).is_ok();
         assert!(accepted, "{name}");
         names.push(name);

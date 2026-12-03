@@ -1,15 +1,17 @@
 //! Any input, as every reader the compositor and a session process run
 //! on what the other sends: a message from a session process, a message
 //! from the compositor, a row of the screen file, a placement, the
-//! palette, a label of link hints and the terminal's settings. No input
-//! panics a reader, and whatever a reader accepts encodes back to the
-//! same bytes, so the reader checked every byte of it.
+//! palette, a label of link hints, a move of rows and the terminal's
+//! settings. No input panics a reader, and whatever a reader accepts
+//! encodes back to the same bytes, so the reader checked every byte of
+//! it.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
 
 use vtium_session_protocol::{
-    COLUMNS_MAX, FromSession, Hint, Layout, Palette, Placement, ROWS_MAX, Row, Settings, ToSession,
+    COLUMNS_MAX, FromSession, Hint, Layout, Move, Palette, Placement, ROWS_MAX, Row, Settings,
+    ToSession,
 };
 
 /// The pictures the compositor knows while the target runs: ids below
@@ -53,5 +55,9 @@ fuzz_target!(|data: &[u8]| {
     };
     if let Ok(h) = Hint::decode(data, &largest) {
         assert_eq!(h.encode().as_slice(), data);
+    }
+    // a move is held to the tallest screen
+    if let Ok(m) = Move::decode(data, &largest) {
+        assert_eq!(m.encode().as_slice(), data);
     }
 });
