@@ -520,7 +520,8 @@ pub fn stations_share(heads: usize, why: &str) -> String {
 
 /// Why vtium runs no session process for each console, in
 /// [`stations_share`]: the build leaves them out.
-pub const SESSIONS_NOT_BUILT: &str = "this build of vtium leaves out the feature session-processes, which vtium's packages include.";
+pub const SESSIONS_NOT_BUILT: &str =
+    "this build of vtium leaves out the feature session-processes, which vtium's packages include.";
 
 /// Why vtium runs no session process for each console, in
 /// [`stations_share`]: the account `account`, which vtium runs a part of
