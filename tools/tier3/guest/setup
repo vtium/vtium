@@ -28,6 +28,24 @@ fi
 # root's and written by no one else, which the start's ownership check
 # trusts (ADR-1403 D3).
 install -Dm644 -o root -g root "$disc"/vtium.conf /etc/vtium/vtium.conf
+# A variant whose guest names a console font in vconsole.conf, as a machine
+# set up for the kernel's console does, writes it there before vtium
+# starts. vtium does not read vconsole's font (ADR-1204 D2), so it draws its
+# default set all the same, which t3_fonts.py checks. The font must be one
+# that kbd installs in the guest, so the line names a font vtium could
+# draw. The report line names it (`vconsole:`).
+vconsole=none
+if [ -f "$disc"/vconsole-font ]; then
+    read -r vconsole < "$disc"/vconsole-font
+    if [ -z "$(find /usr/share/kbd/consolefonts -name "$vconsole.*" -print -quit)" ]; then
+        printf 'TIER3-INSTALL-FAIL the guest has no kbd console font %s\n' "$vconsole" > /dev/ttyS0
+        exit 1
+    fi
+    if [ -f /etc/vconsole.conf ]; then
+        sed -i '/^[[:space:]]*FONT=/d' /etc/vconsole.conf
+    fi
+    printf 'FONT=%s\n' "$vconsole" >> /etc/vconsole.conf
+fi
 # A variant that draws a font beyond the list of a fresh install carries the
 # batch file an administrator would write for it: that list, then the
 # variant's own fonts (t3_batch.py). Like vtium.conf, it is root's and
@@ -285,12 +303,14 @@ chmod 0666 /dev/ttyS1
 echo 'echo "T3-LOGIN $(tty)" > /dev/ttyS1' > /etc/profile.d/tier3.sh
 # Any kmscon, libtsm or vtium package installed, which must be none; the
 # kernel the guest runs, which the report records; the image helper and its
-# account; the accounts of the privilege split; and the tree unpacked, so the
-# log shows which build drew the screens.
+# account; the accounts of the privilege split; the console font
+# vconsole.conf names, if the variant writes one; and the tree unpacked, so
+# the log shows which build drew the screens.
 report=$(echo "TIER3-INSTALL-OK packages: $(pacman -Q | grep -e kmscon -e libtsm -e vtium | tr '\n' ' ');" \
     "kernel: $(uname -r);" \
     "images: $images;" \
     "split: $split;" \
+    "vconsole: $vconsole;" \
     "tree: $tree")
 if [ -f "$disc"/soft-reboot ]; then
     mkdir -p "${claimed%/*}"
