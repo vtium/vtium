@@ -339,8 +339,8 @@ query_font() {
 	printf '%s' "${r##*]50;}"
 }
 
-# The font files frit NAME names, a path a line: outline:, file: and bdf:
-# sources as they are, a kbd: source as the first file of its name in the
+# The font files frit NAME names, a path a line: outline:, file:, bdf: and
+# hex: sources as they are, a kbd: source as the first file of its name in the
 # console font folders, in the order the font helper searches them: kbd's
 # own folder, Debian's console-setup folder and the Red Hat family's folder
 # (CONSOLE_FONT_FOLDERS in crates/vtium/src/check/frits.rs). A kbd: source
@@ -349,7 +349,7 @@ query_font() {
 frit_files() {
 	local line value d s found
 	while IFS= read -r line || [ -n "$line" ]; do
-		[[ $line =~ ^source=(outline|file|bdf|kbd):(.+)$ ]] || continue
+		[[ $line =~ ^source=(outline|file|bdf|hex|kbd):(.+)$ ]] || continue
 		value=${BASH_REMATCH[2]}
 		if [ "${BASH_REMATCH[1]}" != kbd ]; then
 			printf '%s\n' "$value"
