@@ -299,6 +299,8 @@ The acceptance check: vtium starts with no vtium.conf, no font sets, no font fil
 
 vtium draws with three tiers of fonts. The built-in font (D1) is the last resort. vtium always has it, and it always draws vtium's own messages, so a minspec console always works. Above it, every build installs GNU Unifont as a file, the `unifont` layer (D5). Above Unifont sits the font set that a head uses. A character that none of the set's own sources holds draws from Unifont. Where Unifont's file is missing, or a person's own set leaves the `unifont` layer out, vtium falls back to the built-in font. A character that the built-in font lacks too draws as a hollow box.
 
+> Note 2026-12-02: a set that vtium makes on the fly keeps this order. The acceptance pass on VT 5 started in the machine's console font, `FONT=ter-124n` from vconsole.conf, and CJK, Hebrew and emoji drew as hollow boxes: the set vtium made for that font held the font alone, so once card 5b took the compiled-in Unifont out, those characters fell straight to the built-in font. A set made on the fly is not a person's own set that leaves the layer out. So every set vtium makes on the fly, for a font file, a kbd font, the console's font, vconsole's `FONT=`, or a name in `font-name` or OSC 50 that is no set's, ends in the `unifont` layer where the layer's file is installed, then in the built-in font. Where the layer's file is missing, the set ends in the built-in font, and vtium logs nothing more than it did. Where no default set can be used and the layer's file is installed, vtium draws the layer alone under the built-in font's name: the built-in font draws the text, in its own cell, and Unifont each character it lacks. A layer's bitmap font that does not fit the text font's cell, such as Unifont's 8×16 behind an 8×8 console font, draws nothing there and leaves the text font's cell as it is (D5).
+
 vtium ships two font sets for text, both in `console/`, and the person chooses between them with `font-name` or a look. The maintainer: the person "can opt to choose between a vtfrit with all the bitmaps (minspec, lots of coverage, performant) or outlined (scales good in hidpi, also includes all the glyph coverage)".
 
 - **`terminus`, the bitmap set,** holds bitmap Terminus at every strike from 12 to 32 pixels, then Unifont, then the built-in font. Drawing it needs no outline rendering, which the maintainer wants "for minspec performance reason".
@@ -615,7 +617,9 @@ The full package installs `terminus` with its Terminus and Unifont files and `cu
 
 ### D10: the font set made from `font-name` holds the one font it names
 
-The font set that vtium makes on the fly from `font-name`, a kbd name, a font path or vconsole's `FONT=` holds that one source (ADR-1200 D9). Every font set holds exactly the sources that its file and its layers name, with the built-in font at the end (ADR-1200 D7). So the file always says where each glyph comes from, and the console draws the same on every machine that has those fonts.
+The font set that vtium makes on the fly from `font-name`, a kbd name, a font path or vconsole's `FONT=` holds that one source, then the `unifont` layer where the layer's file is installed (ADR-1200 D9, D2). Every font set holds exactly the sources that its file and its layers name, with the built-in font at the end (ADR-1200 D7). So the file always says where each glyph comes from, and the console draws the same on every machine that has those fonts.
+
+> Amended 2026-12-02: the set made on the fly held the one source alone, so with the compiled-in Unifont gone, every character its font lacked drew as a hollow box. It now ends in the `unifont` layer, as D2's note of the same date says, and keeps D2's order.
 
 A person who wants color emoji and icons with a font picks the catalog set of that font, or composes one with `new-frit --layer` (D5).
 
