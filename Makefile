@@ -266,7 +266,8 @@ endef
 FEATURES :=
 # The acceptance pass shows every page by default (ADR-1501 D5): make
 # vt-accept builds the console with images, bidi, filters, scroll-pan, and
-# split, the features of the packaged console, and with smooth-scroll, so a
+# session-processes, which builds split too, the features of the packaged
+# console, and with smooth-scroll, so a
 # tour's configuration can turn smooth scrolling on, unless make's command line
 # names FEATURES, so make vt-accept FEATURES= is a pass of the minspec build. A
 # binary named with VTIUM_BIN is run as it is, so its features are the ones
@@ -312,7 +313,7 @@ ifneq ($(origin FEATURES),command line)
 ifeq ($(filter $(VTIUM_MINSPEC),$(VTIUM_BIN)),)
 FEATURES := $(if $(shell grep -qaF -- '$(VT_IMAGES_MARKER)' '$(VTIUM_BIN)' 2>/dev/null && echo images),images)
 else
-FEATURES := images bidi filters scroll-pan split smooth-scroll$(if $(filter gpu,$(RENDER_PATH)), gpu)
+FEATURES := images bidi filters scroll-pan session-processes smooth-scroll$(if $(filter gpu,$(RENDER_PATH)), gpu)
 endif
 else
 ifeq ($(RENDER_PATH),gpu)
@@ -368,11 +369,14 @@ VTIUM_INSTALL := crates/vtium/install
 # with commas or spaces, as cargo's --features does (comma, above).
 IMAGES := $(filter images,$(subst $(comma), ,$(FEATURES)))
 # A console built with split runs as a root process and a drawing process
-# that runs as the account vtium (ADR-1400 D4). So with split in FEATURES,
-# make install and make install-tree stage the sysusers file vtium-split.conf,
-# from which systemd-sysusers makes the accounts vtium and vtium-session, and
-# only then. A minspec build leaves the split out and needs neither account.
-SPLIT := $(filter split,$(subst $(comma), ,$(FEATURES)))
+# that runs as the account vtium (ADR-1400 D4), and one built with
+# session-processes, which builds split too, also runs a session process for
+# each console as the account vtium-session. So with split or
+# session-processes in FEATURES, make install and make install-tree stage
+# the sysusers file vtium-split.conf, from which systemd-sysusers makes the
+# accounts vtium and vtium-session, and only then. A minspec build leaves
+# the split out and needs neither account.
+SPLIT := $(filter split session-processes,$(subst $(comma), ,$(FEATURES)))
 # A console built with filters draws a vtlook's filters, and reads the
 # shader files of its spatial filters from /usr/share/vtium/shaders. So with
 # filters in FEATURES, make install and make install-tree stage those files,
