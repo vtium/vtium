@@ -549,12 +549,12 @@ fn mode_2027_reset_gives_each_codepoint_its_own_cell_under_either_cluster_width(
 // ctlseqs, DECSCLM: set (`CSI ? 4 h`) asks for smooth scroll and reset
 // (`CSI ? 4 l`) for jump scroll. The host's `smooth-scroll` sets the state
 // a console starts in, DECRQM answers 1 while the console slides and 2
-// while it jumps, and DECSTR and RIS return the state to the host's
-// setting, as they return the cursor's style. XTSAVE and XTRESTORE keep it
-// as they keep the other modes. The mode changes nothing on the screen.
+// while it jumps, and RIS returns the state to the host's setting.
+// XTSAVE and XTRESTORE keep it as they keep the other modes. The mode
+// changes nothing on the screen.
 //
 // References:
-// - ADR-1310 D8: the start from vtium.conf, DECSCLM after it, the resets and the answers.
+// - ADR-1310 D8: the start from vtium.conf, DECSCLM after it, RIS and the answers.
 // covers: DEC-4
 #[cfg(feature = "smooth-scroll")]
 #[test]
@@ -571,15 +571,10 @@ fn decsclm_switches_the_slide_and_resets_to_the_configured_state() {
         t.input(b"\x1b[?4h");
         assert!(t.smooth_scroll(), "host {host}, set");
         assert_eq!(rows(t.screen()), screen, "host {host}: the screen moved");
-        for (reset, name) in [
-            (&b"\x1b[?4l\x1b[!p"[..], "DECSTR"),
-            (b"\x1b[?4h\x1b[!p", "DECSTR"),
-            (b"\x1b[?4l\x1bc", "RIS"),
-            (b"\x1b[?4h\x1bc", "RIS"),
-        ] {
+        for reset in [&b"\x1b[?4l\x1bc"[..], b"\x1b[?4h\x1bc"] {
             t.input(reset);
-            assert_eq!(t.smooth_scroll(), host, "host {host}, {name}");
-            assert_eq!(rqm(&mut t, true, 4), answer(host), "host {host}, {name}");
+            assert_eq!(t.smooth_scroll(), host, "host {host}, RIS");
+            assert_eq!(rqm(&mut t, true, 4), answer(host), "host {host}, RIS");
         }
         // XTSAVE keeps the state, and XTRESTORE brings it back
         t.input(b"\x1b[?4s");
@@ -587,6 +582,29 @@ fn decsclm_switches_the_slide_and_resets_to_the_configured_state() {
         assert_eq!(t.smooth_scroll(), !host, "host {host}, after XTSAVE");
         t.input(b"\x1b[?4r");
         assert_eq!(t.smooth_scroll(), host, "host {host}, XTRESTORE");
+    }
+}
+
+// The VT510 manual's DECSTR table lists the settings a soft reset changes,
+// and DECSCLM is not among them, so DECSTR leaves DECSCLM as the program
+// set it, whichever way the host's `smooth-scroll` starts it.
+//
+// References:
+// - ADR-1310 D8: only RIS returns DECSCLM to vtium.conf's setting, and DECSTR keeps it.
+// covers: DEC-4
+#[cfg(feature = "smooth-scroll")]
+#[test]
+fn decstr_keeps_decsclm_as_the_program_set_it() {
+    for host in [false, true] {
+        for on in [false, true] {
+            let mut t = term(6, 3, b"ab");
+            t.set_smooth_scroll(host);
+            t.input(if on { b"\x1b[?4h" } else { b"\x1b[?4l" });
+            t.input(b"\x1b[!p");
+            assert_eq!(t.smooth_scroll(), on, "host {host}, program {on}");
+            let answer = if on { 1 } else { 2 };
+            assert_eq!(rqm(&mut t, true, 4), answer, "host {host}, program {on}");
+        }
     }
 }
 
