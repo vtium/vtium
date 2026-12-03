@@ -3987,15 +3987,21 @@ exec "$@"
         marker = next(l.split("=", 1)[1].strip('"') for l in read(VT_INSTALL).splitlines()
                       if l.startswith("logind_marker="))
         self.assertEqual(self.LOGIND, "# logs: " + marker + "{result}\n")
-        scope = os.path.join("crates", "vtium-platform", "src", "logind", "scope.rs")
-        self.assertIn(f'"{marker}{{result}}"', read(os.path.join(ROOT, scope)))
-        lib = read(os.path.join(ROOT, "crates", "vtium-platform", "src", "lib.rs"))
+        # The line is in the logind module's words, a module of the logind
+        # module, which only a build with logind compiles; the scope's unit
+        # test, in the same module, reads the line back.
+        src = os.path.join("crates", "vtium-platform", "src")
+        words = os.path.join(src, "logind", "words.rs")
+        scope = os.path.join(src, "logind", "scope.rs")
+        self.assertIn(f'"{marker}{{result}}"', read(os.path.join(ROOT, words)))
+        self.assertIn("\nmod words;\n", read(os.path.join(ROOT, src, "logind.rs")))
+        lib = read(os.path.join(ROOT, src, "lib.rs"))
         self.assertIn('#[cfg(feature = "logind")]\npub mod logind;', lib)
         found = []
         for d, _, names in os.walk(os.path.join(ROOT, "crates")):
             found += [os.path.relpath(os.path.join(d, n), ROOT) for n in names
                       if n.endswith(".rs") and f'"{marker}' in read(os.path.join(d, n))]
-        self.assertEqual(found, [scope])
+        self.assertEqual(sorted(found), [scope, words])
 
     def test_the_line_that_marks_a_build_with_libseat_is_in_code_built_only_with_libseat(self):
         # A reworded message would install no PAM session for a build with
@@ -4135,15 +4141,19 @@ exec "$@"
         # without images look like one with them.
         marker = next(l.split("=", 1)[1].strip("'") for l in read(VT_INSTALL).splitlines()
                       if l.startswith("images_marker="))
-        start = os.path.join("crates", "vtium-platform", "src", "image_helper", "start.rs")
-        self.assertIn(f'"{marker}{{name}}: {{e}}"', read(os.path.join(ROOT, start)))
-        lib = read(os.path.join(ROOT, "crates", "vtium-platform", "src", "lib.rs"))
+        # The line is in the image helper's words, a module of the image
+        # helper module, which only a build with images compiles.
+        src = os.path.join("crates", "vtium-platform", "src")
+        words = os.path.join(src, "image_helper", "words.rs")
+        self.assertIn(f'"{marker}{{name}}: {{e}}"', read(os.path.join(ROOT, words)))
+        self.assertIn("\nmod words;\n", read(os.path.join(ROOT, src, "image_helper.rs")))
+        lib = read(os.path.join(ROOT, src, "lib.rs"))
         self.assertIn('#[cfg(feature = "images")]\npub mod image_helper;', lib)
         found = []
         for d, _, names in os.walk(os.path.join(ROOT, "crates")):
             found += [os.path.relpath(os.path.join(d, n), ROOT) for n in names
                       if n.endswith(".rs") and marker in read(os.path.join(d, n))]
-        self.assertEqual(found, [start])
+        self.assertEqual(found, [words])
         # make vt-dev-console checks the built console for the same line,
         # read from vt-install.sh.
         p = subprocess.run(["make", "-n", "--no-print-directory", "-C", ROOT, "vt-dev-console", "FEATURES=images"],
