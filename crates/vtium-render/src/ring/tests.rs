@@ -1313,18 +1313,20 @@ fn a_frame_drawn_whole_puts_the_window_at_rest() {
 #[test]
 fn the_pan_asks_for_the_ring_and_a_screen_more() {
     // 4 rows fit, so the ring has 5 slots of 16 lines: 80 lines, and 71
-    // more for the twins
+    // more for the twins. A build with `smooth-scroll` keeps 4 slots more,
+    // the overscan's K, for the lines a slide shows beyond the screen
+    let ring = 80 + 16 * SLIDE_SLOTS as u32;
     assert_eq!(
         renderer(Orientation::Normal, TIGHT).pan_buffer_size(),
-        (53, 151)
+        (53, ring + 71)
     );
     assert_eq!(
         renderer(Orientation::Right, TIGHT).pan_buffer_size(),
-        (151, 53)
+        (ring + 71, 53)
     );
     assert_eq!(
         renderer(Orientation::Normal, TIGHT).copy_ring_bytes(),
-        53 * 80 * 4
+        53 * ring as usize * 4
     );
 }
 
@@ -1545,8 +1547,16 @@ const SCROLL: Load = Load {
     back: false,
     status: false,
     rewrite: None,
-    moved: 0,
+    moved: SLIDE_SLOTS,
 };
+
+/// The slots the ring keeps for a slide beyond the rows it would keep
+/// without one, which the window crosses before it stands where it stands
+/// in a ring without them.
+#[cfg(feature = "smooth-scroll")]
+const SLIDE_SLOTS: usize = crate::bounds::OVERSCAN_ROWS;
+#[cfg(not(feature = "smooth-scroll"))]
+const SLIDE_SLOTS: usize = 0;
 
 /// A one-line scroll back up the output each frame.
 const SCROLL_BACK: Load = Load {
@@ -2369,5 +2379,321 @@ fn a_syllable_changed_in_one_cell_during_a_scroll_draws_every_piece() {
             "{o:?}: the window at {src} differs: {:?}",
             first_difference(&shown, &want)
         );
+    }
+}
+
+/// A slide on the CPU path: the rows drawn where they lie at rest, and the
+/// window the pan shows, or the copy copies, moved by the lag.
+#[cfg(feature = "smooth-scroll")]
+mod slide {
+    use super::*;
+
+    /// The place along the rows, counted from the text's top edge, of the
+    /// pixel at `(x, y)` of a display `w` by `h` turned to `o`.
+    fn text_at(o: Orientation, (w, h): (u32, u32), (x, y): (u32, u32)) -> u32 {
+        match o {
+            Orientation::Normal => y,
+            Orientation::UpsideDown => h - 1 - y,
+            Orientation::Right => w - 1 - x,
+            Orientation::Left => x,
+        }
+    }
+
+    /// The pixel at place `t` along the rows, beside `(x, y)`.
+    fn at_text(o: Orientation, (w, h): (u32, u32), (x, y): (u32, u32), t: u32) -> (u32, u32) {
+        match o {
+            Orientation::Normal => (x, t),
+            Orientation::UpsideDown => (x, h - 1 - t),
+            Orientation::Right => (w - 1 - t, y),
+            Orientation::Left => (t, y),
+        }
+    }
+
+    /// What a display shows `lag` lines into the slide of a scroll by `n`
+    /// rows of `ch` lines: the picture at rest after the scroll, `after`,
+    /// moved `lag` lines down the text, and beyond its edge the lines of
+    /// the picture before the scroll, `before`, that the window showed
+    /// there.
+    fn slid(o: Orientation, (before, after): (&Canvas, &Canvas), n: i64, lag: i64) -> Canvas {
+        let (w, h) = (after.width(), after.height());
+        let screen = i64::from(if o.turned() { w } else { h });
+        let mut out = Canvas::new(w, h, 0);
+        for y in 0..h {
+            for x in 0..w {
+                let from = i64::from(text_at(o, (w, h), (x, y))) - lag;
+                let (pic, t) = match (0..screen).contains(&from) {
+                    true => (after, from),
+                    false => (before, from + n * 16),
+                };
+                let (px, py) = at_text(o, (w, h), (x, y), t as u32);
+                out.write(x, y, &[pic.pixel(px, py).expect("inside the display")]);
+            }
+        }
+        out
+    }
+
+    /// Each step of a slide and the lag its frame shows: three scrolls at
+    /// rest that fill the rows of history, a line that slides over three
+    /// frames, two lines that slide from two rows back, the view moved
+    /// back a line that slides the other way, and a frame drawn whole that
+    /// asks for a lag no line beside the window can show.
+    const STEPS: &[(Step, i64)] = &[
+        (Step::Scroll(1), 0),
+        (Step::Scroll(1), 0),
+        (Step::Scroll(1), 0),
+        (Step::Scroll(1), 16),
+        (Step::Still, 11),
+        (Step::Still, 5),
+        (Step::Still, 0),
+        (Step::Scroll(2), 32),
+        (Step::Write(1, 2, 'q'), 20),
+        (Step::Still, 0),
+        (Step::Scroll(-1), -16),
+        (Step::Still, -8),
+        (Step::Still, 0),
+        (Step::Whole, 16),
+    ];
+
+    /// The lag each step of [`STEPS`] shows: all of it, but nothing in
+    /// the frame drawn whole, beside whose window no line is held.
+    fn shown(step: Step, lag: i64) -> i64 {
+        match step {
+            Step::Whole => 0,
+            _ => lag,
+        }
+    }
+
+    /// Runs [`STEPS`] through a pan and a copy that slide, and a pan that
+    /// never does, as before slides existed, on `buffers` buffers taken in
+    /// turn, with the arrow at `pointer`, and gives the frames the pan and
+    /// the copy show. With no arrow, it checks every frame each shows.
+    fn run(
+        o: Orientation,
+        s: Shape,
+        buffers: usize,
+        (pointer, steps): (Option<(u32, u32)>, &[(Step, i64)]),
+    ) -> Vec<(Canvas, Canvas)> {
+        let mut term = Term::new();
+        term.pointer = pointer;
+        let check = pointer.is_none();
+        let mut out = Vec::new();
+        term.above = 5;
+        let (mut pan, mut copy, mut today) = (renderer(o, s), renderer(o, s), renderer(o, s));
+        let mut pans = Buffers::new(buffers, pan.pan_buffer_size());
+        let mut todays = Buffers::new(buffers, today.pan_buffer_size());
+        let mut copies = Buffers::new(buffers, display(o, s));
+        let period = pan.ring_geometry().period() as i64;
+        let forward = matches!(o, Orientation::Normal | Orientation::Left);
+        let mut since = Age::NEVER;
+        let mut first = true;
+        let mut before = None;
+        let mut rest = None;
+        let mut last = 0;
+        for (k, &(step, lag)) in [(Step::Whole, 0)].iter().chain(steps).enumerate() {
+            let mut d = Damage::new(COLS, ROWS);
+            if !first {
+                since = d.checkpoint();
+            }
+            first = false;
+            let (scrolled, whole) = term.apply(step, &mut d);
+            let frame = term.frame(&d, since);
+            let state = term.state();
+            let at_rest = redrawn(o, s, &frame, &state);
+            if scrolled != 0 {
+                before = rest.clone();
+                last = scrolled;
+            }
+            rest = Some(at_rest.clone());
+            let shows = shown(step, lag);
+            let want = match (shows, &before) {
+                (0, _) => at_rest.clone(),
+                (_, Some(b)) => slid(o, (b, &at_rest), last, shows),
+                (_, None) => panic!("a slide with no picture before it"),
+            };
+            let at = format!("{o:?} {s:?}, {buffers} buffers, step {k} {step:?} at a lag of {lag}");
+
+            let (i, age) = todays.take();
+            let (drawn, at_src) = today.draw_pan(
+                &frame,
+                &mut todays.canvases[i],
+                age,
+                &state,
+                scrolled,
+                whole,
+            );
+            todays.drawn(i, !drawn.damage.is_empty());
+            let theirs = window(&todays.canvases[i], o, s, at_src);
+
+            pan.set_ring_lag(lag);
+            let (i, age) = pans.take();
+            let shown_before = pan.ring.src_shown;
+            let (drawn, src) =
+                pan.draw_pan(&frame, &mut pans.canvases[i], age, &state, scrolled, whole);
+            let moved = shown_before.is_some_and(|w| w != src);
+            pans.drawn(i, !drawn.damage.is_empty() || moved);
+            assert_eq!(pan.ring_lag_shown(), shows, "{at}: the lag the pan shows");
+            // the window moves by the lag, toward the ring's start along
+            // the rows, which runs against the buffer on a display turned
+            // upside down or to the right
+            let by = if forward { -shows } else { shows };
+            assert_eq!(
+                (i64::from(at_src) + by).rem_euclid(period),
+                i64::from(src).rem_euclid(period),
+                "{at}: the pan's window starts {by} lines from the window at rest"
+            );
+            let seen = window(&pans.canvases[i], o, s, src);
+            assert!(
+                !check || seen == want,
+                "{at}: the pan at {src} differs: {:?}",
+                first_difference(&seen, &want)
+            );
+            if shows == 0 {
+                // a frame at rest is the frame of a pan that never slides
+                assert_eq!(src, at_src, "{at}: the window at rest");
+                assert!(
+                    seen == theirs,
+                    "{at}: the frame at rest differs from today's"
+                );
+            }
+
+            copy.set_ring_lag(lag);
+            let (i, age) = copies.take();
+            let drawn = copy.draw_copy(
+                &frame,
+                &mut copies.canvases[i],
+                age,
+                &state,
+                scrolled,
+                whole,
+            );
+            copies.drawn(i, !drawn.damage.is_empty());
+            assert_eq!(copy.ring_lag_shown(), shows, "{at}: the lag the copy shows");
+            assert!(
+                !check || copies.canvases[i] == want,
+                "{at}: the copy differs: {:?}",
+                first_difference(&copies.canvases[i], &want)
+            );
+            out.push((seen, copies.canvases[i].clone()));
+        }
+        out
+    }
+
+    /// A line that slides and the view moved back a line, each by no more
+    /// than a row: an arrow over the middle of the screen stays clear of
+    /// the lines either slide brings into sight.
+    const ONE_ROW: &[(Step, i64)] = &[
+        (Step::Scroll(1), 0),
+        (Step::Scroll(1), 0),
+        (Step::Scroll(1), 16),
+        (Step::Still, 11),
+        (Step::Still, 0),
+        (Step::Scroll(-1), -16),
+        (Step::Still, -8),
+        (Step::Still, 0),
+    ];
+
+    /// The frames [`run`] gives for [`ONE_ROW`] on two buffers of a
+    /// [`TIGHT`] display turned to `o`, with the arrow at `pointer`.
+    pub(super) fn run_for(o: Orientation, pointer: Option<(u32, u32)>) -> Vec<(Canvas, Canvas)> {
+        run(o, TIGHT, 2, (pointer, ONE_ROW))
+    }
+
+    // The lines held beside the window: a move toward the ring's end adds
+    // the lines it leaves behind before the window and takes the lines it
+    // moves over from after it, a move back does the opposite, and neither
+    // side passes the lines beyond the window. The lines the buffer's last
+    // frame drew something over, once they lie beyond the window, are not
+    // held, nor any line past them, so a slide never shows the arrow or a
+    // notice where it no longer stands.
+    #[test]
+    fn the_lines_held_follow_the_window_and_stop_short_of_what_was_drawn_over() {
+        use crate::renderer::ring::Held;
+        let ring = (73, 71);
+        let at = |before, after, over: &[(i64, i64)]| Held {
+            before,
+            after,
+            at: 0,
+            over: over.to_vec(),
+        };
+        let held = |h: Held| (h.before, h.after, h.at);
+        assert_eq!(held(at(0, 0, &[]).moved(16, ring)), (16, 0, 16));
+        assert_eq!(held(at(16, 0, &[]).moved(48, ring)), (64, 0, 48));
+        assert_eq!(held(at(64, 0, &[]).moved(32, ring)), (73, 0, 32));
+        assert_eq!(held(at(40, 8, &[]).moved(-16, ring)), (24, 24, -16));
+        assert_eq!(held(at(10, 60, &[]).moved(-16, ring)), (0, 73, -16));
+        // the arrow over the window's lines 20 to 35 stays inside it after
+        // a move of 16 lines, and holds back 4 lines of 16 after one of 24
+        assert_eq!(held(at(0, 0, &[(20, 35)]).moved(16, ring)), (16, 0, 16));
+        assert_eq!(held(at(0, 0, &[(20, 35)]).moved(24, ring)), (0, 0, 24));
+        assert_eq!(held(at(8, 0, &[(2, 6)]).moved(16, ring)), (10, 0, 16));
+        // a notice over the window's last lines, past which a move back by
+        // 16 lines takes them
+        assert_eq!(held(at(0, 0, &[(60, 70)]).moved(-16, ring)), (0, 5, -16));
+        assert_eq!(held(at(0, 0, &[(30, 50)]).moved(-16, ring)), (0, 16, -16));
+    }
+
+    // ADR-1310, Verification, "The CPU path matches": a frame in the middle
+    // of a slide shows the rows at rest moved by the lag, with the lines
+    // that left the screen beyond them, through the pan and the copy, at
+    // every turn, with spare lines thinner and taller than a row, on one to
+    // three buffers; a frame at rest is the frame of a renderer that never
+    // slides; and a lag that no line beside the window can show, after a
+    // frame drawn whole, shows the window at rest.
+    //
+    // References:
+    // - ADR-1310 D6: the row slot on the CPU path.
+    // - ADR-1310 D2, "The offset is the renderer's".
+    #[test]
+    fn a_slide_shows_the_rows_moved_by_the_lag_and_rests_as_before() {
+        for o in TURNS {
+            for s in [TIGHT, FULL] {
+                for buffers in 1..=3 {
+                    run(o, s, buffers, (None, STEPS));
+                }
+            }
+        }
+    }
+}
+
+/// The smallest rectangle, as `(x0, y0, x1, y1)`, that holds every pixel
+/// where `a` and `b` differ; `None` where they do not.
+#[cfg(feature = "smooth-scroll")]
+fn differs(a: &Canvas, b: &Canvas) -> Option<(u32, u32, u32, u32)> {
+    let mut out: Option<(u32, u32, u32, u32)> = None;
+    for y in 0..a.height() {
+        for x in 0..a.width() {
+            if a.pixel(x, y) != b.pixel(x, y) {
+                out = Some(out.map_or((x, y, x + 1, y + 1), |(x0, y0, x1, y1)| {
+                    (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1))
+                }));
+            }
+        }
+    }
+    out
+}
+
+// ADR-1310 D4: the arrow drawn in software stays where it is while the
+// rows slide under it. Every frame the pan and the copy show with the
+// arrow differs from the same frame without it in the same place, the
+// arrow's own, in the middle of a slide as at rest.
+#[cfg(feature = "smooth-scroll")]
+#[test]
+fn the_arrow_stays_while_the_rows_slide() {
+    for o in TURNS {
+        let with = slide::run_for(o, Some((13, 30)));
+        let without = slide::run_for(o, None);
+        let places: Vec<_> = with
+            .iter()
+            .zip(&without)
+            .map(|((p, c), (q, d))| (differs(p, q), differs(c, d)))
+            .collect();
+        let first = places[0];
+        assert!(
+            first.0.is_some() && first.0 == first.1,
+            "{o:?}: the arrow shows: {first:?}"
+        );
+        for (k, &place) in places.iter().enumerate() {
+            assert_eq!(place, first, "{o:?}: step {k}: the arrow's place");
+        }
     }
 }
