@@ -136,6 +136,12 @@ impl Still {
         }
     }
 
+    /// The display's pixels, as its buffer holds them.
+    #[cfg(all(feature = "gpu", feature = "smooth-scroll"))]
+    pub(super) fn held(&self) -> Vec<u8> {
+        self.pixels.lock().unwrap().clone()
+    }
+
     /// The kernel removes the device as drm2d sees a card go: each
     /// display reported removed, none listed after, and the device
     /// gone.

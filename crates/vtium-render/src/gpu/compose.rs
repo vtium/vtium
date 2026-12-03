@@ -56,12 +56,16 @@ use crate::target::Rect;
 
 mod back;
 mod composition;
+#[cfg(feature = "smooth-scroll")]
+mod slot;
 
 pub(crate) use back::GpuBack;
 use back::{COL, ROW};
 pub(crate) use composition::Composition;
 #[cfg(feature = "images")]
 pub(crate) use composition::{Beneath, target_size};
+#[cfg(feature = "smooth-scroll")]
+pub(crate) use slot::Slot;
 
 const QUAD_VERT: &str = include_str!("glsl/quad.vert");
 pub(crate) const CELL_VERT: &str = include_str!("glsl/cell.vert");
@@ -363,6 +367,10 @@ pub struct Work<'a> {
     /// The moves of rows the upright frame already holds, oldest first,
     /// which the composition makes before it draws anything else.
     pub(crate) shifts: &'a [Shift],
+    /// The row slot's work while smooth scrolling is on for the display,
+    /// `None` while it is off.
+    #[cfg(feature = "smooth-scroll")]
+    pub(crate) slot: Option<Slot>,
 }
 
 /// A move of rows the upright frame already holds: the band of the frame
@@ -399,6 +407,8 @@ impl<'a> Work<'a> {
             marks: &[],
             bars: &[],
             shifts: &[],
+            #[cfg(feature = "smooth-scroll")]
+            slot: None,
         }
     }
 }

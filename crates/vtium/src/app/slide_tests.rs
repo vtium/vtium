@@ -272,3 +272,89 @@ fn the_wheel_slides_back_and_a_key_that_returns_the_view_jumps() {
     step(&mut lp, &mut app, at(t0, start + 2 * HZ60));
     assert_eq!(lags(&app), (0, 0));
 }
+
+/// A seat whose head `a` smooth scrolls on one 60 Hz display on the GPU
+/// path, on llvmpipe, shown at `t0` and settled with the head's render
+/// thread started and its path known, its screen full of lines with the
+/// cursor hidden, and drawn once.
+#[cfg(feature = "gpu")]
+fn seat_on_gpu(t0: Instant) -> (Loop<App>, App) {
+    use std::sync::Arc;
+
+    use crate::painter::{GpuSource, TestGpu};
+
+    let (mut lp, mut app) = seat_with(
+        &["--smooth-scroll=on", "--blink-text=off", "--hwaccel"],
+        Some(ONE_HEAD),
+        no_fonts(),
+    );
+    app.set_gpu_source(GpuSource::Test(Arc::new(TestGpu::default())));
+    let mut video = Still::new(&[(1, "A")]);
+    video.refresh_mhz = Some(60_000);
+    app.add_video(PathBuf::from("/dev/mem0"), Box::new(video));
+    shown_at(&mut app, t0);
+    settle(&mut lp, &mut app, t0);
+    // the turn after the render thread said the head draws on the GPU
+    // path draws on it
+    for _ in 0..2 {
+        app.heads.first_mut().unwrap().draw_now = true;
+        step(&mut lp, &mut app, t0);
+        flip(&mut app);
+    }
+    let text: String = (0..100).map(|n| format!("\r\nline {n}")).collect();
+    let head = app.heads.first_mut().unwrap();
+    head.console
+        .session
+        .term_mut()
+        .terminal
+        .input(format!("\x1b[?25l{text}").as_bytes());
+    head.draw_now = true;
+    step(&mut lp, &mut app, t0);
+    flip(&mut app);
+    (lp, app)
+}
+
+// A display on the GPU path draws the row slot, so a new line slides
+// there with no help from the test: the frame in the middle of the slide
+// shows the screen as it shows at rest, moved down by the lag, and the
+// line that left the top in the lines above. The display is 320x160 with
+// rows 8 pixels high, so the grid fills it.
+//
+// References:
+// - ADR-1310 D5: the row slot on the GPU path.
+// - ADR-1310 D4, "Proposed, requirements": smooth scrolling runs where its path draws it.
+#[cfg(feature = "gpu")]
+#[test]
+#[expect(clippy::indexing_slicing, reason = "a test fails by panicking")]
+fn a_new_line_slides_on_the_gpu_path() {
+    let t0 = Instant::now();
+    let (mut lp, mut app) = seat_on_gpu(t0);
+    let start = HZ60 * 60;
+    assert_eq!(row(&app), 8);
+    let before = still(&mut app).held();
+    let line = before.len() / 160;
+    print_line(&mut app);
+    step(&mut lp, &mut app, at(t0, start));
+    let (lag, _) = lags(&app);
+    assert_eq!(lag, 5, "the display slides");
+    let slid = still(&mut app).held();
+    for n in 1..4u64 {
+        flip(&mut app);
+        step(&mut lp, &mut app, at(t0, start + n * HZ60));
+    }
+    assert_eq!(lags(&app), (0, 0));
+    let rest = still(&mut app).held();
+    assert_ne!(rest, before, "the line came in");
+    let lag = usize::try_from(lag).unwrap();
+    // every line of the frame in the middle of the slide is the line `lag`
+    // lines above it at rest
+    assert!(
+        slid[lag * line..] == rest[..rest.len() - lag * line],
+        "the screen moved down by the lag"
+    );
+    // above it, the bottom of the line that left the top
+    assert!(
+        slid[..lag * line] == before[(8 - lag) * line..8 * line],
+        "the line that left the screen"
+    );
+}

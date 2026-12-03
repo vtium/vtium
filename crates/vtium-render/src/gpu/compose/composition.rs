@@ -16,6 +16,8 @@ use crate::notice::Placed;
 use crate::reach::Bound;
 use crate::target::Rect;
 
+#[cfg(feature = "smooth-scroll")]
+use super::slot::{Ring, Slot};
 use super::{
     ARROW_FRAG, ARROW_INPUTS, ArrowAt, CELL_INPUTS, CELL_VERT, Cells, INK_INPUTS, QUAD_VERT, Shift,
     UNDER_FRAG, UNDER_INPUTS, Work, cell_frag,
@@ -64,6 +66,10 @@ pub(crate) struct Composition {
     /// Frames in a row that moved no rows, which give the strip back at
     /// `GPU_IDLE_FRAMES`.
     strip_idle: u64,
+    /// The ring of the grid's drawn rows that the row slot draws from,
+    /// while smooth scrolling is on for the display.
+    #[cfg(feature = "smooth-scroll")]
+    ring: Option<Ring>,
 }
 
 /// What a draw over the pixels beneath it needs: the under shader, which
@@ -335,6 +341,8 @@ impl Composition {
             copy_idle: 0,
             strip: None,
             strip_idle: 0,
+            #[cfg(feature = "smooth-scroll")]
+            ring: None,
         })
     }
 
@@ -498,7 +506,41 @@ impl Composition {
             .chain(pictured_over(work))
             .collect();
         let calls = calls.saturating_add(self.prepare_strip(gl, work.shifts)?);
+        #[cfg(feature = "smooth-scroll")]
+        let calls = calls.saturating_add(self.prepare_ring(gl, work.slot.as_ref())?);
         Ok(calls.saturating_add(self.prepare_copy(gl, &over)?))
+    }
+
+    /// Readies the ring for `slot`, the row slot's work of the frame about
+    /// to be planned: a ring made for another grid, or none yet, makes the
+    /// frame draw whole, so the ring takes every row of the screen.
+    #[cfg(feature = "smooth-scroll")]
+    pub(crate) fn ready_slot(&mut self, slot: Option<&Slot>) {
+        if let Some(s) = slot
+            && self.ring.as_ref().map(Ring::key) != Some(s.key())
+        {
+            self.redraw_whole();
+        }
+    }
+
+    /// Makes the ring for `slot` where the composition holds none, or one
+    /// made for another grid, and gives back a ring the frame no longer
+    /// slides with. Gives how many uploads it made.
+    ///
+    /// References:
+    /// - ADR-1310 D5, "Memory": the ring is made when smooth scrolling turns on for the display, freed when it turns off, and made again for a new grid.
+    #[cfg(feature = "smooth-scroll")]
+    fn prepare_ring<G: Gl>(&mut self, gl: &mut G, slot: Option<&Slot>) -> Result<usize, Error> {
+        let want = slot.map(Slot::key);
+        if self.ring.as_ref().map(Ring::key) == want {
+            return Ok(0);
+        }
+        if let Some(old) = self.ring.take() {
+            old.free(gl)?;
+        }
+        let Some(s) = slot else { return Ok(0) };
+        self.ring = Some(Ring::make(gl, s)?);
+        Ok(2)
     }
 
     /// Whether the upright frame can move the rows it holds: it lies in
@@ -613,6 +655,31 @@ impl Composition {
     /// the cells it draws and the parts of its pictures, which alone draw
     /// the cells a picture covers whole.
     fn drawn(&self, work: &Work<'_>) -> Vec<Rect> {
+        #[cfg_attr(
+            not(feature = "smooth-scroll"),
+            expect(unused_mut, reason = "no row slot")
+        )]
+        let mut drawn = self.composed(work);
+        #[cfg(feature = "smooth-scroll")]
+        drawn.extend(self.sliding(work).map(|s| s.band));
+        drawn
+    }
+
+    /// The rows the row slot draws this frame, which the ring then shows in
+    /// place of the band's rows at rest: `None` when the frame draws no
+    /// slot.
+    #[cfg(feature = "smooth-scroll")]
+    fn sliding(&self, work: &Work<'_>) -> Option<Slot> {
+        let slot = work.slot?;
+        self.ring
+            .as_ref()
+            .filter(|r| r.key() == slot.key() && r.draws(&slot))
+            .map(|_| slot)
+    }
+
+    /// The rectangles of the upright frame that `work` composes, as
+    /// [`Composition::drawn`] gives them before the row slot.
+    fn composed(&self, work: &Work<'_>) -> Vec<Rect> {
         let frame = self.size.rect();
         if self.needs_whole(work.border) {
             return vec![frame];
@@ -641,12 +708,16 @@ impl Composition {
     ) -> Result<Vec<Rect>, Error> {
         let frame = self.size.rect();
         let whole = self.needs_whole(work.border);
+        #[cfg(feature = "smooth-scroll")]
+        let (sliding, composed) = (self.sliding(work), self.composed(work));
+        let drawn = self.drawn(work);
         // the rows the frame already holds move before anything draws over
         // them; a frame drawn whole moves nothing
         if !whole {
+            #[cfg(feature = "smooth-scroll")]
+            self.settle_band(gl, work)?;
             self.shift(gl, work.shifts)?;
         }
-        let drawn = self.drawn(work);
         self.border = Some(work.border);
         let whole_rect = [frame];
         let clear = if whole { &whole_rect[..] } else { work.clear };
@@ -663,6 +734,8 @@ impl Composition {
         // a bar cursor's bar lies over its cell's letter and over every
         // picture, text layer and mark in the cell
         self.draw_cells(gl, work.bars)?;
+        #[cfg(feature = "smooth-scroll")]
+        self.row_slot(gl, work, whole, &composed)?;
         if let Some(a) = work.arrow {
             self.draw_arrow(gl, a, &drawn)?;
         }
@@ -678,12 +751,73 @@ impl Composition {
             .iter()
             .filter_map(|&r| meet(r, frame))
             .collect();
+        // during a slide the grid's whole band changes at every frame
+        #[cfg(feature = "smooth-scroll")]
+        changed.extend(sliding.map(|s| s.band));
         for u in uploaded {
             if !changed.iter().any(|&c| meet(c, u) == Some(u)) {
                 changed.push(u);
             }
         }
         Ok(changed)
+    }
+
+    /// Puts the grid's band of the upright frame back at rest from the ring
+    /// before the frame moves rows the frame holds, when the last frame
+    /// drew the band with a lag: a move reads the band's pixels, which must
+    /// be the grid's own at rest. Gives how many copies it made.
+    #[cfg(feature = "smooth-scroll")]
+    fn settle_band<G: Gl>(&mut self, gl: &mut G, work: &Work<'_>) -> Result<usize, Error> {
+        let (Some(slot), Some(ring)) = (self.sliding(work), self.ring.as_mut()) else {
+            return Ok(0);
+        };
+        if work.shifts.is_empty() || !ring.shown() {
+            return Ok(0);
+        }
+        let [(_, frame)] = &self.tiles[..] else {
+            return Err(Error::new(ErrorKind::Misuse, words::ROW_SLOT_ONE_TILE));
+        };
+        let rest = Slot { lag: 0, ..slot };
+        ring.draw(gl, frame, &rest, work.border)
+    }
+
+    /// The row slot: the ring follows the lines the frame moved, takes the
+    /// rows `composed` drew, or every row of a frame drawn `whole`, and
+    /// the shifted bands, and while the slide shows a lag draws the band
+    /// from the ring, before the arrow and the notices go over it. Gives
+    /// how many copies it made.
+    ///
+    /// References:
+    /// - ADR-1310 D4: the slot after the grid's cells, before the border, the pointer and the notices.
+    /// - ADR-1310 D5: the ring, each row drawn once, and the grid's area drawn from the ring at the slide's offset.
+    #[cfg(feature = "smooth-scroll")]
+    fn row_slot<G: Gl>(
+        &mut self,
+        gl: &mut G,
+        work: &Work<'_>,
+        whole: bool,
+        composed: &[Rect],
+    ) -> Result<usize, Error> {
+        let (Some(slot), Some(ring)) = (work.slot, self.ring.as_mut()) else {
+            return Ok(0);
+        };
+        let [(_, frame)] = &self.tiles[..] else {
+            return Err(Error::new(ErrorKind::Misuse, words::ROW_SLOT_ONE_TILE));
+        };
+        match whole {
+            true => ring.forget(),
+            false => ring.moved(slot.scrolled),
+        }
+        let taken: Vec<Rect> = composed
+            .iter()
+            .copied()
+            .chain(work.shifts.iter().map(|s| s.band))
+            .collect();
+        let mut copies = ring.take(gl, frame, &slot, &taken)?;
+        if ring.draws(&slot) {
+            copies = copies.saturating_add(ring.draw(gl, frame, &slot, work.border)?);
+        }
+        Ok(copies)
     }
 
     /// Over the cells pictures reach, in ADR-1100 D4's layers: each
@@ -824,6 +958,10 @@ impl Composition {
         }
         if let Some(t) = self.strip.take() {
             out = out.and(gl.free_target(t));
+        }
+        #[cfg(feature = "smooth-scroll")]
+        if let Some(r) = self.ring.take() {
+            out = out.and(r.free(gl));
         }
         self.copy_at.clear();
         // belt and braces: the next frame makes the tiles and the glyphs
@@ -1076,6 +1214,10 @@ impl Composition {
         }
         if let Some(t) = self.strip {
             out = out.and(gl.free_target(t));
+        }
+        #[cfg(feature = "smooth-scroll")]
+        if let Some(r) = self.ring {
+            out = out.and(r.free(gl));
         }
         for (_, t) in self.tiles {
             out = out.and(gl.free_target(t));

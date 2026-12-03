@@ -13,15 +13,18 @@
 //! returns the view from the scrollback.
 //!
 //! A display slides only while smooth scrolling is on for its head and
-//! the display's path draws the row slot, which shows the lag. Elsewhere
-//! the view keeps no slide, its lag is 0, and it asks the loop for
-//! nothing.
+//! the display's path draws the row slot, which shows the lag: the GPU
+//! path does, at any depth but 1 bit, and the CPU path does not yet.
+//! Elsewhere the view keeps no slide, its lag is 0, and it asks the loop
+//! for nothing. Each frame of a display that slides carries the lag to
+//! the renderer, which draws the grid's rows moved by it.
 //!
 //! References:
 //! - ADR-1310 D1: the scrolls that slide, and every other change that jumps.
 //! - ADR-1310 D2, "The offset is the renderer's": the lag is read in the turn that takes the snapshot.
 //! - ADR-1310 D3: the person's scroll, the hold and the pacing by flips.
 //! - ADR-1310 D4, "Proposed, requirements": a display whose path does not draw the effect draws without it.
+//! - ADR-1310 D5: the row slot on the GPU path, which draws the lag.
 
 use std::time::Instant;
 
@@ -66,14 +69,19 @@ pub struct SlideInput {
 impl View {
     /// The loop took `job` for the display at `now`, the turn's time: the
     /// rows the terminal moved since the display's previous frame reach
-    /// the display's slide, and the frame takes its step. Returns whether
-    /// the lag the frame shows differs from the last frame's, so that the
-    /// head maps the pointer again.
-    pub fn slide_frame(&mut self, job: &Job, input: SlideInput, now: Instant) -> bool {
+    /// the display's slide, the frame takes its step, and `job` carries
+    /// the lag the frame shows to the renderer. Returns whether the lag
+    /// the frame shows differs from the last frame's, so that the head
+    /// maps the pointer again.
+    pub fn slide_frame(&mut self, job: &mut Job, input: SlideInput, now: Instant) -> bool {
         let before = self.slide_lag();
         let Some(pacing) = input.pacing.filter(|_| self.row_slot) else {
             self.slide = None;
             self.seen = None;
+            #[cfg(feature = "gpu")]
+            {
+                job.slide = None;
+            }
             return before != 0;
         };
         let frame = job.snapshot.frame(job.since);
@@ -116,6 +124,10 @@ impl View {
             }
         }
         slide.frame(now);
+        #[cfg(feature = "gpu")]
+        {
+            job.slide = Some(self.slide_lag());
+        }
         self.slide_lag() != before
     }
 
@@ -145,10 +157,24 @@ impl View {
         }
     }
 
-    /// Lets the display slide as a path that draws the row slot does, so
-    /// that the loop's tests drive the pacing and the pointer's mapping.
+    /// Notes whether the display draws on the GPU path, `gpu`, whose row
+    /// slot shows the lag. A 1-bit display, which the GPU path does not
+    /// draw, does not slide.
+    #[cfg(feature = "gpu")]
+    pub fn set_row_slot(&mut self, gpu: bool) {
+        #[cfg(test)]
+        if self.row_slot_kept {
+            return;
+        }
+        self.row_slot = gpu && self.depth() != vtium_render::Depth::One;
+    }
+
+    /// Lets the display slide as a path that draws the row slot does,
+    /// whatever path its head draws on, so that the loop's tests drive the
+    /// pacing and the pointer's mapping.
     #[cfg(test)]
     pub(crate) fn draw_row_slot(&mut self) {
         self.row_slot = true;
+        self.row_slot_kept = true;
     }
 }

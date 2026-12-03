@@ -568,9 +568,15 @@ fn draw_head(
         }
         #[cfg(feature = "gpu")]
         ask_gpu_buffers(head.painter.as_ref(), view, video.as_mut(), key.1);
+        // a display on the GPU path draws the row slot, which slides; a
+        // head with no render thread draws on the CPU path
+        #[cfg(all(feature = "gpu", feature = "smooth-scroll"))]
+        if let Some(p) = head.painter.as_ref().filter(|p| p.known()) {
+            view.set_row_slot(p.path() == crate::painter::Path::Gpu);
+        }
         #[cfg_attr(
-            not(all(feature = "gpu", feature = "filters")),
-            expect(unused_mut, reason = "no frame clock")
+            not(any(feature = "smooth-scroll", all(feature = "gpu", feature = "filters"))),
+            expect(unused_mut, reason = "no frame clock and no slide")
         )]
         let Prepared::Job(mut job) =
             view.prepare(key, &mut present, video.as_mut(), &state, hook, clock)
@@ -579,7 +585,7 @@ fn draw_head(
         };
         #[cfg(feature = "smooth-scroll")]
         {
-            slid |= view.slide_frame(&job, slide_input, now);
+            slid |= view.slide_frame(&mut job, slide_input, now);
         }
         // Every frame of a display on the clock takes the clock's tick,
         // whatever asked for it.

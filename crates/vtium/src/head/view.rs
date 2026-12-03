@@ -209,6 +209,11 @@ pub struct Job {
     /// the view asks for it until an answer comes back.
     #[cfg(all(feature = "gpu", feature = "filters"))]
     floor: Option<crate::gpu::head::FloorRun>,
+    /// The slide's lag the frame shows on the GPU path, in the display's
+    /// pixels along the rows, while the display slides; `None` while it
+    /// does not ([`View::slide_frame`]).
+    #[cfg(all(feature = "gpu", feature = "smooth-scroll"))]
+    slide: Option<i64>,
 }
 
 impl Job {
@@ -246,6 +251,9 @@ impl Job {
             hook();
         }
         let mut drawing = self.drawing;
+        // the GPU path's row slot draws the grid moved by the slide's lag
+        #[cfg(all(feature = "gpu", feature = "smooth-scroll"))]
+        drawing.renderer.set_slide(self.slide);
         let mut token = self.token;
         for r in &self.gone {
             drawing.renderer.redraw_area(render_rect(r));
@@ -823,10 +831,15 @@ pub struct View {
     #[cfg(feature = "smooth-scroll")]
     seen: Option<slide::Seen>,
     /// The display's path draws the row slot, the step of the composition
-    /// that moves the grid's rows by the slide's offset. No path draws it
-    /// yet, so no display slides, and the pointer maps as with no slide.
+    /// that moves the grid's rows by the slide's offset: the GPU path does,
+    /// and the CPU path does not yet, so only a display on the GPU path
+    /// slides ([`View::set_row_slot`]).
     #[cfg(feature = "smooth-scroll")]
     row_slot: bool,
+    /// A test lets the display slide as a path that draws the row slot
+    /// does, whatever path the head draws on ([`View::draw_row_slot`]).
+    #[cfg(all(test, feature = "smooth-scroll"))]
+    row_slot_kept: bool,
     /// The log said once that the GPU path failed one of the display's
     /// frames.
     pub gpu_failure_logged: bool,
@@ -961,6 +974,8 @@ impl View {
             seen: None,
             #[cfg(feature = "smooth-scroll")]
             row_slot: false,
+            #[cfg(all(test, feature = "smooth-scroll"))]
+            row_slot_kept: false,
             gpu_failure_logged: false,
             #[cfg(feature = "gpu")]
             gpu_buffers_asked: None,
@@ -1644,6 +1659,8 @@ impl View {
             tick: None,
             #[cfg(all(feature = "gpu", feature = "filters"))]
             floor: self.floor.as_ref().map(|(run, _)| *run),
+            #[cfg(all(feature = "gpu", feature = "smooth-scroll"))]
+            slide: None,
         }))
     }
 

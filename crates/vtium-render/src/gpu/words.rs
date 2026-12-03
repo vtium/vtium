@@ -290,6 +290,11 @@ pub const NO_GLYPHS_MADE_READY: &str = "no glyphs made ready";
 
 /// An error of the GPU path, which the console logs when the GPU path
 /// cannot draw a frame.
+#[cfg(feature = "smooth-scroll")]
+pub const ROW_SLOT_ONE_TILE: &str = "the row slot draws only in an upright frame of one tile";
+
+/// An error of the GPU path, which the console logs when the GPU path
+/// cannot draw a frame.
 pub const ROWS_MOVE_ONLY_UPRIGHT_FRAME_ONE: &str =
     "rows move only in an upright frame of one tile, through a strip made ready";
 
