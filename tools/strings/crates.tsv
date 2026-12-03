@@ -56,3 +56,4 @@ vtium-font
 vtium-render
 # the bounds table, whose text only the crate's README shows
 !vtium-render/src/bounds.rs
+vtium-font-helper

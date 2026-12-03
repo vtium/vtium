@@ -1,6 +1,7 @@
 use super::raster::drawer::one_bit;
 use super::raster::synth::{embolden_per_side, synthesise};
 use super::raster::{Cell, place_drawn};
+use crate::words;
 use swash::zeno::{Command, Point};
 
 // issue #61: a request for a line of double width leaves each color
@@ -33,7 +34,7 @@ fn a_line_of_double_width_names_the_color_glyphs_it_leaves_out() {
     assert!(normal.strikes[0].glyphs.iter().any(|g| g.color));
     assert_eq!(
         Outline::decode(&o.encode(), &request(false)),
-        Err("color glyphs left out of a request that leaves none out")
+        Err(words::COLOR_GLYPHS_LEFT_OUT_REQUEST_LEAVES)
     );
     let uncovered = Outline {
         color: vec![0x42],
@@ -41,7 +42,7 @@ fn a_line_of_double_width_names_the_color_glyphs_it_leaves_out() {
     };
     assert_eq!(
         Outline::decode(&uncovered.encode(), &wide),
-        Err("a color codepoint the request does not cover")
+        Err(words::COLOR_CODEPOINT_REQUEST_DOES_COVER)
     );
 }
 

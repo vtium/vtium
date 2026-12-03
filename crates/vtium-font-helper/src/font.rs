@@ -9,6 +9,7 @@ use std::sync::Arc;
 use vtium_font::{Cell, Face, Style, Width};
 
 use crate::glyphs::Glyphs;
+use crate::words;
 
 /// One source's glyphs at its own cell: 1-bit, each row padded to a byte,
 /// one or two cells wide.
@@ -89,18 +90,18 @@ impl Font {
     fn builtin_strike(name: &str, n: usize) -> Result<Font, String> {
         let set = vtium_font::set::own::strike(n)
             .map(Arc::clone)
-            .ok_or_else(|| format!("the built-in font {name} has no size to draw"))?;
+            .ok_or_else(|| words::built_font_name_no_size_draw(name))?;
         let cell = *set
             .cells()
             .first()
-            .ok_or_else(|| format!("the built-in font {name} has no size to draw"))?;
+            .ok_or_else(|| words::built_font_name_no_size_draw(name))?;
         let baseline = set
             .strikes()
             .find(|s| s.cell == cell && s.style == Style::default())
             .map(|s| s.baseline);
         let face = vtium_font::set::own::face(cell)
             .filter(|f| f.cell() == cell)
-            .ok_or_else(|| format!("the built-in font {name} has no size to draw"))?;
+            .ok_or_else(|| words::built_font_name_no_size_draw(name))?;
         let mut font = Font {
             cell,
             baseline,
@@ -128,7 +129,8 @@ impl Font {
                     }
                 }
             }
-            let g = u32::try_from(font.glyphs.len()).map_err(|_| "too many glyphs".to_owned())?;
+            let g =
+                u32::try_from(font.glyphs.len()).map_err(|_| words::TOO_MANY_GLYPHS.to_owned())?;
             font.glyphs.push((glyph.cells(), bits));
             font.map.insert(u32::from(c), g);
         }
@@ -142,7 +144,7 @@ fn own_strike(name: &str) -> Result<usize, String> {
     match name {
         "unscii-8" => Ok(0),
         _ if crate::frit::BUILTIN_SOURCES.contains(&name) => Ok(1),
-        _ => Err(format!("there is no built-in font {name}")),
+        _ => Err(words::there_no_built_font_name(name)),
     }
 }
 

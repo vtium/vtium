@@ -16,6 +16,7 @@ use super::engine::Paths;
 use super::wire::{DescribeAsk, FRAME_SANDBOX};
 use super::wire::{SANDBOX_DOMAIN, SANDBOX_FALLBACK, SANDBOX_SOCKETS, Sandboxed, failed};
 use super::{HELPER_IDLE_MS, HELPER_SECONDS, answer_requests, read_requests};
+use crate::serve::words;
 
 /// The variable the helper sets when it starts itself again without the
 /// descriptors it inherited, so it does so once.
@@ -51,15 +52,13 @@ fn shed_inherited() -> Option<String> {
         return None;
     }
     if let Err(e) = vtium_platform::cloexec_above_stdio() {
-        return Some(format!("the helper cannot close what it inherited: {e}"));
+        return Some(words::helper_cannot_close_what_inherited_e(&e));
     }
     let why = std::process::Command::new("/proc/self/exe")
         .args(std::env::args_os().skip(1))
         .env(SHED_VAR, "1")
         .exec();
-    Some(format!(
-        "the helper cannot start again without what it inherited: {why}"
-    ))
+    Some(words::helper_cannot_start_again_without_what(&why))
 }
 
 /// The limits the helper sets on itself before it reads anything: the
@@ -77,10 +76,10 @@ fn limits() -> Result<(), String> {
             current: Some(limit),
             maximum: Some(limit),
         };
-        setrlimit(resource, limit).map_err(|e| format!("the helper cannot set its limits: {e}"))?;
+        setrlimit(resource, limit).map_err(words::helper_cannot_set_limits_e)?;
     }
-    let status = std::fs::read_to_string("/proc/self/status")
-        .map_err(|e| format!("the helper cannot read its ids from /proc/self/status: {e}"))?;
+    let status =
+        std::fs::read_to_string("/proc/self/status").map_err(|e| words::cannot_read_ids(&e))?;
     refuse_root(&status)
 }
 
@@ -103,17 +102,13 @@ pub(super) fn refuse_root(status: &str) -> Result<(), String> {
     let ids = |key: &str| {
         status_ids(status, key)
             .filter(|ids| key == "Groups:" || ids.len() == 4)
-            .ok_or_else(|| {
-                format!(
-                    "the helper cannot read its ids: /proc/self/status has no {key} line it reads"
-                )
-            })
+            .ok_or_else(|| words::no_ids_line(key))
     };
     if ids("Uid:")?.contains(&0) {
-        return Err("the helper refuses to run as root".to_owned());
+        return Err(words::HELPER_REFUSES_RUN_ROOT.to_owned());
     }
     if ids("Gid:")?.contains(&0) || ids("Groups:")?.contains(&0) {
-        return Err("the helper refuses to run with group 0, root's group".to_owned());
+        return Err(words::HELPER_REFUSES_RUN_GROUP_0_ROOT.to_owned());
     }
     Ok(())
 }
@@ -170,7 +165,7 @@ impl From<vtium_sandbox::MissingLandlock> for NoDomain {
 ///   2026-11-04), and the reasons the log gives for a missing one.
 pub(super) fn lock_out() -> Result<Option<NoDomain>, String> {
     let refused = vtium_sandbox::enter(vtium_sandbox::Handled::Writes)
-        .map_err(|e| format!("the helper cannot enter its landlock domain: {e}"))?;
+        .map_err(|e| words::helper_cannot_enter_landlock_domain_e(&e))?;
     Ok(refused.map(|refused| NoDomain::from(refused.why(vtium_sandbox::kernel_release()))))
 }
 
@@ -201,12 +196,12 @@ pub(super) fn refuse_sockets() -> Result<Option<Missing>, String> {
     ))]
     {
         let filter = crate::seccomp::socket_filter()
-            .map_err(|e| format!("the helper cannot build its socket filter: {e}"))?;
+            .map_err(|e| words::helper_cannot_build_socket_filter_e(&e))?;
         match crate::seccomp::install(&filter) {
             Ok(()) => Ok(None),
             Err(e) => vtium_sandbox::running_kernel_lacks_filters()
                 .map(|missing| Some(Missing::from(missing)))
-                .ok_or_else(|| format!("the helper cannot install its socket filter: {e}")),
+                .ok_or_else(|| words::helper_cannot_install_socket_filter_e(&e)),
         }
     }
     #[cfg(not(all(
@@ -243,11 +238,11 @@ pub(super) fn fall_back() -> Result<(), String> {
     ))]
     {
         let pid = rustix::process::getpid().as_raw_nonzero().get();
-        let pid = u32::try_from(pid).map_err(|_| "the helper's process id is negative")?;
+        let pid = u32::try_from(pid).map_err(|_| words::HELPER_PROCESS_ID_NEGATIVE)?;
         let filter = crate::seccomp::fallback_filter(pid)
-            .map_err(|e| format!("the helper cannot build its fallback filter: {e}"))?;
+            .map_err(|e| words::helper_cannot_build_fallback_filter_e(&e))?;
         crate::seccomp::install(&filter)
-            .map_err(|e| format!("the helper cannot install its fallback filter: {e}"))?;
+            .map_err(|e| words::helper_cannot_install_fallback_filter_e(&e))?;
     }
     Ok(())
 }
@@ -304,10 +299,7 @@ pub fn command(paths: &Paths, sandboxed: bool) -> u8 {
         return 1;
     }
     if let Err(e) = rustix::thread::set_no_new_privs(true) {
-        let _ = failed(
-            &mut out,
-            &format!("the helper cannot set no-new-privileges: {e}"),
-        );
+        let _ = failed(&mut out, &words::helper_cannot_set_no_new_privileges(e));
         return 1;
     }
     // before the reader's thread starts, which inherits the filters and

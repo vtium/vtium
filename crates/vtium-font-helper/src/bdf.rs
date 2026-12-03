@@ -14,6 +14,7 @@ use vtium_font::{Cell, PSF_BYTES_MAX, PSF_GLYPHS_MAX, Width};
 
 use crate::font::Font;
 use crate::frit::FRIT_CELL_MAX;
+use crate::words;
 
 /// The most bytes one line holds.
 pub const BDF_LINE_MAX: usize = 4096;
@@ -98,10 +99,10 @@ fn glyphs_in(plain: &[u8], compression: crate::decode::Compression) -> Result<Fo
         .zip(1usize..)
         .map(|(line, n)| {
             if line.len() > BDF_LINE_MAX {
-                return Err(format!("BDF line {n}: the line is too long"));
+                return Err(words::bdf_line_n_line_too_long(n));
             }
             let line = std::str::from_utf8(line)
-                .map_err(|_| format!("BDF line {n}: not UTF-8 text"))?
+                .map_err(|_| words::bdf_line_n_utf_8_text(n))?
                 .trim();
             Ok((line, n))
         })
@@ -109,37 +110,38 @@ fn glyphs_in(plain: &[u8], compression: crate::decode::Compression) -> Result<Fo
     let mut next = || lines.next().transpose();
     let mut header = Header::default();
     let Some((first, _)) = next()? else {
-        return Err("the BDF font is empty".to_owned());
+        return Err(words::BDF_FONT_EMPTY.to_owned());
     };
     if word(first, 0) != Some("STARTFONT") {
-        return Err("not a BDF font (no STARTFONT line)".to_owned());
+        return Err(words::BDF_FONT_NO_STARTFONT_LINE.to_owned());
     }
     // the header, up to CHARS
     let count = loop {
-        let (line, n) = next()?.ok_or("a BDF font cut short before CHARS")?;
-        let err = |why: &str| format!("BDF line {n}: {why}");
+        let (line, n) = next()?.ok_or(words::BDF_FONT_CUT_SHORT_BEFORE_CHARS)?;
+        let err = |why: &str| words::bdf_line_n_why(n, why);
         match word(line, 0) {
             Some("FONT") => header.xlfd = xlfd(line),
             Some("FONTBOUNDINGBOX") => {
-                header.bbx =
-                    Some(numbers(line).ok_or_else(|| err("FONTBOUNDINGBOX must be four numbers"))?);
+                header.bbx = Some(
+                    numbers(line).ok_or_else(|| err(words::FONTBOUNDINGBOX_MUST_FOUR_NUMBERS))?,
+                );
             }
             Some("DWIDTH") => {
                 header.advance =
-                    Some(advance(line).ok_or_else(|| err("DWIDTH must be two numbers"))?)
+                    Some(advance(line).ok_or_else(|| err(words::DWIDTH_MUST_TWO_NUMBERS))?)
             }
             Some("STARTPROPERTIES") => loop {
-                let (line, n) = next()?.ok_or("the BDF font ends inside its properties")?;
-                let err = |why: &str| format!("BDF line {n}: {why}");
+                let (line, n) = next()?.ok_or(words::BDF_FONT_ENDS_INSIDE_PROPERTIES)?;
+                let err = |why: &str| words::bdf_line_n_why(n, why);
                 match word(line, 0) {
                     Some("ENDPROPERTIES") => break,
                     Some("FONT_ASCENT") => {
                         header.ascent =
-                            Some(number(line).ok_or_else(|| err("FONT_ASCENT must be a number"))?);
+                            Some(number(line).ok_or_else(|| err(words::FONT_ASCENT_MUST_NUMBER))?);
                     }
                     Some("FONT_DESCENT") => {
                         header.descent =
-                            Some(number(line).ok_or_else(|| err("FONT_DESCENT must be a number"))?);
+                            Some(number(line).ok_or_else(|| err(words::FONT_DESCENT_MUST_NUMBER))?);
                     }
                     Some(key @ ("CHARSET_REGISTRY" | "CHARSET_ENCODING")) => {
                         let value = line
@@ -160,13 +162,13 @@ fn glyphs_in(plain: &[u8], compression: crate::decode::Compression) -> Result<Fo
             Some("CHARS") => {
                 let count: u32 = word(line, 1)
                     .and_then(|w| w.parse().ok())
-                    .ok_or_else(|| err("CHARS must be a number"))?;
+                    .ok_or_else(|| err(words::CHARS_MUST_NUMBER))?;
                 if count > BDF_GLYPHS_MAX {
-                    return Err(err("the BDF font has too many glyphs"));
+                    return Err(err(words::BDF_FONT_TOO_MANY_GLYPHS));
                 }
                 break count;
             }
-            Some("ENDFONT") => return Err(err("ENDFONT comes before CHARS")),
+            Some("ENDFONT") => return Err(err(words::ENDFONT_COMES_BEFORE_CHARS)),
             _ => {}
         }
     };
@@ -175,7 +177,7 @@ fn glyphs_in(plain: &[u8], compression: crate::decode::Compression) -> Result<Fo
     let mut chars = Vec::new();
     let mut seen = 0u32;
     loop {
-        let (line, n) = next()?.ok_or("the BDF font ends before ENDFONT")?;
+        let (line, n) = next()?.ok_or(words::BDF_FONT_ENDS_BEFORE_ENDFONT)?;
         match word(line, 0) {
             Some("ENDFONT") => break,
             Some("STARTCHAR") => {
@@ -186,14 +188,14 @@ fn glyphs_in(plain: &[u8], compression: crate::decode::Compression) -> Result<Fo
                     continue;
                 }
                 if seen >= count {
-                    return Err(format!("BDF line {n}: more glyphs than CHARS says"));
+                    return Err(words::bdf_line_n_more_glyphs_than(n));
                 }
                 seen += 1;
                 if let Parsed::Kept(c) = parsed {
                     chars.push(c);
                 }
             }
-            _ => return Err(format!("BDF line {n}: expected STARTCHAR or ENDFONT")),
+            _ => return Err(words::bdf_line_n_expected_startchar_endfont(n)),
         }
     }
     place(&header, chars, compression)
@@ -228,16 +230,11 @@ impl Header {
         match (registry, encoding) {
             (Some(r), None) if r.eq_ignore_ascii_case("ISO10646") => Ok(()),
             (Some(r), Some("1")) if r.eq_ignore_ascii_case("ISO10646") => Ok(()),
-            (Some(r), Some(e)) if r.eq_ignore_ascii_case("ISO10646") => Err(format!(
-                "the BDF font uses CHARSET_ENCODING {e}, which is not Unicode: vtium-config reads only ISO10646-1"
-            )),
-            (Some(r), _) => Err(format!(
-                "the BDF font uses CHARSET_REGISTRY {r}, which is not Unicode: vtium-config reads only ISO10646"
-            )),
-            (None, _) => Err(
-                "a BDF font with no CHARSET_REGISTRY, in its properties or its XLFD name, so its encodings are not known to be Unicode's"
-                    .to_owned(),
-            ),
+            (Some(r), Some(e)) if r.eq_ignore_ascii_case("ISO10646") => {
+                Err(words::bdf_font_uses_charset_encoding_e(e))
+            }
+            (Some(r), _) => Err(words::bdf_font_uses_charset_registry_r(r)),
+            (None, _) => Err(words::BDF_FONT_NO_CHARSET_REGISTRY_PROPERTIES.to_owned()),
         }
     }
 }
@@ -324,58 +321,53 @@ fn glyph<'a>(
 ) -> Result<Parsed, String> {
     let (mut encoding, mut advance_x, mut bbx) = (None, font_advance, None);
     loop {
-        let (line, n) = next()?.ok_or_else(|| format!("BDF line {start}: a glyph is cut short"))?;
-        let err = |why: &str| format!("BDF line {n}: {why}");
+        let (line, n) = next()?.ok_or_else(|| words::bdf_line_start_glyph_cut_short(start))?;
+        let err = |why: &str| words::bdf_line_n_why(n, why);
         match word(line, 0) {
             Some("ENCODING") => {
                 let e: i64 = word(line, 1)
                     .and_then(|w| w.parse().ok())
-                    .ok_or_else(|| err("ENCODING must be a number"))?;
+                    .ok_or_else(|| err(words::ENCODING_MUST_NUMBER))?;
                 encoding = Some(e);
             }
             Some("DWIDTH") => {
-                advance_x = Some(advance(line).ok_or_else(|| err("DWIDTH must be two numbers"))?)
+                advance_x = Some(advance(line).ok_or_else(|| err(words::DWIDTH_MUST_TWO_NUMBERS))?)
             }
             Some("BBX") => {
-                bbx = Some(numbers(line).ok_or_else(|| err("BBX must be four numbers"))?)
+                bbx = Some(numbers(line).ok_or_else(|| err(words::BBX_MUST_FOUR_NUMBERS))?)
             }
             Some("BITMAP") => {
-                let (w, h, x, y) = bbx.ok_or_else(|| err("BITMAP comes before BBX"))?;
+                let (w, h, x, y) = bbx.ok_or_else(|| err(words::BITMAP_COMES_BEFORE_BBX))?;
                 let row = w.div_ceil(8) as usize;
                 let mut rows = Vec::with_capacity(row * h as usize);
                 // a bitmap no pixel wide has empty rows, which are skipped
                 // as every blank line is
                 for _ in 0..if row == 0 { 0 } else { h } {
-                    let (line, n) = next()?
-                        .ok_or_else(|| format!("BDF line {start}: a bitmap is cut short"))?;
+                    let (line, n) =
+                        next()?.ok_or_else(|| words::bdf_line_start_bitmap_cut_short(start))?;
                     let hex = line.as_bytes();
                     if hex.len() < row * 2 || hex.len() % 2 != 0 {
-                        return Err(format!(
-                            "BDF line {n}: a bitmap row does not have {} hex digits",
-                            row * 2
-                        ));
+                        return Err(words::bdf_line_n_bitmap_row_does(n, row * 2));
                     }
                     for pair in hex.chunks(2).take(row) {
                         let s = std::str::from_utf8(pair)
-                            .map_err(|_| format!("BDF line {n}: not a hex number"))?;
+                            .map_err(|_| words::bdf_line_n_hex_number(n))?;
                         rows.push(
                             u8::from_str_radix(s, 16)
-                                .map_err(|_| format!("BDF line {n}: not a hex number"))?,
+                                .map_err(|_| words::bdf_line_n_hex_number(n))?,
                         );
                     }
                     if !hex.iter().all(u8::is_ascii_hexdigit) {
-                        return Err(format!("BDF line {n}: not a hex number"));
+                        return Err(words::bdf_line_n_hex_number(n));
                     }
                 }
                 let (end, n) =
-                    next()?.ok_or_else(|| format!("BDF line {start}: a glyph is cut short"))?;
+                    next()?.ok_or_else(|| words::bdf_line_start_glyph_cut_short(start))?;
                 if end != "ENDCHAR" {
-                    return Err(format!(
-                        "BDF line {n}: a bitmap is longer than its BBX, or has no ENDCHAR"
-                    ));
+                    return Err(words::bdf_line_n_bitmap_longer_than(n));
                 }
                 let encoding =
-                    encoding.ok_or_else(|| format!("BDF line {start}: a glyph has no ENCODING"))?;
+                    encoding.ok_or_else(|| words::bdf_line_start_glyph_no_encoding(start))?;
                 if encoding == -1 {
                     return Ok(Parsed::Unencoded);
                 }
@@ -393,8 +385,8 @@ fn glyph<'a>(
                     _ => Parsed::Dropped,
                 });
             }
-            Some("ENDCHAR") => return Err(err("ENDCHAR comes before BITMAP")),
-            Some("STARTCHAR" | "ENDFONT") => return Err(err("a glyph has no ENDCHAR")),
+            Some("ENDCHAR") => return Err(err(words::ENDCHAR_COMES_BEFORE_BITMAP)),
+            Some("STARTCHAR" | "ENDFONT") => return Err(err(words::GLYPH_NO_ENDCHAR)),
             _ => {}
         }
     }
@@ -417,15 +409,15 @@ fn place(
         (Some(a), Some(d), _) => (a, d),
         (_, _, Some((_, h, _, y))) => (i32::try_from(h).unwrap_or(0) + y, -y),
         _ => {
-            return Err(
-                "a BDF font with no FONT_ASCENT and FONT_DESCENT, nor FONTBOUNDINGBOX".to_owned(),
-            );
+            return Err(words::BDF_FONT_NO_FONT_ASCENT_FONT.to_owned());
         }
     };
     let height = u32::try_from(ascent.saturating_add(descent))
         .ok()
         .filter(|h| (1..=FRIT_CELL_MAX).contains(h))
-        .ok_or_else(|| format!("the BDF font is {ascent} pixels above its baseline and {descent} below; the total must be 1 to {FRIT_CELL_MAX}"))?;
+        .ok_or_else(|| {
+            words::bdf_font_ascent_pixels_above_baseline(ascent, descent, FRIT_CELL_MAX)
+        })?;
     // the advance most of its glyphs take, a tie to the narrower
     let mut counts: BTreeMap<u32, usize> = BTreeMap::new();
     for c in &chars {
@@ -437,11 +429,12 @@ fn place(
             .iter()
             .max_by(|(wa, na), (wb, nb)| na.cmp(nb).then(wb.cmp(wa)))
             .map(|(&w, _)| w)
-            .ok_or("the BDF font has no glyph for any Unicode character")?,
+            .ok_or(words::BDF_FONT_NO_GLYPH_ANY_UNICODE)?,
     };
     if width > FRIT_CELL_MAX {
-        return Err(format!(
-            "the BDF font's characters are mostly {width} pixels wide, more than {FRIT_CELL_MAX}"
+        return Err(words::bdf_font_characters_mostly_width_pixels(
+            width,
+            FRIT_CELL_MAX,
         ));
     }
     let cell = Cell { width, height };
@@ -469,9 +462,11 @@ fn place(
         let row = across.div_ceil(8) as usize;
         placed = placed.saturating_add(row * height as usize);
         if placed > PSF_BYTES_MAX as usize {
-            return Err(format!(
-                "BDF line {}: the glyphs would take more than {PSF_BYTES_MAX} bytes in their {width}x{height} character cell",
-                c.line
+            return Err(words::bdf_line_glyphs_would_take_more(
+                c.line,
+                PSF_BYTES_MAX,
+                width,
+                height,
             ));
         }
         let mut bits = vec![0u8; row * height as usize];
@@ -495,7 +490,7 @@ fn place(
             }
         }
         let g = u32::try_from(font.glyphs.len())
-            .map_err(|_| format!("BDF line {}: too many glyphs", c.line))?;
+            .map_err(|_| words::bdf_line_too_many_glyphs(c.line))?;
         font.glyphs.push((cells, bits));
         font.map.insert(c.encoding, g);
     }
@@ -897,14 +892,14 @@ pub(crate) mod tests {
         // an unencoded glyph is read as any other, so a malformed one refuses
         let e = font(bdf(&unencoded.replace("BBX 1 1 0 0", "BBX 1 1 0")).as_bytes())
             .expect_err("a malformed BBX");
-        assert!(e.contains("BBX must be four numbers"), "{e}");
+        assert!(e.contains(words::BBX_MUST_FOUR_NUMBERS), "{e}");
     }
 
     #[test]
     fn each_malformed_bdf_is_refused_naming_its_line() {
         let a = bdf("");
         for (text, why) in [
-            (String::new(), "the BDF font is empty"),
+            (String::new(), words::BDF_FONT_EMPTY),
             ("FONT x\n".to_owned(), "no STARTFONT"),
             (
                 a.replace("BBX 3 5 1 0", "BBX 3 5 1"),
@@ -928,7 +923,7 @@ pub(crate) mod tests {
                 a.replace("CHARS 99", "CHARS 1"),
                 "BDF line 24: more glyphs than CHARS",
             ),
-            (a.replace("CHARS 99", "CHARS 65536"), "too many glyphs"),
+            (a.replace("CHARS 99", "CHARS 65536"), words::TOO_MANY_GLYPHS),
             (
                 a.replace("\"ISO10646\"", "\"JISX0208.1983\""),
                 "CHARSET_REGISTRY JISX0208.1983",

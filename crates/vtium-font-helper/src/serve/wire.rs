@@ -14,6 +14,7 @@ use crate::frit::{Cover, FRIT_BYTES_MAX, FRIT_SOURCES_MAX, valid_name};
 #[cfg(doc)]
 use crate::made::Made;
 use crate::seccomp::Missing;
+use crate::serve::words;
 use crate::sources::Gate;
 use vtium_render::{POINTER_SIDE_MAX, POINTER_SVG_BYTES_MAX, XCURSOR_FILE_MAX};
 use vtium_settings::batch::{Batch, Entry};
@@ -28,7 +29,7 @@ pub const REQUEST_MAGIC: &[u8; 8] = b"VTVSREQA";
 /// Why the helper refuses a request of another layout of its format: the
 /// console that sent it comes from another build, and the console logs
 /// this as the reason the font helper failed.
-pub const OTHER_BUILD: &str = "the console and the font helper come from different builds of vtium, so the font helper cannot read the console's request; reinstall vtium so that both come from one build";
+pub const OTHER_BUILD: &str = words::CONSOLE_FONT_HELPER_COME_DIFFERENT_BUILDS;
 /// A frame of an ask's glyphs: a vitrified set.
 pub const FRAME_GLYPHS: u32 = 1;
 /// The oldest ask is answered whole.
@@ -293,7 +294,7 @@ impl<R: Read> Fields<'_, R> {
         let mut b = [0u8; 4];
         self.0
             .read_exact(&mut b)
-            .map_err(|_| "a request cut short".to_owned())?;
+            .map_err(|_| words::REQUEST_CUT_SHORT.to_owned())?;
         Ok(u32::from_le_bytes(b))
     }
 
@@ -301,14 +302,14 @@ impl<R: Read> Fields<'_, R> {
         let mut b = [0u8; 2];
         self.0
             .read_exact(&mut b)
-            .map_err(|_| "a request cut short".to_owned())?;
+            .map_err(|_| words::REQUEST_CUT_SHORT.to_owned())?;
         Ok(u16::from_le_bytes(b))
     }
 
     fn count(&mut self, max: usize, what: &str) -> Result<usize, String> {
         let n = usize::try_from(self.u32()?).unwrap_or(usize::MAX);
         if n > max {
-            return Err(format!("{what} past its bound of {max}"));
+            return Err(words::what_past_bound_max(what, max));
         }
         Ok(n)
     }
@@ -316,7 +317,7 @@ impl<R: Read> Fields<'_, R> {
     fn exact(&mut self, out: &mut [u8]) -> Result<(), String> {
         self.0
             .read_exact(out)
-            .map_err(|_| "a request cut short".to_owned())
+            .map_err(|_| words::REQUEST_CUT_SHORT.to_owned())
     }
 
     fn bytes(&mut self, n: usize) -> Result<Vec<u8>, String> {
@@ -407,77 +408,71 @@ impl ServeRequest {
             kind,
             ASK | ASK_PARTS | ASK_MADE | FILL | STOP | OWN_CELL | SOURCES | COVERAGE
         ) {
-            return Err("an unknown request kind".to_owned());
+            return Err(words::UNKNOWN_REQUEST_KIND.to_owned());
         }
-        let n = f.count(NAME_BYTES_MAX, "a frit's name")?;
+        let n = f.count(NAME_BYTES_MAX, words::FONT_SET_NAME)?;
         let mut buf = [0u8; NAME_BYTES_MAX];
         let raw = buf.get_mut(..n).unwrap_or_default();
         f.exact(raw)?;
         let name = std::str::from_utf8(raw)
             .ok()
             .filter(|name| valid_name(name))
-            .ok_or("a frit's name outside A-Z a-z 0-9 . _ + -")?
+            .ok_or(words::FONT_SET_NAME_OUTSIDE_SET)?
             .to_owned();
-        let n = f.count(FRIT_BYTES_MAX, "a frit's text")?;
-        let text = String::from_utf8(f.bytes(n)?).map_err(|_| "a frit's text that is not UTF-8")?;
+        let n = f.count(FRIT_BYTES_MAX, words::FONT_SET_TEXT)?;
+        let text = String::from_utf8(f.bytes(n)?).map_err(|_| words::FONT_SET_TEXT_NOT_UTF_8)?;
         let cell = Cell {
             width: f.u32()?,
             height: f.u32()?,
         };
         let query = matches!(kind, OWN_CELL | SOURCES | COVERAGE);
         if query && (cell.width != 0 || cell.height > CELL_SIDE_MAX) {
-            return Err(format!(
-                "a cell query at a cell, or at a height of more than {CELL_SIDE_MAX} pixels"
-            ));
+            return Err(words::cell_query_cell_height_more_than(CELL_SIDE_MAX));
         }
         if matches!(kind, SOURCES | COVERAGE) && cell.height != 0 {
-            return Err("a sources or coverage query at a height".to_owned());
+            return Err(words::SOURCES_COVERAGE_QUERY_HEIGHT.to_owned());
         }
         if !query
             && (!(1..=CELL_SIDE_MAX).contains(&cell.width)
                 || !(1..=CELL_SIDE_MAX).contains(&cell.height))
         {
-            return Err(format!(
-                "a cell side of 0 or of more than {CELL_SIDE_MAX} pixels"
-            ));
+            return Err(words::cell_side_0_more_than_cell(CELL_SIDE_MAX));
         }
         let band = Band {
             above: f.u32()?,
             below: f.u32()?,
         };
         if query && !band.is_none() {
-            return Err("line spacing on a cell or sources query".to_owned());
+            return Err(words::LINE_SPACING_CELL_SOURCES_QUERY.to_owned());
         }
         if !band.is_none() && band.added() >= cell.height {
-            return Err("line spacing that leaves the cell no text band".to_owned());
+            return Err(words::LINE_SPACING_LEAVES_CELL_NO_TEXT.to_owned());
         }
-        let style = style_of(f.u32()?).ok_or("an unknown style")?;
+        let style = style_of(f.u32()?).ok_or(words::UNKNOWN_STYLE)?;
         let ask = matches!(kind, ASK | ASK_PARTS | ASK_MADE);
         if !ask && style != Style::default() {
-            return Err("a style other than regular on a request that is not an ask".to_owned());
+            return Err(words::STYLE_OTHER_THAN_REGULAR_REQUEST_ASK.to_owned());
         }
-        let script = script_of(f.u32()?).ok_or("an unknown script")?;
+        let script = script_of(f.u32()?).ok_or(words::UNKNOWN_SCRIPT)?;
         if !ask && script != Script::Baseline {
-            return Err("a superscript or subscript on a request that is not an ask".to_owned());
+            return Err(words::SUPERSCRIPT_SUBSCRIPT_REQUEST_ASK.to_owned());
         }
-        let cluster_width = cluster_width_of(f.u32()?).ok_or("an unknown cluster width")?;
+        let cluster_width = cluster_width_of(f.u32()?).ok_or(words::UNKNOWN_CLUSTER_WIDTH)?;
         if !ask && cluster_width != ClusterWidth::Double {
-            return Err("a cluster width on a request that is not an ask".to_owned());
+            return Err(words::CLUSTER_WIDTH_REQUEST_ASK.to_owned());
         }
-        let doubled = doubled_of(f.u32()?).ok_or("an unknown line size")?;
+        let doubled = doubled_of(f.u32()?).ok_or(words::UNKNOWN_LINE_SIZE)?;
         if !ask && doubled.is_some() {
-            return Err("a double size on a request that is not an ask".to_owned());
+            return Err(words::DOUBLE_SIZE_REQUEST_ASK.to_owned());
         }
         if doubled.is_some() && script != Script::Baseline {
-            return Err("a superscript or subscript at a double size".to_owned());
+            return Err(words::SUPERSCRIPT_SUBSCRIPT_DOUBLE_SIZE.to_owned());
         }
         if doubled.is_some_and(|d| d.cell(cell).is_none()) {
-            return Err(format!(
-                "a double size whose cell has a side of more than {CELL_SIDE_MAX} pixels"
-            ));
+            return Err(words::double_size_whose_cell_side_more(CELL_SIDE_MAX));
         }
         if f.u32()? != 0 {
-            return Err("display capabilities this helper does not read".to_owned());
+            return Err(words::DISPLAY_CAPABILITIES_HELPER_DOES_READ.to_owned());
         }
         let n = f.count(
             if query && kind != COVERAGE {
@@ -485,41 +480,39 @@ impl ServeRequest {
             } else {
                 FIRST_MAX
             },
-            "the codepoints asked for",
+            words::CODEPOINTS_ASKED,
         )?;
         let mut codepoints = Vec::with_capacity(n);
         for _ in 0..n {
             let c = f.u32()?;
             if char::from_u32(c).is_none() {
-                return Err("a codepoint that is not a Unicode scalar value".to_owned());
+                return Err(words::CODEPOINT_UNICODE_SCALAR_VALUE.to_owned());
             }
             codepoints.push(c);
         }
-        let n = f.count(if ask { FIRST_MAX } else { 0 }, "the clusters asked for")?;
+        let n = f.count(if ask { FIRST_MAX } else { 0 }, words::CLUSTERS_ASKED)?;
         let mut clusters = Vec::with_capacity(n);
         for _ in 0..n {
-            let len = f.count(CLUSTER_SCALARS_MAX as usize, "a cluster's scalar values")?;
+            let len = f.count(CLUSTER_SCALARS_MAX as usize, words::CLUSTER_SCALAR_VALUES)?;
             let mut cluster = Vec::with_capacity(len);
             for _ in 0..len {
                 let c = f.u32()?;
                 if char::from_u32(c).is_none() {
-                    return Err(
-                        "a cluster holding a codepoint that is not a scalar value".to_owned()
-                    );
+                    return Err(words::CLUSTER_HOLDING_CODEPOINT_SCALAR_VALUE.to_owned());
                 }
                 cluster.push(c);
             }
             if cluster.is_empty() {
-                return Err("an empty cluster".to_owned());
+                return Err(words::EMPTY_CLUSTER.to_owned());
             }
             clusters.push(cluster);
         }
-        let n = f.count(if query { 0 } else { HELD_RANGES_MAX }, "the ranges held")?;
+        let n = f.count(if query { 0 } else { HELD_RANGES_MAX }, words::RANGES_HELD)?;
         let mut held = Vec::with_capacity(n);
         for _ in 0..n {
             let (a, b) = (f.u32()?, f.u32()?);
             if a > b || b > 0x10_ffff {
-                return Err("a held range out of order or past Unicode".to_owned());
+                return Err(words::HELD_RANGE_OUT_ORDER_PAST_UNICODE.to_owned());
             }
             held.push((a, b));
         }
@@ -531,15 +524,15 @@ impl ServeRequest {
                     || !(1..=FONT_PITCH_TALL).contains(&height)
                     || !(1..=FONT_GLYPHS_MAX).contains(&charcount)
                 {
-                    return Err("a console font past the kernel's bounds".to_owned());
+                    return Err(words::CONSOLE_FONT_PAST_KERNEL_BOUNDS.to_owned());
                 }
                 let want = width.div_ceil(8) * height * charcount;
-                let n = f.count(want as usize, "a console font's data")?;
+                let n = f.count(want as usize, words::CONSOLE_FONT_DATA)?;
                 if n != want as usize {
-                    return Err("a console font's data not as long as its shape".to_owned());
+                    return Err(words::CONSOLE_FONT_DATA_LONG_SHAPE.to_owned());
                 }
                 let data = f.bytes(n)?;
-                let n = f.count(usize::from(u16::MAX), "a console font's map")?;
+                let n = f.count(usize::from(u16::MAX), words::CONSOLE_FONT_MAP)?;
                 let mut unimap = Vec::with_capacity(n);
                 for _ in 0..n {
                     let (unicode, fontpos) = (f.u16()?, f.u16()?);
@@ -553,7 +546,7 @@ impl ServeRequest {
                     unimap,
                 })
             }
-            _ => return Err("an unknown console font flag".to_owned()),
+            _ => return Err(words::UNKNOWN_CONSOLE_FONT_FLAG.to_owned()),
         };
         Ok(ServeRequest {
             kind,
@@ -580,17 +573,17 @@ fn read_magic(r: &mut impl Read) -> Result<bool, String> {
     match r.read(head) {
         Ok(0) => return Ok(false),
         Ok(_) => {}
-        Err(e) => return Err(format!("cannot read a request: {e}")),
+        Err(e) => return Err(words::cannot_read_request_e(&e)),
     }
     r.read_exact(rest)
-        .map_err(|_| "a request cut short".to_owned())?;
+        .map_err(|_| words::REQUEST_CUT_SHORT.to_owned())?;
     if &magic != REQUEST_MAGIC {
         // a request of another layout of this format comes from a
         // console of another build
         return Err(if magic.starts_with(b"VTVSREQ") {
             OTHER_BUILD.to_owned()
         } else {
-            "not a serve request".to_owned()
+            words::SERVE_REQUEST.to_owned()
         });
     }
     Ok(true)
@@ -679,11 +672,11 @@ impl DescribeAsk {
     /// bytes, UTF-8, absolute and with no NUL, checked before it is
     /// allocated.
     fn read_body<R: Read>(f: &mut Fields<'_, R>) -> Result<DescribeAsk, String> {
-        let len = f.count(ACTIVE_PATH_MAX, "a font file's path")?;
+        let len = f.count(ACTIVE_PATH_MAX, words::FONT_FILE_PATH)?;
         let path = String::from_utf8(f.bytes(len)?)
             .ok()
             .filter(|p| p.starts_with('/') && !p.contains('\0'))
-            .ok_or("a font file's path that is not an absolute UTF-8 path")?;
+            .ok_or(words::FONT_FILE_PATH_ABSOLUTE_UTF_8)?;
         Ok(DescribeAsk {
             path: PathBuf::from(path),
         })
@@ -770,21 +763,19 @@ impl ActiveAsk {
     /// allocated.
     fn read_body<R: Read>(f: &mut Fields<'_, R>) -> Result<ActiveAsk, String> {
         let owner = f.u32()?;
-        let n = f.count(ACTIVE_BYTES_MAX, "the active fonts")?;
+        let n = f.count(ACTIVE_BYTES_MAX, words::ACTIVE_FONTS)?;
         let mut paths = Vec::with_capacity(n.min(1024));
         let mut total = 0usize;
         for _ in 0..n {
-            let len = f.count(ACTIVE_PATH_MAX, "an active font's path")?;
+            let len = f.count(ACTIVE_PATH_MAX, words::ACTIVE_FONT_PATH)?;
             total = total.saturating_add(len);
             if total > ACTIVE_BYTES_MAX {
-                return Err(format!(
-                    "active fonts' paths past their bound of {ACTIVE_BYTES_MAX} bytes"
-                ));
+                return Err(words::active_fonts_paths_past_their_bound(ACTIVE_BYTES_MAX));
             }
             let path = String::from_utf8(f.bytes(len)?)
                 .ok()
                 .filter(|p| p.starts_with('/') && !p.contains('\0'))
-                .ok_or("an active font's path that is not an absolute UTF-8 path")?;
+                .ok_or(words::ACTIVE_FONT_PATH_ABSOLUTE_UTF_8)?;
             paths.push(PathBuf::from(path));
         }
         Ok(ActiveAsk { owner, paths })
@@ -797,10 +788,7 @@ impl ActiveAsk {
     /// or as its own account.
     pub fn gate(&self, euid: u32) -> Result<Gate, String> {
         if self.owner != 0 && self.owner != euid {
-            return Err(format!(
-                "active fonts whose files belong to uid {}, which is neither root nor the font helper's own account",
-                self.owner
-            ));
+            return Err(words::active_fonts_whose_files_belong_uid(self.owner));
         }
         Ok(Gate::Active(Box::new(cullet::Gate::new(
             Rule::running_as(self.owner),
@@ -833,9 +821,7 @@ pub fn read_request(r: &mut impl Read) -> Result<Option<Request>, String> {
             .and_then(|n| mask.checked_shr(n))
             .is_none_or(|past| past != 0)
         {
-            return Err(format!(
-                "sources left out past the {FRIT_SOURCES_MAX} a frit holds"
-            ));
+            return Err(words::sources_left_out_past_max(FRIT_SOURCES_MAX));
         }
         Ok(Some(Request::LeaveOut(mask)))
     } else if kind == READING {
@@ -920,7 +906,7 @@ impl PointerAsk {
                 | Request::Describe(_)
                 | Request::LeaveOut(_)
                 | Request::Reading,
-            ) => Err("a glyph request where a pointer ask was expected".to_owned()),
+            ) => Err(words::GLYPH_REQUEST_WHERE_POINTER_ASK_EXPECTED.to_owned()),
         }
     }
 
@@ -934,34 +920,29 @@ impl PointerAsk {
         let file = match f.u32()? {
             POINTER_SVG => PointerFile::Svg,
             POINTER_XCURSOR => PointerFile::Xcursor,
-            _ => return Err("a pointer ask of an unknown file kind".to_owned()),
+            _ => return Err(words::POINTER_ASK_UNKNOWN_FILE_KIND.to_owned()),
         };
-        let shape = shape_of(f.u32()?).ok_or("a pointer ask for an unknown shape")?;
+        let shape = shape_of(f.u32()?).ok_or(words::POINTER_ASK_UNKNOWN_SHAPE)?;
         let size = match f.u32()? {
             0 => None,
             s if file == PointerFile::Xcursor && (8..=POINTER_SIDE_MAX).contains(&s) => Some(s),
             _ => {
-                return Err(
-                    "a pointer ask whose pointer-size is not 8 to 64, or set for an SVG file"
-                        .to_owned(),
-                );
+                return Err(words::POINTER_ASK_WHOSE_POINTER_SIZE_8.to_owned());
             }
         };
         let most = match file {
             PointerFile::Svg => POINTER_HEIGHTS_MAX,
             PointerFile::Xcursor => 0,
         };
-        let n = f.count(most, "a pointer ask's heights")?;
+        let n = f.count(most, words::POINTER_ASK_HEIGHTS)?;
         if file == PointerFile::Svg && n == 0 {
-            return Err("a pointer ask for an SVG file with no height".to_owned());
+            return Err(words::POINTER_ASK_SVG_FILE_NO_HEIGHT.to_owned());
         }
         let mut heights = Vec::with_capacity(n);
         for _ in 0..n {
             let h = f.u32()?;
             if !(1..=CELL_SIDE_MAX).contains(&h) {
-                return Err(format!(
-                    "a pointer ask's height of 0 or of more than {CELL_SIDE_MAX} pixels"
-                ));
+                return Err(words::pointer_ask_height_0_more_than(CELL_SIDE_MAX));
             }
             heights.push(h);
         }
@@ -970,7 +951,7 @@ impl PointerAsk {
                 PointerFile::Svg => POINTER_SVG_BYTES_MAX,
                 PointerFile::Xcursor => XCURSOR_FILE_MAX,
             },
-            "a pointer file's bytes",
+            words::POINTER_FILE_BYTES,
         )?;
         let bytes = f.bytes(n)?;
         Ok(PointerAsk {

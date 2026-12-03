@@ -101,6 +101,7 @@ use crate::frit::{Cover, Hinting};
 #[cfg(doc)]
 use crate::shaping;
 use crate::shaping::{Ask, Kind};
+use crate::words;
 use vtium_font::{
     CELL_SIDE_MAX, CLUSTER_SCALARS_MAX, REACH_CELLS, REACH_ROWS, SET_CHUNK_BYTES, Script, Style,
 };
@@ -304,7 +305,7 @@ struct Reader<'a>(&'a [u8]);
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8], &'static str> {
         if n > self.0.len() {
-            return Err("cut short");
+            return Err(words::CUT_SHORT);
         }
         let (head, rest) = self.0.split_at(n);
         self.0 = rest;
@@ -312,12 +313,12 @@ impl<'a> Reader<'a> {
     }
 
     fn u8(&mut self) -> Result<u8, &'static str> {
-        self.take(1)?.first().copied().ok_or("cut short")
+        self.take(1)?.first().copied().ok_or(words::CUT_SHORT)
     }
 
     fn u32(&mut self) -> Result<u32, &'static str> {
         let b = self.take(4)?;
-        let a: [u8; 4] = b.try_into().map_err(|_| "cut short")?;
+        let a: [u8; 4] = b.try_into().map_err(|_| words::CUT_SHORT)?;
         Ok(u32::from_le_bytes(a))
     }
 
@@ -327,7 +328,8 @@ impl<'a> Reader<'a> {
         let n = self.u8()?;
         if n == 0 || u32::from(n) > CLUSTER_SCALARS_MAX {
             return Err(static_message!(
-                "a cluster that is empty or holds more than {CLUSTER_SCALARS_MAX} characters"
+                "{}",
+                words::cluster_too_long(CLUSTER_SCALARS_MAX)
             ));
         }
         (0..n)
@@ -335,15 +337,15 @@ impl<'a> Reader<'a> {
                 let c = self.u32()?;
                 char::from_u32(c)
                     .map(|_| c)
-                    .ok_or("a cluster holding a codepoint that is not a character")
+                    .ok_or(words::CLUSTER_HOLDING_CODEPOINT_CHARACTER)
             })
             .collect()
     }
 
     fn count(&mut self, max: usize) -> Result<usize, &'static str> {
-        let n = usize::try_from(self.u32()?).map_err(|_| "a count past usize")?;
+        let n = usize::try_from(self.u32()?).map_err(|_| words::COUNT_PAST_USIZE)?;
         if n > max {
-            return Err("a count past its bound");
+            return Err(words::COUNT_PAST_BOUND);
         }
         Ok(n)
     }
@@ -355,7 +357,7 @@ impl<'a> Reader<'a> {
             .ok()
             .filter(|s| !s.chars().any(char::is_control))
             .map(str::to_owned)
-            .ok_or("a name that is not UTF-8 text")
+            .ok_or(words::NAME_UTF_8_TEXT)
     }
 }
 
@@ -426,7 +428,7 @@ impl OutlineRequest {
     pub fn decode(bytes: &[u8]) -> Result<OutlineRequest, &'static str> {
         let mut r = Reader(bytes);
         if r.take(8)? != REQUEST_MAGIC {
-            return Err("not an outline request");
+            return Err(words::OUTLINE_REQUEST);
         }
         let n = r.count(usize::try_from(OUTLINE_BYTES_MAX).unwrap_or(usize::MAX))?;
         let font = Arc::from(r.take(n)?);
@@ -436,7 +438,8 @@ impl OutlineRequest {
             let (w, h) = (r.u32()?, r.u32()?);
             if w > CELL_SIDE_MAX || !(1..=CELL_SIDE_MAX).contains(&h) {
                 return Err(static_message!(
-                    "a cell wider than {CELL_SIDE_MAX} pixels, or a height of 0 or of more than {CELL_SIDE_MAX} pixels"
+                    "{}",
+                    words::cell_out_of_range(CELL_SIDE_MAX)
                 ));
             }
             cells.push((w, h));
@@ -447,7 +450,7 @@ impl OutlineRequest {
         }
         let mut clusters = Vec::new();
         for _ in 0..r.count(CLUSTERS_MAX)? {
-            let kind = Kind::from_code(r.u8()?).ok_or("an unknown cluster kind")?;
+            let kind = Kind::from_code(r.u8()?).ok_or(words::UNKNOWN_CLUSTER_KIND)?;
             clusters.push(Ask {
                 key: r.key()?,
                 kind,
@@ -461,7 +464,7 @@ impl OutlineRequest {
             && (baselines.len() != cells.len()
                 || baselines.iter().zip(&cells).any(|(&b, &(_, h))| b > h))
         {
-            return Err("a baseline for no cell, or below its cell");
+            return Err(words::BASELINE_NO_CELL_BELOW_CELL);
         }
         let mut sizes = Vec::new();
         for _ in 0..r.count(OUTLINE_CELLS_MAX)? {
@@ -478,7 +481,7 @@ impl OutlineRequest {
                     .map(|&b| f32::from_bits(b))
                     .any(|v| !v.is_finite() || v <= 0.0 || v > size_max))
         {
-            return Err("a size for no cell, or not a size");
+            return Err(words::SIZE_NO_CELL_SIZE);
         }
         let mut reaches = Vec::new();
         for _ in 0..r.count(OUTLINE_CELLS_MAX)? {
@@ -493,44 +496,44 @@ impl OutlineRequest {
                     .iter()
                     .any(|&(up, down)| up > reach_max || down > reach_max))
         {
-            return Err("a reach for no cell, or past a cell");
+            return Err(words::REACH_NO_CELL_PAST_CELL);
         }
         let fit = match r.u8()? {
             0 => false,
             1 => true,
-            _ => return Err("an unknown fit"),
+            _ => return Err(words::UNKNOWN_FIT),
         };
         let hinting = match r.u8()? {
             0 => Hinting::Light,
             1 => Hinting::Full,
             2 => Hinting::Bitmap,
-            _ => return Err("an unknown hinting"),
+            _ => return Err(words::UNKNOWN_HINTING),
         };
         let synth = match r.u8()? {
             code @ 0..=3 => Style {
                 bold: code & 1 != 0,
                 italic: code & 2 != 0,
             },
-            _ => return Err("an unknown synthesis"),
+            _ => return Err(words::UNKNOWN_SYNTHESIS),
         };
         let script = match r.u8()? {
             0 => Script::Baseline,
             1 => Script::Super,
             2 => Script::Sub,
-            _ => return Err("an unknown script"),
+            _ => return Err(words::UNKNOWN_SCRIPT),
         };
         let cluster_width = match r.u8()? {
             0 => vtium_term::ClusterWidth::Double,
             1 => vtium_term::ClusterWidth::Single,
-            _ => return Err("an unknown cluster width"),
+            _ => return Err(words::UNKNOWN_CLUSTER_WIDTH),
         };
         let double_width = match r.u8()? {
             0 => false,
             1 => true,
-            _ => return Err("an unknown double width"),
+            _ => return Err(words::UNKNOWN_DOUBLE_WIDTH),
         };
         if !r.0.is_empty() {
-            return Err("bytes after the request");
+            return Err(words::BYTES_AFTER_REQUEST);
         }
         Ok(OutlineRequest {
             font,
@@ -636,19 +639,20 @@ impl Outline {
     pub fn decode(bytes: &[u8], request: &OutlineRequest) -> Result<Outline, &'static str> {
         if bytes.len() > OUTLINE_ANSWER_BYTES_MAX {
             return Err(static_message!(
-                "larger than {OUTLINE_ANSWER_BYTES_MAX} bytes"
+                "{}",
+                words::larger_than_bytes(OUTLINE_ANSWER_BYTES_MAX)
             ));
         }
         let mut r = Reader(bytes);
         if r.take(8)? != ANSWER_MAGIC {
-            return Err("not an outline answer");
+            return Err(words::OUTLINE_ANSWER);
         }
         let family = r.name(NAME_MAX)?;
         let format = r.name(NAME_MAX)?;
         let license = r.name(LICENSE_MAX)?;
         let count = r.count(OUTLINE_CELLS_MAX)?;
         if count != request.cells.len() {
-            return Err("not a strike for each cell asked for");
+            return Err(words::STRIKE_EACH_CELL_ASKED);
         }
         let mut asked: Vec<&[u32]> = request.clusters.iter().map(|a| a.key.as_slice()).collect();
         asked.sort_unstable();
@@ -657,34 +661,36 @@ impl Outline {
             let reach = request.reach(i);
             let (width, height, baseline) = (r.u32()?, r.u32()?, r.u32()?);
             if height != want_h || (want_w != 0 && width != want_w) {
-                return Err("a strike at a cell not asked for");
+                return Err(words::STRIKE_CELL_ASKED);
             }
             if !(1..=CELL_SIDE_MAX).contains(&width) || baseline > height {
                 return Err(static_message!(
-                    "a cell width of 0 or of more than {CELL_SIDE_MAX} pixels, or a baseline below the cell"
+                    "{}",
+                    words::cell_width_or_baseline(CELL_SIDE_MAX)
                 ));
             }
             let glyph_count = r.count(usize::MAX)?;
             let map_len = r.count(MAP_MAX)?;
             let cluster_count = r.count(usize::MAX)?;
             if cluster_count > asked.len() {
-                return Err("more clusters than the request asked for");
+                return Err(words::MORE_CLUSTERS_THAN_REQUEST_ASKED);
             }
             // every glyph is one the map or a cluster names, so a strike
             // holds no more glyphs than those, nor than a set's strike holds
             if glyph_count > map_len.saturating_add(cluster_count).min(GLYPHS_MAX) {
                 return Err(static_message!(
-                    "more glyphs than the map and clusters name, or more than {GLYPHS_MAX}"
+                    "{}",
+                    words::too_many_glyphs_named(GLYPHS_MAX)
                 ));
             }
             let mut glyphs = Vec::new();
             for _ in 0..glyph_count {
                 let flags = r.u8()?;
                 if flags & !(GLYPH_WIDE | GLYPH_COLOR | GLYPH_INK) != 0 {
-                    return Err("an unknown glyph flag");
+                    return Err(words::UNKNOWN_GLYPH_FLAG);
                 }
                 let (wide, color) = (flags & GLYPH_WIDE != 0, flags & GLYPH_COLOR != 0);
-                let n = Placed::bytes(wide, color, width, height).ok_or("a glyph past usize")?;
+                let n = Placed::bytes(wide, color, width, height).ok_or(words::GLYPH_PAST_USIZE)?;
                 let pixels = r.take(n)?.to_vec();
                 if color
                     && pixels
@@ -693,14 +699,14 @@ impl Outline {
                         .iter()
                         .any(|&[cr, cg, cb, a]| cr > a || cg > a || cb > a)
                 {
-                    return Err("an RGBA glyph that is not premultiplied");
+                    return Err(words::RGBA_GLYPH_PREMULTIPLIED);
                 }
                 let ink = if flags & GLYPH_INK == 0 {
                     None
                 } else {
                     let i32_at = |r: &mut Reader<'_>| -> Result<i32, &'static str> {
                         Ok(i32::from_le_bytes(
-                            r.take(4)?.try_into().map_err(|_| "cut short")?,
+                            r.take(4)?.try_into().map_err(|_| words::CUT_SHORT)?,
                         ))
                     };
                     let (left, top) = (i32_at(&mut r)?, i32_at(&mut r)?);
@@ -714,7 +720,7 @@ impl Outline {
                     };
                     let span = if wide { width.saturating_mul(2) } else { width };
                     if !in_reach(&ink, (width, span, height), reach) {
-                        return Err("an ink box past its glyph's reach, or not past its cells");
+                        return Err(words::INK_BOX_PAST_GLYPH_REACH_PAST);
                     }
                     // a color glyph's box is a color emoji's edge in one
                     // cell, 1 pixel past each side (ADR-1302 D5)
@@ -725,12 +731,12 @@ impl Outline {
                         && top == 0
                         && box_height == height;
                     if color && !edge {
-                        return Err("an ink box on a color glyph past 1 pixel beside its cell");
+                        return Err(words::INK_BOX_COLOR_GLYPH_PAST_1);
                     }
                     let n = Placed::bytes(false, color, box_width, box_height)
-                        .ok_or("an ink box past usize")?;
+                        .ok_or(words::INK_BOX_PAST_USIZE)?;
                     if n > usize::try_from(SET_CHUNK_BYTES).unwrap_or(0) {
-                        return Err("an ink box larger than a set's chunk");
+                        return Err(words::INK_BOX_LARGER_THAN_SET_CHUNK);
                     }
                     ink.pixels = r.take(n)?.to_vec();
                     Some(ink)
@@ -743,41 +749,41 @@ impl Outline {
                 });
             }
             if map_len > r.0.len() / 8 {
-                return Err("an answer cut short: its map is longer than the bytes left");
+                return Err(words::ANSWER_CUT_SHORT_MAP_LONGER_THAN);
             }
             let mut map = Vec::with_capacity(map_len);
             for _ in 0..map_len {
                 let (c, g) = (r.u32()?, r.u32()?);
                 if char::from_u32(c).is_none() {
-                    return Err("a codepoint that is not a Unicode scalar value");
+                    return Err(words::CODEPOINT_UNICODE_SCALAR_VALUE);
                 }
                 if !request.covers(c) {
-                    return Err("a codepoint the request does not cover");
+                    return Err(words::CODEPOINT_REQUEST_DOES_COVER);
                 }
                 if usize::try_from(g).map_or(true, |g| g >= glyphs.len()) {
-                    return Err("a glyph past the count");
+                    return Err(words::GLYPH_PAST_COUNT);
                 }
                 if map.last().is_some_and(|&(p, _)| p >= c) {
-                    return Err("the map is not sorted, or names a codepoint twice");
+                    return Err(words::MAP_SORTED_NAMES_CODEPOINT_TWICE);
                 }
                 map.push((c, g));
             }
             // a cluster's length, one scalar value and its glyph at least
             if cluster_count > r.0.len() / 9 {
-                return Err("an answer cut short: its clusters are longer than the bytes left");
+                return Err(words::ANSWER_CUT_SHORT_CLUSTERS_LONGER_THAN);
             }
             let mut clusters: Vec<(Vec<u32>, u32)> = Vec::with_capacity(cluster_count);
             for _ in 0..cluster_count {
                 let key = r.key()?;
                 if asked.binary_search(&key.as_slice()).is_err() {
-                    return Err("a cluster the request did not ask for");
+                    return Err(words::CLUSTER_REQUEST_DID_ASK);
                 }
                 if clusters.last().is_some_and(|(p, _)| *p >= key) {
-                    return Err("the clusters are not sorted, or name one twice");
+                    return Err(words::CLUSTERS_SORTED_NAME_ONE_TWICE);
                 }
                 let g = r.u32()?;
                 if usize::try_from(g).map_or(true, |g| g >= glyphs.len()) {
-                    return Err("a cluster's glyph past the count");
+                    return Err(words::CLUSTER_GLYPH_PAST_COUNT);
                 }
                 clusters.push((key, g));
             }
@@ -794,21 +800,21 @@ impl Outline {
         // width, each one the request covers, in order
         let count = r.count(MAP_MAX)?;
         if count > 0 && !request.double_width {
-            return Err("color glyphs left out of a request that leaves none out");
+            return Err(words::COLOR_GLYPHS_LEFT_OUT_REQUEST_LEAVES);
         }
         let mut color: Vec<u32> = Vec::with_capacity(count);
         for _ in 0..count {
             let c = r.u32()?;
             if char::from_u32(c).is_none() || !request.covers(c) {
-                return Err("a color codepoint the request does not cover");
+                return Err(words::COLOR_CODEPOINT_REQUEST_DOES_COVER);
             }
             if color.last().is_some_and(|&last| last >= c) {
-                return Err("the color codepoints are not sorted, or name one twice");
+                return Err(words::COLOR_CODEPOINTS_SORTED_NAME_ONE_TWICE);
             }
             color.push(c);
         }
         if !r.0.is_empty() {
-            return Err("bytes after the last strike and the color codepoints");
+            return Err(words::BYTES_AFTER_LAST_STRIKE_COLOR_CODEPOINTS);
         }
         Ok(Outline {
             family,

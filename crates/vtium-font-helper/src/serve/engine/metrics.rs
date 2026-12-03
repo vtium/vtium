@@ -11,6 +11,7 @@ use super::{
 };
 use crate::serve::bitmap::bitmap_baseline;
 use crate::serve::wire::script_baseline;
+use crate::serve::words;
 use crate::sources::{NOT_ACTIVE, SourceError};
 
 /// Why the frit has no character cell of its own when [`Engine::load`]
@@ -29,35 +30,27 @@ use crate::sources::{NOT_ACTIVE, SourceError};
 /// - ADR-1205 D4: a font file the batch does not list, or that fails the
 ///   trust rule, counts as missing, and vtium names the file and why.
 fn text_left_out(spelling: &str, why: &SourceError) -> String {
-    const INSTEAD: &str = "The built-in font draws the text in its place, and the character cell comes from the configuration";
-    let font = format!("the text font source={spelling}");
+    const INSTEAD: &str = words::BUILT_FONT_DRAWS_TEXT_PLACE_CHAR;
+    let font = words::text_font_source_spelling(spelling);
     match why {
         SourceError::Refused { path, because } => {
             let file = path.display().to_string();
             let font = if spelling.ends_with(&file) {
                 font
             } else {
-                format!("{font}, the font file {file},")
+                words::font_font_file_file(&font, &file)
             };
             if because == NOT_ACTIVE {
-                format!(
-                    "{font} is not among the active fonts. {INSTEAD}. To activate the font file, run vtium-config activate {file} --install"
-                )
+                words::font_among_active_fonts_instead_activat(&font, INSTEAD, &file)
             } else {
-                format!("{font} counts as missing, because {because} {INSTEAD}")
+                words::font_counts_missing_because_because_instead(&font, because, INSTEAD)
             }
         }
         SourceError::Missing(why) => {
-            format!(
-                "{font} is missing: {}. {INSTEAD}",
-                why.trim_end_matches('.')
-            )
+            words::font_missing_instead(&font, why.trim_end_matches('.'), INSTEAD)
         }
         SourceError::Failed(why) => {
-            format!(
-                "{font} cannot be read: {}. {INSTEAD}",
-                why.trim_end_matches('.')
-            )
+            words::font_cannot_read_instead(&font, why.trim_end_matches('.'), INSTEAD)
         }
     }
 }
@@ -96,15 +89,10 @@ impl Engine {
                 return Err(text_left_out(spelling, why));
             }
             Some(TextOut::Dropped(text, _)) => {
-                return Err(format!(
-                    "vtium left out the text font source={text} after it made the font helper fail, so the built-in font draws the text in its place"
-                ));
+                return Err(words::vtium_left_out_text_font_source(text));
             }
             Some(TextOut::NoneOwn) => {
-                return Err(
-                    "the font set has no font of its own, only layers, so the built-in font draws the text, and the cell comes from the configuration"
-                        .to_owned(),
-                );
+                return Err(words::FONT_SET_NO_FONT_OWN_ONLY.to_owned());
             }
             None => {}
         }
@@ -116,7 +104,7 @@ impl Engine {
             .filter(|(_, (source, _))| own_regular(source));
         let (first, cell) = loop {
             let Some((i, (source, loaded))) = sources.next() else {
-                why.push("the frit has no source of its own left to take a cell from".to_owned());
+                why.push(words::NO_SOURCE_LEFT_FOR_CELL.to_owned());
                 return Err(why.join("; "));
             };
             if let Some(failed) = self.failed.borrow().get(&i) {
@@ -133,9 +121,8 @@ impl Engine {
                     break (source, font.cell);
                 }
                 Loaded::Outline { .. } if height == 0 => {
-                    return Err(format!(
-                        "source={} is an outline font, whose cell needs the height it is drawn at",
-                        source.spelling
+                    return Err(words::source_outline_font_whose_cell_needs(
+                        &source.spelling,
                     ));
                 }
                 Loaded::Outline { font, family, .. } => {
@@ -180,14 +167,13 @@ impl Engine {
                 Loaded::Bitmap(font)
                     if font.cell.width > cell.width || font.cell.height > cell.height =>
                 {
-                    return Err(format!(
-                        "source={}'s {}x{} cell does not fit source={}'s {}x{}",
-                        source.spelling,
+                    return Err(words::source_x_cell_does_fit_source(
+                        &source.spelling,
                         font.cell.width,
                         font.cell.height,
-                        first.spelling,
+                        &first.spelling,
                         cell.width,
-                        cell.height
+                        cell.height,
                     ));
                 }
                 Loaded::Bitmap(_) | Loaded::Outline { .. } => {}
@@ -422,9 +408,7 @@ impl Engine {
             .max_by_key(|c| c.height)
             .ok_or_else(|| {
                 let source = self.sources.get(i).map_or("", |(s, _)| s.spelling.as_str());
-                format!(
-                    "the shortest strike of source={source} is {shortest} pixels high, taller than the {height}-pixel cell, so the built-in font draws the text in the cell of the configuration"
-                )
+                words::shortest_strike_source_source_shortest_pixels(source, shortest, height)
             })
     }
 
@@ -625,15 +609,16 @@ impl Engine {
                 (None, Loaded::Bitmap(f))
                     if f.cell.width > cell.width || f.cell.height > cell.height =>
                 {
-                    Some(format!(
-                        "source={}: its {}x{} cell does not fit",
-                        source.spelling, f.cell.width, f.cell.height
+                    Some(words::source_x_cell_does_fit(
+                        &source.spelling,
+                        f.cell.width,
+                        f.cell.height,
                     ))
                 }
                 _ => None,
             })
             .collect();
-        let mut why = format!("the frit gives no glyph at {}x{}", cell.width, cell.height);
+        let mut why = words::no_glyph_at(cell.width, cell.height);
         if !unfit.is_empty() {
             why.push_str(": ");
             why.push_str(&unfit.join("; "));

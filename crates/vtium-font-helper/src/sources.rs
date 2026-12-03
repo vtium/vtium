@@ -29,6 +29,7 @@ use crate::child::Request;
 use crate::font::Font;
 use crate::frit::{Hinting, Origin, Source};
 use crate::outline::{OUTLINE_BYTES_MAX, OutlineRequest, family_key as outline_key};
+use crate::words;
 
 /// The kbd data directories the build names, in the order they are
 /// searched: kbd's own, Debian's console-setup and the Red Hat family's.
@@ -122,10 +123,9 @@ impl Gate {
         };
         match active.open(path) {
             Ok(opened) => Ok(opened.file),
-            Err(refused) if refused.check == Check::Missing => Err(SourceError::Missing(format!(
-                "{} is not on this machine",
-                path.display()
-            ))),
+            Err(refused) if refused.check == Check::Missing => {
+                Err(SourceError::Missing(words::machine(path.display())))
+            }
             Err(refused) if refused.check == Check::Inactive => Err(SourceError::Refused {
                 path: refused.path,
                 because: NOT_ACTIVE.to_owned(),
@@ -184,7 +184,7 @@ pub fn open_regular(path: &Path) -> Result<std::fs::File, String> {
         .open(path)
         .map_err(|e| e.to_string())?;
     if !file.metadata().is_ok_and(|m| m.is_file()) {
-        return Err("not a regular file".to_owned());
+        return Err(words::REGULAR_FILE.to_owned());
     }
     Ok(file)
 }
@@ -204,7 +204,7 @@ fn read_limited(file: std::fs::File, limit: u64) -> Result<Vec<u8>, String> {
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
     if bytes.len() as u64 > limit {
-        return Err(format!("larger than {limit} bytes"));
+        return Err(words::larger_than_limit_bytes(limit));
     }
     Ok(bytes)
 }
@@ -391,7 +391,7 @@ fn find_family_capped(
         let mut names = Vec::new();
         for entry in entries.flatten() {
             if names.len() >= cap {
-                return Err(format!("{} has more than {cap} entries", dir.display()));
+                return Err(words::more_than_cap_entries(dir.display(), cap));
             }
             names.push(entry.path());
         }
@@ -460,15 +460,8 @@ fn find_outline_family_capped(
     let regular = format!("{key}regular");
     let files = outline_files(dirs, gate)?;
     let over = |first: Option<&PathBuf>| match first {
-        None => format!(
-            "no font of family {family} among the first {cap} outline font files, \
-             the most one search opens"
-        ),
-        Some(path) => format!(
-            "no Regular face of family {family} among the first {cap} outline font files, \
-             the most one search opens; {} holds a face of it in another style",
-            path.display()
-        ),
+        None => words::no_font_family_family_among_first(family, cap),
+        Some(path) => words::no_regular_face_family_family_among(family, cap, path.display()),
     };
     let roots: Vec<PathBuf> = dirs
         .iter()
@@ -544,10 +537,7 @@ fn find_outline_family_capped(
             Look::Faces(..) | Look::Refused => {}
             Look::Over => return Err(over(None)),
             Look::Outside => {
-                return Err(format!(
-                    "{} is a link that leads out of the font directories",
-                    path.display()
-                ));
+                return Err(words::link_leads_out_font_directories(path.display()));
             }
         }
     }
@@ -689,9 +679,9 @@ fn outline_files(dirs: &[PathBuf], gate: &Gate) -> Result<Vec<(usize, PathBuf)>,
             };
             for (n, entry) in entries.flatten().enumerate() {
                 if n >= FAMILY_ENTRIES_MAX {
-                    return Err(format!(
-                        "{} has more than {FAMILY_ENTRIES_MAX} entries",
-                        dir.display()
+                    return Err(words::more_than_family_entries_max_entries(
+                        dir.display(),
+                        FAMILY_ENTRIES_MAX,
                     ));
                 }
                 let path = entry.path();
@@ -731,10 +721,7 @@ fn contained(path: &Path, data_dirs: &[PathBuf], sub: &str) -> Result<PathBuf, S
     if inside {
         Ok(real)
     } else {
-        Err(format!(
-            "{} is a link that leads out of the kbd data directories",
-            path.display()
-        ))
+        Err(words::link_leads_out_kbd_data_directories(path.display()))
     }
 }
 
@@ -769,10 +756,10 @@ fn family_missing(family: &str, host: &Host<'_>, kbd: &str) -> SourceError {
         .iter()
         .map(|d| d.display().to_string())
         .collect();
-    SourceError::Missing(format!(
-        "no font of family {family}: no kbd console font of that name in {kbd}, \
-         and no outline font of that family in {}",
-        fonts.join(", ")
+    SourceError::Missing(words::no_font_family_family_no_kbd(
+        family,
+        kbd,
+        fonts.join(", "),
     ))
 }
 
@@ -829,7 +816,7 @@ fn read_source(
     // link
     let find_font = |name: &str| -> Result<PathBuf, SourceError> {
         let path = find(name, &host.kbd_dirs, "consolefonts", &FONT_SUFFIXES)
-            .ok_or_else(|| SourceError::Missing(format!("no kbd font {name} in {}", dirs())))?;
+            .ok_or_else(|| SourceError::Missing(words::no_kbd_font_name(name, dirs())))?;
         if gate.active() {
             return Ok(path);
         }
@@ -837,7 +824,7 @@ fn read_source(
     };
     let read_unimap = |name: &str| -> Result<Vec<u8>, String> {
         let path = find(name, &host.kbd_dirs, "unimaps", &UNIMAP_SUFFIXES)
-            .ok_or_else(|| format!("no kbd unimap {name}"))?;
+            .ok_or_else(|| words::no_kbd_unimap_name(name))?;
         read_bounded(&inside(name, path, "unimaps")?, limit)
     };
     let def_uni = || {
@@ -845,8 +832,7 @@ fn read_source(
             .map(|p| read_bounded(&contained(&p, &host.kbd_dirs, "unimaps")?, limit))
             .transpose()
     };
-    let not_here =
-        |path: &Path| SourceError::Missing(format!("{} is not on this machine", path.display()));
+    let not_here = |path: &Path| SourceError::Missing(words::machine(path.display()));
     // the hash of a file: source's file, before cp-size= takes one height
     // out of it
     let mut found = None;
@@ -863,10 +849,7 @@ fn read_source(
             let bytes = gate.read(path, limit)?;
             // a .hex font is read as it is installed, uncompressed
             if bytes.starts_with(&GZIP_MAGIC) {
-                return Err(SourceError::Failed(format!(
-                    "{} is gzipped. vtium reads a .hex font uncompressed, so decompress the file with gunzip and name the file that gives.",
-                    path.display()
-                )));
+                return Err(SourceError::Failed(words::gzipped_vtium(path.display())));
             }
             let found = digest(&bytes);
             return Ok((Input::Hex(bytes), found));
@@ -897,9 +880,8 @@ fn read_source(
                         );
                     };
                     if source.cp_size.is_some() {
-                        return Err(SourceError::Failed(format!(
-                            "cp-size= is for a CPI font, and {} is an outline font",
-                            path.display()
+                        return Err(SourceError::Failed(words::cp_size_cpi_font_outline_font(
+                            path.display(),
                         )));
                     }
                     return Ok((outline(gate.read(&path, OUTLINE_BYTES_MAX)?, family), None));
@@ -929,11 +911,7 @@ fn read_source(
                 .unwrap_or_default();
             let named = vtium_settings::batch::vconsole(&conf, &cmdline);
             let font = named.font.ok_or_else(|| {
-                format!(
-                    "{} names no FONT= and the kernel command line no vconsole.font=, \
-                     so the console keeps the kernel's font: use console:VT",
-                    host.vconsole_conf.display()
-                )
+                words::names_no_font_kernel_command_line(host.vconsole_conf.display())
             })?;
             (
                 gate.read(&find_font(&font)?, limit)?,

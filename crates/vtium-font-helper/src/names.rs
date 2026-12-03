@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 use std::fs::File;
 use std::os::unix::fs::FileExt;
 
+use crate::words;
 use skrifa::raw::tables::name::Name;
 use skrifa::raw::types::NameId;
 use skrifa::raw::{FontData, FontRead};
@@ -162,7 +163,7 @@ pub fn swash_fonts(font: &[u8]) -> Result<swash::FontDataRef<'_>, String> {
     swash::FontDataRef::new(font).ok_or_else(|| NOT_A_FONT.to_owned())
 }
 
-const NOT_A_FONT: &str = "not a TrueType or OpenType font";
+const NOT_A_FONT: &str = words::TRUETYPE_OPENTYPE_FONT;
 
 /// Checks the structures swash reads in `font`, and refuses a font where
 /// one would make swash, or the outline reader under it, panic. swash
@@ -242,8 +243,8 @@ fn check(font: &[u8]) -> Result<Checked, String> {
     let offsets: BTreeSet<usize> = if font.starts_with(b"ttcf") {
         let count = u32_at(font, 8).ok_or(NOT_A_FONT)?;
         if count > FACES_MAX {
-            return Err(format!(
-                "the font collection lists {count} faces, more than the {FACES_MAX} that vtium-config reads"
+            return Err(words::font_collection_lists_count_faces_more(
+                count, FACES_MAX,
             ));
         }
         // swash reads each face's offset only where the file holds it
@@ -322,9 +323,7 @@ fn sound_glyphs(font: &[u8], checked: &mut Checked) -> Result<(), String> {
                     .first()
                     .is_some_and(|&flag| flag & 0x08 == 0)
             {
-                return Err(format!(
-                    "the font is damaged: its glyph {id} has no outline points but gives flags for some"
-                ));
+                return Err(words::font_damaged_glyph_id_no_outline(id));
             }
         }
     }
@@ -333,7 +332,7 @@ fn sound_glyphs(font: &[u8], checked: &mut Checked) -> Result<(), String> {
 
 /// [`sound`] for the face whose table directory starts at `at`.
 fn sound_face(font: &[u8], at: usize, checked: &mut Checked) -> Result<(), String> {
-    let damaged = |what: &str| format!("the font is damaged: {what}");
+    let damaged = |what: &str| words::font_damaged_what(what);
     let tables = usize::from(u16_at(font, at.saturating_add(4)).unwrap_or(0));
     for i in 0..tables {
         let record = at.saturating_add(12).saturating_add(i * 16);
@@ -342,19 +341,17 @@ fn sound_face(font: &[u8], at: usize, checked: &mut Checked) -> Result<(), Strin
             u32_at(font, record.saturating_add(8)),
             u32_at(font, record.saturating_add(12)),
         ) else {
-            return Err(damaged("its table directory runs past the end of the file"));
+            return Err(damaged(words::TABLE_DIRECTORY_RUNS_PAST_END_FILE));
         };
         let (start, len) = (start as usize, len as usize);
         if start.checked_add(len).is_none_or(|end| end > font.len()) {
             let name = match std::str::from_utf8(tag) {
                 Ok(t) if t.bytes().all(|b| b.is_ascii_graphic() || b == b' ') => {
-                    format!("the {} table", t.trim_end())
+                    words::table(t.trim_end())
                 }
-                _ => "a table".to_owned(),
+                _ => words::TABLE.to_owned(),
             };
-            return Err(damaged(&format!(
-                "its table directory places {name} past the end of the file"
-            )));
+            return Err(damaged(&words::table_directory_places_name_past_end(&name)));
         }
     }
     // every table the directory lists lies inside the file, so each range
@@ -365,7 +362,7 @@ fn sound_face(font: &[u8], at: usize, checked: &mut Checked) -> Result<(), Strin
     {
         checked.names_walked += 1;
         sound_name(font.get(range.0..range.1).unwrap_or_default())
-            .map_err(|()| damaged("its name table points past its own end"))?;
+            .map_err(|()| damaged(words::NAME_TABLE_POINTS_PAST_OWN_END))?;
     }
     if let Some((start, _)) = table(b"cmap")
         && checked.cmaps.insert(start)
@@ -379,14 +376,12 @@ fn sound_face(font: &[u8], at: usize, checked: &mut Checked) -> Result<(), Strin
         if let Some((start, end)) = table(b"hhea")
             && u16_at(font.get(start..end).unwrap_or_default(), 34).unwrap_or(0) == 0
         {
-            return Err(damaged("its hhea table gives no glyph widths"));
+            return Err(damaged(words::HHEA_TABLE_GIVES_NO_GLYPH_WIDTHS));
         }
     } else if table(b"cmap").is_some() || table(b"hmtx").is_some() {
         // swash stops reading the metrics without a head or maxp table,
         // and its number of widths stays 0
-        return Err(damaged(
-            "it lacks the head or maxp table that swash reads its glyph widths after",
-        ));
+        return Err(damaged(words::LACKS_HEAD_MAXP_TABLE_SWASH));
     }
     // swash negates each descender, a 16-bit number, and the smallest one
     // has no negative; a field that the table does not hold reads as 0
@@ -396,9 +391,7 @@ fn sound_face(font: &[u8], at: usize, checked: &mut Checked) -> Result<(), Strin
     for tag in [b"hhea", b"vhea"] {
         if field(tag, 6) == Some(0x8000) {
             let tag = String::from_utf8_lossy(tag);
-            return Err(damaged(&format!(
-                "its {tag} table gives a descender of -32768"
-            )));
+            return Err(damaged(&words::tag_table_gives_descender_32768(&tag)));
         }
     }
     // swash reads the typographic descender only for a face whose
@@ -406,9 +399,7 @@ fn sound_face(font: &[u8], at: usize, checked: &mut Checked) -> Result<(), Strin
     if field(b"OS/2", 62).is_some_and(|flags| flags & 0x80 != 0)
         && field(b"OS/2", 70) == Some(0x8000)
     {
-        return Err(damaged(
-            "its OS/2 table gives a typographic descender of -32768",
-        ));
+        return Err(damaged(words::OS_2_TABLE_GIVES_TYPOGRAPHIC_DESCENDER));
     }
     // swash reads no HVAR table at the file's start
     if let Some((start, _)) = table(b"HVAR")
@@ -512,7 +503,7 @@ fn sound_subtable(font: &[u8], at: usize, checked: &mut Checked) -> Result<(), &
         .and_then(|n| n.checked_add(16))
         .and_then(|n| n.checked_add(at));
     if end.is_none_or(|end| end > font.len()) {
-        return Err("its character map runs past the end of the file");
+        return Err(words::CHARACTER_MAP_RUNS_PAST_END_FILE);
     }
     for g in 0..groups.unwrap_or(0) {
         checked.groups_walked += 1;
@@ -522,18 +513,16 @@ fn sound_subtable(font: &[u8], at: usize, checked: &mut Checked) -> Result<(), &
             u32_at(font, group + 4),
             u32_at(font, group + 8),
         ) else {
-            return Err("its character map runs past the end of the file");
+            return Err(words::CHARACTER_MAP_RUNS_PAST_END_FILE);
         };
         if first > last {
             continue;
         }
         if last > 0x10_ffff {
-            return Err("its character map maps a character past U+10FFFF");
+            return Err(words::CHARACTER_MAP_MAPS_CHARACTER_PAST_U);
         }
         if glyph.checked_add(last).is_none() {
-            return Err(
-                "its character map maps a character to a glyph past the largest glyph number",
-            );
+            return Err(words::CHARACTER_MAP_MAPS_CHARACTER_GLYPH_PAST);
         }
     }
     Ok(())
@@ -549,7 +538,7 @@ fn sound_hvar(font: &[u8], base: usize) -> Result<(), &'static str> {
     };
     // swash adds the two offsets as 32-bit numbers
     let Some(store) = u32::try_from(base).ok().and_then(|b| store.checked_add(b)) else {
-        return Err("its HVAR table points past the largest offset a font can hold");
+        return Err(words::HVAR_TABLE_POINTS_PAST_LARGEST_OFFSET);
     };
     let store = store as usize;
     // swash takes the last entry of the advance width map for a glyph past
@@ -557,7 +546,7 @@ fn sound_hvar(font: &[u8], base: usize) -> Result<(), &'static str> {
     if let Some(map) = u32_at(font, base + 8).filter(|&m| m != 0) {
         let map = base.saturating_add(map as usize);
         if u16_at(font, map).is_some() && u16_at(font, map.saturating_add(2)) == Some(0) {
-            return Err("its HVAR table holds an advance width map with no entry");
+            return Err(words::HVAR_TABLE_HOLDS_ADVANCE_WIDTH_MAP);
         }
     }
     // swash subtracts an item variation data's count of 16-bit deltas from
@@ -582,7 +571,7 @@ fn sound_hvar(font: &[u8], base: usize) -> Result<(), &'static str> {
             u16_at(font, data.saturating_add(2)),
         ) && short > count
         {
-            return Err("its HVAR table gives more 16-bit deltas than regions");
+            return Err(words::HVAR_TABLE_GIVES_MORE_16_BIT);
         }
     }
     Ok(())
@@ -1005,15 +994,12 @@ mod tests {
         assert!(swash_panics(&short));
         assert_eq!(
             sound(&short),
-            damaged("its name table points past its own end")
+            damaged(words::NAME_TABLE_POINTS_PAST_OWN_END)
         );
         // a string past the end of its name table
         let mut long = name.clone();
         long[44] = 0xf0;
-        assert_eq!(
-            sound(&long),
-            damaged("its name table points past its own end")
-        );
+        assert_eq!(sound(&long), damaged(words::NAME_TABLE_POINTS_PAST_OWN_END));
 
         // a format 12 subtable cut 8 bytes into its header
         let cut = font_of(&[(b"cmap", cmap12(&[]))], 8);
@@ -1026,19 +1012,19 @@ mod tests {
         cut[24..28].copy_from_slice(&20u32.to_be_bytes());
         assert_eq!(
             sound(&cut),
-            damaged("its character map runs past the end of the file")
+            damaged(words::CHARACTER_MAP_RUNS_PAST_END_FILE)
         );
         // a glyph number the sum of the first glyph and a character overflows
         let wraps = font_of(&[(b"cmap", cmap12(&[(0x41, 0x42, u32::MAX - 1)]))], 0);
         assert!(swash_panics(&wraps));
         assert_eq!(
             sound(&wraps),
-            damaged("its character map maps a character to a glyph past the largest glyph number")
+            damaged(words::CHARACTER_MAP_MAPS_CHARACTER_GLYPH_PAST)
         );
         let far = font_of(&[(b"cmap", cmap12(&[(0x41, 0x11_0000, 1)]))], 0);
         assert_eq!(
             sound(&far),
-            damaged("its character map maps a character past U+10FFFF")
+            damaged(words::CHARACTER_MAP_MAPS_CHARACTER_PAST_U)
         );
 
         // a table directory listing a table past the end of the file
@@ -1161,7 +1147,7 @@ mod tests {
     fn the_check_refuses_a_face_that_gives_swash_no_glyph_widths() {
         assert_eq!(sound(DEJAVU), Ok(()));
         assert!(!swash_width_panics(DEJAVU));
-        let none = "its hhea table gives no glyph widths";
+        let none = words::HHEA_TABLE_GIVES_NO_GLYPH_WIDTHS;
         refused(
             &retable(DEJAVU, |t| table(t, b"hhea")[34..36].fill(0)),
             none,
@@ -1184,7 +1170,7 @@ mod tests {
             }),
             none,
         );
-        let lacks = "it lacks the head or maxp table that swash reads its glyph widths after";
+        let lacks = words::LACKS_HEAD_MAXP_TABLE_SWASH;
         refused(
             &retable(DEJAVU, |t| t.retain(|(tag, _)| tag != b"maxp")),
             lacks,
@@ -1237,7 +1223,7 @@ mod tests {
         };
         refused_after(
             &typo(true),
-            "its OS/2 table gives a typographic descender of -32768",
+            words::OS_2_TABLE_GIVES_TYPOGRAPHIC_DESCENDER,
             swash_metrics_panics,
         );
         assert!(!swash_metrics_panics(&typo(false)));
@@ -1273,7 +1259,7 @@ mod tests {
         assert_eq!(sound(&sound_one), Ok(()));
         refused(
             &with(hvar(0xffff_fff0, 0, &[])),
-            "its HVAR table points past the largest offset a font can hold",
+            words::HVAR_TABLE_POINTS_PAST_LARGEST_OFFSET,
         );
         // an advance width map of format 0 that holds no entry, before a
         // sound store
@@ -1281,11 +1267,11 @@ mod tests {
         empty.extend(store(1));
         refused(
             &with(hvar(24, 20, &empty)),
-            "its HVAR table holds an advance width map with no entry",
+            words::HVAR_TABLE_HOLDS_ADVANCE_WIDTH_MAP,
         );
         refused(
             &with(hvar(20, 0, &store(2))),
-            "its HVAR table gives more 16-bit deltas than regions",
+            words::HVAR_TABLE_GIVES_MORE_16_BIT,
         );
     }
 
@@ -1441,7 +1427,7 @@ mod tests {
     #[test]
     fn the_check_reads_the_subtable_that_swash_picks_as_swash_reads_it() {
         let wraps = (0x41, 0x42, u32::MAX - 1);
-        let wrong = "its character map maps a character to a glyph past the largest glyph number";
+        let wrong = words::CHARACTER_MAP_MAPS_CHARACTER_GLYPH_PAST;
         // a character map of a sound Unicode subtable, then a damaged
         // subtable under the second record's platform and encoding
         let after = |platform: u16, encoding: u16| {

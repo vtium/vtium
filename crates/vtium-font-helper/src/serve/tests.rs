@@ -5,6 +5,7 @@ use super::*;
 use crate::frit::{Cover, Hinting};
 use crate::outline::{OutlineRequest, mark_fixed_pitch, rasterise};
 use crate::scratch::Scratch;
+use crate::serve::words;
 use crate::sources::{Host, SourceError};
 use std::path::Path;
 use std::sync::Arc;
@@ -307,7 +308,7 @@ fn a_leave_out_request_reads_back_and_names_no_source_past_sixteen() {
     for mask in [0x1_0000, 0x8000_0000] {
         assert_eq!(
             read_request(&mut &leave_out_request(mask)[..]),
-            Err("sources left out past the 16 a frit holds".to_owned())
+            Err(words::sources_left_out_past_max(16))
         );
     }
     let mut cut = leave_out_request(1);
@@ -413,7 +414,7 @@ fn the_old_magic_and_a_style_off_an_ask_are_refused() {
     other[..8].copy_from_slice(b"GARBAGE!");
     assert_eq!(
         ServeRequest::read(&mut &other[..]),
-        Err("not a serve request".to_owned())
+        Err(words::SERVE_REQUEST.to_owned())
     );
     for kind in [FILL, STOP, OWN_CELL, SOURCES] {
         let query = matches!(kind, OWN_CELL | SOURCES);
@@ -1703,10 +1704,7 @@ fn a_missing_text_font_leaves_the_cell_to_the_configuration() {
         "{}",
         why(0)
     );
-    assert_eq!(
-        why(3),
-        "the font set has no font of its own, only layers, so the built-in font draws the text, and the cell comes from the configuration"
-    );
+    assert_eq!(why(3), words::FONT_SET_NO_FONT_OWN_ONLY);
 }
 
 // A text font that fails as it draws leaves the cell to the frit's next
@@ -3401,7 +3399,7 @@ fn a_frit_name_outside_d1s_set_is_refused() {
     };
     for name in ["a/b", "../a", ".a", "a b", "é", "a\u{7f}"] {
         let e = ServeRequest::read(&mut &named(name)[..]).unwrap_err();
-        assert!(e.contains("a frit's name"), "{name:?}: {e}");
+        assert!(e.contains(words::FONT_SET_NAME), "{name:?}: {e}");
     }
     let fine = "Ter-v16n_1.2+x";
     let read = ServeRequest::read(&mut &named(fine)[..]).unwrap().unwrap();
@@ -4070,7 +4068,7 @@ fn a_left_out_text_font_s_cell_reason_says_why_the_helper_left_it_out() {
         })
     };
     let system = Paths::default();
-    let tail = "The built-in font draws the text in its place, and the character cell comes from the configuration";
+    let tail = words::BUILT_FONT_DRAWS_TEXT_PLACE_CHAR;
     let font = fixture_font();
     let inactive = no_cell_reason(
         &system,
@@ -4740,7 +4738,7 @@ fn a_double_ask_reads_back_and_its_bounds_are_checked() {
     past[at..at + 4].copy_from_slice(&3u32.to_le_bytes());
     assert_eq!(
         ServeRequest::read(&mut &past[..]),
-        Err("an unknown line size".to_owned())
+        Err(words::UNKNOWN_LINE_SIZE.to_owned())
     );
     let tall = Cell {
         width: 9,

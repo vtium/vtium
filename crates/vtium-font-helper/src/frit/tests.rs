@@ -1,5 +1,7 @@
 use super::parse::KEYS;
 use super::*;
+use crate::words;
+use vtium_font::words as font_words;
 
 fn parse(text: &str) -> Result<Frit, FritError> {
     Frit::parse(text.as_bytes(), Path::new("/r/t.vtfrit"), "t")
@@ -287,7 +289,7 @@ fn a_bad_render_line_is_refused() {
         (
             "source=outline:/x.ttf\nrender=crisp\n",
             2,
-            "render= takes bitmap or smooth",
+            words::RENDER_TAKES_BITMAP_SMOOTH,
         ),
         (
             "source=outline:/x.ttf\nrender=Bitmap\n",
@@ -297,7 +299,7 @@ fn a_bad_render_line_is_refused() {
         (
             "source=outline:/x.ttf\nrender=bitmap\ncover=ascii\nrender=smooth\n",
             4,
-            "render= appears twice for one source",
+            words::RENDER_APPEARS_TWICE_ONE_SOURCE,
         ),
     ] {
         let (at, said) = refusal(text);
@@ -314,10 +316,10 @@ fn a_bad_render_line_is_refused() {
 #[test]
 fn each_refusal_names_its_line() {
     for (text, line, why) in [
-        ("source=kbd:x\njust words\n", 2, "the line is not key=value"),
+        ("source=kbd:x\njust words\n", 2, font_words::NOT_KEY_VALUE),
         // a line with no key before its `=` is malformed, as in a layer
-        ("source=kbd:x\n=x\n", 2, "the line is not key=value"),
-        ("source=kbd:x\n = \n", 2, "the line is not key=value"),
+        ("source=kbd:x\n=x\n", 2, font_words::NOT_KEY_VALUE),
+        ("source=kbd:x\n = \n", 2, font_words::NOT_KEY_VALUE),
         (
             "source=kbd:x\ncompress=yes\ncompress=no\n",
             3,
@@ -448,7 +450,7 @@ fn each_refusal_names_its_line() {
             "cannot be a font set's name",
         ),
         ("name=a b\nsource=kbd:x\n", 0, "cannot be a font set's name"),
-        ("# nothing\n", 0, "there is no source= or layer= line"),
+        ("# nothing\n", 0, words::THERE_NO_SOURCE_LAYER_LINE),
     ] {
         let (l, w) = refusal(text);
         assert_eq!(l, line, "{text:?}: {w}");
@@ -580,7 +582,7 @@ sha256={c}
         (
             format!("source=bdf:/a.bdf\nstrike=bdf:/b.bdf\nsha256={a}\nsha256={a}\n"),
             4,
-            "sha256= appears twice for one strike",
+            words::SHA256_APPEARS_TWICE_ONE_STRIKE,
         ),
         (
             "source=bdf:/a.bdf\nstrike=bdf:/b.bdf\nsha256=12\n".to_owned(),
@@ -691,7 +693,7 @@ fn a_layers_error_names_the_layers_file_and_line() {
         (
             "role=symbols\n\nsource=font:S\nfit=tight\n",
             4,
-            "fit= takes fill, natural or room",
+            words::FIT_TAKES_FILL_NATURAL_ROOM,
         ),
         (
             "role=symbols\n# c\n# c\nsource=font:S\ncover=nowhere\n",
@@ -995,7 +997,7 @@ fn a_line_past_its_bound_and_a_nul_are_refused() {
     let many = "source=kbd:x\n".repeat(FRIT_SOURCES_MAX + 1);
     assert_eq!(refusal(&many).0, FRIT_SOURCES_MAX + 1);
     let e = Frit::parse(&[0xff], Path::new("/r/t.vtfrit"), "t").expect_err("refused");
-    assert_eq!(e.why, "not UTF-8");
+    assert_eq!(e.why, words::UTF_8);
 }
 
 #[test]
@@ -1090,11 +1092,11 @@ fn a_malformed_requirement_is_refused_naming_its_line() {
         ),
         (
             format!("source=file:/f.psf\nsha256={}\n", &hash[1..]),
-            "sha256= takes the file's SHA-256 as 64 hexadecimal digits",
+            words::SHA256_TAKES_FILE_SHA_256_64,
         ),
         (
             format!("source=file:/f.psf\nsha256={}g\n", &hash[1..]),
-            "sha256= takes the file's SHA-256 as 64 hexadecimal digits",
+            words::SHA256_TAKES_FILE_SHA_256_64,
         ),
         (
             format!("source=file:/f.psf\nsha256={hash}\nsha256={hash}\n"),
@@ -1249,9 +1251,7 @@ fn ignored(text: &str, n: usize, why: &str) {
     assert_eq!(said[0].0, n, "{text:?}: {said:?}");
     assert!(said[0].1.starts_with(why), "{text:?}: {}", said[0].1);
     assert!(
-        said[0]
-            .1
-            .ends_with("vtium ignores this line and reads the rest of the font set."),
+        said[0].1.ends_with(words::VTIUM_IGNORES_LINE),
         "{text:?}: {}",
         said[0].1
     );
@@ -1656,7 +1656,7 @@ fn a_key_a_layer_cannot_hold_is_reported_and_ignored_alone() {
         let start = format!("layers/sym.vtlayer:3: {why}");
         assert!(said[0].starts_with(&start), "{line:?}: {}", said[0]);
         assert!(
-            said[0].ends_with("vtium ignores this line and reads the rest of the font set."),
+            said[0].ends_with(words::VTIUM_IGNORES_LINE),
             "{line:?}: {}",
             said[0]
         );
@@ -1738,12 +1738,12 @@ fn a_bad_value_or_a_malformed_line_still_refuses_the_font_set() {
         (
             "source=kbd:x\nbogus=1\ncp-size=12\n",
             3,
-            "cp-size= is 8, 14 or 16",
+            words::CP_SIZE_8_14_16,
         ),
         (
             "source=kbd:x\nbogus=1\njust words\n",
             3,
-            "the line is not key=value",
+            font_words::NOT_KEY_VALUE,
         ),
         (
             "source=bdf:/x.bdf\ncp-size=8\nsize=97\n",
@@ -1753,7 +1753,7 @@ fn a_bad_value_or_a_malformed_line_still_refuses_the_font_set() {
         (
             "render=smooth\nsource=outline:/x.ttf\nrender=crisp\n",
             3,
-            "render= takes bitmap or smooth",
+            words::RENDER_TAKES_BITMAP_SMOOTH,
         ),
         (
             "source=kbd:x\nbogus=1\nlicense=\n",
@@ -1800,7 +1800,7 @@ fn a_bad_value_or_a_malformed_line_still_refuses_the_font_set() {
         (Path::new("layers/sym.vtlayer"), 4)
     );
     assert!(
-        e.why.starts_with("fit= takes fill, natural or room"),
+        e.why.starts_with(words::FIT_TAKES_FILL_NATURAL_ROOM),
         "{}",
         e.why
     );

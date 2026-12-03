@@ -16,6 +16,7 @@ use ruzstd::decoding::errors::FrameDecoderError;
 use vtium_font::{GZIP_BYTES_MAX, PSF_BYTES_MAX, Psf, Style};
 
 use crate::glyphs::Glyphs;
+use crate::words;
 
 /// How a file is compressed, from its first two bytes, as kbd's
 /// `kbdfile.c` tells them apart.
@@ -62,14 +63,14 @@ pub fn decompress(bytes: &[u8]) -> Result<(Vec<u8>, Compression), String> {
     let kind = Compression::of(bytes);
     if kind == Compression::Plain {
         if bytes.len() > limit {
-            return Err(format!("the file is larger than {PSF_BYTES_MAX} bytes"));
+            return Err(words::file_larger_than_psf_bytes_max(PSF_BYTES_MAX));
         }
         return Ok((bytes.to_vec(), kind));
     }
     if bytes.len() > COMPRESSED_BYTES_MAX {
-        return Err(format!(
-            "{} is larger than {COMPRESSED_BYTES_MAX} bytes before it is decompressed",
-            kind.name()
+        return Err(words::larger_than_compressed_bytes_max_bytes(
+            kind.name(),
+            COMPRESSED_BYTES_MAX,
         ));
     }
     let out = match kind {
@@ -115,12 +116,12 @@ fn unzstd(mut input: &[u8], limit: usize) -> Result<Vec<u8>, String> {
         let frame = read_bounded(&mut decoder, limit.saturating_sub(out.len()))?;
         let frame_decoder = decoder.into_frame_decoder();
         if !frame_decoder.is_finished() {
-            return Err("the compressed data is cut short".to_owned());
+            return Err(words::COMPRESSED_DATA_CUT_SHORT.to_owned());
         }
         if let Some(want) = frame_decoder.get_checksum_from_data()
             && frame_decoder.get_calculated_checksum() != Some(want)
         {
-            return Err("the compressed data is damaged (checksum mismatch)".to_owned());
+            return Err(words::COMPRESSED_DATA_DAMAGED_CHECKSUM_MISMATCH.to_owned());
         }
         out.extend_from_slice(&frame);
     }
@@ -131,11 +132,10 @@ fn unzstd(mut input: &[u8], limit: usize) -> Result<Vec<u8>, String> {
 /// says what to do about it. The console shows it in a frit's warning, as
 /// `frit:line: source=...: zstd: <this>; the source is left out`.
 fn window_too_big(requested: u64) -> String {
-    format!(
-        "the font is compressed with a {} MiB window and vtium-config reads at most {} MiB: recompress it with a window of {} MiB or less",
+    words::font_compressed_mib_window_vtium_confi(
         requested.div_ceil(1 << 20),
-        ZSTD_WINDOW_MAX >> 20,
-        ZSTD_WINDOW_MAX >> 20,
+        &ZSTD_WINDOW_MAX >> 20,
+        &ZSTD_WINDOW_MAX >> 20,
     )
 }
 
@@ -145,9 +145,9 @@ fn read_bounded(reader: impl Read, limit: usize) -> Result<Vec<u8>, String> {
     reader
         .take((limit as u64).saturating_add(1))
         .read_to_end(&mut out)
-        .map_err(|e| format!("the data is damaged or cut short: {e}"))?;
+        .map_err(|e| words::data_damaged_cut_short_e(&e))?;
     if out.len() > limit {
-        return Err(format!("the data decompresses to more than {limit} bytes"));
+        return Err(words::data_decompresses_more_than_limit_bytes(limit));
     }
     Ok(out)
 }
@@ -172,25 +172,25 @@ pub fn gunzip(mut input: &[u8], limit: usize) -> Result<Vec<u8>, String> {
             input = input.get(r.bytes_consumed..).unwrap_or_default();
             let written = buf.get(..r.bytes_written).unwrap_or_default();
             if out.len().saturating_add(written.len()) > limit {
-                return Err(format!("the data decompresses to more than {limit} bytes"));
+                return Err(words::data_decompresses_more_than_limit_bytes(limit));
             }
             out.extend_from_slice(written);
             match r.status {
                 Ok(MZStatus::StreamEnd) => break,
                 Ok(_) if r.bytes_consumed > 0 || r.bytes_written > 0 => {}
-                _ => return Err("gzip data corrupt or cut short".to_owned()),
+                _ => return Err(words::GZIP_DATA_CORRUPT_CUT_SHORT.to_owned()),
             }
         }
         let [c0, c1, c2, c3, l0, l1, l2, l3, rest @ ..] = input else {
-            return Err("gzip trailer cut short".to_owned());
+            return Err(words::GZIP_TRAILER_CUT_SHORT.to_owned());
         };
         let member = out.get(start..).unwrap_or_default();
         if crc32(member) != u32::from_le_bytes([*c0, *c1, *c2, *c3]) {
-            return Err("gzip CRC-32 mismatch".to_owned());
+            return Err(words::GZIP_CRC_32_MISMATCH.to_owned());
         }
         // ISIZE is the member's length modulo 2^32
         if (member.len() & 0xffff_ffff) as u32 != u32::from_le_bytes([*l0, *l1, *l2, *l3]) {
-            return Err("gzip length mismatch".to_owned());
+            return Err(words::GZIP_LENGTH_MISMATCH.to_owned());
         }
         input = rest;
     }
@@ -200,30 +200,30 @@ pub fn gunzip(mut input: &[u8], limit: usize) -> Result<Vec<u8>, String> {
 /// `input` past a gzip member's header (RFC 1952 2.3).
 fn gzip_header(input: &[u8]) -> Result<&[u8], String> {
     let [0x1f, 0x8b, 8, flg, _, _, _, _, _, _, rest @ ..] = input else {
-        return Err("not a gzip member, or a method other than deflate".to_owned());
+        return Err(words::GZIP_MEMBER_METHOD_OTHER_THAN_DEFLATE.to_owned());
     };
     if flg & 0xe0 != 0 {
-        return Err("gzip flags unknown".to_owned());
+        return Err(words::GZIP_FLAGS_UNKNOWN.to_owned());
     }
     let mut rest = rest;
     if flg & FEXTRA != 0 {
         let [x0, x1, more @ ..] = rest else {
-            return Err("gzip extra field cut short".to_owned());
+            return Err(words::GZIP_EXTRA_FIELD_CUT_SHORT.to_owned());
         };
         let xlen = usize::from(u16::from_le_bytes([*x0, *x1]));
-        rest = more.get(xlen..).ok_or("gzip extra field cut short")?;
+        rest = more.get(xlen..).ok_or(words::GZIP_EXTRA_FIELD_CUT_SHORT)?;
     }
     for flag in [FNAME, FCOMMENT] {
         if flg & flag != 0 {
             let nul = rest
                 .iter()
                 .position(|&b| b == 0)
-                .ok_or("gzip name or comment unterminated")?;
+                .ok_or(words::GZIP_NAME_COMMENT_UNTERMINATED)?;
             rest = rest.get(nul.saturating_add(1)..).unwrap_or_default();
         }
     }
     if flg & FHCRC != 0 {
-        rest = rest.get(2..).ok_or("gzip header CRC cut short")?;
+        rest = rest.get(2..).ok_or(words::GZIP_HEADER_CRC_CUT_SHORT)?;
     }
     Ok(rest)
 }
@@ -253,20 +253,18 @@ const UNIMAP_GLYPHS: u32 = 512;
 /// codepoint's glyph, a later line's taking a codepoint from an earlier
 /// one's, as the kernel's table does.
 pub fn unimap(bytes: &[u8]) -> Result<Vec<(u32, u32)>, String> {
-    let text = std::str::from_utf8(bytes).map_err(|_| "the unimap is not UTF-8 text".to_owned())?;
+    let text = std::str::from_utf8(bytes).map_err(|_| words::UNIMAP_UTF_8_TEXT.to_owned())?;
     let mut map = std::collections::BTreeMap::new();
     let mut count = 0usize;
     for (line, n) in text.lines().zip(1usize..) {
-        let err = |why: &str| format!("unimap line {n}: {why}");
+        let err = |why: &str| words::unimap_line_n_why(n, why);
         let body = line.split('#').next().unwrap_or_default().trim();
         if body.is_empty() {
             continue;
         }
-        let (glyphs, rest) = glyph_range(body).ok_or_else(|| err("no glyph number"))?;
+        let (glyphs, rest) = glyph_range(body).ok_or_else(|| err(words::NO_GLYPH_NUMBER))?;
         if glyphs.1 >= UNIMAP_GLYPHS || glyphs.0 > glyphs.1 {
-            return Err(err(
-                "a glyph number above 0x1ff, or a range that runs backwards",
-            ));
+            return Err(err(words::GLYPH_NUMBER_ABOVE_0X1FF_RANGE_RUNS));
         }
         let mut pairs = Vec::new();
         let words: Vec<&str> = rest.split_whitespace().collect();
@@ -278,29 +276,29 @@ pub fn unimap(bytes: &[u8]) -> Result<Vec<(u32, u32)>, String> {
                     Some((a, b)) => {
                         let (a, b) = (codepoint(a), codepoint(b));
                         let (Some(a), Some(b)) = (a, b) else {
-                            return Err(err("a code point not written as U+XXXX"));
+                            return Err(err(words::CODE_POINT_WRITTEN_U_XXXX));
                         };
                         if b.checked_sub(a) != Some(span) {
-                            return Err(err("a code point range of the wrong length"));
+                            return Err(err(words::CODE_POINT_RANGE_WRONG_LENGTH));
                         }
                         pairs.extend((0..=span).map(|i| (glyphs.0 + i, a + i)));
                     }
                     None => {
-                        let c = codepoint(one).ok_or_else(|| err("not U+XXXX"))?;
+                        let c = codepoint(one).ok_or_else(|| err(words::U_XXXX))?;
                         pairs.extend((glyphs.0..=glyphs.1).map(|g| (g, c)));
                     }
                 },
-                _ => return Err(err("a range is idem, U+XXXX or U+XXXX-U+YYYY")),
+                _ => return Err(err(words::RANGE_IDEM_U_XXXX_U_XXXX)),
             }
         } else {
             for w in words {
-                let c = codepoint(w).ok_or_else(|| err("not U+XXXX"))?;
+                let c = codepoint(w).ok_or_else(|| err(words::U_XXXX))?;
                 pairs.push((glyphs.0, c));
             }
         }
         count = count.saturating_add(pairs.len());
         if count > UNIMAP_ENTRIES_MAX {
-            return Err(err("more entries than a unimap can hold"));
+            return Err(err(words::MORE_ENTRIES_THAN_UNIMAP_CAN_HOLD));
         }
         for (g, c) in pairs {
             map.insert(c, g);
@@ -412,13 +410,10 @@ fn cpi_fonts(bytes: &[u8]) -> Option<Vec<CpiFont<'_>>> {
 /// codepage's fonts read, and the one of that height taken.
 pub fn cpi(bytes: &[u8], height: u32) -> Result<Vec<u8>, String> {
     let (plain, _) = decompress(bytes)?;
-    let fonts = cpi_fonts(&plain).ok_or("cp-size= is for a CPI font, and this is not one")?;
+    let fonts = cpi_fonts(&plain).ok_or(words::CP_SIZE_CPI_FONT_ONE)?;
     let font = fonts.iter().find(|f| f.height == height).ok_or_else(|| {
         let held: Vec<String> = fonts.iter().map(|f| f.height.to_string()).collect();
-        format!(
-            "cp-size={height}: the CPI font has sizes {} pixels high, but not {height}",
-            held.join(", ")
-        )
+        words::cp_size_height_cpi_font_sizes(height, held.join(", "))
     })?;
     let mut out = Vec::with_capacity(32 + font.glyphs.len());
     for v in [
@@ -448,12 +443,10 @@ pub fn font(bytes: &[u8], unimap: Option<&[u8]>, def_uni: Option<&[u8]>) -> Resu
         [0x36, 0x04, ..] => "psf1",
         [0x72, 0xb5, 0x4a, 0x86, ..] => "psf2",
         [b'S', b'T', b'A', b'R', b'T', b'F', b'O', b'N', b'T', ..] => {
-            return Err("this is a BDF font: name it with a bdf: source".to_owned());
+            return Err(words::BDF_FONT_NAME_BDF_SOURCE.to_owned());
         }
         _ if cpi_fonts(&plain).is_some() => {
-            return Err(
-                "a CPI font has several sizes: give the source cp-size= 8, 14 or 16".to_owned(),
-            );
+            return Err(words::CPI_FONT_SEVERAL_SIZES_GIVE_SOURCE.to_owned());
         }
         // a file of no magic is a raw font when its size is one: Psf::parse
         // refuses any other
@@ -470,7 +463,7 @@ pub fn font(bytes: &[u8], unimap: Option<&[u8]>, def_uni: Option<&[u8]>) -> Resu
     for g in 0..count {
         let glyph = psf
             .render(g, Style::default())
-            .ok_or_else(|| format!("glyph {g} cannot be drawn"))?;
+            .ok_or_else(|| words::glyph_g_cannot_drawn(g))?;
         for y in 0..height {
             let mut packed = vec![0u8; row];
             for x in 0..width {
@@ -503,10 +496,7 @@ pub fn font(bytes: &[u8], unimap: Option<&[u8]>, def_uni: Option<&[u8]>) -> Resu
         ),
         (None, false, Some(d)) => (unicode(d)?, "def.uni"),
         (None, false, None) => {
-            return Err(
-                "the font has no Unicode table, and kbd's def.uni was not found: give the source a unimap= line"
-                    .to_owned(),
-            );
+            return Err(words::FONT_NO_UNICODE_TABLE_KBD_DEF.to_owned());
         }
     };
     let format = match compression {

@@ -100,6 +100,8 @@ pub use program::{Program, Rule, compile, fallback_filter, install, socket_filte
 mod program {
     use seccompiler::sock_filter;
 
+    use crate::words;
+
     /// A compiled filter, ready to install.
     pub type Program = seccompiler::BpfProgram;
 
@@ -180,7 +182,7 @@ mod program {
 
     fn jump(code: u16, k: u32, jt: usize, jf: usize) -> Result<sock_filter, String> {
         let far = |n: usize| {
-            u8::try_from(n).map_err(|_| "a seccomp rule names too many values".to_owned())
+            u8::try_from(n).map_err(|_| words::SECCOMP_RULE_NAMES_TOO_MANY_VALUES.to_owned())
         };
         Ok(sock_filter {
             code,
@@ -195,13 +197,13 @@ mod program {
     }
 
     fn number(call: libc::c_long) -> Result<u32, String> {
-        u32::try_from(call).map_err(|_| format!("the call number {call} does not fit a filter"))
+        u32::try_from(call).map_err(|_| words::call_number_call_does_fit_filter(call))
     }
 
     /// Loads the low 32 bits of argument `arg`.
     fn argument(arg: u8) -> Result<sock_filter, String> {
         if arg > 5 {
-            return Err(format!("a call has no argument {arg}"));
+            return Err(words::call_no_argument_arg(arg));
         }
         Ok(op(LOAD, ARGS_AT + 8 * u32::from(arg)))
     }
@@ -238,7 +240,7 @@ mod program {
                     p.push(eperm.clone());
                 }
                 Rule::OneOf(_, _, values) if values.is_empty() => {
-                    return Err("a seccomp rule names no values".to_owned());
+                    return Err(words::SECCOMP_RULE_NAMES_NO_VALUES.to_owned());
                 }
                 Rule::OneOf(call, arg, values) => {
                     let n = values.len();
@@ -266,7 +268,7 @@ mod program {
         }
         p.push(op(RET, ALLOW));
         if p.len() > INSTRUCTIONS_MAX {
-            return Err("a seccomp filter of more instructions than the kernel takes".to_owned());
+            return Err(words::SECCOMP_FILTER_MORE_INSTRUCTIONS_THAN_KERNEL.to_owned());
         }
         Ok(p)
     }

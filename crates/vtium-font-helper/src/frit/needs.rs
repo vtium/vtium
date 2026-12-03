@@ -9,6 +9,7 @@
 //!   for.
 
 use super::{Cover, Needs, Origin, Version};
+use crate::words;
 
 /// The ASCII graphic characters, `cover=ascii`.
 const ASCII: Cover = (0x20, 0x7e);
@@ -26,11 +27,9 @@ pub(super) fn cover(value: &str) -> Result<Vec<Cover>, String> {
     if let Some((_, set)) = crate::cover::SETS.iter().find(|(name, _)| *name == value) {
         return Ok(set.to_vec());
     }
-    code_points(value).map(|range| vec![range]).ok_or_else(|| {
-        format!(
-            "cover={value} is not one of ascii, latin-1, gb2312, gbk, big5, jis-x-0208, ks-x-1001, U+XXXX or U+XXXX-U+YYYY"
-        )
-    })
+    code_points(value)
+        .map(|range| vec![range])
+        .ok_or_else(|| words::cover_value_one_ascii_latin_1(value))
 }
 
 /// A code point, `U+XXXX`, or a range of them, `U+XXXX-U+YYYY`, with four
@@ -72,9 +71,9 @@ pub(super) fn need_misplaced(origin: &Origin, key: &str) -> Option<&'static str>
             ) =>
         {
             Some(if key == "version" {
-                "version= is for a font you install, and the source above it is built into vtium or names the system's console font."
+                words::VERSION_FONT_YOU_INSTALL_SOURCE_ABOVE
             } else {
-                "check= is for a font you install, and the source above it is built into vtium or names the system's console font."
+                words::CHECK_FONT_YOU_INSTALL_SOURCE_ABOVE
             })
         }
         "sha256"
@@ -83,9 +82,7 @@ pub(super) fn need_misplaced(origin: &Origin, key: &str) -> Option<&'static str>
                 Origin::File(_) | Origin::Bdf(_) | Origin::Hex(_) | Origin::Outline(_)
             ) =>
         {
-            Some(
-                "sha256= is for a source named by its path, file:, bdf:, hex: or outline:, and the source above it names no file.",
-            )
+            Some(words::SHA256_SOURCE_NAMED_PATH_FILE_BDF)
         }
         _ => None,
     }
@@ -100,21 +97,19 @@ pub(super) fn need_misplaced(origin: &Origin, key: &str) -> Option<&'static str>
 /// References:
 /// - ADR-1204 D7: the four keys and their values.
 pub(super) fn need(needs: &mut Needs, key: &str, value: &str) -> Result<(), String> {
-    let twice = || format!("{key}= appears twice for one source");
+    let twice = || words::key_appears_twice_one_source(key);
     match key {
         "version" => {
             if needs.version.is_some() {
                 return Err(twice());
             }
-            needs.version = Some(Version::parse(value).ok_or_else(|| {
-                format!(
-                    "version={value} is not a version. Write the version as numbers separated by dots, such as 2.304."
-                )
-            })?);
+            needs.version = Some(
+                Version::parse(value)
+                    .ok_or_else(|| words::version_value_version_write_version_numb(value))?,
+            );
         }
         "check" => {
-            let range = code_points(value)
-                .ok_or_else(|| format!("check={value} is not one of U+XXXX or U+XXXX-U+YYYY"))?;
+            let range = code_points(value).ok_or_else(|| words::check_value_one_u_xxxx_u(value))?;
             needs.check = merged([std::mem::take(&mut needs.check), vec![range]].concat());
         }
         "sha256" => {
@@ -122,7 +117,7 @@ pub(super) fn need(needs: &mut Needs, key: &str, value: &str) -> Result<(), Stri
                 return Err(twice());
             }
             if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Err("sha256= takes the file's SHA-256 as 64 hexadecimal digits".to_owned());
+                return Err(words::SHA256_TAKES_FILE_SHA_256_64.to_owned());
             }
             needs.sha256 = Some(value.to_ascii_lowercase());
         }
@@ -134,9 +129,7 @@ pub(super) fn need(needs: &mut Needs, key: &str, value: &str) -> Result<(), Stri
                 .strip_prefix("https://")
                 .or_else(|| value.strip_prefix("http://"));
             if !rest.is_some_and(|r| !r.is_empty() && !r.contains(char::is_whitespace)) {
-                return Err(format!(
-                    "url={value} is not a web address. Give the font's page as an address that starts with https:// or http://."
-                ));
+                return Err(words::url_value_web_address_give_font(value));
             }
             needs.url = Some(value.to_owned());
         }

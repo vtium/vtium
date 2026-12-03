@@ -36,6 +36,7 @@ use resvg::{tiny_skia, usvg};
 use vtium_render::{POINTER_SIDE_MAX, POINTER_SVG_BYTES_MAX};
 
 use crate::serve::PointerPicture;
+use crate::words;
 
 /// The SVG namespace, which a symbol's element must be in.
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
@@ -91,29 +92,23 @@ fn symbol(doc: &roxmltree::Document<'_>, id: &str) -> Result<Symbol, NoPicture> 
         .nth(1)
         .is_some()
     {
-        return Err(NoPicture::Refused(format!(
-            "more than one element has the id {id}"
-        )));
+        return Err(NoPicture::Refused(words::more_than_one_element_id_id(id)));
     }
     let view = match node.attribute("viewBox").and_then(numbers).as_deref() {
         Some(&[x, y, w, h]) if w > 0.0 && h > 0.0 => (x, y, w, h),
         Some(_) => {
-            return Err(refused(
-                "its symbol's viewBox is not four numbers with a width and a height above 0",
-            ));
+            return Err(refused(words::SYMBOL_VIEWBOX_FOUR_NUMBERS_WIDTH));
         }
-        None => return Err(refused("its symbol has no viewBox")),
+        None => return Err(refused(words::SYMBOL_NO_VIEWBOX)),
     };
     let hot = match node.attribute("data-hotspot").and_then(numbers).as_deref() {
         Some(&[x, y]) => (x, y),
-        Some(_) => return Err(refused("its symbol's data-hotspot is not two numbers")),
-        None => return Err(refused("its symbol has no data-hotspot")),
+        Some(_) => return Err(refused(words::SYMBOL_DATA_HOTSPOT_TWO_NUMBERS)),
+        None => return Err(refused(words::SYMBOL_NO_DATA_HOTSPOT)),
     };
     let (vx, vy, vw, vh) = view;
     if !(vx..=vx + vw).contains(&hot.0) || !(vy..=vy + vh).contains(&hot.1) {
-        return Err(refused(
-            "its symbol's data-hotspot lies outside its viewBox",
-        ));
+        return Err(refused(words::SYMBOL_DATA_HOTSPOT_LIES_OUTSIDE_VIEWBOX));
     }
     Ok(Symbol { view, hot })
 }
@@ -228,13 +223,11 @@ fn options() -> usvg::Options<'static> {
 pub fn draw(bytes: &[u8], id: &str, cell_height: u32) -> Result<PointerPicture, NoPicture> {
     let refused = |why: String| NoPicture::Refused(why);
     if bytes.len() > POINTER_SVG_BYTES_MAX {
-        return Err(refused(format!(
-            "it is longer than {} MiB",
-            POINTER_SVG_BYTES_MAX / (1024 * 1024)
+        return Err(refused(words::longer_than_mib(
+            POINTER_SVG_BYTES_MAX / (1024 * 1024),
         )));
     }
-    let text =
-        std::str::from_utf8(bytes).map_err(|_| refused("it is not UTF-8 text".to_owned()))?;
+    let text = std::str::from_utf8(bytes).map_err(|_| refused(words::UTF_8_TEXT.to_owned()))?;
     let doc = roxmltree::Document::parse_with_options(
         text,
         roxmltree::ParsingOptions {
@@ -242,27 +235,27 @@ pub fn draw(bytes: &[u8], id: &str, cell_height: u32) -> Result<PointerPicture, 
             ..roxmltree::ParsingOptions::default()
         },
     )
-    .map_err(|e| refused(format!("it is not an XML file vtium can read ({e})")))?;
+    .map_err(|e| refused(words::xml_file_vtium_can_read_e(&e)))?;
     let root = doc.root_element();
     if root.tag_name().name() != "svg" || root.tag_name().namespace() != Some(SVG_NS) {
-        return Err(refused("it is not an SVG file".to_owned()));
+        return Err(refused(words::SVG_FILE.to_owned()));
     }
     let sym = symbol(&doc, id)?;
     let (vx, vy, vw, vh) = sym.view;
     let (w, h, scale) = size(vw, vh, cell_height);
     let (tag, inner) = root_parts(text, root).ok_or(NoPicture::Missing)?;
     let attributes = root_attributes(tag)
-        .ok_or_else(|| refused("vtium cannot read the attributes of its svg element".to_owned()))?;
+        .ok_or_else(|| refused(words::VTIUM_CANNOT_READ_ATTRIBUTES_SVG_ELEMENT.to_owned()))?;
     let prologue = text.get(..root.range().start).unwrap_or_default();
+    let uw = vw * scale;
+    let uh = vh * scale;
     let document = format!(
-        "{prologue}<svg{attributes} width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\"><defs>{inner}</defs><use href=\"#{id}\" x=\"0\" y=\"0\" width=\"{uw}\" height=\"{uh}\"/></svg>",
-        uw = vw * scale,
-        uh = vh * scale,
+        "{prologue}<svg{attributes} width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\"><defs>{inner}</defs><use href=\"#{id}\" x=\"0\" y=\"0\" width=\"{uw}\" height=\"{uh}\"/></svg>" // not on screen: SVG markup that the font helper draws
     );
     let tree = usvg::Tree::from_str(&document, &options())
-        .map_err(|e| refused(format!("drawing it failed: {e}")))?;
-    let mut pixmap = tiny_skia::Pixmap::new(w, h)
-        .ok_or_else(|| refused("its picture has no pixels".to_owned()))?;
+        .map_err(|e| refused(words::drawing_failed_e(&e)))?;
+    let mut pixmap =
+        tiny_skia::Pixmap::new(w, h).ok_or_else(|| refused(words::PICTURE_NO_PIXELS.to_owned()))?;
     resvg::render(
         &tree,
         tiny_skia::Transform::identity(),
@@ -282,7 +275,7 @@ pub fn draw(bytes: &[u8], id: &str, cell_height: u32) -> Result<PointerPicture, 
     };
     let rgba = pixmap.take();
     if rgba.iter().skip(3).step_by(4).all(|&a| a == 0) {
-        return Err(refused("its symbol draws nothing".to_owned()));
+        return Err(refused(words::SYMBOL_DRAWS_NOTHING.to_owned()));
     }
     Ok(PointerPicture {
         size: cell_height,
@@ -341,9 +334,7 @@ mod tests {
         ));
         assert_eq!(
             draw(&none, "wait", 16),
-            Err(NoPicture::Refused(
-                "its symbol has no data-hotspot".to_owned()
-            ))
+            Err(NoPicture::Refused(words::SYMBOL_NO_DATA_HOTSPOT.to_owned()))
         );
         for hot in ["9 0", "0 16.5", "-1 0"] {
             let out = file(&format!(
@@ -441,7 +432,7 @@ mod tests {
             ));
             assert_eq!(
                 draw(&f, "default", 16),
-                Err(NoPicture::Refused("its symbol draws nothing".to_owned())),
+                Err(NoPicture::Refused(words::SYMBOL_DRAWS_NOTHING.to_owned())),
                 "{href}"
             );
         }
@@ -459,7 +450,7 @@ mod tests {
             ));
             assert_eq!(
                 draw(&f, "default", 16),
-                Err(NoPicture::Refused("its symbol draws nothing".to_owned())),
+                Err(NoPicture::Refused(words::SYMBOL_DRAWS_NOTHING.to_owned())),
                 "{inner}"
             );
         }

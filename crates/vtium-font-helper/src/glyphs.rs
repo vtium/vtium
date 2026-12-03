@@ -11,6 +11,7 @@
 //!
 //! Little-endian throughout.
 
+use crate::words;
 use vtium_font::{PSF_ENTRIES_MAX, PSF_GLYPHS_MAX, PSF_HEIGHT_MAX, PSF_WIDTH_MAX};
 
 const MAGIC: &[u8; 8] = b"VTVGLYF1";
@@ -82,11 +83,14 @@ impl Glyphs {
     /// after the map.
     pub fn decode(bytes: &[u8]) -> Result<Glyphs, &'static str> {
         if bytes.len() > GLYPHS_BYTES_MAX {
-            return Err(static_message!("larger than {GLYPHS_BYTES_MAX} bytes"));
+            return Err(static_message!(
+                "{}",
+                words::larger_than_bytes(GLYPHS_BYTES_MAX)
+            ));
         }
         let mut r = Reader(bytes);
         if r.take(8)? != MAGIC {
-            return Err("not a glyph form");
+            return Err(words::GLYPH_FORM);
         }
         let (width, height, count) = (r.u32()?, r.u32()?, r.u32()?);
         let (map_len, format_len) = (r.u32()?, r.u32()?);
@@ -96,34 +100,34 @@ impl Glyphs {
             || map_len > PSF_ENTRIES_MAX
             || format_len as usize > FORMAT_MAX
         {
-            return Err("a size past the PSF bounds");
+            return Err(words::SIZE_PAST_PSF_BOUNDS);
         }
         let format = std::str::from_utf8(r.take(format_len as usize)?)
             .ok()
             .filter(|f| f.bytes().all(|b| b.is_ascii_graphic()))
-            .ok_or("a format name that is not printable ASCII")?
+            .ok_or(words::FORMAT_NAME_PRINTABLE_ASCII)?
             .to_owned();
         let size = (width.div_ceil(8) as usize)
             .checked_mul(height as usize)
             .and_then(|s| s.checked_mul(count as usize))
-            .ok_or("glyphs past usize")?;
+            .ok_or(words::GLYPHS_PAST_USIZE)?;
         let bits = r.take(size)?.to_vec();
         let mut map = Vec::with_capacity(map_len as usize);
         for _ in 0..map_len {
             let (c, g) = (r.u32()?, r.u32()?);
             if char::from_u32(c).is_none() {
-                return Err("a codepoint that is not a Unicode scalar value");
+                return Err(words::CODEPOINT_UNICODE_SCALAR_VALUE);
             }
             if g >= count {
-                return Err("a glyph past the count");
+                return Err(words::GLYPH_PAST_COUNT);
             }
             if map.last().is_some_and(|&(p, _)| p >= c) {
-                return Err("the map is not sorted, or names a codepoint twice");
+                return Err(words::MAP_SORTED_NAMES_CODEPOINT_TWICE);
             }
             map.push((c, g));
         }
         if !r.0.is_empty() {
-            return Err("bytes after the map");
+            return Err(words::BYTES_AFTER_MAP);
         }
         Ok(Glyphs {
             width,
@@ -141,7 +145,7 @@ struct Reader<'a>(&'a [u8]);
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8], &'static str> {
         if n > self.0.len() {
-            return Err("cut short");
+            return Err(words::CUT_SHORT);
         }
         let (head, rest) = self.0.split_at(n);
         self.0 = rest;
@@ -188,13 +192,13 @@ mod tests {
     fn each_malformed_form_is_refused() {
         let good = sample().encode();
         let mut cases: Vec<(Vec<u8>, &str)> = Vec::new();
-        cases.push((good[..good.len() - 1].to_vec(), "cut short"));
+        cases.push((good[..good.len() - 1].to_vec(), words::CUT_SHORT));
         let mut extra = good.clone();
         extra.push(0);
         cases.push((extra, "after the map"));
         let mut magic = good.clone();
         magic[0] = b'X';
-        cases.push((magic, "not a glyph form"));
+        cases.push((magic, words::GLYPH_FORM));
         let mut wide = good.clone();
         wide[8..12].copy_from_slice(&33u32.to_le_bytes());
         cases.push((wide, "PSF bounds"));

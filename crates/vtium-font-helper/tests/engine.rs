@@ -417,7 +417,10 @@ fn a_fifo_is_refused_without_blocking() {
         .recv_timeout(std::time::Duration::from_secs(60))
         .expect("the engine returns")
         .expect("refused");
-    assert!(why.contains("not a regular file"), "{why}");
+    assert!(
+        why.contains(vtium_font_helper::words::REGULAR_FILE),
+        "{why}"
+    );
 }
 
 #[test]
