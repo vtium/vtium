@@ -27,7 +27,7 @@ D-Bus: systemd's manager gives each login a scope	crates/vtium-platform/src/logi
 D-Bus: localed's signal for the keyboard layout	crates/vtium-platform/src/logind/follow.rs	LayoutFollow
 systemd starts vtium@ttyN	crates/vtium/install/vtium@.service	ExecStart=/usr/bin/vtium --vt=%I --no-switchvt
 READY=1 once the VT is open	crates/vtium/src/survive/notify.rs	opened
-the unit waits for READY=1	crates/vtium/install/vtium@.service	Type=notify
+the unit waits for READY=1	crates/vtium/install/vtium@.service	Type=notify-reload
 pty masters in and out of the fd store	crates/vtium/src/survive/notify.rs	Store
 the fd store's size	crates/vtium/install/vtium@.service	FileDescriptorStoreMax=50
 the stored masters passed back at a restart	crates/vtium/src/survive/notify.rs	passed

@@ -103,7 +103,7 @@ fallback N is what vtium-getty@.service runs when vtium on VT N fails: it starts
 .SH UNITS
 .TP
 \fBvtium@.service\fR
-Runs vtium on a VT in direct mode, as \fBvtium@ttyN.service\fR. vtium opens the displays and the keyboards itself, as root. The unit is also \fBautovt@.service\fR, the unit that logind starts on a VT you switch to. The unit conflicts with \fBgetty@.service\fR on the same VT. \fBvtium reload \-\-vt N\fR reloads the vtium of \fBvtium@ttyN\fR. The unit has no \fBExecReload=\fR, so systemd refuses \fBsystemctl reload\fR. systemd resets and hangs up the unit's VT around every process the unit starts, so a reload command would end vtium and its sessions. See systemd.exec(5) on \fBTTYReset=\fR and \fBTTYVHangup=\fR.
+Runs vtium on a VT in direct mode, as \fBvtium@ttyN.service\fR. vtium opens the displays and the keyboards itself, as root. The unit is also \fBautovt@.service\fR, the unit that logind starts on a VT you switch to. The unit conflicts with \fBgetty@.service\fR on the same VT. \fBsystemctl reload vtium@ttyN\fR sends vtium \fBSIGHUP\fR and waits until vtium says the reload ended, as a unit of \fBType=notify\-reload\fR does. systemd starts no process for it, so it never resets the VT. It succeeds for a file vtium refuses, which the journal shows. \fBvtium reload \-\-vt N\fR asks the same vtium over its control socket, and exits 1 then.
 .TP
 \fBvtium\-seat@.service\fR
 Runs vtium on a VT in seat mode, where vtium takes the displays and the keyboards from logind through libseat. A build with libseat and logind ships this unit.
@@ -136,7 +136,7 @@ Two programs run inside a vtium console. vtium-clipboard(1), also called \fBvtic
 End vtium, with status 0.
 .TP
 \fBSIGHUP\fR
-Reloads vtium.conf and the batch while every session runs on. vtium applies what it can at once and logs each changed setting that waits for a console's next session or a restart. A file that cannot apply changes nothing, and the log says why. Under the privilege split, the root process takes the signal, and the drawing process ignores it. \fBvtium reload\fR asks for the same reload over vtium's control socket, \fB/run/vtium/ttyN/control\fR, and prints vtium's answer.
+Reloads vtium.conf and the batch while every session runs on. vtium applies what it can at once and logs each changed setting that waits for a console's next session or a restart. A file that cannot apply changes nothing, and the log says why. Under the privilege split, the root process takes the signal, and the drawing process ignores it. \fBsystemctl reload\fR sends this signal. \fBvtium reload\fR asks for the same reload over vtium's control socket, \fB/run/vtium/ttyN/control\fR, and prints vtium's answer.
 .TP
 \fBSIGRTMIN+1\fR
 Turns off vtium's displays now, as \fBvtium blank\fR does.

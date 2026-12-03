@@ -63,18 +63,24 @@ ConditionPathExists=/dev/tty0
 # vtium sends READY=1 once it holds its VT open, before it opens a display
 # card, and that ends the start (ADR-1500 D7). A vtium that exits first
 # fails its start, which Restart= and OnFailure= treat as any failure.
-Type=notify
+#
+# systemctl reload sends vtium SIGHUP, which reloads vtium.conf without
+# ending a session, and waits until vtium says the reload ended: vtium
+# sends RELOADING=1 with MONOTONIC_USEC= when a reload begins and READY=1
+# when it ends, whatever started it (ADR-1406 D1). systemd starts no
+# process for the reload, so it never resets the TTY below; an ExecReload=
+# command would, since systemd applies TTYReset=, TTYVHangup= and
+# TTYVTDisallocate= to every process the unit starts (systemd.exec(5);
+# exec_invoke in systemd's src/core/exec-invoke.c), and that hangup would
+# end vtium. systemctl reload succeeds for a file vtium refuses, which the
+# log says; vtium reload --vt=ttyN asks over the control socket and exits
+# 1 then. systemd before 253 does not know this type: it logs the line and
+# ignores it, and runs the unit as Type=simple, which waits for no READY=1
+# and refuses systemctl reload, and vtium still reloads on SIGHUP and on
+# vtium reload (ADR-1406, the note of 2026-12-03).
+Type=notify-reload
+ReloadSignal=SIGHUP
 ExecStart=/usr/bin/vtium --vt=%I --no-switchvt
-# The unit has no ExecReload=, so systemd refuses systemctl reload and
-# changes nothing. systemd applies TTYReset=, TTYVHangup= and
-# TTYVTDisallocate= below to every process the unit starts, an ExecReload=
-# command too (systemd.exec(5); exec_invoke in systemd's
-# src/core/exec-invoke.c). So an ExecReload= would reset and hang up the VT
-# before its command ran, and vtium would exit as after any hangup. vtium
-# reload --vt=ttyN asks the vtium on the VT over its control socket to read
-# vtium.conf again, and waits for its answer (ADR-1406 D1, the note of
-# 2026-12-01). vtium also reloads on SIGHUP, and tells systemd RELOADING=1
-# when a reload begins and READY=1 when it ends, whatever started it.
 UtmpIdentifier=%I
 TTYPath=/dev/%I
 TTYReset=yes
@@ -106,8 +112,8 @@ WatchdogSec=30s
 # used yet, and a program that vtium.conf's login key runs without a PAM
 # session, live in this unit; without KillMode=process systemd would end
 # them at each restart.
-# NotifyAccess=main takes the store's datagrams, READY=1 and WATCHDOG=1
-# from vtium alone, and from no program a session runs.
+# NotifyAccess=main takes the store's datagrams, READY=1, RELOADING=1 and
+# WATCHDOG=1 from vtium alone, and from no program a session runs.
 NotifyAccess=main
 FileDescriptorStoreMax=50
 KillMode=process
