@@ -114,6 +114,19 @@ impl crate::head::Head {
             switches,
             cell,
         });
+        #[cfg(feature = "session-processes")]
+        if let Some(remote) = console.session.remote_mut() {
+            if let PictureInput::Offer(offer) = &offered {
+                remote.offer(offer);
+            }
+            self.login_image.place(draw && limit > 0, |picture| {
+                if let PictureInput::LoginPicture(made) = picture {
+                    remote.login_picture(made);
+                }
+                true
+            });
+            return;
+        }
         console.pictures.input(&mut console.session, offered);
         self.login_image.place(draw && limit > 0, |picture| {
             console.pictures.input(&mut console.session, picture)
@@ -134,6 +147,13 @@ fn picture_turn(
     head: &str,
     handle: &LoopHandle<'static, App>,
 ) -> bool {
+    // A session process asks for its image helper, which the seat starts
+    // through the root process, and keeps its own pictures.
+    #[cfg(feature = "session-processes")]
+    if let Some(remote) = console.session.remote_mut() {
+        remote.offer(&offer);
+        return false;
+    }
     let (pictures, session) = (&mut console.pictures, &mut console.session);
     if pictures.request() == Some(PictureRequest::ImageHelper)
         && let Some(make) = console_host(helpers, head, console.id)

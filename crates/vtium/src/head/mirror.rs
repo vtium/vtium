@@ -190,6 +190,12 @@ impl Mirror {
         self.layout
     }
 
+    /// The labels of link hints the newest frame holds, while hints are
+    /// on.
+    pub fn link_hints(&self) -> &[LinkHint] {
+        &self.link_hints
+    }
+
     /// The pointer's shape that the newest frame names.
     pub fn pointer(&self) -> PointerShape {
         self.pointer

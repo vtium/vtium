@@ -5225,3 +5225,84 @@ fn a_console_no_display_draws_takes_output_after_an_update_ends() {
         "the shown console while the displays are off"
     );
 }
+
+/// The pixels the one display of a seat holds once its shown console
+/// drew `bytes` as its program's output: from the console's terminal in
+/// this process, or with `remote`, from the frame a stand-in session
+/// process sends, which the loop reads off its socket. The stand-in's
+/// terminal is made from the settings record the console sent it, as a
+/// session process makes its own.
+#[cfg(feature = "session-processes")]
+#[expect(clippy::panic, reason = "a test fails by panicking")]
+fn drawn_by(remote: bool, bytes: &str) -> Vec<u8> {
+    use std::os::fd::AsFd;
+    use vtium_session_protocol::{self as protocol, ToSession};
+    let t = Instant::now();
+    let (mut lp, mut app) = seat(None, no_fonts());
+    app.add_video(
+        PathBuf::from("/dev/mem0"),
+        Box::new(Still::new(&[(1, "A")])),
+    );
+    shown_at(&mut app, t);
+    settle(&mut lp, &mut app, t);
+    let mut held = None;
+    if remote {
+        let head = app.heads.first_mut().unwrap();
+        let (grid, id) = (head.grid, head.console.id);
+        let (mut stand, link) = crate::head::remote::tests::stand(grid.0, grid.1, 0);
+        head.console
+            .session
+            .attach(crate::head::remote::Remote::new(link));
+        let Some((ToSession::Settings { bytes: n, .. }, Some(file))) =
+            stand.messages().into_iter().next()
+        else {
+            panic!("the settings come first");
+        };
+        let record = protocol::read_sealed(file.as_fd(), u64::from(n)).unwrap();
+        let record = protocol::Settings::decode(&record).unwrap();
+        let mut made = crate::term::Local::from_record(&record, grid, Rc::new(Instant::now));
+        stand.terminal = std::mem::replace(
+            &mut made.term_mut().terminal,
+            vtium_term::Terminal::new(1, 1, 0),
+        );
+        app.watch_remote(0, id);
+        crate::head::remote::tests::feed(&mut stand.terminal, bytes);
+        stand.screen();
+        stand.frame(0);
+        lp.dispatch(Some(Duration::ZERO), &mut app).unwrap();
+        assert!(
+            app.heads.first().unwrap().console.session.changed(),
+            "the loop read the frame"
+        );
+        held = Some(stand);
+    } else {
+        let term = app.term_mut().unwrap();
+        assert_eq!(term.parse(bytes.as_bytes(), &mut |_| {}), bytes.len());
+    }
+    app.turn(t);
+    settle(&mut lp, &mut app, t);
+    let video = app.videos.get_mut(Path::new("/dev/mem0")).unwrap();
+    let still = video.as_any().downcast_mut::<Still>().unwrap();
+    let pixels = still.pixels.lock().unwrap().clone();
+    drop(held);
+    pixels
+}
+
+// A seat whose console runs in a session process draws, from the frame
+// that process sends, the pixels it draws from the same output in this
+// process: the loop reads the frame off the process's socket, and the
+// display draws the screen the console's mirror holds.
+//
+// References:
+// - ADR-1400 D4, "One process for each session": the compositor draws what the session process sends.
+#[cfg(feature = "session-processes")]
+#[test]
+fn a_console_in_a_session_process_draws_what_it_draws_in_this_one() {
+    let bytes =
+        "\x1b[1;31mred\x1b[0m \x1b[44mblue\x1b[0m\r\n\x1b[4munder\x1b[0m\r\n\x1b[7mrev\x1b[0m";
+    let local = drawn_by(false, bytes);
+    let remote = drawn_by(true, bytes);
+    let blank = drawn_by(false, "");
+    assert_ne!(local, blank, "the output drew something");
+    assert!(local == remote, "the session process's frame draws alike");
+}
