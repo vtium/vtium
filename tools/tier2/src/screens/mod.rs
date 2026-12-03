@@ -25,7 +25,7 @@ use looks::{GPU_ONLY_CASES, LOOK_CASES};
 use outline::OUTLINE_CASES;
 use overlays::OVERLAY_CASES;
 use pointer::POINTER_CASES;
-use slide::SLIDE_CASES;
+use slide::{SLIDE_CASES, SLIDE_CPU_CASES};
 use small::SMALL_CASES;
 use text::{MORE_TEXT_CASES, TEXT_CASES};
 
@@ -284,6 +284,7 @@ const BASE_PARTS: &[&[Case]] = &[
     MERGED_CASES,
     LOGIN_CASES,
     LOOK_CASES,
+    SLIDE_CPU_CASES,
 ];
 
 /// The screens before the ink screens.

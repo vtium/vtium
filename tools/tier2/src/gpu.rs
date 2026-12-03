@@ -349,7 +349,7 @@ impl<G: Gl> Gpu<'_, G> {
         if let Some(clock) = self.clock {
             return self.draw_clock(screen, clock, make_font, config, pipeline, buffers);
         }
-        if let Some(slide) = self.slide {
+        if let Some(slide) = self.slide.or(screen.slide) {
             return self.draw_slide(screen, slide, make_font, config, pipeline, buffers);
         }
         let gl = &mut *self.gl;

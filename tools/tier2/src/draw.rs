@@ -663,6 +663,15 @@ pub struct Screen {
     /// - ADR-1310 D10: the grid at the bottom while smooth scrolling is on.
     /// - ADR-1310 D12: the partial row's three looks, and the grid centred while smooth scrolling is off.
     pub placement: Placement,
+    /// Frames drawn while the grid slides, each with the lag the slide
+    /// gives it, stacked from the top by `clock::stack`: on the CPU path
+    /// through the pan, which shows the window moved by the lag, and the
+    /// copy, which must show the same; on the GPU path through the row
+    /// slot. `None` for a screen drawn at rest.
+    ///
+    /// References:
+    /// - ADR-1310 D6: the row slot on the CPU path, by the pan and by the copy.
+    pub slide: Option<&'static crate::screens::Slide>,
 }
 
 impl Screen {
@@ -717,6 +726,7 @@ impl Screen {
             scrollback: 0,
             overlay_ends: false,
             placement: Placement::Centred,
+            slide: None,
         }
     }
 }
@@ -1313,7 +1323,10 @@ impl Display {
                 .is_empty(),
             Way::Pan => {
                 let (drawn, src) = r.draw_pan(frame, buffer, age, state, n, whole);
-                let drew = !drawn.damage.is_empty();
+                // a frame that moves the window is presented even where it
+                // drew nothing, as drm2d presents it
+                let shown = self.shown[self.back ^ 1].map(|_| self.windows[self.back ^ 1]);
+                let drew = !drawn.damage.is_empty() || shown.is_some_and(|w| w != src);
                 self.windows[self.back] = src;
                 drew
             }
@@ -1749,6 +1762,9 @@ fn draw_config<F: Face>(
     config: Config,
     way: Way,
 ) -> Result<Image, String> {
+    if let Some(slide) = screen.slide {
+        return draw_slide(screen, make_font, config, slide);
+    }
     let font = make_font();
     let config = screen_config(screen, config);
     let made = picture_cell(screen, font.cell());
@@ -1806,6 +1822,78 @@ fn draw_config<F: Face>(
     }
     Image::from_xrgb(front.width(), front.height(), front.pixels())
         .ok_or_else(|| format!("a display of {w}x{h} pixels"))
+}
+
+/// Draws `screen`'s frames while its grid slides, one at each of `slide`'s
+/// steps, the step's lag set on the renderer before the frame as the head
+/// sets it, and gives the pictures the display shows after each, stacked
+/// from the top by `clock::stack`. The screen's second part is fed before
+/// the frame that says so. The pan draws them, and the copy must show the
+/// same pictures. Both buffers hold the screen at rest before the first
+/// step, as a console's buffers do before a slide.
+///
+/// References:
+/// - ADR-1310 D6: the row slot on the CPU path, by the pan, and by the copy where the driver refuses the pan.
+fn draw_slide<F: Face>(
+    screen: &Screen,
+    make_font: &impl Fn() -> Font<F>,
+    config: Config,
+    slide: &crate::screens::Slide,
+) -> Result<Image, String> {
+    let mut drawn: Option<Image> = None;
+    for way in [Way::Pan, Way::Copy] {
+        let font = make_font();
+        let config = screen_config(screen, config);
+        let (term, w, h) = prepare(screen, &font)?;
+        let mut session = Session::new(term)?;
+        let mut r = renderer(screen, font, (w, h), config)?;
+        let mut display = Display::new(w, h, way, &r);
+        let mut since = Age::NEVER;
+        let at = (&mut session, screen.phase, screen.arrow);
+        // both buffers show the screen at rest before the slide, as a
+        // console's buffers do: the second frame draws its area again
+        display.frame(&mut r, at, &mut since)?;
+        r.redraw_area(vtium_render::Rect {
+            x: 0,
+            y: 0,
+            width: w,
+            height: h,
+        });
+        display.frame(
+            &mut r,
+            (&mut session, screen.phase, screen.arrow),
+            &mut since,
+        )?;
+        let mut frames = Vec::with_capacity(slide.steps.len());
+        for s in slide.steps {
+            if s.next {
+                let next = screen.next.ok_or("a frame feeds a second part, and none")?;
+                feed(&mut session.term, next)?;
+            }
+            r.set_ring_lag(Some(s.lag));
+            display.frame(
+                &mut r,
+                (&mut session, screen.phase, screen.arrow),
+                &mut since,
+            )?;
+            let front = display.front();
+            let img = Image::from_xrgb(front.width(), front.height(), front.pixels())
+                .ok_or_else(|| format!("a display of {w}x{h} pixels"))?;
+            frames.push(img);
+        }
+        let img = crate::clock::stack(&frames)?;
+        match &drawn {
+            None => drawn = Some(img),
+            Some(pan) if *pan == img => {}
+            Some(_) => {
+                return Err(format!(
+                    "{}: the copy shows the slide differently from the pan",
+                    screen.name
+                ));
+            }
+        }
+    }
+    drawn.ok_or_else(|| "no way drew the slide".to_owned())
 }
 
 #[cfg(test)]

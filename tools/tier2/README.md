@@ -245,6 +245,14 @@ The model builds each frame from the CPU path's drawings of the screen at rest, 
 
 `tests/slide.rs` judges the screen against the model on llvmpipe, and draws it twice for the same pixels. The same frames drawn with no lag fail the model.
 
+On the CPU path the pan and the copy draw the slide (ADR-1310 D6). The rows are drawn where they lie at rest, and before each frame `src/draw.rs` sets the frame's lag through `Renderer::set_ring_lag`, as the head does: the pan then shows its window over the taller buffer moved by the lag, and the copy copies its window moved by the lag. Tier 2 builds vtium-render with `smooth-scroll` in every build for this. A screen whose `slide` field holds its steps draws its frames through the pan, after both buffers show the screen at rest, as a console's buffers do, and the copy must draw the same picture. It is an ordinary screen of `screens::CASES`, judged against its own golden, and its `@gpu` case draws the same steps through the GPU path's row slot.
+
+| Screen | What it draws |
+|---|---|
+| `slide-half-row-cpu` | The frames of `slide-half-row`, on the CPU path |
+
+`tests/slide_cpu.rs` judges the screen against the model, which it matches exactly, and its golden equals `slide-half-row`'s byte for byte. The same frames drawn with no lag fail the model.
+
 ## The wire option
 
 Under the privilege split, a session process writes each frame of its console's screen into a screen file, and the compositor draws from its own copy of the rows it reads back (ADR-1400 D4). With the wire option, `T2_WIRE=1` in the environment or `--wire` on `run` or `render`, every frame of every screen crosses that path before it draws, on the CPU path and on the GPU path. vtium's encoder, `vtium::term::wire`, writes the terminal's frame into a screen file, and the frame message crosses as its 64 bytes. vtium's mirror, `vtium::head::mirror`, then reads the rows, the palette, the placements, the rows above the screen and the labels of link hints back, checks each of them, and gives the snapshot that each display draws from, with ages of its own. The run judges each screen against the same golden, so any part of a frame that the encoder drops or the mirror reads wrongly fails the screens that show it.

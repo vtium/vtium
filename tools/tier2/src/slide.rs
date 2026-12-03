@@ -113,9 +113,13 @@ pub fn expected(screen: &Screen, slide: &Slide) -> Result<Image, String> {
     }
     let before = draw::draw(&Screen {
         next: None,
+        slide: None,
         ..*screen
     })?;
-    let after = draw::draw(screen)?;
+    let after = draw::draw(&Screen {
+        slide: None,
+        ..*screen
+    })?;
     let g = grid(screen, (after.width(), after.height()))?;
     let mut fed = false;
     let frames = slide
