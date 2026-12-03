@@ -51,6 +51,28 @@ pub struct Present<'a> {
     frame: Option<(Arc<Snapshot>, Age)>,
 }
 
+/// Shows `clock` the placements a frame holds, `screen` on the screen and
+/// `above` above it, and puts each animated picture among them on the
+/// frame the clock chose. The clock plays the images it was shown last and
+/// stops playing each one the list leaves out, so it is shown both lists
+/// as one: a frame that holds no rows above the screen has an empty
+/// `above`, which alone would stop every animation.
+///
+/// References:
+/// - ADR-1102 D3: the clock plays the images the last snapshot listed.
+#[cfg(feature = "images")]
+pub(crate) fn show_animated(
+    clock: &mut crate::animation::AnimationClock,
+    screen: &mut Vec<vtium_image::FramePlacement>,
+    above: &mut Vec<vtium_image::FramePlacement>,
+    frames: &impl crate::animation::Frames,
+) {
+    let on_screen = screen.len();
+    screen.append(above);
+    clock.show(screen, frames);
+    *above = screen.split_off(on_screen);
+}
+
 impl Present<'_> {
     /// Whether a synchronized update holds the screen back, so each
     /// display keeps the frame it last drew.
@@ -134,11 +156,18 @@ impl Present<'_> {
             let mut taken = Snapshot::take(&term.terminal);
             // Each animated picture shows the frame the clock chose.
             #[cfg(feature = "images")]
-            term.animation
-                .show(&mut taken.placements, term.terminal.screen().images());
-            #[cfg(all(feature = "images", feature = "scroll-pan"))]
-            term.animation
-                .show(&mut taken.above.placements, term.terminal.screen().images());
+            {
+                #[cfg(feature = "scroll-pan")]
+                let above = &mut taken.above.placements;
+                #[cfg(not(feature = "scroll-pan"))]
+                let above = &mut Vec::new();
+                show_animated(
+                    &mut term.animation,
+                    &mut taken.placements,
+                    above,
+                    term.terminal.screen().images(),
+                );
+            }
             (Arc::new(taken), term.terminal.screen_mut().checkpoint())
         });
         (Arc::clone(snapshot), *upto)
@@ -522,5 +551,59 @@ mod tests {
         );
         session.present().finish(false);
         assert!(session.term.takes_input(), "every display took the frame");
+    }
+
+    // An animation plays in a frame that holds no rows above the screen,
+    // as where no display asks for any: the clock is shown the picture the
+    // screen places, and an empty list of the placements above the screen
+    // does not stop it, so its next frame is due at the root frame's gap.
+    //
+    // References:
+    // - ADR-1102 D3: the clock plays the images the last snapshot listed, and the loop wakes for its next frame.
+    #[cfg(all(feature = "images", feature = "scroll-pan"))]
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test's clock starts at the host's"
+    )]
+    fn an_animation_plays_in_a_frame_that_holds_no_rows_above_the_screen() {
+        let start = Instant::now();
+        let now = Rc::new(Cell::new(start));
+        let mut session = session(&now);
+        let terminal = &mut session.term.terminal;
+        terminal.set_image_handler(
+            vtium_term::ImageString::Kitty,
+            Some(Box::new(vtium_image::Kitty::default())),
+        );
+        terminal.screen_mut().set_image_limit(1 << 20);
+        terminal.set_image_switches(vtium_image::Switches {
+            sixel: false,
+            kitty: true,
+            iterm2: false,
+        });
+        // a red pixel, then a blue frame, 50 ms each, played for ever
+        feed(
+            &mut session,
+            concat!(
+                "\x1b_Ga=T,i=1,q=2,f=24,s=1,v=1;/wAA\x1b\\",
+                "\x1b_Ga=f,i=1,q=2,f=24,s=1,v=1,z=50;AAD/\x1b\\",
+                "\x1b_Ga=a,i=1,q=2,r=1,z=50\x1b\\",
+                "\x1b_Ga=a,i=1,q=2,s=3,v=1\x1b\\",
+            )
+            .as_bytes(),
+        );
+        session.animate(start, true);
+        let (snapshot, _) = session.present().frame();
+        assert_eq!(
+            snapshot.placements.len(),
+            1,
+            "the screen places the picture"
+        );
+        assert_eq!(snapshot.above.placements.len(), 0, "no rows above");
+        assert_eq!(
+            session.due(),
+            Some(start + std::time::Duration::from_millis(50)),
+            "the clock plays the picture"
+        );
     }
 }

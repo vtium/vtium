@@ -564,11 +564,10 @@ impl Serve {
         let Some(screen) = &mut self.screen else {
             return;
         };
-        let terminal = &mut session.term_mut().terminal;
         #[cfg(feature = "images")]
-        let written = self.pictures.write(screen, terminal, &self.link);
+        let written = self.pictures.write(screen, session.term_mut(), &self.link);
         #[cfg(not(feature = "images"))]
-        let written = screen.write(terminal);
+        let written = screen.write(&mut session.term_mut().terminal);
         let mut frame = match written {
             Ok(frame) => frame,
             Err(e) => return self.fail(format!("it cannot write its screen file: {e}")),
@@ -808,16 +807,21 @@ mod pictures {
             id
         }
 
-        /// Writes `terminal`'s frame into `screen`, sending each picture
-        /// it places that the compositor does not hold.
+        /// Writes the frame of `term`'s terminal into `screen`, each
+        /// animated picture on the frame `term`'s clock chose, and sends
+        /// each picture it places that the compositor does not hold. A
+        /// frame of an animation that moved on is another picture, sent
+        /// once and dropped once no frame places it.
         pub(super) fn write(
             &mut self,
             screen: &mut Encoder,
-            terminal: &mut vtium_term::Terminal,
+            term: &mut vtium::term::Term,
             link: &Link,
         ) -> std::io::Result<vtium_session_protocol::Frame> {
             self.placed.clear();
-            let frame = screen.write(terminal, &mut |p| self.id(p, link))?;
+            let frame = screen.write(&mut term.terminal, Some(&mut term.animation), &mut |p| {
+                self.id(p, link)
+            })?;
             let placed = &self.placed;
             let mut gone = Vec::new();
             self.sent.retain(|_, id| {
