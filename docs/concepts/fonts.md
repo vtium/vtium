@@ -77,7 +77,9 @@ The font helper starts the first time the console needs it, and exits when it ha
 
 ## The fallback and switching
 
-The console uses the built-in font in two cases, and it logs the reason. In the first case, the configured font names no frit, and no font that vtium can make a frit from on the fly. In the second case, the font helper is not available.
+With no font named, vtium uses the font set `cullet-mono`, an outline font, and `terminus`, a bitmap font, where it cannot use `cullet-mono`. The minspec build tries them the other way round. vtium does not read the console font that vconsole.conf names. The console uses the built-in font in three cases, and it logs the reason. In the first case, the configured font names no frit, and no font that vtium can make a frit from on the fly. In the second case, no font is named and vtium can use neither default set. In the third case, the font helper is not available.
+
+Where vtium can use neither default set and GNU Unifont is installed, Unifont fills in the characters the built-in font lacks. That font goes by the name `vtium-builtin+unifont`, so that `vtium-builtin` always means the built-in font alone.
 
 The built-in font, `vtium-builtin`, is the only font compiled into vtium. It holds printable ASCII, Latin-1, box drawing, blocks, and IBM code page 437, in strikes of 8×8, 8×16 and 16×32. It draws each of those characters that a frit does not have. Every other character that no font holds draws as a hollow box as wide as its cells. GNU Unifont is an installed font, the `unifont` layer, which ends each of vtium's font sets. vtium's own messages, such as its notices, use the built-in font too. See [The font of vtium's messages](osd-and-notices.md#the-font-of-vtiums-messages) for details.
 

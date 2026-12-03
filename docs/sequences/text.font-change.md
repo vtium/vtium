@@ -36,7 +36,7 @@ These tests check what vtium does with the sequences on this page.
 - `a_switch_answers_once_its_late_cell_is_known` in [crates/vtium/src/app/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/src/app/tests.rs)
 - `osc_50_leaves_the_font_for_a_path_that_fails_a_check` in [crates/vtium/src/app/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/src/app/tests.rs)
 - `osc_50_switches_to_a_qualifying_font_path_and_back` in [crates/vtium/src/app/tests.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/src/app/tests.rs)
-- `osc_50_switches_back_to_vconsoles_font_by_the_name_its_query_reported` in [crates/vtium/tests/boot.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/tests/boot.rs)
+- `osc_50_switches_back_to_a_kbd_font_by_the_name_its_query_reported` in [crates/vtium/tests/boot.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/tests/boot.rs)
 - `osc_50_switches_to_a_console_font_by_its_path_and_draws_from_it` in [crates/vtium/tests/boot.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/tests/boot.rs)
 - `osc_50_switches_to_a_frit_and_its_helper_is_asked` in [crates/vtium/tests/boot.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/tests/boot.rs)
 - `osc_50_switches_to_an_outline_font_by_its_path_and_draws_from_it` in [crates/vtium/tests/boot.rs](https://github.com/vtium/vtium/blob/main/crates/vtium/tests/boot.rs)
