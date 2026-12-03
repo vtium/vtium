@@ -13,6 +13,7 @@ use std::io;
 use std::mem::MaybeUninit;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
+use crate::words;
 use calloop::generic::Generic;
 use calloop::{EventSource, Interest, Mode, Poll, PostAction, Readiness, Token, TokenFactory};
 use rustix::process::{Pid, PidfdFlags, pidfd_open};
@@ -26,7 +27,7 @@ fn number(offset: u8) -> Option<libc::c_int> {
 fn invalid(offset: u8) -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidInput,
-        format!("SIGRTMIN+{offset} is past SIGRTMAX"),
+        words::sigrtmin_offset_past_sigrtmax(offset),
     )
 }
 

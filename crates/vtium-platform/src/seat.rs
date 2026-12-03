@@ -83,6 +83,7 @@ use crate::event_loop::Loop;
 use crate::input::{Evdev, EventDevice, KeyEvent, Open, Opening};
 use crate::vt::switch_target;
 use crate::vt::{Console, DisplayMode, KbMode, Switch, Tty, Vt, VtEvent};
+use crate::words;
 
 /// What the seat manager tells vtium through libseat's listener.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,7 +146,7 @@ pub(crate) trait Manager {
 /// What vtium logs for an error that libseat, the library vtium opens the
 /// seat through, reports in its own words, `text`.
 pub(crate) fn libseat_error(text: &str) -> String {
-    format!("libseat, the seat library, reports an error: {text}")
+    words::libseat_seat_library_reports_error_text(text)
 }
 
 /// Logs the errors libseat reported while vtium opened the seat, `said`.
@@ -169,11 +170,11 @@ fn report(said: Vec<String>, expected: bool) {
 /// What vtium logs when it leaves libseat's logind backend alone because
 /// vtium is in no logind session of its own and `LIBSEAT_BACKEND` names
 /// logind or no backend (ADR-1400 D3).
-pub const NO_SESSION: &str = "vtium is in no logind session of its own, so it does not take the seat from logind, and it uses the kernel's VT";
+pub const NO_SESSION: &str = words::VTIUM_NO_LOGIND_SESSION_OWN_SO;
 
 /// What vtium logs when [`keep_from_logind`] pins libseat to seatd, as in
 /// direct mode (ADR-1400 D3).
-pub const SEATD_ONLY: &str = "vtium is in no logind session of its own, so it takes the seat from seatd alone, and never from logind";
+pub const SEATD_ONLY: &str = words::VTIUM_NO_LOGIND_SESSION_OWN_SO_2;
 
 /// Whether vtium sets `LIBSEAT_BACKEND=seatd` itself: when it is in no
 /// logind session of its own and `named`, the backend `LIBSEAT_BACKEND`
@@ -369,7 +370,7 @@ impl<S: Seat> Shared<S> {
             if let Some(seat) = self.seat.as_mut()
                 && let Err(e) = seat.close_device(device)
             {
-                log::warn!(target: "seat", "cannot close {} through the seat manager: {e}", path.display());
+                log::warn!(target: "seat", "{}", words::cannot_close_through_seat_manager_e(path.display(), &e));
             }
         }
         self.active = false;
@@ -846,7 +847,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
         match console.active() {
             Ok(active) => active == *num,
             Err(e) => {
-                log::warn!(target: "seat", "cannot read the VT shown: {e}");
+                log::warn!(target: "seat", "{}", words::cannot_read_vt_shown_e(&e));
                 false
             }
         }
@@ -876,7 +877,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
         match fd.and_then(|fd| (self.hooks.watch_shown)(fd)) {
             Ok(token) => self.shown_watched = Some(token),
             Err(e) => {
-                log::error!(target: "seat", "vtium cannot watch which VT is shown, so it cannot tell when seatd can give it the seat: {e}");
+                log::error!(target: "seat", "{}", words::vtium_cannot_watch_which_vt_shown(&e));
                 self.gone();
             }
         }
@@ -895,7 +896,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
             Ok(shown) if shown == num => {}
             Ok(_) => return true,
             Err(e) => {
-                log::warn!(target: "seat", "cannot read the VT shown: {e}");
+                log::warn!(target: "seat", "{}", words::cannot_read_vt_shown_e(&e));
                 return true;
             }
         }
@@ -931,7 +932,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
             }
             Err(e) => {
                 report(said, false);
-                log::error!(target: "seat", "cannot open the seat after {} tries: {e}", tried.saturating_add(1));
+                log::error!(target: "seat", "{}", words::cannot_open_seat_after_tries_e(tried.saturating_add(1), &e));
                 self.gone();
             }
         }
@@ -954,7 +955,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
         match watched {
             Ok(token) => self.watched = Some(token),
             Err(e) => {
-                log::error!(target: "seat", "cannot watch the seat: {e}");
+                log::error!(target: "seat", "{}", words::cannot_watch_seat_e(&e));
                 self.gone();
                 return;
             }
@@ -970,7 +971,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
             None => return false,
         };
         if let Err(e) = dispatched {
-            log::error!(target: "seat", "the seat manager's connection failed: {e}");
+            log::error!(target: "seat", "{}", words::seat_manager_connection_failed_e(&e));
             self.gone();
             return false;
         }
@@ -1024,7 +1025,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
     fn let_go(&mut self) {
         let disabled = self.shared.borrow_mut().seat.as_mut().map(Seat::disable);
         if let Some(Err(e)) = disabled {
-            log::warn!(target: "seat", "cannot let the seat go: {e}");
+            log::warn!(target: "seat", "{}", words::cannot_let_seat_go_e(&e));
         }
         self.tty_text();
         self.set_state(State::Inactive);
@@ -1084,7 +1085,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
                 Err(e) if refused_while_disabling(&e) => *p = Pending::Seat,
                 Err(e) if retryable(&e) && tried < self.tries.device => *p = Pending::Tries(tried),
                 Err(e) => {
-                    log::warn!(target: "seat", "cannot open {} through the seat manager after {tried} tries: {e}", path.display());
+                    log::warn!(target: "seat", "{}", words::cannot_open_through_seat_manager_after(path.display(), tried, &e));
                     *p = Pending::Failed(e);
                     self.settled.push(path.clone());
                 }
@@ -1105,7 +1106,7 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
         match (self.hooks.arm)(self.tries.every) {
             Ok(()) => self.armed = true,
             Err(e) => {
-                log::error!(target: "seat", "cannot set the seat's timer: {e}");
+                log::error!(target: "seat", "{}", words::cannot_set_seat_timer_e(&e));
                 self.gone();
             }
         }
@@ -1118,10 +1119,10 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
             return;
         };
         if let Err(e) = console.set_display_mode(DisplayMode::Graphics) {
-            log::warn!(target: "seat", "cannot put VT {num} in graphics mode: {e}");
+            log::warn!(target: "seat", "{}", words::cannot_put_vt_num_graphics_mode(num, &e));
         }
         if let Err(e) = console.set_keyboard_mode(KbMode::Off) {
-            log::warn!(target: "seat", "cannot turn VT {num}'s keyboard off: {e}");
+            log::warn!(target: "seat", "{}", words::cannot_turn_vt_num_keyboard_off(num, &e));
         }
     }
 
@@ -1131,10 +1132,10 @@ impl<M: Manager, C: Console> LibseatVt<M, C> {
             return;
         };
         if let Err(e) = console.set_keyboard_mode(self.kb_mode) {
-            log::warn!(target: "seat", "cannot restore VT {num}'s keyboard mode: {e}");
+            log::warn!(target: "seat", "{}", words::cannot_restore_vt_num_keyboard_mode(num, &e));
         }
         if let Err(e) = console.set_display_mode(DisplayMode::Text) {
-            log::warn!(target: "seat", "cannot put VT {num} back in text mode: {e}");
+            log::warn!(target: "seat", "{}", words::cannot_put_vt_num_back_text(num, &e));
         }
     }
 
@@ -1184,7 +1185,7 @@ impl<M: Manager, C: Console> Vt for LibseatVt<M, C> {
             let shown = console.active()?;
             if shown != *num {
                 console.activate(*num).inspect_err(|e| {
-                    log::warn!(target: "seat", "cannot enter VT {num}: {e}");
+                    log::warn!(target: "seat", "{}", words::cannot_enter_vt_num_e(num, e));
                 })?;
                 self.back = Some(shown);
             }
@@ -1245,14 +1246,14 @@ impl<M: Manager, C: Console> Vt for LibseatVt<M, C> {
             if let Some((console, _)) = &self.tty
                 && let Err(e) = console.activate(target)
             {
-                log::warn!(target: "seat", "cannot switch to VT {target}: {e}");
+                log::warn!(target: "seat", "{}", words::cannot_switch_vt_target_e(target, &e));
             }
             return true;
         }
         if Some(target) != self.number() {
             log::debug!(target: "seat", "switching to session {target} on a key");
             if let Err(e) = self.with_seat(|seat| seat.switch_session(target)) {
-                log::warn!(target: "seat", "cannot switch to session {target}: {e}");
+                log::warn!(target: "seat", "{}", words::cannot_switch_session_target_e(target, &e));
             }
         }
         true
@@ -1273,7 +1274,7 @@ impl<M: Manager, C: Console> Vt for LibseatVt<M, C> {
         if let Some((console, num)) = &self.tty
             && let Err(e) = console.bell()
         {
-            log::warn!(target: "seat", "cannot ring VT {num}'s bell: {e}");
+            log::warn!(target: "seat", "{}", words::cannot_ring_vt_num_bell_e(num, &e));
         }
     }
 
@@ -1362,7 +1363,7 @@ impl<M: Manager, C: Console> Vt for LibseatVt<M, C> {
             return;
         };
         if let Err(e) = self.with_seat(|seat| seat.close_device(device)) {
-            log::warn!(target: "seat", "cannot close {} through the seat manager: {e}", path.display());
+            log::warn!(target: "seat", "{}", words::cannot_close_through_seat_manager_e(path.display(), &e));
         }
     }
 
@@ -1492,7 +1493,7 @@ impl<S: Seat, E: EventDevice> Open for SeatInput<S, E> {
                 return Ok(Opening::Retry);
             }
             Err(e) => {
-                log::warn!(target: "seat", "cannot open {} through the seat manager after {tried} tries: {e}", node.display());
+                log::warn!(target: "seat", "{}", words::cannot_open_through_seat_manager_after_2(node.display(), tried, &e));
                 return Err(e);
             }
         };
@@ -1527,7 +1528,7 @@ impl<S: Seat, E: EventDevice> Open for SeatInput<S, E> {
         if let Some(seat) = shared.seat.as_mut()
             && let Err(e) = seat.close_device(device)
         {
-            log::warn!(target: "seat", "cannot close {} through the seat manager: {e}", node.display());
+            log::warn!(target: "seat", "{}", words::cannot_close_through_seat_manager_e_2(node.display(), &e));
         }
     }
 

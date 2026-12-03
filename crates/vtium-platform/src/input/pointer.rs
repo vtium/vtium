@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use super::{Button, PointerEvent};
+use crate::input::words;
 use crate::ioctl::{
     ABS_X, ABS_Y, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, BTN_TOOL_DOUBLETAP, BTN_TOOL_TRIPLETAP,
     BTN_TOUCH, REL_WHEEL, REL_X, REL_Y,
@@ -30,7 +31,7 @@ impl Kind {
             Kind::Mouse => "mouse",
             Kind::Touchpad => "touchpad",
             Kind::Touchscreen => "touchscreen",
-            Kind::VirtualMouse => "virtual mouse",
+            Kind::VirtualMouse => words::VIRTUAL_MOUSE,
         }
     }
 }

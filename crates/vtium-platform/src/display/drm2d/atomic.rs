@@ -4,6 +4,7 @@
 
 use std::io;
 
+use crate::display::drm2d::words;
 use drm_ffi::{
     DRM_MODE_ATOMIC_ALLOW_MODESET, DRM_MODE_ATOMIC_NONBLOCK, DRM_MODE_ATOMIC_TEST_ONLY,
     DRM_MODE_PAGE_FLIP_EVENT,
@@ -34,7 +35,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     fn hide_planes(&self, req: &mut Request, off: &[u32], others: bool) {
         let all = self.card.planes().unwrap_or_else(|e| {
             if !card_removed(&e) {
-                log::warn!("cannot list the card's planes: {e}");
+                log::warn!("{}", words::cannot_list_card_planes_e(&e));
             }
             Vec::new()
         });
@@ -43,7 +44,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 Ok(props) => props,
                 Err(_) if self.card.removed() => return,
                 Err(e) => {
-                    log::warn!("cannot read the properties of plane {plane}: {e}");
+                    log::warn!("{}", words::cannot_read_properties_plane_plane_e(plane, &e));
                     continue;
                 }
             };
@@ -57,7 +58,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                     .set(req, plane, "CRTC_ID", 0)
                     .and_then(|()| props.set(req, plane, "FB_ID", 0));
                 if let Err(e) = cleared {
-                    log::warn!("cannot hide plane {plane}: {e}");
+                    log::warn!("{}", words::cannot_hide_plane_plane_e(plane, &e));
                 }
             }
         }
@@ -100,7 +101,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                     Failure::Test(e)
                 } else {
                     if !card_removed(&e) {
-                        log::error!("cannot turn off what the modeset would leave lit: {e}");
+                        log::error!("{}", words::cannot_turn_off_what_modeset_would(&e));
                     }
                     Failure::Other(e)
                 }
@@ -157,7 +158,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         })();
         prepared.map_err(|e| {
             if !card_removed(&e) {
-                log::error!("cannot turn off what the modeset would leave lit: {e}");
+                log::error!("{}", words::cannot_turn_off_what_modeset_would(&e));
             }
             Failure::Other(e)
         })?;
@@ -185,7 +186,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         let connectors = match self.card.resources() {
             Ok(r) => r.connectors,
             Err(e) => {
-                log::warn!("cannot list the card's connectors: {e}");
+                log::warn!("{}", words::cannot_list_card_connectors_e(&e));
                 return Vec::new();
             }
         };
@@ -197,15 +198,13 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 .and_then(|props| {
                     value(&props, "CRTC_ID")
                         .and_then(|c| u32::try_from(c).ok())
-                        .ok_or_else(|| io::Error::other("it has no CRTC_ID"))
+                        .ok_or_else(|| io::Error::other(words::NO_CRTC_ID))
                 });
             match crtc {
                 Ok(0) => {}
                 Ok(crtc) => on.push((id, crtc)),
                 Err(e) => {
-                    log::warn!(
-                        "cannot read which CRTC connector {id} is on, so no CRTC is turned off: {e}"
-                    );
+                    log::warn!("{}", words::cannot_read_which_crtc_connector_id(id, &e));
                     return Vec::new();
                 }
             }
@@ -251,7 +250,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         let connectors = match self.card.resources() {
             Ok(r) => r.connectors,
             Err(e) => {
-                log::warn!("cannot list the card's connectors: {e}");
+                log::warn!("{}", words::cannot_list_card_connectors_e(&e));
                 return;
             }
         };
@@ -267,9 +266,9 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 Err(_) if self.card.removed() => return,
                 Err(e) => {
                     match self.connector_crtc(id).filter(|&c| taken(c)) {
-                        Some(crtc) => log::warn!(
-                            "cannot take connector {id} off CRTC {crtc}, which a display takes: {e}"
-                        ),
+                        Some(crtc) => {
+                            log::warn!("{}", words::cannot_take_connector_id_off_crtc(id, crtc, &e))
+                        }
                         None => log::debug!("cannot read the properties of connector {id}: {e}"),
                     }
                     continue;
@@ -280,9 +279,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 continue;
             };
             if let Err(e) = Props::new(&props).set(req, id, "CRTC_ID", 0) {
-                log::warn!(
-                    "cannot take connector {id} off CRTC {crtc}, which a display takes: {e}"
-                );
+                log::warn!("{}", words::cannot_take_connector_id_off_crtc(id, crtc, &e));
             }
         }
     }
@@ -396,7 +393,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 )
                 .map_err(|e| {
                     if !card_removed(&e) {
-                        log::error!("modeset atomic commit failed: {e}");
+                        log::error!("{}", words::modeset_atomic_commit_failed_e(&e));
                     }
                     Failure::Other(e)
                 })
@@ -511,7 +508,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         self.outputs = outputs;
         let retried = self.atomic_modeset(dark, commit);
         let (Failure::Test(e) | Failure::Other(e)) = &failed;
-        let why = format!("the card refused a modeset with its tall buffers: {e}");
+        let why = words::card_refused_modeset_tall_buffers_e(e);
         for o in self.outputs.iter_mut().filter(|o| untested.contains(&o.id)) {
             if retried.is_ok() {
                 Self::log_pan_refused(o, &why);
@@ -536,7 +533,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                     // EACCES while another process holds master is expected.
                     log::debug!("test-only atomic commit refused: {e}");
                 } else {
-                    log::error!("test-only atomic commit failed: {e}");
+                    log::error!("{}", words::test_only_atomic_commit_failed_e(&e));
                 }
                 Failure::Test(e)
             })
@@ -587,13 +584,13 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
         for (o, set) in sets {
             let without_bpc: Vec<_> = set
                 .iter()
-                .filter(|&&(_, name, _)| name != "max bpc")
+                .filter(|&&(_, name, _)| name != "max bpc") // not on screen: a KMS property's name
                 .copied()
                 .collect();
             let mut refusal = None;
             let mut steps = vec![(set.as_slice(), None)];
             if without_bpc.len() != set.len() && !without_bpc.is_empty() {
-                steps.push((without_bpc.as_slice(), Some("max bpc")));
+                steps.push((without_bpc.as_slice(), Some("max bpc"))); // not on screen: a KMS property's name
             }
             let mut taken = false;
             for (step, left) in steps {
@@ -625,12 +622,8 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
     /// time for that connector, and at debug level after that.
     pub(super) fn color_refused(&self, name: &str, property: Option<&str>, e: &io::Error) {
         let line = match property {
-            None => format!(
-                "cannot set the color properties of {name} for sRGB: {e}; its color properties stay as vtium found them"
-            ),
-            Some(p) => format!(
-                "cannot set `{p}` of {name} for sRGB: {e}; its `{p}` stays as vtium found it"
-            ),
+            None => words::cannot_set_color_properties_name_srgb(name, e),
+            Some(p) => words::cannot_set_p_name_srgb_e(p, name, e),
         };
         let mut warned = self.color_refused.borrow_mut();
         if warned.iter().any(|w| w == name) {

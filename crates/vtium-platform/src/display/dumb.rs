@@ -18,6 +18,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
 use drm_ffi::mode::dumbbuffer;
 
+use crate::display::words;
 use crate::mmap::Mapping;
 
 /// A dumb buffer in XRGB8888, 32 bits a pixel, mapped into memory. It
@@ -87,7 +88,7 @@ impl Drop for MappedDumb {
     fn drop(&mut self) {
         drop(self.map.take());
         if let Err(e) = dumbbuffer::destroy(self.fd.as_fd(), self.handle) {
-            log::warn!("cannot destroy a dumb buffer: {e}");
+            log::warn!("{}", words::cannot_destroy_dumb_buffer_e(&e));
         }
     }
 }

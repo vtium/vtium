@@ -10,6 +10,7 @@ use super::{
     Buffer, Context, Location, TextureFormat, TextureInfo, bound, int, ints, misuse, name, param,
 };
 use crate::display::{DmaBuf, Rect};
+use crate::gpu::words;
 use crate::gpu::{Error, ErrorKind};
 
 impl Context {
@@ -83,7 +84,7 @@ impl Context {
         let info = *self
             .textures
             .get(&texture)
-            .ok_or_else(|| misuse(format!("texture {texture} is not this context's")))?;
+            .ok_or_else(|| misuse(words::texture_texture_context(texture)))?;
         let inside = rect
             .x
             .checked_add(rect.width)
@@ -93,9 +94,10 @@ impl Context {
                 .checked_add(rect.height)
                 .is_some_and(|b| b <= info.height);
         if !inside {
-            return Err(misuse(format!(
-                "an upload to {rect:?} passes the {}x{} texture",
-                info.width, info.height
+            return Err(misuse(words::upload_rect_passes_x_texture(
+                rect,
+                info.width,
+                info.height,
             )));
         }
         let texture = glow::NativeTexture(name(texture)?);
@@ -105,33 +107,30 @@ impl Context {
         let row = usize::try_from(rect.width)
             .ok()
             .and_then(|w| w.checked_mul(bpp))
-            .ok_or_else(|| misuse("an upload's row is too long"))?;
+            .ok_or_else(|| misuse(words::UPLOAD_ROW_TOO_LONG))?;
         if stride < row || stride.checked_rem(bpp) != Some(0) {
-            return Err(misuse(format!(
-                "a stride of {stride} bytes holds no whole row of {row} bytes"
+            return Err(misuse(words::stride_stride_bytes_holds_no_whole(
+                stride, row,
             )));
         }
-        let rows = usize::try_from(rect.height).map_err(|_| misuse("too many rows"))?;
+        let rows = usize::try_from(rect.height).map_err(|_| misuse(words::TOO_MANY_ROWS))?;
         let need = match rows.checked_sub(1) {
             None => 0,
             Some(before) => before
                 .checked_mul(stride)
                 .and_then(|n| n.checked_add(row))
-                .ok_or_else(|| misuse("an upload past memory"))?,
+                .ok_or_else(|| misuse(words::UPLOAD_PAST_MEMORY))?,
         };
-        let pixels = pixels.get(..need).ok_or_else(|| {
-            misuse(format!(
-                "an upload of {} bytes is short of the {need} its rectangle needs",
-                pixels.len()
-            ))
-        })?;
+        let pixels = pixels
+            .get(..need)
+            .ok_or_else(|| misuse(words::upload_bytes_short_need_rectangle(pixels.len(), need)))?;
         if need == 0 {
             return Ok(());
         }
         let row_length = stride
             .checked_div(bpp)
             .and_then(|n| i32::try_from(n).ok())
-            .ok_or_else(|| misuse("a stride past GL's integers"))?;
+            .ok_or_else(|| misuse(words::STRIDE_PAST_GL_INTEGERS))?;
         self.current()?;
         // SAFETY: the texture is one this context made, of the format and
         // size it keeps, and `rect` lies inside it, so GL takes `bpp` bytes
@@ -176,15 +175,14 @@ impl Context {
     /// - ADR-1304 D2: the head's color table is an RGBA16F 3D texture, which OpenGL ES 3.0 filters linearly.
     pub fn create_volume(&mut self, side: u32, texels: &[u8]) -> Result<u32, Error> {
         if !(1..=256).contains(&side) {
-            return Err(misuse(format!(
-                "a 3D texture {side} a side passes the 256 every context takes"
-            )));
+            return Err(misuse(words::n3d_texture_side_side_passes_256(side)));
         }
         let need = u64::from(side).pow(3).saturating_mul(8);
         if u64::try_from(texels.len()).ok() != Some(need) {
-            return Err(misuse(format!(
-                "a 3D texture {side} a side takes {need} bytes, not {}",
-                texels.len()
+            return Err(misuse(words::n3d_texture_side_side_takes_need(
+                side,
+                need,
+                texels.len(),
             )));
         }
         // GL reads each half float in the machine's own byte order
@@ -264,7 +262,7 @@ impl Context {
     /// Frees `texture`, a 2D or 3D texture this context made and keeps.
     pub fn free_texture(&mut self, texture: u32) -> Result<(), Error> {
         if !self.textures.contains_key(&texture) && !self.volumes.contains_key(&texture) {
-            return Err(misuse(format!("texture {texture} is not this context's")));
+            return Err(misuse(words::texture_texture_context(texture)));
         }
         let gl_texture = glow::NativeTexture(name(texture)?);
         self.current()?;
@@ -289,7 +287,7 @@ impl Context {
         } else {
             Err(Error::new(
                 ErrorKind::Gl(status),
-                format!("{what}'s framebuffer is incomplete ({status:#06x})"),
+                words::what_framebuffer_incomplete_status_06x(what, status),
             ))
         }
     }
@@ -325,7 +323,7 @@ impl Context {
                 return Err(e);
             }
         };
-        if let Err(e) = self.complete("the upright frame") {
+        if let Err(e) = self.complete(words::UPRIGHT_FRAME) {
             let _ = self.free_frame(fb, texture);
             return Err(e);
         }
@@ -344,7 +342,7 @@ impl Context {
         self.current()?;
         let import = |detail: String| Error::new(ErrorKind::Import, detail);
         let Some(target) = self.image_target else {
-            return Err(import("GL lacks GL_OES_EGL_image".to_owned()));
+            return Err(import(words::GL_LACKS_GL_OES_EGL_IMAGE.to_owned()));
         };
         let image = self.egl.import(buffer).map_err(import)?;
         self.set_aside();
@@ -400,7 +398,7 @@ impl Context {
                 image: Some(image),
             },
         );
-        if let Err(e) = self.complete("an imported buffer") {
+        if let Err(e) = self.complete(words::IMPORTED_BUFFER) {
             let _ = self.free_buffer(fb.0.get());
             return Err(import(e.detail));
         }
@@ -452,7 +450,7 @@ impl Context {
                 image: None,
             },
         );
-        if let Err(e) = self.complete("a buffer") {
+        if let Err(e) = self.complete(words::BUFFER) {
             let _ = self.free_buffer(fb.0.get());
             return Err(e);
         }
@@ -465,8 +463,8 @@ impl Context {
     pub fn free_frame(&mut self, framebuffer: u32, texture: u32) -> Result<(), Error> {
         let fb = glow::NativeFramebuffer(name(framebuffer)?);
         if self.buffers.contains_key(&framebuffer) {
-            return Err(misuse(format!(
-                "framebuffer {framebuffer} is a buffer's, not an upright frame's"
+            return Err(misuse(words::framebuffer_framebuffer_buffer_upright_fra(
+                framebuffer,
             )));
         }
         self.free_texture(texture)?;
@@ -484,8 +482,8 @@ impl Context {
     pub fn free_buffer(&mut self, framebuffer: u32) -> Result<(), Error> {
         let fb = glow::NativeFramebuffer(name(framebuffer)?);
         if !self.buffers.contains_key(&framebuffer) {
-            return Err(misuse(format!(
-                "framebuffer {framebuffer} is no buffer of this context's"
+            return Err(misuse(words::framebuffer_framebuffer_no_buffer_context(
+                framebuffer,
             )));
         }
         self.current()?;
@@ -523,16 +521,16 @@ impl Context {
                 let shader = match gl.create_shader(kind) {
                     Ok(shader) => shader,
                     Err(e) => {
-                        logs.push(format!("the {label} shader cannot be made: {e}"));
+                        logs.push(words::label_shader_cannot_made_e(label, &e));
                         break;
                     }
                 };
                 gl.shader_source(shader, text);
                 gl.compile_shader(shader);
                 if !gl.get_shader_compile_status(shader) {
-                    logs.push(format!(
-                        "the {label} shader does not compile: {}",
-                        gl.get_shader_info_log(shader).trim_end()
+                    logs.push(words::label_shader_does_compile(
+                        label,
+                        gl.get_shader_info_log(shader).trim_end(),
                     ));
                 }
                 shaders.push(shader);
@@ -558,10 +556,7 @@ impl Context {
             if !gl.get_program_link_status(p) {
                 let log = gl.get_program_info_log(p);
                 gl.delete_program(p);
-                return Err(compile(format!(
-                    "the program does not link: {}",
-                    log.trim_end()
-                )));
+                return Err(compile(words::program_does_link(log.trim_end())));
             }
             Ok(p.0.get())
         }
@@ -576,7 +571,7 @@ impl Context {
         uniform: &str,
     ) -> Result<Option<Location>, Error> {
         if uniform.contains('\0') {
-            return Err(misuse(format!("the uniform name {uniform:?} holds a NUL")));
+            return Err(misuse(words::uniform_name_uniform_holds_nul(uniform)));
         }
         let p = glow::NativeProgram(name(program)?);
         self.current()?;

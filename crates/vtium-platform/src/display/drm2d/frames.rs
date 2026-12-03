@@ -12,6 +12,7 @@ use super::super::{DisplayId, Loan, Memory, Rect, SwapError, Swapped, Token, loc
 use super::buffers::{Held, Source};
 use super::output::clip_bytes;
 use super::{Drm2d, card_removed, errno};
+use crate::display::drm2d::words;
 
 #[expect(private_bounds, reason = "the card is a Card outside the crate")]
 impl<K: Kms, S: Source<K>> Drm2d<K, S> {
@@ -174,7 +175,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                         // The commit after it fails the same way.
                         Err(e) if card_removed(&e) => None,
                         Err(e) => {
-                            log::warn!("cannot create the damage blob: {e}");
+                            log::warn!("{}", words::cannot_create_damage_blob_e(&e));
                             None
                         }
                     }
@@ -196,7 +197,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             if let Some(blob) = clips
                 && let Err(e) = self.card.destroy_blob(blob)
             {
-                log::warn!("cannot destroy the damage blob: {e}");
+                log::warn!("{}", words::cannot_destroy_damage_blob_e(&e));
             }
             sent
         };
@@ -228,7 +229,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
                 }
                 self.settle();
             } else {
-                log::warn!("cannot flip {}: {e}", o.name);
+                log::warn!("{}", words::cannot_flip_e(&o.name, &e));
             }
             return Err(e.into());
         }

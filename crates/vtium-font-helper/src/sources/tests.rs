@@ -213,7 +213,7 @@ fn each_source_reads_its_bytes() {
     // a VT that cannot give its font fails the set
     let e = resolve(&source("console:3", Origin::Console(3), None), &h).unwrap_err();
     assert!(
-        matches!(&e, SourceError::Failed(w) if w.contains("graphics mode")),
+        matches!(&e, SourceError::Failed(w) if w.contains(vtium_platform::vt::words::GRAPHICS_MODE)),
         "{e:?}"
     );
 }

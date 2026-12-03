@@ -4,6 +4,7 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
+use crate::input::words;
 use xkbcommon::xkb::{self, Keycode, Keysym, compose, keysyms};
 
 #[cfg(any(test, feature = "test-hooks"))]
@@ -143,14 +144,12 @@ impl Keymap {
                 .or_else(|| {
                     log::warn!(
                         target: "input",
-                        "cannot compile the keymap ({}, {}, {}, {}), taking the system's default",
-                        config.model, config.layout, config.variant, config.options
-                    );
+                        "{}", words::cannot_compile_keymap_taking_syst(&config.model, &config.layout, &config.variant, &config.options));
                     let default = KeymapConfig::default();
                     Some((from_names(&context, &default)?, Compiled::Names(default.names())))
                 })
                 .or_else(|| {
-                    log::warn!(target: "input", "cannot compile the default keymap, taking the built-in one");
+                    log::warn!(target: "input", "{}", words::CANNOT_COMPILE_DEFAULT_KEYMAP_TAKING_BUILT);
                     Some((fallback(&context)?, Compiled::BuiltIn))
                 })?,
         };
@@ -190,12 +189,12 @@ impl Keymap {
             match std::fs::read(path) {
                 Ok(text) => self.set_compose_table(&text, &config.locale),
                 Err(e) => {
-                    log::error!(target: "input", "cannot read the compose file {}: {e}", path.display());
+                    log::error!(target: "input", "{}", words::cannot_read_compose_file_e(path.display(), &e));
                     return;
                 }
             }
             if self.compose.is_none() {
-                log::warn!(target: "input", "cannot parse the compose file, taking the locale's");
+                log::warn!(target: "input", "{}", words::CANNOT_PARSE_COMPOSE_FILE_TAKING_LOCALE);
             }
         }
         if self.compose.is_none() && !config.locale.contains('\0') {
@@ -206,7 +205,7 @@ impl Keymap {
             )
             .ok();
             if self.compose.is_none() {
-                log::warn!(target: "input", "cannot load the locale's compose table, compose is off");
+                log::warn!(target: "input", "{}", words::CANNOT_LOAD_LOCALE_COMPOSE_TABLE_COMPOSE);
             }
         }
     }
@@ -293,7 +292,7 @@ impl Keymap {
 }
 
 /// What vtium logs where xkb's keyboard layouts are missing.
-const LAYOUTS_MISSING: &str = "The keyboard layouts are missing. vtium cannot find xkb's layout data in /usr/share/X11/xkb or another directory that libxkbcommon searches. vtium uses its built-in US keymap, so the xkb-layout setting and the other xkb-* settings have no effect. Installing xkeyboard-config (xkb-data on Debian) adds the layouts.";
+const LAYOUTS_MISSING: &str = words::KEYBOARD_LAYOUTS_MISSING_VTIUM_CANNOT_FIND;
 
 /// A libxkbcommon context for compiling keymaps, and whether xkb's
 /// keyboard layouts are on its include path.
@@ -326,7 +325,7 @@ fn checked_context(flags: xkb::ContextFlags) -> Option<xkb::Context> {
         // There is no context to release, so dropping the wrapper would
         // only hand NULL to xkb_context_unref.
         std::mem::forget(context);
-        log::error!(target: "input", "libxkbcommon cannot create a context, so vtium has no keymap");
+        log::error!(target: "input", "{}", words::LIBXKBCOMMON_CANNOT_CREATE_CONTEXT_SO_VTIUM);
         return None;
     }
     Some(context)
@@ -334,7 +333,7 @@ fn checked_context(flags: xkb::ContextFlags) -> Option<xkb::Context> {
 
 fn from_file(context: &xkb::Context, path: &Path) -> Option<xkb::Keymap> {
     let Ok(mut file) = std::fs::File::open(path) else {
-        log::error!(target: "input", "cannot open the keymap file {}", path.display());
+        log::error!(target: "input", "{}", words::cannot_open_keymap_file(path.display()));
         return None;
     };
     let keymap = xkb::Keymap::new_from_file(
@@ -344,7 +343,7 @@ fn from_file(context: &xkb::Context, path: &Path) -> Option<xkb::Keymap> {
         xkb::KEYMAP_COMPILE_NO_FLAGS,
     );
     if keymap.is_none() {
-        log::error!(target: "input", "cannot compile the keymap file {}", path.display());
+        log::error!(target: "input", "{}", words::cannot_compile_keymap_file(path.display()));
     }
     keymap
 }
@@ -380,7 +379,7 @@ fn fallback(context: &xkb::Context) -> Option<xkb::Keymap> {
         xkb::KEYMAP_COMPILE_NO_FLAGS,
     );
     if keymap.is_none() {
-        log::error!(target: "input", "cannot compile the built-in keymap");
+        log::error!(target: "input", "{}", words::CANNOT_COMPILE_BUILT_KEYMAP);
     }
     keymap
 }
@@ -396,7 +395,7 @@ fn new_state(keymap: &xkb::Keymap) -> xkb::State {
     let state = xkb::State::new(keymap);
     if state.get_raw_ptr().is_null() {
         std::mem::forget(state);
-        out_of_memory("a keyboard state");
+        out_of_memory(words::KEYBOARD_STATE);
     }
     state
 }
@@ -407,14 +406,14 @@ fn new_compose_state(table: &compose::Table) -> compose::State {
     let state = compose::State::new(table, compose::STATE_NO_FLAGS);
     if state.get_raw_ptr().is_null() {
         std::mem::forget(state);
-        out_of_memory("a compose state");
+        out_of_memory(words::COMPOSE_STATE);
     }
     state
 }
 
 /// Stops vtium because libxkbcommon could not allocate `what`.
 fn out_of_memory(what: &str) -> ! {
-    log::error!(target: "input", "libxkbcommon is out of memory and cannot create {what}, so vtium stops");
+    log::error!(target: "input", "{}", words::libxkbcommon_out_memory_cannot_create_what(what));
     std::process::abort()
 }
 

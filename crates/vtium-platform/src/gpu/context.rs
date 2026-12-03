@@ -22,6 +22,7 @@ use std::num::NonZeroU32;
 use std::os::fd::OwnedFd;
 use std::path::Path;
 
+use crate::gpu::words;
 use glow::HasContext;
 use khronos_egl as egl;
 use rustix::fs::{Mode, OFlags};
@@ -121,7 +122,7 @@ fn misuse(detail: impl Into<String>) -> Error {
 
 /// `v` as a GL integer.
 fn int(v: u32) -> Result<i32, Error> {
-    i32::try_from(v).map_err(|_| misuse(format!("{v} passes GL's integers")))
+    i32::try_from(v).map_err(|_| misuse(words::v_passes_gl_integers(v)))
 }
 
 /// A rectangle as GL takes it.
@@ -133,7 +134,7 @@ fn ints(r: Rect) -> Result<[i32; 4], Error> {
 /// "OpenGL ES 3.2 Mesa 26.2.6"; `None` for any other string, desktop
 /// OpenGL's included.
 pub(super) fn es_version(version: &str) -> Option<(u32, u32)> {
-    let number = version.strip_prefix("OpenGL ES ")?.split(' ').next()?;
+    let number = version.strip_prefix("OpenGL ES ")?.split(' ').next()?; // not on screen: the prefix of GL's version string, which vtium reads
     let (major, minor) = number.split_once('.')?;
     Some((major.parse().ok()?, minor.parse().ok()?))
 }
@@ -151,7 +152,7 @@ pub(super) fn sort(errors: &[u32], reset: u32) -> Result<(), Error> {
     if reset != glow::NO_ERROR || errors.contains(&CONTEXT_LOST) {
         return Err(Error::new(
             ErrorKind::ContextLost,
-            format!("the context was lost (reset status {reset:#06x})"),
+            words::context_lost_reset_status_reset_06x(reset),
         ));
     }
     if errors.contains(&glow::OUT_OF_MEMORY) {
@@ -161,16 +162,13 @@ pub(super) fn sort(errors: &[u32], reset: u32) -> Result<(), Error> {
         None => Ok(()),
         Some(&e) => Err(Error::new(
             ErrorKind::Gl(e),
-            format!(
-                "GL error {e:#06x}{}",
-                if errors.len() > 1 { " and others" } else { "" }
-            ),
+            words::gl_error(e, if errors.len() > 1 { words::OTHERS } else { "" }),
         )),
     }
 }
 
 fn name(v: u32) -> Result<NonZeroU32, Error> {
-    NonZeroU32::new(v).ok_or_else(|| misuse("a GL object named 0"))
+    NonZeroU32::new(v).ok_or_else(|| misuse(words::GL_OBJECT_NAMED_0))
 }
 
 /// What a test makes the next wait find.
@@ -252,7 +250,7 @@ impl Context {
         // and judged first, through a glGetString of its own
         let get_string = egl
             .proc_address("glGetString")
-            .ok_or_else(|| fail(Step::Version, "GL has no glGetString".to_owned()))?;
+            .ok_or_else(|| fail(Step::Version, words::GL_NO_GLGETSTRING.to_owned()))?;
         // SAFETY: the pointer is glGetString, cast to its signature; the
         // context is current on this thread, and the string it returns, or
         // null, is GL's own.
@@ -264,14 +262,19 @@ impl Context {
         };
         let version = match version {
             Some(Ok(v)) => v,
-            _ => return Err(fail(Step::Version, "GL_VERSION cannot be read".to_owned())),
+            _ => {
+                return Err(fail(
+                    Step::Version,
+                    words::GL_VERSION_CANNOT_READ.to_owned(),
+                ));
+            }
         };
         let (major, minor) = es_version(&version)
             .filter(|&(major, _)| major >= 3)
             .ok_or_else(|| {
                 fail(
                     Step::Version,
-                    format!("OpenGL ES 3.0 or later is needed, and the context is {version}"),
+                    format!("OpenGL ES 3.0 or later is needed, and the context is {version}"), // not on screen: the prefix of GL's version string, which vtium reads
                 )
             })?;
         // SAFETY: the context is current on this thread, and each name
@@ -311,7 +314,7 @@ impl Context {
         if !limits.fragment_highp {
             return Err(fail(
                 Step::Highp,
-                format!("{renderer} lacks highp floats or integers in fragment shaders"),
+                words::renderer_lacks_highp_floats_integers_fragment(&renderer),
             ));
         }
         let extensions = gl.supported_extensions();
@@ -377,14 +380,14 @@ impl Context {
                 }
                 let error = gl.get_error();
                 if error != glow::NO_ERROR {
-                    return Err(format!("GL error {error:#06x} making the draw's objects"));
+                    return Err(words::gl_error_error_06x_making_draw(error));
                 }
                 Ok((vao, instances, samplers))
             })()
         };
         let (vao, instances, samplers) = objects.map_err(|e| fail(Step::Context, e))?;
         let [nearest, linear] = <[_; 2]>::try_from(samplers)
-            .map_err(|_| fail(Step::Context, "two samplers".to_owned()))?;
+            .map_err(|_| fail(Step::Context, words::TWO_SAMPLERS.to_owned()))?;
         Ok(Context {
             gl,
             vao,
@@ -433,7 +436,7 @@ impl Context {
     /// Makes the context current where another is.
     fn current(&self) -> Result<(), Error> {
         if let Some(kind) = self.raised.take() {
-            return Err(Error::new(kind, "raised by a test"));
+            return Err(Error::new(kind, words::RAISED_TEST));
         }
         self.egl
             .current()
@@ -504,7 +507,7 @@ pub(super) fn bound(errors: &[u32], reset: u32) -> Result<(), Error> {
     sort(errors, reset).map_err(|e| match e.kind {
         ErrorKind::Gl(_) => Error::new(
             ErrorKind::Import,
-            format!("binding the buffer's image raised {}", e.detail),
+            words::binding_buffer_image_raised(&e.detail),
         ),
         _ => e,
     })

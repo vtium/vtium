@@ -8,6 +8,7 @@ use std::path::Path;
 use rustix::fs::{Mode, OFlags};
 
 use super::pointer::{Kind, Range};
+use crate::input::words;
 use crate::ioctl::{
     self, ABS_X, ABS_Y, BTN_LEFT, BTN_TOUCH, EV_ABS, EV_KEY, EV_LED, EV_REL, EV_SYN,
     INPUT_PROP_DIRECT, KEY_MIN_INTERESTING, REL_WHEEL, REL_X, REL_Y, bit_is_set,
@@ -245,7 +246,7 @@ impl EventDevice for Evdev {
             Err(e) => return Err(e.into()),
         };
         if len % EVENT_SIZE != 0 {
-            log::warn!(target: "input", "a short input_event: {len} bytes");
+            log::warn!(target: "input", "{}", words::short_input_event_len_bytes(len));
             return Ok(Some(0));
         }
         let chunks = bytes

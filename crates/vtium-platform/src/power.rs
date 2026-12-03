@@ -8,6 +8,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
 
+use crate::words;
 use calloop::generic::Generic;
 use calloop::{Interest, LoopHandle, Mode, PostAction};
 use rustix::process::{Pid, PidfdFlags, Signal, kill_process, pidfd_open};
@@ -80,7 +81,7 @@ pub fn suspend() -> io::Result<Suspend> {
         }
         Err(e) => return Err(io::Error::other(e.to_string())),
     }
-    let child = spawn(shell("echo mem > /sys/power/state").stdin(Stdio::null()))?;
+    let child = spawn(shell(words::ECHO_MEM_SYS_POWER_STATE).stdin(Stdio::null()))?;
     Ok(Suspend::Sysfs(child))
 }
 
@@ -142,7 +143,7 @@ pub fn watch<D: 'static>(
                 if status.success() {
                     log::info!(target: "power", "resumed: the write to /sys/power/state returned");
                 } else {
-                    log::error!(target: "power", "the write to /sys/power/state failed: {status}");
+                    log::error!(target: "power", "{}", words::write_sys_power_state_failed_status(status));
                 }
                 Ok(PostAction::Remove)
             },

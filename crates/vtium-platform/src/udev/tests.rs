@@ -15,6 +15,7 @@ use super::{
 };
 use crate::bounds::{UDEV_PROPERTIES_MAX, UDEV_PROPERTY_MAX};
 use crate::input::{Class, Classes};
+use crate::words;
 
 /// Answers for the cards and framebuffers by node; any other node fails,
 /// as an open would.
@@ -256,7 +257,7 @@ fn a_framebuffer_is_drm_backed_unless_its_id_says_otherwise() {
         ("psbfb", true, false, false),
         ("efifb", false, false, false),
         ("udlfb", false, true, false),
-        ("VESA VGA", false, false, true),
+        (words::VESA_VGA, false, false, true),
     ];
     for (id, drm_backed, aux, primary) in cases {
         let mut monitor = Monitor::new("seat0");

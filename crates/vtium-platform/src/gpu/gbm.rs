@@ -24,6 +24,7 @@ use std::rc::Rc;
 use libloading::Library;
 
 use crate::display::{DmaBuf, Plane};
+use crate::gpu::words;
 
 /// The library vtium opens.
 const LIBRARY: &str = "libgbm.so.1";
@@ -96,12 +97,12 @@ impl Api {
         #[expect(unsafe_code, reason = "opening libgbm and taking its calls")]
         unsafe {
             let library =
-                Library::new(LIBRARY).map_err(|e| format!("{LIBRARY} cannot be opened: {e}"))?;
+                Library::new(LIBRARY).map_err(|e| words::library_cannot_opened_e(LIBRARY, &e))?;
             macro_rules! call {
                 ($name:literal) => {
                     *library
                         .get(concat!($name, "\0").as_bytes())
-                        .map_err(|e| format!("{LIBRARY} lacks {}: {e}", $name))?
+                        .map_err(|e| words::library_lacks_e(&LIBRARY, &$name, &e))?
                 };
             }
             Ok(Api {
@@ -158,7 +159,7 @@ impl Gbm {
         // device is destroyed.
         #[expect(unsafe_code, reason = "gbm_create_device over a descriptor kept open")]
         let raw = unsafe { (api.create_device)(fd.as_raw_fd()) };
-        let raw = NonNull::new(raw).ok_or("gbm_create_device failed on the device")?;
+        let raw = NonNull::new(raw).ok_or(words::GBM_CREATE_DEVICE_FAILED_DEVICE)?;
         Ok(Gbm(Rc::new(Device { api, raw, _fd: fd })))
     }
 
@@ -230,7 +231,7 @@ impl Bo {
         unsafe {
             let count = (api.bo_get_plane_count)(bo);
             if !(1..=PLANES_MAX).contains(&count) {
-                return Err(io::Error::other(format!("a buffer of {count} planes")));
+                return Err(io::Error::other(words::buffer_count_planes(count)));
             }
             let mut planes = Vec::new();
             for plane in 0..count {
@@ -247,7 +248,7 @@ impl Bo {
             let format = (api.bo_get_format)(bo);
             let modifier = (api.bo_get_modifier)(bo);
             DmaBuf::new((self.width, self.height), format, modifier, planes)
-                .ok_or_else(|| io::Error::other("libgbm described a buffer no dma-buf holds"))
+                .ok_or_else(|| io::Error::other(words::LIBGBM_DESCRIBED_BUFFER_NO_DMA_BUF))
         }
     }
 }

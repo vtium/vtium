@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use super::Mode;
 use crate::bounds::{BLOB_MAX, ENCODERS_MAX, MODES_MAX, OBJECT_PROPERTIES_MAX, PLANES_MAX};
+use crate::display::words;
 
 /// The card's CRTCs and connectors, in the kernel's order.
 #[derive(Clone, Debug, Default)]
@@ -344,16 +345,16 @@ pub(crate) trait Kms {
     fn blob(&self, id: u32) -> io::Result<Vec<u8>> {
         let len = self.read_blob(id, &mut [])?;
         if len > BLOB_MAX {
-            return Err(io::Error::other(format!(
-                "the blob is {len} bytes, past the {BLOB_MAX} vtium reads"
+            return Err(io::Error::other(words::blob_len_bytes_past_blob_max(
+                len, BLOB_MAX,
             )));
         }
         let mut data = vec![0; len];
         let again = self.read_blob(id, &mut data)?;
         if again != len {
-            return Err(io::Error::other(format!(
-                "the blob changed from {len} to {again} bytes between two reads"
-            )));
+            return Err(io::Error::other(
+                words::blob_changed_len_again_bytes_between(len, again),
+            ));
         }
         Ok(data)
     }
@@ -416,8 +417,8 @@ pub(crate) trait Kms {
 /// `count` of a list, refused where it passes `max`, the most vtium reads.
 fn within(count: usize, max: usize, what: &str) -> io::Result<usize> {
     if count > max {
-        return Err(io::Error::other(format!(
-            "it has {count} {what}, past the {max} vtium reads"
+        return Err(io::Error::other(words::count_what_past_max_vtium(
+            count, what, max,
         )));
     }
     Ok(count)
@@ -427,9 +428,9 @@ fn within(count: usize, max: usize, what: &str) -> io::Result<usize> {
 /// from `sized`, the count at the read that sized its buffer.
 fn unchanged(what: &str, sized: usize, filled: usize) -> io::Result<()> {
     if filled != sized {
-        return Err(io::Error::other(format!(
-            "its {what} changed from {sized} to {filled} between two reads"
-        )));
+        return Err(io::Error::other(
+            words::what_changed_sized_filled_between_two(what, sized, filled),
+        ));
     }
     Ok(())
 }

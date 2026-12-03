@@ -25,6 +25,7 @@ use crate::event_loop::Removals;
 use rustix::fs::{Mode as FileMode, OFlags, open};
 
 use super::{Density, DisplayId, Dpms, Event, Loan, Memory, Rect, SwapError, Swapped, Token, lock};
+use crate::display::words;
 use crate::ioctl::{
     FB_ACTIVATE_FORCE, FB_ACTIVATE_NOW, FB_BLANK_NORMAL, FB_BLANK_POWERDOWN, FB_BLANK_UNBLANK,
     FB_NONSTD_REV_PIX_IN_B, FB_VISUAL_MONO01, FB_VISUAL_MONO10, FB_VISUAL_TRUECOLOR,
@@ -328,7 +329,7 @@ impl<F: Framebuffer> Fbdev<F> {
         if id != DISPLAY || !self.online || !self.awake {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "the display is not online",
+                words::DISPLAY_ONLINE,
             ));
         }
         self.retries = None;
@@ -390,7 +391,10 @@ impl<F: Framebuffer> Fbdev<F> {
         };
         if let Err(e) = self.unblank() {
             if tried.saturating_add(1) >= crate::WAKE_RETRIES {
-                log::error!("cannot unblank the framebuffer after {tried} retries: {e}");
+                log::error!(
+                    "{}",
+                    words::cannot_unblank_framebuffer_after_tried_retries(tried, &e)
+                );
                 self.retries = None;
                 self.wake_failed = true;
                 self.events.push(Event::WakeFailed);
@@ -520,7 +524,7 @@ impl<F: Framebuffer> Fbdev<F> {
             match self.dev.blank(FB_BLANK_UNBLANK) {
                 Ok(()) => self.dpms = Some(Dpms::On),
                 Err(e) => {
-                    log::warn!("cannot unblank the framebuffer: {e}");
+                    log::warn!("{}", words::cannot_unblank_framebuffer_e(&e));
                     self.retries = Some(0);
                     self.settle();
                 }
@@ -597,8 +601,8 @@ impl<F: Framebuffer> Fbdev<F> {
     fn fired(&mut self) {
         if self.closing.is_some() {
             log::warn!(
-                "the render thread held the framebuffer for {} ms past the VT release",
-                crate::FLIP_WAIT_MS
+                "{}",
+                words::render_thread_held_framebuffer_ms_past(crate::FLIP_WAIT_MS)
             );
             self.close(true);
         } else if self.vblank {
@@ -683,19 +687,18 @@ impl<F: Framebuffer> Fbdev<F> {
             Some(mono) => mono,
             None => {
                 if ![32, 24, 16].contains(&var.bits_per_pixel) {
-                    return Err(unsupported(format!(
-                        "the framebuffer has {} bits a pixel, not 1, 16, 24 or 32",
-                        var.bits_per_pixel
+                    return Err(unsupported(words::framebuffer_bits_pixel_1_16_24(
+                        var.bits_per_pixel,
                     )));
                 }
                 if fix.visual != FB_VISUAL_TRUECOLOR {
                     return Err(unsupported(
-                        "the framebuffer is neither true color nor 1-bit".into(),
+                        words::FRAMEBUFFER_NEITHER_TRUE_COLOR_NOR_1.into(),
                     ));
                 }
                 let channels = [var.red, var.green, var.blue].map(|c| (c.offset, c.length));
                 if channels.iter().any(|&(_, length)| length > 8) {
-                    return Err(unsupported("the framebuffer's channels pass 8 bits".into()));
+                    return Err(unsupported(words::FRAMEBUFFER_CHANNELS_PASS_8_BITS.into()));
                 }
                 Packing::TrueColor(Layout {
                     bytes: usize::try_from(var.bits_per_pixel / 8).unwrap_or(4),
@@ -717,8 +720,8 @@ impl<F: Framebuffer> Fbdev<F> {
             Arc::new(Mutex::new(vec![0u8; px.saturating_mul(4)]))
         });
         let visual = match packing {
-            Packing::Mono { set_lit: true, .. } => ", FB_VISUAL_MONO10: a 1-bit display",
-            Packing::Mono { set_lit: false, .. } => ", FB_VISUAL_MONO01: a 1-bit display",
+            Packing::Mono { set_lit: true, .. } => words::FB_VISUAL_MONO10_1_BIT_DISPLAY,
+            Packing::Mono { set_lit: false, .. } => words::FB_VISUAL_MONO01_1_BIT_DISPLAY,
             Packing::TrueColor(_) => "",
         };
         log::info!(
@@ -867,7 +870,7 @@ fn refresh_mhz(var: &FbVarScreeninfo) -> u32 {
     let mhz = match 1_000_000_000_000_000u64.checked_div(frame) {
         Some(mhz) => mhz,
         None => {
-            log::warn!("cannot read the refresh rate; taking 60 Hz");
+            log::warn!("{}", words::CANNOT_READ_REFRESH_RATE_TAKING_60);
             60_000
         }
     };
@@ -948,7 +951,7 @@ where
                 },
                 || TimeoutAction::Drop,
             )
-            .inspect_err(|e| log::error!("cannot arm the framebuffer's timer: {}", e.error))
+            .inspect_err(|e| log::error!("{}", words::cannot_arm_framebuffer_timer(&e.error)))
             .ok()
     }
 

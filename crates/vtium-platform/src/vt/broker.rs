@@ -66,6 +66,7 @@ use super::{
     switch_target,
 };
 use crate::input::{Evdev, EventDevice, KeyEvent, Open, Opening};
+use crate::vt::words;
 
 /// Whether the VT is the drawer's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,7 +136,7 @@ impl BrokerTty {
 fn no_tty() -> io::Error {
     io::Error::new(
         io::ErrorKind::Unsupported,
-        "vtium's drawing process holds no tty of its VT",
+        words::VTIUM_DRAWING_PROCESS_HOLDS_NO_TTY,
     )
 }
 
@@ -255,7 +256,7 @@ impl Shared {
     /// The broker's socket closed: reported once as a hangup.
     fn closed(&mut self) {
         if !self.gone {
-            log::error!(target: "vt", "vtium's root process has closed its socket");
+            log::error!(target: "vt", "{}", words::VTIUM_ROOT_PROCESS_CLOSED_SOCKET);
             self.gone = true;
             self.events.push(VtEvent::Hangup);
         }
@@ -272,7 +273,7 @@ impl Shared {
                 // The drawer holds nothing of the VT, so it lets go at once.
                 State::Inactive => {
                     if let Err(e) = self.send(&Request::Released) {
-                        log::warn!(target: "vt", "cannot tell vtium's root process that the devices are let go: {e}");
+                        log::warn!(target: "vt", "{}", words::cannot_tell_vtium_root_process_devices(&e));
                     }
                 }
                 State::Releasing => {}
@@ -520,7 +521,7 @@ impl Vt for BrokerVt {
         }
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "vtium's root process lets the VT go at its bound, so the VT cannot be kept",
+            words::VTIUM_ROOT_PROCESS_LETS_VT_GO,
         ))
     }
 
@@ -577,7 +578,7 @@ impl Vt for BrokerVt {
         if target != self.num
             && let Err(e) = self.switch(target)
         {
-            log::warn!(target: "vt", "cannot leave VT {} for VT {target}: {e}", self.num);
+            log::warn!(target: "vt", "{}", words::cannot_leave_vt_vt_target_e(self.num, target, &e));
         }
         true
     }

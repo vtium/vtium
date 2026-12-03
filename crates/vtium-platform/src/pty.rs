@@ -48,6 +48,7 @@ use crate::channel::{Channel, Endpoint, Next};
 use crate::queue::Kind;
 
 pub use crate::channel::{Consumer, Replies};
+use crate::words;
 
 /// The terminal's size, in cells and in pixels per cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,7 +257,7 @@ impl Pty {
     /// and drops the master. The session's exit, when it comes, is told
     /// with status 0, since nothing can read the real one.
     pub fn adopt(master: OwnedFd) -> io::Result<Pty> {
-        let ended = || io::Error::new(io::ErrorKind::NotFound, "the session on the pty has ended");
+        let ended = || io::Error::new(io::ErrorKind::NotFound, words::SESSION_PTY_ENDED);
         let sid = tcgetsid(&master).map_err(|_| ended())?;
         let pidfd = pidfd_open(sid, PidfdFlags::empty()).map_err(|_| ended())?;
         if tcgetsid(&master).ok() != Some(sid) {
@@ -536,7 +537,7 @@ impl Pty {
         if let Some(size) = self.redraw_to.take()
             && let Err(e) = tcsetwinsize(&*self.master, size.winsize())
         {
-            log::warn!("cannot set the size of a session taken back: {e}");
+            log::warn!("{}", words::cannot_set_size_session_taken_back(e));
         }
     }
 
@@ -945,7 +946,7 @@ fn spawn_held(mut command: Command, before_exec: impl FnOnce(u32)) -> io::Result
         drop(go);
         forking
             .join()
-            .unwrap_or_else(|_| Err(io::Error::other("the thread that starts the session ended")))
+            .unwrap_or_else(|_| Err(io::Error::other(words::THREAD_STARTS_SESSION_ENDED)))
     })
 }
 

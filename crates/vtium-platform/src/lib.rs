@@ -120,7 +120,6 @@ pub mod seat;
 pub mod udev;
 pub mod vt;
 pub mod watch;
-#[cfg(feature = "pam")]
 mod words;
 
 pub use bounds::RELEASE_BOUND_MS;

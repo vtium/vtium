@@ -3,6 +3,7 @@
 
 use std::io;
 
+use crate::display::drm2d::words;
 use calloop::RegistrationToken;
 use drm_ffi::{
     DRM_MODE_DPMS_OFF, DRM_MODE_DPMS_ON, DRM_MODE_DPMS_STANDBY, DRM_MODE_DPMS_SUSPEND,
@@ -131,7 +132,7 @@ impl Props {
             .0
             .iter()
             .find_map(|(n, id)| (n == name).then_some(*id))
-            .ok_or_else(|| invalid(&format!("no object property {name}")))?;
+            .ok_or_else(|| invalid(&words::no_object_property_name(name)))?;
         req.set(object, id, value);
         Ok(())
     }
@@ -168,7 +169,7 @@ impl ColorProps {
         ColorProps {
             colorspace: id("Colorspace"),
             hdr_metadata: id("HDR_OUTPUT_METADATA"),
-            max_bpc: id("max bpc").map(|id| (id, range(id))),
+            max_bpc: id("max bpc").map(|id| (id, range(id))), // not on screen: a KMS property's name
         }
     }
 
@@ -186,7 +187,7 @@ impl ColorProps {
         [
             (self.colorspace, "Colorspace", Some(0)),
             (self.hdr_metadata, "HDR_OUTPUT_METADATA", Some(0)),
-            (max_bpc.map(|m| m.0), "max bpc", max_bpc.and_then(|m| m.1)),
+            (max_bpc.map(|m| m.0), "max bpc", max_bpc.and_then(|m| m.1)), // not on screen: a KMS property's name
         ]
         .into_iter()
         .filter_map(|(id, name, value)| Some((id?, name, value?)))
@@ -508,10 +509,8 @@ impl<M: AsMut<[u8]>> Output<M> {
             return;
         };
         log::warn!(
-            "cannot set display {} to {}x{}; it stays at the mode it is set to",
-            self.name,
-            owed.size().0,
-            owed.size().1
+            "{}",
+            words::cannot_set_display_x_stays_mode(&self.name, owed.size().0, owed.size().1)
         );
         self.held = Some(owed);
         if let Some(set) = self.set {
@@ -620,7 +619,7 @@ impl<M: AsMut<[u8]>> Output<M> {
         let p = self
             .planes
             .as_ref()
-            .ok_or_else(|| invalid("no atomic planes"))?;
+            .ok_or_else(|| invalid(words::NO_ATOMIC_PLANES))?;
         let (w, h) = self.size();
         let crtc = u64::from(self.crtc);
         let conn = self.id.0;
@@ -659,7 +658,7 @@ impl<M: AsMut<[u8]>> Output<M> {
         let p = self
             .planes
             .as_ref()
-            .ok_or_else(|| invalid("no atomic planes"))?;
+            .ok_or_else(|| invalid(words::NO_ATOMIC_PLANES))?;
         let pp = &p.primary_props;
         pp.set(req, p.primary, "SRC_X", u64::from(x) << 16)?;
         pp.set(req, p.primary, "SRC_Y", u64::from(y) << 16)

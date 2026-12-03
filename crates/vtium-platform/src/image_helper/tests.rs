@@ -18,6 +18,7 @@ use vtium_image::decode::{Medium, Reply, Request};
 use super::identity::Account;
 use super::start::{self, Program, refusal};
 use super::{checked_file, inline_file, memory_cap, without_helper};
+use crate::image_helper::words;
 
 /// The bytes of the reply file `fd` once [`checked_file`] has checked it,
 /// read out of it, or its refusal.
@@ -30,7 +31,8 @@ fn read(
     let mut out = Vec::new();
     assert!(
         file.read(&mut |run| out.extend_from_slice(run)),
-        "a short read"
+        "{}",
+        words::SHORT_READ
     );
     Ok(out)
 }
@@ -151,18 +153,18 @@ fn a_replys_seals_are_checked_before_its_size() {
     let both = reply_file(5, SealFlags::empty());
     assert_eq!(
         read(&both, &header(false), &r),
-        Err("a reply's memory file is not sealed")
+        Err(words::REPLY_MEMORY_FILE_SEALED)
     );
     let pooled_both = reply_file(5, SealFlags::SHRINK);
     assert_eq!(
         read(&pooled_both, &header(true), &r),
-        Err("a reply's memory file is not sealed")
+        Err(words::REPLY_MEMORY_FILE_SEALED)
     );
     // sealed, the size is read next
     let wrong = reply_file(5, sealed);
     assert_eq!(
         read(&wrong, &header(false), &r),
-        Err("a reply's memory file is not exactly the size asked for")
+        Err(words::REPLY_MEMORY_FILE_EXACTLY_SIZE_ASKED)
     );
     assert_eq!(
         read(&reply_file(4, sealed), &header(false), &r),
@@ -516,9 +518,7 @@ fn the_sandbox_line_names_each_missing_part_and_its_reason() {
     };
     assert_eq!(
         sandbox_line(&off).as_deref(),
-        Some(
-            "The image helper runs without its seccomp filter, and its workers without their landlock domains, because the setting helper-sandbox=off turns them off. An image that took over the image helper could open network connections and change any file that the image helper's account may change."
-        )
+        Some(words::IMAGE_HELPER_RUNS_WITHOUT_SECCOMP_FILTER)
     );
     let seccomp = |why: NoSeccomp| {
         sandbox_line(&Hello {
@@ -552,8 +552,7 @@ fn the_sandbox_line_names_each_missing_part_and_its_reason() {
         })
         .unwrap()
     };
-    let third =
-        "A third seccomp filter in each worker refuses opening and removing files in their place.";
+    let third = words::THIRD_SECCOMP_FILTER_EACH_WORKER_REFUSES;
     assert_eq!(
         landlock(NoLandlock::TooOld),
         format!(

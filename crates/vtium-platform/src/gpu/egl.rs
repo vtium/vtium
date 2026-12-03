@@ -24,6 +24,7 @@ use khronos_egl as egl;
 use super::gbm::Gbm;
 use super::{SetupError, Step};
 use crate::display::{DmaBuf, MODIFIER_INVALID};
+use crate::gpu::words;
 
 type Instance = egl::DynamicInstance<egl::EGL1_5>;
 
@@ -101,7 +102,7 @@ fn load() -> Result<Instance, SetupError> {
     unsafe { Instance::load_required_from_filename(LIBRARY) }.map_err(|e| {
         setup(
             Step::EglDisplay,
-            format!("{LIBRARY} cannot be loaded or lacks EGL 1.5: {e}"),
+            words::library_cannot_loaded_lacks_egl_1(LIBRARY, &e),
         )
     })
 }
@@ -126,7 +127,7 @@ impl Egl {
         if !names(&client, "EGL_KHR_platform_gbm") && !names(&client, "EGL_MESA_platform_gbm") {
             return Err(setup(
                 Step::EglDisplay,
-                "libEGL has no GBM platform (EGL_KHR_platform_gbm)",
+                words::LIBEGL_NO_GBM_PLATFORM_EGL_KHR,
             ));
         }
         // SAFETY: the GBM platform takes a `struct gbm_device *`, which
@@ -135,14 +136,14 @@ impl Egl {
         let display = unsafe {
             api.get_platform_display(PLATFORM_GBM_KHR, gbm.as_ptr(), &[egl::ATTRIB_NONE])
         }
-        .map_err(|e| setup(Step::EglDisplay, format!("eglGetPlatformDisplay: {e}")))?;
+        .map_err(|e| setup(Step::EglDisplay, words::eglgetplatformdisplay_e(e)))?;
         let egl = Egl::finish(api, display, true, Some(gbm))?;
         // Mesa's GBM falls back to its software renderer on a device whose
         // driver it lacks; drawing a head through it is no GPU path
         if egl.device_extensions().is_some_and(|e| names(&e, SOFTWARE)) {
             return Err(setup(
                 Step::EglDisplay,
-                "the render node gives Mesa's software renderer, not a GPU",
+                words::RENDER_NODE_GIVES_MESA_SOFTWARE_RENDERER,
             ));
         }
         Ok(egl)
@@ -163,7 +164,7 @@ impl Egl {
             if !base_holds && !names(&client, needed) {
                 return Err(setup(
                     Step::EglDisplay,
-                    format!("libEGL lacks {needed}, which finds Mesa's software device"),
+                    words::libegl_lacks_needed_which_finds_mesa(needed),
                 ));
             }
         }
@@ -173,7 +174,7 @@ impl Egl {
         #[expect(unsafe_code, reason = "eglGetPlatformDisplay over an EGL device")]
         let display =
             unsafe { api.get_platform_display(PLATFORM_DEVICE_EXT, device, &[egl::ATTRIB_NONE]) }
-                .map_err(|e| setup(Step::EglDisplay, format!("eglGetPlatformDisplay: {e}")))?;
+                .map_err(|e| setup(Step::EglDisplay, words::eglgetplatformdisplay_e(e)))?;
         Egl::finish(api, display, false, None)
     }
 
@@ -186,7 +187,7 @@ impl Egl {
     ) -> Result<Egl, SetupError> {
         let version = api
             .initialize(display)
-            .map_err(|e| setup(Step::EglDisplay, format!("eglInitialize: {e}")))?;
+            .map_err(|e| setup(Step::EglDisplay, words::eglinitialize_e(e)))?;
         match Egl::context(&api, display) {
             Ok((context, extensions)) => Ok(Egl {
                 api,
@@ -216,15 +217,15 @@ impl Egl {
         let extensions = api
             .query_string(Some(display), egl::EXTENSIONS)
             .map(|s| s.to_string_lossy().into_owned())
-            .map_err(|e| setup(Step::EglExtensions, format!("eglQueryString: {e}")))?;
+            .map_err(|e| setup(Step::EglExtensions, words::eglquerystring_e(e)))?;
         if !names(&extensions, "EGL_KHR_surfaceless_context") {
             return Err(setup(
                 Step::EglExtensions,
-                "the EGL display lacks EGL_KHR_surfaceless_context",
+                words::EGL_DISPLAY_LACKS_EGL_KHR_SURFACELESS,
             ));
         }
         api.bind_api(egl::OPENGL_ES_API)
-            .map_err(|e| setup(Step::Context, format!("eglBindAPI(OpenGL ES): {e}")))?;
+            .map_err(|e| setup(Step::Context, words::eglbindapi_opengl_es_e(e)))?;
         let config = if names(&extensions, "EGL_KHR_no_config_context") {
             // SAFETY: EGL_NO_CONFIG_KHR, the null config, is what
             // EGL_KHR_no_config_context asks for.
@@ -236,7 +237,7 @@ impl Egl {
             api.choose_first_config(display, &[egl::RENDERABLE_TYPE, OPENGL_ES3_BIT, egl::NONE])
                 .ok()
                 .flatten()
-                .ok_or_else(|| setup(Step::Context, "no EGL config renders OpenGL ES 3"))?
+                .ok_or_else(|| setup(Step::Context, "no EGL config renders OpenGL ES 3"))? // not on screen: the prefix of GL's version string, which vtium reads
         };
         let version = [CONTEXT_MAJOR_VERSION, 3, CONTEXT_MINOR_VERSION, 0];
         let robust = [
@@ -261,12 +262,12 @@ impl Egl {
         .map_err(|e| {
             setup(
                 Step::Context,
-                format!("eglCreateContext(OpenGL ES 3.0): {e}"),
+                format!("eglCreateContext(OpenGL ES 3.0): {e}"), // not on screen: the prefix of GL's version string, which vtium reads
             )
         })?;
         if let Err(e) = api.make_current(display, None, None, Some(context)) {
             let _ = api.destroy_context(display, context);
-            return Err(setup(Step::Context, format!("eglMakeCurrent: {e}")));
+            return Err(setup(Step::Context, words::eglmakecurrent_e(e)));
         }
         Ok((context, extensions))
     }
@@ -314,7 +315,7 @@ impl Egl {
         }
         self.api
             .make_current(self.display, None, None, Some(self.context))
-            .map_err(|e| format!("eglMakeCurrent: {e}"))
+            .map_err(words::eglmakecurrent_e)
     }
 
     /// Whether the display makes fence syncs through EGL 1.5's
@@ -377,7 +378,7 @@ impl Egl {
         // SAFETY: as in `wait`: a fence of this display, destroyed once.
         #[expect(unsafe_code, reason = "eglDestroySync on a fence of this display")]
         if let Err(e) = unsafe { self.api.destroy_sync(self.display, sync) } {
-            log::warn!("eglDestroySync: {e}");
+            log::warn!("{}", words::egldestroysync_e(e));
         }
     }
 
@@ -396,14 +397,12 @@ impl Egl {
     /// Imports `buffer` as an EGL image.
     pub(super) fn import(&self, buffer: &DmaBuf) -> Result<egl::Image, String> {
         if !self.has("EGL_EXT_image_dma_buf_import") {
-            return Err("the EGL display lacks EGL_EXT_image_dma_buf_import".to_owned());
+            return Err(words::EGL_DISPLAY_LACKS_EGL_EXT_IMAGE.to_owned());
         }
         let modifier = buffer.modifier();
         let explicit = modifier != MODIFIER_INVALID;
         if explicit && !self.has("EGL_EXT_image_dma_buf_import_modifiers") {
-            return Err(format!(
-                "the EGL display cannot import a buffer of modifier {modifier:#x}"
-            ));
+            return Err(words::egl_display_cannot_import_buffer_modifier(modifier));
         }
         let attrib = |v: u32| egl::Attrib::try_from(v).map_err(|e| e.to_string());
         let (width, height) = buffer.size();
@@ -451,13 +450,13 @@ impl Egl {
                 no_buffer,
                 &attribs,
             )
-            .map_err(|e| format!("eglCreateImage(EGL_LINUX_DMA_BUF_EXT): {e}"))
+            .map_err(words::eglcreateimage_egl_linux_dma_buf_ext)
     }
 
     /// Destroys an image [`Egl::import`] made.
     pub(super) fn destroy_image(&self, image: egl::Image) {
         if let Err(e) = self.api.destroy_image(self.display, image) {
-            log::warn!("eglDestroyImage: {e}");
+            log::warn!("{}", words::egldestroyimage_e(e));
         }
     }
 }
@@ -478,8 +477,7 @@ fn software_device(api: &Instance) -> Result<*mut c_void, SetupError> {
     let missing = || {
         setup(
             Step::EglDisplay,
-            "EGL has no software device: Mesa's llvmpipe is not installed \
-             (Debian and Ubuntu: libgl1-mesa-dri and libegl-mesa0; Arch: mesa)",
+            words::EGL_NO_SOFTWARE_DEVICE_MESA_LLVMPIPE,
         )
     };
     let (Some(query), Some(string)) = (

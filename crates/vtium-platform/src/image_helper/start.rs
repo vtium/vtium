@@ -33,6 +33,7 @@ use rustix::process::{Gid, Pid, PidfdFlags, Resource, Rlimit, Uid};
 
 use super::identity::Account;
 use crate::bounds::IMAGE_HELPER_BASE;
+use crate::image_helper::words;
 
 /// The helper's program vtium is built with, `image-helper`'s default:
 /// set at build time with `VTIUM_IMAGE`.
@@ -109,20 +110,17 @@ pub const SANDBOX_OFF: &str = "--sandbox=off";
 pub fn open_program(path: &Path, me: u32) -> Result<OwnedFd, String> {
     let name = path.display();
     if !path.is_absolute() {
-        return Err(format!(
-            "the image helper's path {name} is not absolute, so vtium does not start it"
-        ));
+        return Err(words::image_helper_path_name_absolute_so(&name));
     }
     let opened = rustix::fs::open(path, OFlags::PATH | OFlags::CLOEXEC, Mode::empty())
-        .map_err(|e| format!("cannot open the image helper {name}: {e}"))?;
+        .map_err(|e| words::cannot_open_image_helper_name_e(&name, e))?;
     // above 3 as well as stdio: the child puts its socket on 3, which
     // would replace the program it is about to start from
-    let file = rustix::io::fcntl_dupfd_cloexec(&opened, 4).map_err(|e| {
-        format!("cannot move the image helper {name}'s descriptor above descriptor 3: {e}")
-    })?;
+    let file = rustix::io::fcntl_dupfd_cloexec(&opened, 4)
+        .map_err(|e| words::cannot_move_image_helper_name_descriptor(&name, e))?;
     drop(opened);
     let st = rustix::fs::fstat(&file)
-        .map_err(|e| format!("cannot read the image helper {name}'s owner and mode: {e}"))?;
+        .map_err(|e| words::cannot_read_image_helper_name_owner(&name, e))?;
     match refusal(
         FileType::from_raw_mode(st.st_mode),
         st.st_uid,
@@ -130,9 +128,7 @@ pub fn open_program(path: &Path, me: u32) -> Result<OwnedFd, String> {
         me,
     ) {
         None => Ok(file),
-        Some(why) => Err(format!(
-            "the image helper {name} {why}, so vtium does not start it"
-        )),
+        Some(why) => Err(words::image_helper_name_why_so_vtium(&name, &why)),
     }
 }
 
@@ -140,21 +136,16 @@ pub fn open_program(path: &Path, me: u32) -> Result<OwnedFd, String> {
 /// when it runs as `me`.
 pub(super) fn refusal(kind: FileType, owner: u32, mode: u32, me: u32) -> Option<String> {
     if kind != FileType::RegularFile {
-        return Some("is not a regular file".to_owned());
+        return Some(words::REGULAR_FILE.to_owned());
     }
     if mode & 0o6000 != 0 {
-        return Some(format!("is setuid or setgid (mode {:o})", mode & 0o7777));
+        return Some(words::setuid_setgid_mode_o(&mode & 0o7777));
     }
     if owner != 0 && owner != me {
-        return Some(format!(
-            "is owned by uid {owner}, which is neither root nor the account vtium runs as"
-        ));
+        return Some(words::owned_uid_owner_which_neither_root(owner));
     }
     if mode & 0o022 != 0 {
-        return Some(format!(
-            "may be written by its group or by others (mode {:o})",
-            mode & 0o7777
-        ));
+        return Some(words::may_written_group_others_mode_o(&mode & 0o7777));
     }
     None
 }
@@ -204,11 +195,11 @@ pub fn start(
         SocketFlags::CLOEXEC,
         None,
     )
-    .map_err(|e| format!("cannot make the image helper's socket: {e}"))?;
+    .map_err(words::cannot_make_image_helper_socket_e)?;
     // above 3, so putting it on 3 in the child moves it, and close-on-exec
     // until then
     let theirs = rustix::io::fcntl_dupfd_cloexec(&theirs, 4)
-        .map_err(|e| format!("cannot move the image helper's socket: {e}"))?;
+        .map_err(words::cannot_move_image_helper_socket_e)?;
     let mut command = Command::new(format!("/proc/self/fd/{}", program.file.as_raw_fd()));
     command
         .arg0(&program.path)
@@ -247,20 +238,19 @@ pub fn start(
     unsafe {
         command.pre_exec(move || child(socket, (cap, largest_file), ids, groups.as_deref()));
     }
-    crate::fds::cloexec_before_spawn()
-        .map_err(|e| format!("cannot start the image helper: {e}"))?;
+    crate::fds::cloexec_before_spawn().map_err(|e| words::cannot_start_image_helper_e(&e))?;
     let child = command.spawn().map_err(|e| {
-        format!(
-            "cannot start the image helper {} through /proc/self/fd/{}: {e}; vtium starts the helper from the file it opened, so /proc must be mounted",
+        words::cannot_start_image_helper_through_proc(
             program.path.display(),
-            program.file.as_raw_fd()
+            program.file.as_raw_fd(),
+            &e,
         )
     })?;
     drop(theirs);
     let pid = Pid::from_child(&child);
     // the child is not reaped before this, since nothing waits on it
     let pidfd = rustix::process::pidfd_open(pid, PidfdFlags::empty())
-        .map_err(|e| format!("cannot hold the image helper by its pidfd: {e}"))?;
+        .map_err(words::cannot_hold_image_helper_pidfd_e)?;
     drop(child);
     Ok(Started {
         pid,

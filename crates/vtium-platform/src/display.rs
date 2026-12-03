@@ -42,6 +42,7 @@ mod kms;
 mod mode;
 mod path;
 mod token;
+mod words;
 
 pub use blank::{Blank, DPMS_TIMEOUT};
 pub use card::Card;

@@ -8,6 +8,7 @@ use super::super::{DisplayId, Dpms, Event};
 use super::buffers::Source;
 use super::output::{dpms_value, invalid};
 use super::{Drm2d, Scan};
+use crate::display::drm2d::words;
 
 #[expect(private_bounds, reason = "the card is a Card outside the crate")]
 impl<K: Kms, S: Source<K>> Drm2d<K, S> {
@@ -22,7 +23,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             .iter_mut()
             .find(|o| o.id == id && o.announced)
             .filter(|o| awake && o.online)
-            .ok_or_else(|| invalid("the display is not online"))?;
+            .ok_or_else(|| invalid(words::DISPLAY_ONLINE))?;
         let on = dpms == Dpms::On;
         if let Some((prop, _)) = o.dpms.filter(|&(_, now)| now != dpms) {
             log::info!("setting DPMS of {} to {dpms:?}", o.name);
@@ -76,7 +77,7 @@ impl<K: Kms, S: Source<K>> Drm2d<K, S> {
             done
         };
         if let Err(e) = &done {
-            log::warn!("cannot power the displays on: {e}; trying a modeset");
+            log::warn!("{}", words::cannot_power_displays_e_trying_modeset(e));
             self.owed = true;
             self.retry(false);
         }
