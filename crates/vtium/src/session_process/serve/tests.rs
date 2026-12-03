@@ -86,6 +86,8 @@ struct Harness {
     mirror: Option<Mirror>,
     /// The stand-in answers each frame with `Drawn`.
     answer: bool,
+    /// Each picture the session process sent: its size and its bytes.
+    pictures: Vec<(u32, u32, Vec<u8>)>,
 }
 
 impl Harness {
@@ -139,6 +141,7 @@ impl Harness {
             screen: None,
             mirror: None,
             answer: true,
+            pictures: Vec::new(),
         };
         harness.until(|_, m| matches!(m, FromSession::Screen { .. }));
         for message in Input::size_messages(
@@ -259,6 +262,11 @@ impl Harness {
                 if self.answer {
                     self.send(&ToSession::Drawn { owed: false });
                 }
+            }
+            FromSession::Picture { width, height, .. } => {
+                let bytes = u64::from(width) * u64::from(height) * 4;
+                let pixels = vtium_session_protocol::read_sealed(fd.unwrap(), bytes).unwrap();
+                self.pictures.push((width, height, pixels));
             }
             _ => {}
         }
@@ -500,4 +508,72 @@ fn a_font_request_holds_the_output_until_it_is_answered() {
     );
     harness.send(&ToSession::Answered(vtium_session_protocol::Asked::Font));
     harness.program_reads(b"\x1b[0n");
+}
+
+/// The real image helper, as the workspace's build leaves it beside the
+/// test binaries.
+#[cfg(feature = "images")]
+fn image_helper() -> vtium_platform::image_helper::Program {
+    let exe = std::env::current_exe().unwrap();
+    let path = exe
+        .parent()
+        .and_then(std::path::Path::parent)
+        .unwrap()
+        .join("vtium-image");
+    assert!(
+        path.exists(),
+        "{} is not built: cargo build -p vtium-image-helper",
+        path.display()
+    );
+    vtium_platform::image_helper::Program::open(&path).unwrap()
+}
+
+// ADR-1400 D4, "One process for each session": a session process talks to
+// its console's image helper. Under its own filter, a session process
+// whose program sends a PNG, which only the helper decodes, asks the
+// compositor for a helper, takes the socket of a real helper that the
+// compositor passes on, and sends the decoded picture before the frame
+// that places it. The program reads kitty's OK.
+#[cfg(feature = "images")]
+#[test]
+fn a_session_process_decodes_a_png_through_the_image_helper_it_was_passed() {
+    if let Some(why) = vtium_testscript::qemu_without_seccomp() {
+        eprintln!("skipped: {why}");
+        return;
+    }
+    let mut harness = Harness::start();
+    harness.send(&ToSession::Offer(vtium_session_protocol::Offer {
+        limit: 1 << 20,
+        sixel: false,
+        kitty: true,
+        cell_width: GRID.cell_width,
+        cell_height: GRID.cell_height,
+    }));
+    // a PNG of two opaque pixels, red and then green
+    harness.output(b"\x1b_Ga=T,f=100,i=1;iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8DwHwQBEPgD/U6VwW8AAAAASUVORK5CYII=\x1b\\");
+    harness.until(|_, m| matches!(m, FromSession::ImageHelper));
+    let me = vtium_platform::image_helper::Account {
+        uid: rustix::process::getuid().as_raw(),
+        gid: rustix::process::getgid().as_raw(),
+        groups: None,
+    };
+    let helper =
+        vtium_platform::image_helper::start(&image_helper(), &me, 1 << 20, 1 << 20, None).unwrap();
+    harness
+        .link
+        .send_to_session(
+            &ToSession::ImageHelper { started: true },
+            Some(helper.socket.as_fd()),
+        )
+        .unwrap();
+    drop(helper.socket);
+    harness.until(|h, _| !h.pictures.is_empty());
+    let red = 0xffff_0000_u32.to_le_bytes();
+    let green = 0xff00_ff00_u32.to_le_bytes();
+    assert_eq!(
+        harness.pictures,
+        [(2, 1, [red, green].concat())],
+        "the decoded picture"
+    );
+    harness.program_reads(b"\x1b_Gi=1;OK\x1b\\");
 }

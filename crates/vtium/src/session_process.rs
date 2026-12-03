@@ -156,11 +156,18 @@ mod seccomp {
     /// socket and the pty and ends its wait at the session's next timer,
     /// and an eventfd, which wakes the poller. The poller would end its
     /// wait with a timerfd, and with none it bounds the epoll wait
-    /// itself, so the timerfd's calls stay out. `mmap`
+    /// itself, so the timerfd's calls stay out. The image helper's host
+    /// adds no call: it talks to the helper over the socket the compositor
+    /// passed on, sending each request and its memory file of inline bytes
+    /// and receiving each reply's memory file as packets with descriptors,
+    /// checks a reply's file with `fstat` and its seals, reads it out of a
+    /// read-only mapping or with `pread`, and polls the helper's socket to
+    /// learn whether the helper hung up. `mmap`
     /// and `mprotect` are allowed without `PROT_EXEC`, and `ioctl` only to
     /// read and set the pty's size. Opening a file, making or connecting a
     /// socket, signalling a process, starting a program, tracing and
-    /// mounting are left out.
+    /// mounting are left out, so the process can neither start an image
+    /// helper nor stop one: vtium's root process does both.
     const ALLOWED: &[libc::c_long] = &[
         libc::SYS_read,
         libc::SYS_write,

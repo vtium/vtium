@@ -21,6 +21,10 @@
 //! query that follows is answered after the compositor carried the
 //! request out.
 //!
+//! With images, a picture that only the image helper decodes goes to a
+//! helper whose socket the compositor passed on, which the process asks
+//! for when such a picture needs one (`Pictures`).
+//!
 //! References:
 //! - ADR-1400 D4, "One process for each session": what a session process does, and what crosses each way.
 //! - ADR-1400 D4, the note of 2026-12-02 on a frame: a frame is the order to present, and none is sent while mode 2026 holds an update back.
@@ -358,6 +362,8 @@ impl Serve {
         .ok();
         session.input(Input::Shown(self.shown));
         session.input(Input::Focus(self.focused));
+        #[cfg(feature = "images")]
+        self.pictures.begin(&mut session);
         let pty = pty_size(&grid);
         self.session = Some(session);
         let started = match &mut self.session {
@@ -466,7 +472,8 @@ impl Serve {
         self.dirty |= tick.draw;
         #[cfg(feature = "images")]
         {
-            self.pictures.turn(session, now, &self.handle);
+            // a reply handed back placed a picture or wrote an answer
+            self.dirty |= self.pictures.turn(session, now, &self.handle);
             self.dirty |= session.animate(now, shown);
         }
         // the image turn resumes the pty when its reply came
@@ -578,11 +585,10 @@ mod pictures {
     use std::collections::BTreeMap;
 
     use super::*;
-    use vtium::term::{Helper, PictureInput, PictureRequest};
+    use vtium::term::{PictureInput, PictureRequest, REPLY_TIMEOUT};
     use vtium_image::FramePlacement;
-    use vtium_image::decode::{Reply, Request as ImageRequest};
     use vtium_platform::calloop::RegistrationToken;
-    use vtium_platform::image_helper::Session;
+    use vtium_platform::image_helper::Passed;
 
     /// The loop's watch on the image helper's socket while a request is
     /// out; dropping it ends the watch.
@@ -597,41 +603,46 @@ mod pictures {
         }
     }
 
-    /// The image helper's host of a session process that has none:
-    /// every request is answered as without a helper, and the terminal is
-    /// told that no helper runs.
-    ///
-    /// The broker starts the helper and passes its socket on, but no host
-    /// yet takes a helper over a socket it was passed, so the socket is
-    /// closed and the session runs without a helper.
-    struct NoHelper;
-
-    impl Helper for NoHelper {
-        fn send(&mut self, request: &ImageRequest, _: &Session) -> Result<(), Reply> {
-            Err(vtium_platform::image_helper::without_helper(request))
-        }
-        fn reply(&mut self) -> Option<Reply> {
-            None
-        }
-        fn stop(&mut self) {}
-        fn session_ended(&mut self) {}
-        fn wake(&self) -> Option<OwnedFd> {
-            None
-        }
-        fn available(&self) -> bool {
-            false
-        }
-    }
-
     /// The key that names one picture's pixels: the image, the frame
     /// shown and that frame's pixel revision.
     type Key = (vtium_image::ImageKey, u32, u64);
 
+    /// The session's picture store and its image helper's host, which
+    /// holds the helper's socket the compositor passed on.
+    ///
+    /// The session process starts no helper and cannot ask vtium's root
+    /// process for one, so the host takes each helper's socket as the
+    /// compositor passes it on. When the terminal makes a request that only
+    /// a helper carries out and the host has none, the request waits, and
+    /// the process asks the compositor with `ImageHelper`, the message a
+    /// session sends when it has no helper. The compositor answers with
+    /// the socket of a helper that vtium's root process started, or says
+    /// that none started. The compositor has [`REPLY_TIMEOUT`] to answer,
+    /// as a helper has to answer a request; past it, the request goes to
+    /// the host, which has no helper and fails it as a failed start.
+    ///
+    /// A helper idles out after a minute without a request, and the host
+    /// gives up its socket at the reply timer, so the process asks again at
+    /// the next request that needs a helper. Once the compositor says that
+    /// none started, or the helper crashed as often as a console allows, the
+    /// host answers every request as without a helper, and the terminal
+    /// offers no picture that only the helper decodes.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "One process for each session": a session process
+    ///   talks to its console's image helper.
+    /// - ADR-1101 D8: the reply timer and the crash limit.
     #[derive(Default)]
     pub(super) struct Pictures {
         store: vtium::term::Pictures<Watch>,
-        /// The image helper was asked for and not answered.
-        asked: bool,
+        /// The sockets the compositor passes on, which the store's host
+        /// takes.
+        passed: Passed,
+        /// When the ask for a helper's socket stops waiting for the
+        /// compositor's answer, while it waits.
+        asked: Option<Instant>,
+        /// The ask goes out with this turn's requests.
+        ask: bool,
         /// The pictures the compositor holds, by key, with their ids.
         sent: BTreeMap<Key, u32>,
         /// The ids the last frame placed.
@@ -642,8 +653,18 @@ mod pictures {
     }
 
     impl Pictures {
+        /// When the request out fails unanswered, or the ask for a
+        /// helper's socket stops waiting.
         pub(super) fn due(&self) -> Option<Instant> {
-            self.store.due()
+            [self.store.due(), self.asked].into_iter().flatten().min()
+        }
+
+        /// Gives the session, as it starts, the host of the helpers whose
+        /// sockets the compositor passes on, so the terminal offers the
+        /// pictures that only a helper decodes.
+        pub(super) fn begin(&mut self, session: &mut Local) {
+            let host = Box::new(self.passed.host());
+            self.store.input(session, PictureInput::ImageHelper(host));
         }
 
         pub(super) fn give_cell(&mut self, session: &mut Local, cell: (u32, u32)) {
@@ -659,19 +680,18 @@ mod pictures {
             bytes: &[u8],
             socket: Option<OwnedFd>,
         ) -> bool {
-            if matches!(message, ToSession::ImageHelper { .. }) {
-                self.asked = false;
+            // the answer to an ask goes to the host the session holds
+            if let ToSession::ImageHelper { started } = *message {
+                self.passed.give(socket.filter(|_| started));
+                self.asked = None;
+                return true;
             }
-            let store = &mut self.store;
+            let (store, passed) = (&mut self.store, &self.passed);
             PictureInput::fold(
                 message,
                 bytes,
-                &mut |socket| {
-                    if socket.is_some() {
-                        log::debug!(target: "session", "vtium's session process runs without the image helper it was passed");
-                    }
-                    Box::new(NoHelper)
-                },
+                // a host is made only for `ImageHelper`, answered above
+                &mut |_| Box::new(passed.host()),
                 socket,
                 &mut |input| {
                     store.input(session, input);
@@ -679,25 +699,49 @@ mod pictures {
             )
         }
 
-        /// The image helper's ask, once while the session has none.
+        /// The ask for a helper's socket, once for each request that waits
+        /// for one.
         pub(super) fn ask(&mut self) -> Option<FromSession> {
-            if self.asked {
-                return None;
-            }
-            let request = self.store.request()?;
-            self.asked = true;
-            Some(match request {
-                PictureRequest::ImageHelper => PictureRequest::ImageHelper.message(),
-            })
+            std::mem::take(&mut self.ask).then(|| PictureRequest::ImageHelper.message())
         }
 
-        /// The image turn at `now`.
+        /// Whether the request the terminal made waits for a helper's
+        /// socket at `now`: the store has not sent it, the host has no
+        /// helper for it, and the compositor's time to answer the ask has
+        /// not run out. The first turn that finds it waiting asks.
+        fn waits(&mut self, session: &Local, now: Instant) -> bool {
+            let made =
+                session.term().terminal.image_request_pending() && self.store.due().is_none();
+            if !made || !self.passed.needs() {
+                self.asked = None;
+                return false;
+            }
+            match self.asked {
+                None => {
+                    self.asked = Some(now.checked_add(REPLY_TIMEOUT).unwrap_or(now));
+                    self.ask = true;
+                    true
+                }
+                Some(due) if now < due => true,
+                Some(_) => {
+                    log::debug!(target: "session", "vtium's session process had no image helper's socket in time");
+                    self.asked = None;
+                    false
+                }
+            }
+        }
+
+        /// The image turn at `now`, unless the terminal's request waits
+        /// for a helper's socket. Returns whether a reply was handed back.
         pub(super) fn turn(
             &mut self,
             session: &mut Local,
             now: Instant,
             handle: &LoopHandle<'static, Serve>,
-        ) {
+        ) -> bool {
+            if self.waits(session, now) {
+                return false;
+            }
             let handle = handle.clone();
             self.store.turn(session, now, move |fd| {
                 let token = handle
@@ -707,7 +751,7 @@ mod pictures {
                     )
                     .ok()?;
                 Some(Watch { handle, token })
-            });
+            })
         }
 
         /// The id of the picture `p` shows, sending its pixels first when
