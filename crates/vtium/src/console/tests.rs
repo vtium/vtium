@@ -2485,6 +2485,30 @@ fn the_shipped_fallback_unit_runs_vtium_console_fallback() {
     assert!(unit.contains("ConditionPathExists=!/run/vtium/%i.closed"));
 }
 
+#[test]
+fn the_shipped_unit_answers_systemctl_reload_with_sighup() {
+    // ADR-1406: systemctl reload reaches vtium only through
+    // Type=notify-reload, whose reload signal is SIGHUP; Type=notify
+    // would refuse the reload. The drop-ins keep the unit's type.
+    let service: Vec<&str> = KMSCON_UNIT
+        .lines()
+        .filter(|l| l.starts_with("Type=") || l.starts_with("ReloadSignal="))
+        .collect();
+    assert_eq!(service, ["Type=notify-reload", "ReloadSignal=SIGHUP"]);
+    for drop_in in [
+        include_str!("../../install/vtium-split.conf"),
+        include_str!("../../install/vtium-seat-split.conf"),
+        include_str!("../../install/vtium-libseat.conf"),
+    ] {
+        assert!(
+            !drop_in
+                .lines()
+                .any(|l| l.starts_with("Type=") || l.starts_with("ReloadSignal=")),
+            "{drop_in}"
+        );
+    }
+}
+
 /// The VTs where more than one unit of vtium's is enabled at boot.
 fn both_modes(m: &Machine) -> Vec<u16> {
     (1..=LAST_VT)
