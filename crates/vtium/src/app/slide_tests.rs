@@ -472,6 +472,7 @@ fn a_new_line_slides_on_the_gpu_path() {
 /// display at 60 Hz, from `start`: the lag of its first frame, the picture
 /// before the line, the picture in its first frame and the picture at rest
 /// after the slide.
+#[cfg(feature = "scroll-pan")]
 fn slide_pictures(
     lp: &mut Loop<App>,
     app: &mut App,
@@ -495,6 +496,7 @@ fn slide_pictures(
 /// display 160 pixels wide whose rows are 8 lines high, is the picture at
 /// rest moved down by the lag, with the bottom of the line that left the
 /// top above it.
+#[cfg(feature = "scroll-pan")]
 #[expect(clippy::indexing_slicing, reason = "a test fails by panicking")]
 fn moved_by(lag: i64, (before, slid, rest): (&[u8], &[u8], &[u8])) {
     let line = before.len() / 160;
