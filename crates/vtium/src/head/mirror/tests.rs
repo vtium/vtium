@@ -80,9 +80,8 @@ impl Link {
         self.mirror.ask_rows_above(above);
     }
 
-    /// Writes `term`'s frame, sends its message as bytes, and has the
-    /// mirror read it.
-    fn cross(&mut self, term: &mut Terminal) -> Result<protocol::Frame, Refused> {
+    /// Writes `term`'s frame and sends its message as bytes.
+    fn write(&mut self, term: &mut Terminal) -> protocol::Frame {
         #[cfg(feature = "images")]
         let store = &mut self.store;
         let frame = self
@@ -100,13 +99,25 @@ impl Link {
         else {
             panic!("a frame reads back as a frame");
         };
+        frame
+    }
+
+    /// Writes `term`'s frame, sends its message as bytes, and has the
+    /// mirror read it.
+    fn cross(&mut self, term: &mut Terminal) -> Result<protocol::Frame, Refused> {
+        let frame = self.write(term);
+        self.read(&frame)?;
+        Ok(frame)
+    }
+
+    /// Has the mirror read `frame`.
+    fn read(&mut self, frame: &protocol::Frame) -> Result<(), Refused> {
         self.mirror.read(
             &self.file,
-            &frame,
+            frame,
             #[cfg(feature = "images")]
             &self.store,
-        )?;
-        Ok(frame)
+        )
     }
 }
 
@@ -689,4 +700,111 @@ fn a_scroll_converts_and_builds_only_its_new_rows() {
         );
         assert_draws_alike(&want, &got, what);
     }
+}
+
+/// The rows from the first to the last of `rows`, both kept, as the
+/// frame's span of the rows changed in place names them.
+fn hull(rows: &[usize]) -> Vec<usize> {
+    match (rows.first(), rows.last()) {
+        (Some(&first), Some(&last)) => (first..=last).collect(),
+        _ => Vec::new(),
+    }
+}
+
+// A display that draws a console in a session process reads the scroll
+// record from the mirror's damage as a display in one process reads it
+// from the terminal's: the same count of rows the whole screen moved,
+// the same moves of a range of rows, and as changed once the moves are
+// applied the rows from the first to the last that changed in the
+// terminal. A change the terminal's record cannot state, as a switch of
+// screens, marks every row the frame sends, and a burst of more rows
+// than the screen replaces every row, in both. The slide reads the count
+// and the rows changed in place, and the CPU path's copy and the GPU
+// path's ring read the moves and the rows changed after them.
+//
+// References:
+// - ADR-1310 D2, "A scroll record in every build" and "Moves of a range of rows": the count and the moves a display reads.
+// - ADR-1400 D4, the note of 2026-12-03 on the scroll record: each frame names its moves and the rows that changed in place.
+#[test]
+fn a_scroll_in_the_session_reaches_the_mirror_as_a_scroll() {
+    let mut term = Terminal::new(20, 6, 100);
+    term.screen_mut().set_scrollback_max(100);
+    let mut link = Link::new(&term);
+    feed(
+        &mut term,
+        "\x1b[31mone\r\n\x1b[42mtwo\x1b[K\r\n\x1b[0mthree\r\nfour\r\nfive\r\nsix",
+    );
+    link.cross(&mut term).unwrap();
+    let mut slid = 0;
+    let steps = MOVES
+        .iter()
+        .copied()
+        .chain([("the view up two", ""), ("the view back down", "")]);
+    for (what, step) in steps {
+        let (_, drawn) = link.mirror.snapshot();
+        let seen = term.screen_mut().checkpoint();
+        match what {
+            "the view up two" => term.screen_mut().scroll_view_up(2),
+            "the view back down" => term.screen_mut().scroll_view_down(2),
+            _ => feed(&mut term, step),
+        }
+        link.cross(&mut term).unwrap();
+        let want = taken(
+            &mut term,
+            #[cfg(feature = "scroll-pan")]
+            0,
+        );
+        let (got, _) = link.mirror.snapshot();
+        let (want, got) = (want.frame(seen), got.frame(drawn));
+        let rows = |f: &vtium_term::Frame<'_>,
+                    test: &dyn Fn(&vtium_term::Frame<'_>, usize) -> bool| {
+            (0..6).filter(|&r| test(f, r)).collect::<Vec<usize>>()
+        };
+        let after = |f: &vtium_term::Frame<'_>, r| f.row_changed_after_moves(r);
+        let in_place = |f: &vtium_term::Frame<'_>, r| f.row_changed_in_place(r);
+        let changed = |f: &vtium_term::Frame<'_>, r| f.row_changed(r);
+        let replaced = rows(&want, &in_place).len() == 6;
+        if want.moves().is_none() {
+            assert_eq!(rows(&got, &after), hull(&rows(&want, &changed)), "{what}");
+        } else if replaced {
+            assert_eq!(rows(&got, &in_place).len(), 6, "{what}: every row replaced");
+        } else {
+            assert_eq!(got.scrolled(), want.scrolled(), "{what}: the count");
+            let moves = |f: &vtium_term::Frame<'_>| f.moves().map(Iterator::collect::<Vec<_>>);
+            assert_eq!(moves(&got), moves(&want), "{what}: the moves");
+            assert_eq!(
+                rows(&got, &after),
+                hull(&rows(&want, &after)),
+                "{what}: the rows changed once the lines moved"
+            );
+            if want.scrolled().is_some_and(|n| n != 0) {
+                slid += 1;
+            }
+        }
+    }
+    assert!(slid >= 6, "the steps scroll the whole screen: {slid}");
+}
+
+// The mirror's damage holds to the lines it took, whatever moves a frame
+// names: a frame that names none of the moves its lines made, as a
+// session process that leaves them out sends it, still marks each row
+// whose line is not the one there before, so a display draws every line
+// the mirror holds.
+#[test]
+fn a_row_whose_line_the_moves_do_not_bring_is_marked() {
+    let mut term = Terminal::new(20, 6, 100);
+    term.screen_mut().set_scrollback_max(100);
+    let mut link = Link::new(&term);
+    feed(&mut term, "one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix");
+    link.cross(&mut term).unwrap();
+    let (_, drawn) = link.mirror.snapshot();
+    feed(&mut term, "\r\nseven");
+    let frame = link.write(&mut term);
+    assert_eq!(frame.moves, 1, "the line feed");
+    link.read(&protocol::Frame { moves: 0, ..frame }).unwrap();
+    let (got, _) = link.mirror.snapshot();
+    let f = got.frame(drawn);
+    assert_eq!(f.scrolled(), Some(0), "no move named");
+    let changed: Vec<usize> = (0..6).filter(|&r| f.row_changed_after_moves(r)).collect();
+    assert_eq!(changed, [0, 1, 2, 3, 4, 5], "every line moved");
 }

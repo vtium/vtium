@@ -22,11 +22,16 @@
 //! line, is written again from the record kept for that line, with no
 //! second conversion. The moves that the screen's damage records, of the
 //! whole screen and of a range of its rows, say where each line went, and
-//! which rows still changed once the lines moved.
+//! which rows still changed once the lines moved. The frame carries both
+//! to the compositor, the moves in the screen file's table of moves and
+//! the rows as one span at its head, so the compositor's displays read a
+//! scroll as a scroll. Where the record cannot say where the lines went,
+//! the frame names no move, and every row it sends as changed.
 //!
 //! References:
 //! - ADR-1400 D4, "The third slice's design": the screen's memory file, written with the changed rows, and one fixed-size message for each frame.
 //! - ADR-1400 D4, the note of 2026-12-02 on a row, the palette and the placements: each row keeps vtium-term's layout of a line, and the code on each side converts between the two.
+//! - ADR-1400 D4, the note of 2026-12-03 on the scroll record: each frame names its moves and the rows that changed in place.
 
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
@@ -252,8 +257,26 @@ impl Encoder {
             .map_or(first, |r| r.saturating_add(1));
         #[cfg(feature = "bidi")]
         let orders = frame.order().to_parts();
+        // the moves since the last frame, which cross so that the
+        // compositor's displays read a scroll as a scroll, and the rows
+        // that still changed once the lines moved; a record that cannot
+        // say where the lines went crosses as no move, and every row sent
+        // changed in place
+        let moves: Option<Vec<vtium_term::Move>> = frame.moves().map(Iterator::collect);
+        let crossing = moves.as_deref().and_then(moves_to);
+        let in_place = match crossing {
+            Some(_) => {
+                let still = |r: usize| frame.row_changed_after_moves(r);
+                let from = (first..end).find(|&r| still(r)).unwrap_or(first);
+                let to = (from..end)
+                    .rfind(|&r| still(r))
+                    .map_or(from, |r| r.saturating_add(1));
+                from..to
+            }
+            None => first..end,
+        };
         // each kept record goes with its line to the row the line moved to
-        follow(&mut self.held, frame.moves());
+        follow(&mut self.held, moves.as_deref());
         let row = &mut self.row;
         for (r, held) in self.held.iter_mut().enumerate().take(end).skip(first) {
             let line = frame.line(r).ok_or_else(|| unfit("row"))?;
@@ -347,6 +370,10 @@ impl Encoder {
             .map(hint_to)
             .collect::<io::Result<_>>()?;
         let hints = self.writer.write_hints(&hints)?;
+        let moved = self.writer.write_moves(&protocol::MoveTable {
+            in_place: n16(in_place.start, "row")?..n16(in_place.end, "row")?,
+            moves: crossing.unwrap_or_default(),
+        })?;
         let wire_palette = palette_to(&palette);
         let palette_changed = self.palette != Some(wire_palette);
         if palette_changed {
@@ -382,6 +409,7 @@ impl Encoder {
             above_bytes,
             cursor_blink_ms: flags.cursor_blink_ms,
             smooth_scroll: flags.smooth_scroll,
+            moves: moved,
         };
         drop(frame);
         self.palette = Some(wire_palette);
@@ -390,13 +418,33 @@ impl Encoder {
     }
 }
 
+/// The moves of rows as the frame names them, or `None` when there are
+/// more than the screen file's table holds.
+fn moves_to(moves: &[vtium_term::Move]) -> Option<Vec<protocol::Move>> {
+    if moves.len() > usize::from(protocol::MOVES_MAX) {
+        return None;
+    }
+    moves
+        .iter()
+        .map(|m| {
+            Some(protocol::Move {
+                top: u16::try_from(m.top).ok()?,
+                bottom: u16::try_from(m.bottom).ok()?,
+                rows: u16::try_from(m.n.unsigned_abs()).ok()?,
+                up: m.n > 0,
+                counted: m.counted,
+            })
+        })
+        .collect()
+}
+
 /// Moves each kept record in `held` with its line, by each of `moves` in
 /// turn, the moves of rows since the last frame: a move of `n` rows up
 /// inside a range makes the record of row `r + n` row `r`'s, and one down
 /// counts `n` negative. A row that a move brought in new keeps no record,
 /// and nor does any row when the record of moves cannot say where the
 /// lines went.
-fn follow(held: &mut [Held], moves: Option<vtium_term::Moves<'_>>) {
+fn follow(held: &mut [Held], moves: Option<&[vtium_term::Move]>) {
     let forget = |held: &mut [Held]| {
         for h in held {
             h.line = None;

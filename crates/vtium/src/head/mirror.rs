@@ -16,21 +16,39 @@
 //! line again and checks none of it twice. Every other record is checked
 //! whole, and the records must take exactly the bytes the frame names.
 //!
-//! The mirror keeps damage ages of its own, which mark each row a frame
-//! sent and everything when the palette, reverse video or the overlay
-//! row changed. A display draws from the [`Snapshot`] the mirror builds,
-//! as it draws from one the session's terminal takes in a vtium that runs
-//! as one process, and keeps its own age of the mirror's damage. The
-//! session marks a row as changed whenever vtium-term marks it, so the
-//! rows a frame sends cover every row whose drawing changed. The scroll
-//! record does not cross, so a display reads a scroll as a change of
-//! every row it moved.
+//! The mirror keeps damage ages of its own, which a display reads as it
+//! reads the terminal's in a vtium that runs as one process. A display
+//! draws from the [`Snapshot`] the mirror builds, and keeps its own age
+//! of the mirror's damage. The session marks a row as changed whenever
+//! vtium-term marks it, so the rows a frame sends cover every row whose
+//! drawing changed. Each frame also names the moves of rows the
+//! terminal's scroll record kept since the frame before, and the span of
+//! the rows that still changed once the lines moved. The mirror moves its
+//! damage by each move, as the terminal moved its own, so a display reads
+//! a scroll as a scroll: it slides a console's scrolls, and moves the
+//! rows it drew instead of drawing them again. Then the mirror marks
+//! changed in place each row of that span, and each row whose line is
+//! not the one the moves brought there, so its damage holds to the lines
+//! it took whatever a session process names. It marks everything when
+//! the palette or reverse video changed, and the overlay's rows when the
+//! overlay changed. A frame whose moves carry a row it does not send
+//! moves no age, and marks every row it sends, as a frame did before the
+//! moves crossed.
+//!
+//! The count of rows the whole screen moved is the sum of the moves of
+//! the whole screen, each at most the screen's height, as the scroll
+//! record joins a run of line feeds between two frames into one move.
+//! Where a burst replaced every row, the count is less than the
+//! terminal's own, and a display reads every row as changed in place,
+//! which jumps, as the terminal's count past the screen jumps.
 //!
 //! References:
 //! - ADR-1400 D4, "One process for each session": the compositor checks every field a session process sends.
 //! - ADR-1400 D4, "The third slice's design": the compositor copies the rows a frame names out of the screen file before it checks them.
 //! - ADR-1400 D4, the note of 2026-12-02 on a frame: the compositor keeps its own copy of the rows.
 //! - ADR-1400 D4, the note of 2026-12-02 on what the protocol does not carry yet: the compositor checks that each row's order is a permutation of the row's columns.
+//! - ADR-1310 D2, "A scroll record in every build" and "Moves of a range of rows": the count and the moves a display reads, which the mirror's damage keeps as the terminal's does.
+//! - ADR-1400 D4, the note of 2026-12-03 on the scroll record: each frame names its moves and the rows that changed in place.
 
 use std::fmt;
 use std::ops::Range;
@@ -272,11 +290,14 @@ impl Mirror {
         if !frame.fits(&layout) {
             return Err(Refused::Field("rows"));
         }
+        let sent = usize::from(frame.first)..usize::from(frame.end);
+        let protocol::MoveTable { in_place, moves } = file.moves(frame)?;
+        let carried = carried(&moves, usize::from(layout.rows), &sent);
         // the rows the frame sent, each a checked line: one built from a
         // record the mirror already holds is that record's line again, and
         // any other is built from its record once the record is checked
         let mut copy = std::mem::take(&mut self.copy);
-        let read = self.read_rows(file, frame, &mut copy);
+        let read = self.read_rows(file, frame, &mut copy, carried.as_deref());
         self.copy = copy;
         let Read {
             sources,
@@ -323,10 +344,34 @@ impl Mirror {
         labelled.sort_unstable();
         labelled.dedup();
         let cursor = cursor_from(&frame.cursor);
+        // the rows whose line is the one the moves brought there
+        let moved: Vec<bool> = sent
+            .clone()
+            .zip(&sources)
+            .map(
+                |(r, s)| match (s, carried.as_ref().and_then(|c| c.get(r))) {
+                    (Source::Held(k), Some(Some(from))) => k == from,
+                    _ => false,
+                },
+            )
+            .collect();
         // every part passed: the frame is taken whole
-        let first = usize::from(frame.first);
+        let first = sent.start;
         self.take_rows(sources, &records, first);
-        self.damage.mark_rows(first..usize::from(frame.end));
+        match carried {
+            Some(_) => {
+                for m in &moves {
+                    self.move_ages(m);
+                }
+                self.damage.mark_rows(range(&in_place));
+                for (r, moved) in sent.clone().zip(moved) {
+                    if !moved {
+                        self.damage.mark_rows(r..r.saturating_add(1));
+                    }
+                }
+            }
+            None => self.damage.mark_rows(sent),
+        }
         if let Some(palette) = palette
             && palette != self.palette
         {
@@ -363,16 +408,32 @@ impl Mirror {
         Ok(())
     }
 
+    /// Moves the damage's ages by `m`, as the terminal's moved its own.
+    fn move_ages(&mut self, m: &protocol::Move) {
+        let n = usize::from(m.rows);
+        match (m.counted, m.up) {
+            (true, true) => self.damage.scroll_up(n),
+            (true, false) => self.damage.scroll_down(n),
+            (false, up) => {
+                let rows = usize::from(m.top)..usize::from(m.bottom).saturating_add(1);
+                self.damage.move_rows(rows, n, up);
+            }
+        }
+    }
+
     /// The rows `frame` sends, copied out of `file` into `copy` and each
     /// checked: a record the mirror holds already is the line it built
     /// from it, and any other record is read and built into a line. The
-    /// records must take exactly the bytes the frame names. Nothing of the
-    /// mirror changes but the ids its lines take.
+    /// records must take exactly the bytes the frame names. `carried`
+    /// names, for each row, the row whose line the frame's moves brought
+    /// there, which the mirror tries first. Nothing of the mirror changes
+    /// but the ids its lines take.
     fn read_rows(
         &mut self,
         file: &ScreenFile,
         frame: &Frame,
         copy: &mut Vec<u8>,
+        carried: Option<&[Option<usize>]>,
     ) -> Result<Read, Refused> {
         file.copy_rows(frame, copy)?;
         let span = usize::from(frame.first)..usize::from(frame.end);
@@ -387,7 +448,8 @@ impl Mirror {
         let mut at = 0usize;
         for r in span {
             let rest = copy.get(at..).unwrap_or_default();
-            let len = match held.find(&self.records, rest, r) {
+            let from = carried.and_then(|c| c.get(r).copied().flatten());
+            let len = match held.find(&self.records, rest, r, from) {
                 Some(k) => {
                     #[cfg(feature = "bidi")]
                     if let (Some(slot), Some(order)) = (read.orders.get_mut(r), self.orders.get(k))
@@ -616,12 +678,12 @@ struct Read {
 /// How the mirror finds, for each record a frame sends, a row whose line
 /// it built from the same bytes: the same bytes make the same checked
 /// line, so that line needs no second check. Within one frame it tries
-/// first the row the last match suggests, as a scroll moves every row by
-/// the same count, then the row itself, then the first rows whose records
-/// start with the same bytes. It compares a record with at most
-/// [`TRIES`] held records, so a session process that sends records which
-/// start alike costs the compositor at most that many times the bytes of
-/// its frame.
+/// first the row the frame's moves brought there, then the row the last
+/// match suggests, as a scroll moves every row by the same count, then
+/// the row itself, then the first rows whose records start with the same
+/// bytes. It compares a record with at most [`TRIES`] held records, so a
+/// session process that sends records which start alike costs the
+/// compositor at most that many times the bytes of its frame.
 #[derive(Default)]
 struct Held {
     /// The row the next record most likely held, one past the last match.
@@ -635,9 +697,9 @@ struct Held {
 /// and the first of its cells.
 const KEY_BYTES: usize = 64;
 
-/// The most held records one record is compared with: the two guesses
+/// The most held records one record is compared with: the three guesses
 /// and two of those whose first bytes are the same.
-const TRIES: usize = 4;
+const TRIES: usize = 5;
 
 fn key(bytes: &[u8]) -> Option<u64> {
     use std::hash::{Hash, Hasher};
@@ -648,34 +710,80 @@ fn key(bytes: &[u8]) -> Option<u64> {
 
 impl Held {
     /// The row of `records` whose record `rest` starts with, for the
-    /// record of row `r`.
-    fn find(&mut self, records: &[Vec<u8>], rest: &[u8], r: usize) -> Option<usize> {
+    /// record of row `r`, to which the frame's moves brought the line of
+    /// row `from`.
+    fn find(
+        &mut self,
+        records: &[Vec<u8>],
+        rest: &[u8],
+        r: usize,
+        from: Option<usize>,
+    ) -> Option<usize> {
         let starts = |k: usize| {
             records
                 .get(k)
                 .is_some_and(|h| !h.is_empty() && rest.starts_with(h))
         };
-        let guess = self.next.filter(|&k| starts(k));
-        let found = guess.or_else(|| starts(r).then_some(r)).or_else(|| {
-            let wanted = key(rest)?;
-            let index = self.index.get_or_insert_with(|| {
-                let mut index: Vec<_> = (0..records.len())
-                    .filter_map(|k| Some((key(records.get(k)?)?, k)))
-                    .collect();
-                index.sort_unstable();
-                index
+        let carried = from.filter(|&k| starts(k));
+        let next = self.next;
+        let guess = || next.filter(|&k| starts(k));
+        let found = carried
+            .or_else(guess)
+            .or_else(|| starts(r).then_some(r))
+            .or_else(|| {
+                let wanted = key(rest)?;
+                let index = self.index.get_or_insert_with(|| {
+                    let mut index: Vec<_> = (0..records.len())
+                        .filter_map(|k| Some((key(records.get(k)?)?, k)))
+                        .collect();
+                    index.sort_unstable();
+                    index
+                });
+                let from = index.partition_point(|(h, _)| *h < wanted);
+                let same = index.get(from..).unwrap_or_default();
+                same.iter()
+                    .take_while(|(h, _)| *h == wanted)
+                    .take(TRIES.saturating_sub(3))
+                    .map(|&(_, k)| k)
+                    .find(|&k| starts(k))
             });
-            let from = index.partition_point(|(h, _)| *h < wanted);
-            let same = index.get(from..).unwrap_or_default();
-            same.iter()
-                .take_while(|(h, _)| *h == wanted)
-                .take(TRIES.saturating_sub(2))
-                .map(|&(_, k)| k)
-                .find(|&k| starts(k))
-        });
         self.next = found.map(|k| k.saturating_add(1));
         found
     }
+}
+
+/// For each of the screen's `rows` rows, the row whose line `moves`
+/// brought there, in turn, or `None` for a row a move brought in new.
+/// `None` when a move carries a row outside `sent`, the rows the frame
+/// sends: the terminal marks every row a move carries, so a session
+/// process sends each of them again.
+fn carried(
+    moves: &[protocol::Move],
+    rows: usize,
+    sent: &Range<usize>,
+) -> Option<Vec<Option<usize>>> {
+    let mut from: Vec<Option<usize>> = (0..rows).map(Some).collect();
+    for m in moves {
+        let range = usize::from(m.top)..usize::from(m.bottom).saturating_add(1);
+        if range.start < sent.start || range.end > sent.end {
+            return None;
+        }
+        let lines = from.get_mut(range)?;
+        let (height, by) = (lines.len(), usize::from(m.rows));
+        let new = match m.up {
+            _ if by >= height => 0..height,
+            true => {
+                lines.rotate_left(by);
+                height.saturating_sub(by)..height
+            }
+            false => {
+                lines.rotate_right(by);
+                0..by
+            }
+        };
+        lines.get_mut(new)?.fill(None);
+    }
+    Some(from)
 }
 
 fn range(r: &Range<u16>) -> Range<usize> {

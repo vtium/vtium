@@ -92,7 +92,8 @@ pub use link::{Got, Link, Refused};
 pub use messages::{Frame, FromSession, ToSession};
 pub use row::{Cell, Content, LineSize, Row, RowOrder, SizedRun, Width};
 pub use screen::{
-    Hint, Layout, Palette, Placement, PlacementLayer, ScreenFile, ScreenWriter, Span,
+    Hint, Layout, Move, MoveTable, Palette, Placement, PlacementLayer, ScreenFile, ScreenWriter,
+    Span,
 };
 pub use sealed::{read_sealed, write_sealed};
 pub use settings::{BlinkText, ClusterWidth, Settings, TextDirection};
@@ -134,6 +135,12 @@ pub const ABOVE_MAX: u16 = ROWS_MAX + 1;
 /// The most labels of link hints that one frame holds, one for each link
 /// in the view: vtium-term's link store holds at most 4096 links.
 pub const HINTS_MAX: u16 = 4096;
+
+/// The most moves of rows that one frame names, as vtium-term's scroll
+/// record keeps at most 64 moves (its bound `MOVE_LOG`). A session
+/// process whose record holds more since its last frame names none, and
+/// marks the rows they moved as changed in place.
+pub const MOVES_MAX: u8 = 64;
 
 /// The most letters in one label of link hints. The labels of 4096 links
 /// take 3 of the 26 lowercase letters each.

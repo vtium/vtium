@@ -12,9 +12,9 @@ use crate::words;
 use crate::{
     ABOVE_MAX, Asked, Blank, CELL_MAX, COLUMNS_MAX, CURSOR_BLINK_MS_MIN, CopyWhat, Cursor,
     DisplayRequest, Extent, FONT_NAME_BYTES_MAX, Grid, HINTS_MAX, HintStep, Hover, Key, Layout,
-    LoginPicture, MouseTracking, NOTE_BYTES_MAX, Offer, PASTE_BYTES_MAX, PICTURE_BYTES_MAX,
-    PICTURE_SIDE_MAX, PLACEMENTS_MAX, Pointer, PointerShape, ROWS_MAX, Recolor, Refusal, SIZE,
-    Select, Settings, TextKind, VIEW_SCROLL_MAX,
+    LoginPicture, MOVES_MAX, MouseTracking, NOTE_BYTES_MAX, Offer, PASTE_BYTES_MAX,
+    PICTURE_BYTES_MAX, PICTURE_SIDE_MAX, PLACEMENTS_MAX, Pointer, PointerShape, ROWS_MAX, Recolor,
+    Refusal, SIZE, Select, Settings, TextKind, VIEW_SCROLL_MAX,
 };
 
 /// What a session process sends the compositor. The compositor trusts no
@@ -62,8 +62,8 @@ pub enum FromSession {
 /// `answered` (a `u64`), then `above`, `above_first`, `above_end`,
 /// `above_placements` and `hints` (five `u16`s), then `bytes` and
 /// `above_bytes` (two `u32`s), then `cursor_blink_ms` (a `u16`, 0 for
-/// none) and `smooth_scroll` (a byte). That makes 56 bytes past the
-/// kind.
+/// none), `smooth_scroll` and `moves` (a byte each). That makes 57 bytes
+/// past the kind.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Frame {
     /// The first changed row.
@@ -130,6 +130,14 @@ pub struct Frame {
     /// the frames by it, and the session's terminal starts it as the
     /// settings record's `smooth_scroll` says.
     pub smooth_scroll: bool,
+    /// How many moves of rows the screen file's table of moves holds, 0
+    /// to [`MOVES_MAX`]: the moves of the whole screen and of a range of
+    /// its rows since the last frame, oldest first, as the terminal's
+    /// scroll record keeps them. The table also names the rows that
+    /// changed in place once the lines moved. The compositor moves its
+    /// own copy's change ages by them, so that a display reads a scroll
+    /// as a scroll.
+    pub moves: u8,
 }
 
 /// The most bytes the records of `rows` rows take: as many slots of the
@@ -357,6 +365,7 @@ impl FromSession {
                 o.u32(f.above_bytes);
                 o.u16(f.cursor_blink_ms.unwrap_or(0));
                 o.bool(f.smooth_scroll);
+                o.u8(f.moves);
             }
             FromSession::Picture { id, width, height } => {
                 o = Out::message(PICTURE);
@@ -444,6 +453,10 @@ impl FromSession {
                     _ => return Err(Refusal::Field(words::CURSOR_BLINK_INTERVAL)),
                 };
                 let smooth_scroll = r.bool(words::SMOOTH_SCROLL)?;
+                let moves = r.u8("moves")?;
+                if moves > MOVES_MAX {
+                    return Err(Refusal::Field("moves"));
+                }
                 FromSession::Frame(Frame {
                     first,
                     end,
@@ -466,6 +479,7 @@ impl FromSession {
                     above_bytes,
                     cursor_blink_ms,
                     smooth_scroll,
+                    moves,
                 })
             }
             PICTURE => {

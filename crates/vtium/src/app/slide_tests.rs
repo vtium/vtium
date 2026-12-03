@@ -459,3 +459,108 @@ fn a_new_line_slides_on_the_gpu_path() {
         "the line that left the screen"
     );
 }
+
+/// [`seat`] with head `a`'s shown console run by a stand-in session
+/// process: its terminal made from the settings record the console sends,
+/// as a session process makes its own, and every frame of it read off its
+/// socket by the loop. The stand-in's screen is full of lines and drawn
+/// once.
+#[cfg(feature = "session-processes")]
+#[expect(clippy::panic, reason = "a test fails by panicking")]
+fn seat_remote(t0: Instant) -> (Loop<App>, App, crate::head::remote::tests::Stand) {
+    use std::os::fd::AsFd;
+    use std::rc::Rc;
+
+    use vtium_session_protocol::{self as protocol, ToSession};
+
+    let (mut lp, mut app) = seat_with(
+        &["--smooth-scroll=on", "--blink-text=off"],
+        Some(ONE_HEAD),
+        no_fonts(),
+    );
+    let mut video = Still::new(&[(1, "A")]);
+    video.refresh_mhz = Some(60_000);
+    app.add_video(PathBuf::from("/dev/mem0"), Box::new(video));
+    shown_at(&mut app, t0);
+    settle(&mut lp, &mut app, t0);
+    let head = app.heads.first_mut().unwrap();
+    for view in head.views.values_mut() {
+        view.draw_row_slot();
+    }
+    let (grid, id) = (head.grid, head.console.id);
+    let (mut stand, link) = crate::head::remote::tests::stand(grid.0, grid.1, 0);
+    head.console
+        .session
+        .attach(crate::head::remote::Remote::new(link));
+    let Some((ToSession::Settings { bytes, .. }, Some(file))) = stand.messages().into_iter().next()
+    else {
+        panic!("the settings come first");
+    };
+    let record = protocol::read_sealed(file.as_fd(), u64::from(bytes)).unwrap();
+    let record = protocol::Settings::decode(&record).unwrap();
+    let mut made = crate::term::Local::from_record(&record, grid, Rc::new(Instant::now));
+    stand.terminal = std::mem::replace(
+        &mut made.term_mut().terminal,
+        vtium_term::Terminal::new(1, 1, 0),
+    );
+    app.watch_remote(0, id);
+    let text: String = (0..100).map(|n| format!("\r\nline {n}")).collect();
+    stand.screen();
+    remote_output(&mut lp, &mut app, &mut stand, &text);
+    step(&mut lp, &mut app, t0);
+    flip(&mut app);
+    (lp, app, stand)
+}
+
+/// The stand-in session process's program writes `bytes`, the process
+/// sends its frame, and the loop reads it off the socket.
+#[cfg(feature = "session-processes")]
+fn remote_output(
+    lp: &mut Loop<App>,
+    app: &mut App,
+    stand: &mut crate::head::remote::tests::Stand,
+    bytes: &str,
+) {
+    crate::head::remote::tests::feed(&mut stand.terminal, bytes);
+    stand.frame(0);
+    lp.dispatch(Some(Duration::ZERO), app).unwrap();
+    assert!(
+        app.heads.first().unwrap().console.session.changed(),
+        "the loop read the frame"
+    );
+}
+
+// A console whose session runs in a session process slides a new line as
+// a console in this process does: the frame carries the terminal's moves,
+// so the head reads the scroll and the display's lag falls from 8 to 5
+// pixels. After `CSI ? 4 l` in that process, the next line jumps. Before
+// the scroll record crossed, the head read no scroll from a session
+// process's frame, and the first line jumped too.
+//
+// References:
+// - ADR-1310 D1: the scrolls that slide.
+// - ADR-1310 D8: DECSCLM changes whether a scroll slides.
+// - ADR-1400 D4, the note of 2026-12-03 on the scroll record: each frame names its moves and the rows that changed in place.
+// covers: DEC-4
+#[cfg(feature = "session-processes")]
+#[test]
+fn a_new_line_in_a_session_process_slides_and_jump_scroll_jumps() {
+    let t0 = Instant::now();
+    let (mut lp, mut app, mut stand) = seat_remote(t0);
+    let start = HZ60 * 60;
+    remote_output(&mut lp, &mut app, &mut stand, "\r\nthe next line");
+    step(&mut lp, &mut app, at(t0, start));
+    assert_eq!(lags(&app), (5, 5), "the head slides the line");
+    for n in 1..4u64 {
+        flip(&mut app);
+        step(&mut lp, &mut app, at(t0, start + n * HZ60));
+    }
+    assert_eq!(lags(&app), (0, 0), "the slide ends");
+    flip(&mut app);
+    remote_output(&mut lp, &mut app, &mut stand, "\x1b[?4l");
+    step(&mut lp, &mut app, at(t0, start + 4 * HZ60));
+    flip(&mut app);
+    remote_output(&mut lp, &mut app, &mut stand, "\r\nanother line");
+    step(&mut lp, &mut app, at(t0, start + 5 * HZ60));
+    assert_eq!(lags(&app), (0, 0), "the head jumps the line");
+}
