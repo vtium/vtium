@@ -1219,18 +1219,17 @@ class Pages(Case):
         self.assertEqual(p.returncode, 0, p.stderr)
         return p.stdout.decode()
 
-    def test_the_sizes_page_judges_the_live_trial_of_a_size(self):
-        # The maintainer judges Enter's trial of a size on the console: 10
-        # seconds at that size, back on any key but k, and k keeping it
-        # until vtium-config quits.
+    def test_the_sizes_page_judges_a_look_s_sizes_and_its_use(self):
+        # The maintainer judges the cell and the grid a look card names for
+        # its size and for the size its list highlights, and u's use of the
+        # look on the console: 10 seconds, and back on Esc or at the end.
+        # Try live's k is gone (ADR-1201 D4, its note of 2026-11-29).
         text = read(os.path.join(SECTIONS, "74-looks-sizes.sh"))
         look_for = " ".join(re.findall(r"^# look-for: (.*)$", text, re.M))
-        for words in ("Enter", "10 seconds", "any key but k", "k keeps", "vtium-config quits"):
+        for words in ("cell", "grid", "highlighted size", "u uses the look", "10 seconds", "Esc"):
             self.assertIn(words, look_for)
-        self.assertNotIn("preview", look_for)
-        # vtium reads allow-window-ops only when it starts, so the console
-        # of the whole pass lets programs resize its grid
-        self.assertIs(top_switch(os.path.join(VT, "config", "vtium.conf"), "allow-window-ops"), True)
+        for words in ("k keeps", "any key but k", "preview"):
+            self.assertNotIn(words, look_for)
 
     def test_double_size_shows_powerline_only_in_a_font_set_with_a_powerline_font(self):
         # A font set without a font for the Powerline range draws U+E0B0
@@ -1404,21 +1403,6 @@ def looks_conf(dir, top=()):
                       "[head desk]", "look = big", "[rules]", "display * -> desk", ""])
 
 
-def top_switch(path, key):
-    """Whether the vtium.conf at PATH turns the switch KEY on at its top
-    level, by its last line that sets it: True, False, or None when no
-    line does. A switch reads `key` for on and `no-key` for off."""
-    on = None
-    for line in read(path).splitlines():
-        line = re.sub(r"(^|\s)#.*", "", line).strip()
-        if line.startswith("["):
-            break
-        if line == key:
-            on = True
-        elif line == f"no-{key}":
-            on = False
-    return on
-
 
 class Looks(Case):
     """The Looks pages (common.inc's looks_tui), run on a stand-in stage: the
@@ -1520,16 +1504,15 @@ class Looks(Case):
         # The stage's own vtium.conf is untouched.
         self.assertEqual(read(os.path.join(self.stage, "config", "vtium.conf")), STAGE_CONF)
 
-    def test_only_the_sizes_page_lets_vtium_config_resize_the_console(self):
-        # Page 74 judges Enter's live trial of a size, which vtium-config
-        # offers only when its vtium.conf turns allow-window-ops on. The
-        # other Looks pages keep the vtium.conf they share.
+    def test_the_looks_pages_share_one_vtium_conf(self):
+        # u uses a look through OSC 50, which allow-font-ops lets through
+        # by default, and vtium-config sends no grid request, so no Looks
+        # page turns allow-window-ops on: all three share one vtium.conf.
         for page in LOOKS_PAGES:
             with self.subTest(page=page):
                 status, seen = self.looks(page)
                 self.assertEqual(status, 0, seen[-500:])
-                top = ["allow-window-ops"] if page == "74-looks-sizes.sh" else []
-                self.assertEqual(read(os.path.join(self.log, "vtium.conf")), looks_conf(self.folder(), top))
+                self.assertEqual(read(os.path.join(self.log, "vtium.conf")), looks_conf(self.folder()))
 
     def test_a_looks_page_gives_vtium_config_the_consoles_display_modes(self):
         # The console's vtium.conf carries the machine's display modes, and
@@ -1543,28 +1526,18 @@ class Looks(Case):
                 status, seen = self.looks(page)
                 self.assertEqual(status, 0, seen[-500:])
                 top = ["mode=[DP-3]7680x2160@120", "use-original-mode", "mode=1920x1080"]
-                if page == "74-looks-sizes.sh":
-                    top.append("allow-window-ops")
                 self.assertEqual(read(os.path.join(self.log, "vtium.conf")), looks_conf(self.folder(), top))
 
-    def test_the_sizes_page_is_a_regression_while_the_console_leaves_window_ops_off(self):
-        # vtium ignores vtium-config's grid request while the console's own
-        # vtium.conf leaves allow-window-ops off, so no size would change.
-        # The review run stages that vtium.conf, which turns the switch on,
-        # so the page is a regression (78), not a skip.
-        why = os.path.join(self.tmp, "why")
-        for conf in ("version = 1\n", "version = 1\nallow-window-ops\nno-allow-window-ops\n",
-                     "version = 1\n[look x]\nallow-window-ops\n"):
+    def test_the_sizes_page_runs_on_a_console_that_leaves_window_ops_off(self):
+        # u sends the look's size with its font set through OSC 50, and
+        # vtium-config sends no grid request, so the page needs no
+        # allow-window-ops in the console's vtium.conf and runs the TUI.
+        for conf in ("version = 1\n", "version = 1\nallow-window-ops\nno-allow-window-ops\n"):
             with self.subTest(conf=conf):
                 write(os.path.join(self.stage, "config", "vtium.conf"), conf)
-                p = subprocess.run(["bash", os.path.join(SECTIONS, "74-looks-sizes.sh")], capture_output=True,
-                                   timeout=WAIT_BOUND, stdin=subprocess.DEVNULL,
-                                   env={"PATH": os.environ["PATH"], "ACCEPT_WHY": why,
-                                        "ACCEPT_VTIUM_CONF": os.path.join(self.stage, "config", "vtium.conf")})
-                self.assertEqual(p.returncode, 78, p.stdout)
-                self.assertIn(b"recorded as no: a regression", p.stdout)
-                self.assertIn("allow-window-ops", read(why))
-                self.assertFalse(os.path.exists(os.path.join(self.log, "argv")))
+                status, seen = self.looks("74-looks-sizes.sh")
+                self.assertEqual(status, 0, seen[-500:])
+                self.assertIn("vtium-config ended with status 3.", seen)
 
     def page_ends(self, page, **env):
         """Runs PAGE off a terminal with ENV and returns its exit status,
