@@ -2432,6 +2432,9 @@ mod slide {
         out
     }
 
+    /// A step of a slide and the lag its frame asks to show.
+    type Lagged = (Step, i64);
+
     /// Each step of a slide and the lag its frame shows: three scrolls at
     /// rest that fill the rows of history, a line that slides over three
     /// frames, two lines that slide from two rows back, the view moved
@@ -2439,7 +2442,7 @@ mod slide {
     /// window passes the ring's end, where the lines of the moved window
     /// lie in the other copy of the pan's buffer, and a frame drawn whole
     /// that asks for a lag no line beside the window can show.
-    const STEPS: &[(Step, i64)] = &[
+    const STEPS: &[Lagged] = &[
         (Step::Scroll(1), 0),
         (Step::Scroll(1), 0),
         (Step::Scroll(1), 0),
@@ -2484,7 +2487,7 @@ mod slide {
         o: Orientation,
         s: Shape,
         buffers: usize,
-        (pointer, steps): (Option<(u32, u32)>, &[(Step, i64)]),
+        (pointer, steps): (Option<(u32, u32)>, &[Lagged]),
     ) -> Vec<(Canvas, Canvas)> {
         let mut term = Term::new();
         term.pointer = pointer;
@@ -2520,8 +2523,10 @@ mod slide {
             let shows = shown(step, lag);
             let want = match (shows, &before) {
                 (0, _) => at_rest.clone(),
-                (_, Some(b)) => slid(o, (b, &at_rest), last, shows),
-                (_, None) => panic!("a slide with no picture before it"),
+                (_, b) => {
+                    let b = b.as_ref().expect("a slide with a picture before it");
+                    slid(o, (b, &at_rest), last, shows)
+                }
             };
             let at = format!("{o:?} {s:?}, {buffers} buffers, step {k} {step:?} at a lag of {lag}");
 
@@ -2594,7 +2599,7 @@ mod slide {
     /// A line that slides and the view moved back a line, each by no more
     /// than a row: an arrow over the middle of the screen stays clear of
     /// the lines either slide brings into sight.
-    const ONE_ROW: &[(Step, i64)] = &[
+    const ONE_ROW: &[Lagged] = &[
         (Step::Scroll(1), 0),
         (Step::Scroll(1), 0),
         (Step::Scroll(1), 16),

@@ -606,7 +606,10 @@ impl Held {
     /// The part of a lag of `lag` lines that these lines can show: all of
     /// it while they reach that far, and else as far as they reach.
     fn shows(&self, lag: i64) -> i64 {
-        lag.clamp(-i64::from(self.after), i64::from(self.before))
+        lag.clamp(
+            i64::from(self.after).saturating_neg(),
+            i64::from(self.before),
+        )
     }
 }
 
