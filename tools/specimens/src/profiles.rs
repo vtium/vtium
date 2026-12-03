@@ -2,9 +2,10 @@
 //! the grid that gives, and how the card's blocks are arrayed on it.
 //!
 //! A profile whose vtium.conf names no font draws what a default install
-//! of the build it names draws on its display ([`Profile::default_glyphs`]):
-//! the default set with the layers whose fonts every build installs, or,
-//! on a small display, the built-in font's 8×8 strike in its place.
+//! of the build it names draws on its display: the default set with the
+//! layers whose fonts every build installs, or, on a small display, the
+//! built-in font's 8×8 strike in its place. The tests check each profile
+//! against vtium's own default order.
 
 use vtium_render::Depth;
 
@@ -489,12 +490,14 @@ pub const PROFILES: &[Profile] = &[
 ];
 
 impl Profile {
+    #[cfg(test)]
     /// The font set the profile's vtium.conf names with `font-name`, if it
     /// names one.
     pub fn font_named(&self) -> Option<&'static str> {
         self.conf.lines().find_map(|l| l.strip_prefix("font-name="))
     }
 
+    #[cfg(test)]
     /// What a default install of the profile's build draws on its display
     /// with no font named: on a small display, the built-in font's 8×8
     /// strike in place of the default set; elsewhere the build's first
