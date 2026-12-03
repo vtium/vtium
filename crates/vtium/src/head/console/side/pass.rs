@@ -55,8 +55,15 @@ impl<'a> RemotePass<'a> {
 
 /// The methods of [`Present`], whose comments say what each gives. A
 /// session process holds a synchronized update itself and sends no frame
-/// until it ends, so its screen is never held and its end asks nothing
-/// more of the displays.
+/// until it ends, so its screen is never held. The frame that ends the
+/// update says so, and the displays take that end as they take it from a
+/// session in this process: each owes the finished frame until it draws
+/// it, and the pass's end keeps whether one still does for the turn's
+/// end, which tells the session process.
+///
+/// References:
+/// - ADR-1401 D2, the later note of 2026-12-03: every finished frame of a
+///   synchronized update is drawn under session processes too.
 impl Pass<'_> {
     pub fn held(&self) -> bool {
         match self {
@@ -68,7 +75,7 @@ impl Pass<'_> {
     pub fn take_frame_end(&mut self) -> bool {
         match self {
             Pass::Local(p) => p.take_frame_end(),
-            Pass::Remote(_) => false,
+            Pass::Remote(r) => r.remote.take_frame_end(),
         }
     }
 
@@ -189,7 +196,7 @@ impl Pass<'_> {
     pub fn finish(self, owed: bool) {
         match self {
             Pass::Local(p) => p.finish(owed),
-            Pass::Remote(_) => {}
+            Pass::Remote(r) => r.own.owed = owed,
         }
     }
 }

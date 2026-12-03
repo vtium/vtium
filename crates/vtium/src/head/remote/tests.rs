@@ -97,6 +97,12 @@ impl Stand {
     /// The terminal's frame, written into the screen file and sent, after
     /// the pixels of each picture it places that was not sent yet.
     pub(crate) fn frame(&mut self, answered: u64) -> protocol::Frame {
+        self.frame_ending(answered, false)
+    }
+
+    /// [`Stand::frame`], which with `ended` says that it ends a
+    /// synchronized update.
+    pub(crate) fn frame_ending(&mut self, answered: u64, ended: bool) -> protocol::Frame {
         let encoder = self.encoder.as_mut().unwrap();
         #[cfg(feature = "images")]
         let mut new = Vec::new();
@@ -134,6 +140,7 @@ impl Stand {
             self.send(&message, Some(file.as_fd()));
         }
         frame.answered = answered;
+        frame.ended = ended;
         self.send(&FromSession::Frame(frame), None);
         frame
     }
@@ -934,4 +941,49 @@ fn the_settings_record_carries_the_configuration() {
     // the record reads back as the protocol's reader checks it
     let bytes = plain.encode();
     assert_eq!(protocol::Settings::decode(&bytes).unwrap(), plain);
+}
+
+// Only a frame that ends a synchronized update is owed: the session
+// process waits for the displays only after such a frame, so a display
+// that still owes a frame from elsewhere, as from before the process
+// started again, says nothing to it. A frame that ends an update says so
+// to one pass of drawing, and the compositor says that it is owed until
+// the displays take it, then once that none owes it.
+//
+// References:
+// - ADR-1401 D2, the later note of 2026-12-03: every finished frame of a synchronized update is drawn under session processes too.
+#[test]
+fn only_a_frame_that_ends_an_update_is_owed() {
+    let (mut stand, mut remote) = pair(10, 4, 0);
+    stand.messages();
+    stand.screen();
+    feed(&mut stand.terminal, "a");
+    stand.frame(0);
+    assert_eq!(read(&mut remote), (1, 0));
+    assert!(!remote.take_frame_end(), "the frame ends no update");
+    remote.turn_end(true);
+    assert_eq!(
+        stand.told(),
+        [ToSession::Drawn { owed: false }],
+        "a frame that ends no update is not owed"
+    );
+    remote.turn_end(false);
+    assert_eq!(stand.told(), [], "nothing more follows");
+    feed(&mut stand.terminal, "b");
+    stand.frame_ending(0, true);
+    assert_eq!(read(&mut remote), (1, 0));
+    assert!(remote.take_frame_end(), "the frame ends an update");
+    assert!(!remote.take_frame_end(), "one pass takes the end");
+    remote.turn_end(true);
+    assert_eq!(stand.told(), [ToSession::Drawn { owed: true }]);
+    remote.turn_end(true);
+    assert_eq!(stand.told(), [], "nothing more while it is owed");
+    remote.turn_end(false);
+    assert_eq!(
+        stand.told(),
+        [ToSession::Drawn { owed: false }],
+        "the displays took it"
+    );
+    remote.turn_end(true);
+    assert_eq!(stand.told(), [], "the end is not owed again");
 }
