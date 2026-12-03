@@ -516,10 +516,16 @@ fi
 # which could name a file the user may not read, such as /etc/shadow. OSC 50
 # names a frit by its file name, so a system frit with the name of one of the
 # acceptance pass's is refused: the walk would judge whichever was copied last.
+# The system's sets sit at the top of its frits directory and in the
+# category folders under it, and its layers in layers/ (ADR-1204 D3, D5).
+# The run keeps each one's place under the staged directory, so a set's
+# layer= lines and the default set (cullet-mono, terminus) read as they do
+# from /etc/vtium/fonts.
 frit_files=()
 frit_srcs=()
+frit_dests=()
 declare -A frit_from=()
-for f in "$system_frits"/*.vtfrit "$here"/sections/frits/*.vtfrit; do
+for f in "$system_frits"/*.vtfrit "$system_frits"/*/*.vtfrit "$system_frits"/layers/*.vtlayer "$here"/sections/frits/*.vtfrit; do
 	[ -e "$f" ] || [ -L "$f" ] || continue
 	[ ! -L "$f" ] || die "$f is a symlink; the run copies only a frit that is a file of its own"
 	[ -f "$f" ] || die "$f is not a regular file; the run copies only a frit that is a file of its own"
@@ -537,6 +543,10 @@ for f in "$system_frits"/*.vtfrit "$here"/sections/frits/*.vtfrit; do
 	frit_from[${f##*/}]=$f
 	frit_files+=("$f")
 	frit_srcs+=("$fetched")
+	case $f in
+	"$system_frits"/*) frit_dests+=("${f#"$system_frits"/}") ;;
+	*) frit_dests+=("${f##*/}") ;;
+	esac
 done
 # The review's vtium.conf, which root copies into a directory of root's for
 # vtium to read, is held to the frits' rules: a regular file of root's or the
@@ -1017,7 +1027,11 @@ stage_made=1
 	act install -d -m 0755 "${own[@]}" -- "$stage" "$stage/terminfo" "$stage/frits" "$stage/config"
 	copy "$config_mode" "$config_copy" "$config_src" "$stage/config/vtium.conf"
 	for i in "${!frit_files[@]}"; do
-		copy 0644 "${frit_srcs[i]}" "${frit_files[i]}" "$stage/frits/${frit_files[i]##*/}"
+		case ${frit_dests[i]} in
+		*/*) [ -d "$stage/frits/${frit_dests[i]%/*}" ] ||
+			act install -d -m 0755 "${own[@]}" -- "$stage/frits/${frit_dests[i]%/*}" ;;
+		esac
+		copy 0644 "${frit_srcs[i]}" "${frit_files[i]}" "$stage/frits/${frit_dests[i]}"
 	done
 	copy 0755 "$bin_src" "$bin" "$stage/vtium"
 	[ -z "$helper" ] || copy 0755 "$helper_src" "$helper" "$stage/vtium-font-helper"
