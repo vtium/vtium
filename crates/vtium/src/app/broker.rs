@@ -1192,6 +1192,8 @@ mod tests {
         std::thread::spawn(move || {
             let mut seen = Vec::new();
             let mut sessions = Vec::new();
+            // The stand-in's ends of its session processes' sockets.
+            #[cfg(feature = "session-processes")]
             let mut processes_held = Vec::new();
             for order in sends {
                 link.order(&order, None).unwrap();
@@ -1216,7 +1218,8 @@ mod tests {
                         // stands in for the root process of session
                         // processes.
                         if let Request::StartSessionProcess { console } = &request {
-                            if processes == Some(true) {
+                            #[cfg(feature = "session-processes")]
+                            let started = (processes == Some(true)).then(|| {
                                 let (ours, process) = vtium_session_protocol::Link::pair().unwrap();
                                 let order = Order::SessionProcess {
                                     console: console.clone(),
@@ -1224,7 +1227,10 @@ mod tests {
                                 };
                                 link.order(&order, Some(ours.as_fd())).unwrap();
                                 processes_held.push(process);
-                            } else {
+                            });
+                            #[cfg(not(feature = "session-processes"))]
+                            let started: Option<()> = None;
+                            if started.is_none() {
                                 let order = Order::SessionProcess {
                                     console: console.clone(),
                                     started: Err(Errno(38)),
@@ -1296,6 +1302,7 @@ mod tests {
                 let _ = child.kill();
                 let _ = child.wait();
             }
+            #[cfg(feature = "session-processes")]
             drop(processes_held);
             seen
         })
