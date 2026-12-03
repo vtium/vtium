@@ -33,3 +33,4 @@ vtium/src/check
 vtium-clipboard
 vtium-devices
 vtium-session-protocol
+vtium-broker-protocol

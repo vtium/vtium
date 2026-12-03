@@ -130,14 +130,12 @@ pub enum Refusal {
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Refusal::Size(n) => write!(f, "the message has {n} bytes, not {SIZE}"),
-            Refusal::Truncated => write!(f, "the socket cut the message short"),
-            Refusal::Kind(k) => write!(f, "the message's kind {k} is not one vtium knows"),
-            Refusal::Field(name) => write!(f, "the message's {name} is out of range"),
-            Refusal::Padding => write!(f, "the message has bytes set past its fields"),
-            Refusal::Descriptors(n) => {
-                write!(f, "the message came with {n} descriptors, the wrong number")
-            }
+            Refusal::Size(n) => words::wrong_size(f, n, SIZE),
+            Refusal::Truncated => f.write_str(words::CUT_SHORT),
+            Refusal::Kind(k) => words::unknown_kind(f, k),
+            Refusal::Field(name) => words::out_of_range(f, name),
+            Refusal::Padding => f.write_str(words::PADDING),
+            Refusal::Descriptors(n) => words::wrong_descriptors(f, n),
         }
     }
 }
@@ -152,3 +150,4 @@ impl fmt::Display for Refusal {
     reason = "a test fails by panicking"
 )]
 mod tests;
+mod words;

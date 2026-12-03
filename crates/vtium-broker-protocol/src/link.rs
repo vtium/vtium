@@ -15,6 +15,7 @@ use rustix::net::{
     SendAncillaryBuffer, SendAncillaryMessage, SendFlags, SocketFlags, SocketType,
 };
 
+use crate::words;
 use crate::{Order, Refusal, Request, SIZE};
 
 /// What one read of the socket found.
@@ -132,9 +133,7 @@ impl Link {
         let unix = rustix::net::sockopt::socket_domain(&fd)? == AddressFamily::UNIX;
         let seqpacket = rustix::net::sockopt::socket_type(&fd)? == SocketType::SEQPACKET;
         if !(unix && seqpacket) {
-            return Err(io::Error::other(
-                "descriptor 3 is not the socket from vtium's root process",
-            ));
+            return Err(io::Error::other(words::NOT_ROOT_SOCKET));
         }
         Ok(Link(fd))
     }
@@ -149,9 +148,7 @@ impl Link {
     /// [`io::ErrorKind::WouldBlock`].
     pub fn order(&self, order: &Order, fd: Option<BorrowedFd<'_>>) -> io::Result<()> {
         if order.carries_descriptor() != fd.is_some() {
-            return Err(io::Error::other(
-                "an order goes with a descriptor exactly when it carries one",
-            ));
+            return Err(io::Error::other(words::DESCRIPTOR_MISMATCH));
         }
         self.send(&order.encode(), fd)
     }
@@ -163,7 +160,7 @@ impl Link {
         if let Some(fd) = fd {
             fds = [fd];
             if !control.push(SendAncillaryMessage::ScmRights(&fds)) {
-                return Err(io::Error::other("no room for the descriptor"));
+                return Err(io::Error::other(words::NO_DESCRIPTOR_ROOM));
             }
         }
         let sent = rustix::net::sendmsg(
@@ -173,7 +170,7 @@ impl Link {
             SendFlags::NOSIGNAL,
         )?;
         if sent != SIZE {
-            return Err(io::Error::other("the socket took part of a message"));
+            return Err(io::Error::other(words::PART_SENT));
         }
         Ok(())
     }

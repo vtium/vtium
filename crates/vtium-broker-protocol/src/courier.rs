@@ -25,6 +25,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 
 use rustix::event::{PollFd, PollFlags, Timespec};
 
+use crate::words;
 use crate::{Got, Link, Order, Refusal, Request};
 
 /// How long [`Courier::call`] waits with nothing to read before it gives
@@ -152,10 +153,7 @@ impl Courier {
                 Got::Message(Err(_)) => {}
                 Got::Nothing => {
                     if !readable_within(self.link.as_fd(), bound_ms)? {
-                        return Err(io::Error::new(
-                            io::ErrorKind::TimedOut,
-                            "vtium's root process did not answer",
-                        ));
+                        return Err(io::Error::new(io::ErrorKind::TimedOut, words::NO_ANSWER));
                     }
                 }
                 Got::Closed => {
@@ -196,10 +194,7 @@ impl Courier {
 }
 
 fn gone() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::BrokenPipe,
-        "vtium's root process has closed its socket",
-    )
+    io::Error::new(io::ErrorKind::BrokenPipe, words::ROOT_GONE)
 }
 
 /// Whether `fd` has something to read, or has hung up, within `bound_ms`.

@@ -12,6 +12,7 @@
 //! - ADR-1406 D7: the answer's codes.
 //! - ADR-1406 D8: the root process reads the file once and hands the drawing process the same bytes.
 
+use crate::words;
 use std::io;
 use std::os::fd::OwnedFd;
 
@@ -64,7 +65,7 @@ impl ConfFile {
     /// against a change of size, and hold exactly `bytes` bytes.
     pub fn read(&self, file: &OwnedFd) -> io::Result<Vec<u8>> {
         let size = usize::try_from(self.bytes).unwrap_or(usize::MAX);
-        crate::sealed::read(file, size, "vtium.conf's file")
+        crate::sealed::read(file, size, words::CONF_FILE)
     }
 }
 

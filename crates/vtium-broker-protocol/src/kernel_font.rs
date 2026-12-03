@@ -9,6 +9,7 @@
 use std::io;
 use std::os::fd::OwnedFd;
 
+use crate::words;
 use crate::{FONT_GLYPHS_MAX, FONT_HEIGHT_MAX, FONT_WIDTH_MAX};
 
 #[cfg(doc)]
@@ -92,7 +93,7 @@ impl KernelFont {
     /// with [`Order::Font`]. The file must be sealed against writes and
     /// against a change of size, and hold exactly [`KernelFont::bytes`].
     pub fn read(&self, file: &OwnedFd) -> io::Result<FontFile> {
-        let mut bytes = crate::sealed::read(file, self.bytes(), "the kernel font's file")?;
+        let mut bytes = crate::sealed::read(file, self.bytes(), words::KERNEL_FONT_FILE)?;
         let pairs_at = self.glyph_bytes();
         let pairs = bytes
             .get(pairs_at..)
