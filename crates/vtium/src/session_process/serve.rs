@@ -7,7 +7,9 @@
 //! master, and the session's timers bound its wait. It stays idle until
 //! the compositor's first settings record, which the session's terminal
 //! is made from: until then it reads no output from the pty, so a drawing
-//! process that still reads the pty itself never shares it. At each turn
+//! process that still reads the pty itself never shares it. It makes its
+//! first screen file at the compositor's first `Size`, for that grid, and
+//! a new one at each `Size` after it. At each turn
 //! it runs the session's timers, sends the requests the program made, and
 //! sends a frame when the screen changed, a synchronized update ended,
 //! or the program set another blink interval for the cursor.
@@ -66,8 +68,10 @@ pub(super) struct Serve {
     master: Option<OwnedFd>,
     /// The console's session, from the first settings record on.
     session: Option<Local>,
-    /// The newest screen file.
-    screen: Encoder,
+    /// The newest screen file, from the compositor's first `Size` on.
+    /// The process sends no frame before it, since the compositor refuses
+    /// a screen file laid out for any grid but the one it set.
+    screen: Option<Encoder>,
     /// The console's grid and cell, as the newest `Size` set them, or the
     /// pty's grid at the start.
     grid: Grid,
@@ -111,14 +115,13 @@ pub(super) fn serve(link: Link, master: OwnedFd, clock: Clock) -> Result<(), Str
         cell_width: size.cell_width.max(1),
         cell_height: size.cell_height.max(1),
     };
-    let screen = new_screen(&link, &grid)?;
     let mut serve = Serve {
         link: Rc::clone(&link),
         handle: event_loop.handle(),
         clock,
         master: Some(master),
         session: None,
-        screen,
+        screen: None,
         grid,
         display: None,
         shown: false,
@@ -293,7 +296,9 @@ impl Serve {
                 #[cfg(feature = "scroll-pan")]
                 {
                     self.reach = usize::from(above);
-                    self.screen.reach(self.reach);
+                    if let Some(screen) = &mut self.screen {
+                        screen.reach(self.reach);
+                    }
                     self.dirty = true;
                 }
                 #[cfg(not(feature = "scroll-pan"))]
@@ -408,7 +413,7 @@ impl Serve {
                 let mut screen = screen;
                 #[cfg(feature = "scroll-pan")]
                 screen.reach(self.reach);
-                self.screen = screen;
+                self.screen = Some(screen);
                 self.dirty = true;
             }
             Err(why) => self.fail(why),
@@ -554,11 +559,14 @@ impl Serve {
         if !(self.dirty || ended) {
             return;
         }
+        let Some(screen) = &mut self.screen else {
+            return;
+        };
         let terminal = &mut session.term_mut().terminal;
         #[cfg(feature = "images")]
-        let written = self.pictures.write(&mut self.screen, terminal, &self.link);
+        let written = self.pictures.write(screen, terminal, &self.link);
         #[cfg(not(feature = "images"))]
-        let written = self.screen.write(terminal);
+        let written = screen.write(terminal);
         let mut frame = match written {
             Ok(frame) => frame,
             Err(e) => return self.fail(format!("it cannot write its screen file: {e}")),

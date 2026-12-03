@@ -7,12 +7,12 @@ use rustix::pty::OpenptFlags;
 use vtium::head::mirror::Mirror;
 use vtium::term::{Input, Snapshot};
 use vtium_session_protocol::{
-    BlinkText, ClusterWidth, FromSession, Got, Grid, Link, Palette, Recolor, Rgb, ScreenFile,
-    Settings, TextDirection, ToSession, write_sealed,
+    FromSession, Got, Grid, Layout, Link, Recolor, ScreenFile, Settings, ToSession, write_sealed,
 };
 use vtium_term::{Age, Key, Mods};
 
 use crate::broker::start::{Account, Program};
+use crate::session_process::tests::record;
 
 /// The grid the stand-in compositor sets.
 const GRID: Grid = Grid {
@@ -21,46 +21,6 @@ const GRID: Grid = Grid {
     cell_width: 8,
     cell_height: 16,
 };
-
-/// The settings record the stand-in compositor sends: vtium.conf's
-/// defaults, with a palette whose colors differ from each other.
-fn record() -> Settings {
-    let mut palette = Palette::default();
-    for (i, c) in palette.colors.iter_mut().enumerate() {
-        let n = u8::try_from(i).unwrap();
-        *c = Rgb {
-            r: n,
-            g: n.wrapping_mul(3),
-            b: n.wrapping_mul(7),
-        };
-    }
-    palette.fg = Rgb {
-        r: 200,
-        g: 200,
-        b: 200,
-    };
-    Settings {
-        scrollback_cap: 100,
-        scrollback_lines: 100,
-        scrollback_bytes: 1 << 20,
-        scrollback_bytes_set: false,
-        backspace_delete: true,
-        blink: false,
-        blink_text: BlinkText::Partial,
-        font_ops: false,
-        window_ops: false,
-        display_ops: false,
-        text_direction: TextDirection::Ltr,
-        cluster_width: ClusterWidth::Double,
-        sync_timeout_ms: 200,
-        graphic_width: 1000,
-        graphic_height: 1000,
-        registers: 256,
-        private_registers: true,
-        palette,
-        term: "vtium".to_owned(),
-    }
-}
 
 /// The compositor's place, with no picture: the frames these tests send
 /// place none.
@@ -88,6 +48,8 @@ struct Harness {
     answer: bool,
     /// Each picture the session process sent: its size and its bytes.
     pictures: Vec<(u32, u32, Vec<u8>)>,
+    /// The layout of each screen file the session process sent.
+    screens: Vec<Layout>,
 }
 
 impl Harness {
@@ -142,20 +104,10 @@ impl Harness {
             mirror: None,
             answer: true,
             pictures: Vec::new(),
+            screens: Vec::new(),
         };
-        harness.until(|_, m| matches!(m, FromSession::Screen { .. }));
-        for message in Input::size_messages(
-            (usize::from(GRID.cols), usize::from(GRID.rows)),
-            (GRID.cell_width, GRID.cell_height),
-            (192, 96),
-        )
-        .unwrap()
-        {
-            harness.link.send_to_session(&message, None).unwrap();
-        }
-        harness.until(|_, m| {
-            matches!(m, FromSession::Screen { layout } if layout.cols == GRID.cols && layout.rows == GRID.rows)
-        });
+        // the compositor's order: the settings, the display's size and the
+        // grid, whether the console shows
         let bytes = settings.encode();
         let file = write_sealed("record", &bytes).unwrap();
         harness
@@ -168,7 +120,17 @@ impl Harness {
                 Some(file.as_fd()),
             )
             .unwrap();
+        for message in Input::size_messages(
+            (usize::from(GRID.cols), usize::from(GRID.rows)),
+            (GRID.cell_width, GRID.cell_height),
+            (192, 96),
+        )
+        .unwrap()
+        {
+            harness.link.send_to_session(&message, None).unwrap();
+        }
         harness.send(&ToSession::Shown(true));
+        harness.until(|_, m| matches!(m, FromSession::Screen { .. }));
         harness
     }
 
@@ -244,6 +206,7 @@ impl Harness {
     fn take(&mut self, message: &FromSession, fd: Option<OwnedFd>) {
         match *message {
             FromSession::Screen { layout } => {
+                self.screens.push(layout);
                 self.screen = Some(ScreenFile::open(fd.unwrap(), layout).unwrap());
                 self.mirror = Some(Mirror::new(layout));
             }
@@ -365,6 +328,25 @@ fn a_session_process_draws_what_one_process_draws_for_the_same_output() {
         last.is_none()
     });
     assert_eq!(last, None);
+}
+
+// A session process sends its first screen file only once the compositor
+// set the console's grid, and lays it out for that grid, though its pty
+// holds another: the compositor refuses a screen file for any grid but
+// the one it set. The compositor sends the settings first, then the grid.
+//
+// References:
+// - ADR-1400 D4, the note of 2026-12-02 on a restarted session process: the first screen file waits for the compositor's grid.
+#[test]
+fn a_session_process_lays_its_first_screen_file_out_for_the_grid_it_is_sent() {
+    let mut harness = Harness::start();
+    harness.output(b"first\r\n");
+    harness.until(|_, m| matches!(m, FromSession::Frame(_)));
+    let grid = Layout {
+        cols: GRID.cols,
+        rows: GRID.rows,
+    };
+    assert_eq!(harness.screens, [grid], "one screen file, for the grid sent");
 }
 
 // ADR-1400 D4, "One process for each session": a key crosses to the
