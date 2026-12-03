@@ -95,8 +95,12 @@ impl Console {
     }
 
     /// Whether its session runs: its program started and has not exited,
-    /// so its pty is open.
+    /// so its pty is open, in this process or, under the broker, in its
+    /// session process.
     pub(crate) fn running(&self) -> bool {
+        #[cfg(feature = "session-processes")]
+        return self.session.runs();
+        #[cfg(not(feature = "session-processes"))]
         self.session.pty().is_some()
     }
 }

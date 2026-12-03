@@ -83,10 +83,15 @@ pub enum Order {
     Release,
     /// The devices are back, and the new input descriptors have come.
     Back,
-    /// A console's pty master, or why the broker did not make it.
+    /// A console's session opened, or why the broker did not open it.
+    /// `master` says whether the pty's master comes with the order. It
+    /// does not where the broker runs a session process for each console,
+    /// which then holds the master alone, so the drawer reads no session's
+    /// output. A refusal never carries the master.
     Pty {
         console: ConsoleRef,
         opened: Result<(), Errno>,
+        master: bool,
     },
     /// A helper's socket, or why the broker did not start it.
     Helper {
@@ -141,7 +146,8 @@ impl Order {
     /// Whether the order carries a descriptor.
     pub fn carries_descriptor(&self) -> bool {
         match self {
-            Order::Device { opened, .. } | Order::Pty { opened, .. } => opened.is_ok(),
+            Order::Device { opened, .. } => opened.is_ok(),
+            Order::Pty { opened, master, .. } => opened.is_ok() && *master,
             Order::Helper { started, .. } | Order::SessionProcess { started, .. } => {
                 started.is_ok()
             }
@@ -430,6 +436,7 @@ impl Request {
             OPEN_SESSION => Order::Pty {
                 console: r.console().ok()?,
                 opened: refused,
+                master: false,
             },
             START_HELPER => Order::Helper {
                 helper: r.id("helper").ok()?,
@@ -462,10 +469,15 @@ impl Order {
             }
             Order::Release => Out::new(RELEASE),
             Order::Back => Out::new(BACK),
-            Order::Pty { console, opened } => {
+            Order::Pty {
+                console,
+                opened,
+                master,
+            } => {
                 let mut o = Out::new(PTY);
                 o.console(console);
                 o.outcome(*opened);
+                o.u8(u8::from(*master));
                 o
             }
             Order::Helper { helper, started } => {
@@ -536,10 +548,19 @@ impl Order {
             },
             RELEASE => Order::Release,
             BACK => Order::Back,
-            PTY => Order::Pty {
-                console: r.console()?,
-                opened: r.outcome()?,
-            },
+            PTY => {
+                let console = r.console()?;
+                let opened = r.outcome()?;
+                let master = r.bool("master")?;
+                if opened.is_err() && master {
+                    return Err(Refusal::Field("master"));
+                }
+                Order::Pty {
+                    console,
+                    opened,
+                    master,
+                }
+            }
             HELPER => Order::Helper {
                 helper: r.id("helper")?,
                 started: r.outcome()?,

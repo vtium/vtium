@@ -399,7 +399,17 @@ mod tests {
             truecolor: false,
         };
         jobs.serve(open, &mut out).unwrap();
-        assert!(matches!(next(&drawer).0, Order::Pty { opened: Ok(()), .. }));
+        // the session process holds the master alone
+        let (order, fd) = next(&drawer);
+        assert_eq!(
+            order,
+            Order::Pty {
+                console: left.clone(),
+                opened: Ok(()),
+                master: false,
+            }
+        );
+        assert!(fd.is_none(), "the drawing process got the pty's master");
 
         jobs.serve(start(), &mut out).unwrap();
         let (order, end) = next(&drawer);

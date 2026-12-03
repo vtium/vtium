@@ -154,10 +154,19 @@ impl App {
         // - ADR-1400 D4, "What the broker does": the broker makes the pty
         //   and starts `login` on it.
         #[cfg(feature = "split")]
-        let through_root = self.broker.clone().map(|courier| {
+        let through_root = match self.broker.clone().map(|courier| {
             let place = self.place(h, id);
             self.broker_session(&courier, h, id, size, place.display, truecolor)
-        });
+        }) {
+            Some(Ok(super::broker::Opened::Pty(pty))) => Some(Ok(*pty)),
+            // The console's session process holds the pty alone.
+            #[cfg(feature = "session-processes")]
+            Some(Ok(super::broker::Opened::Elsewhere(starter))) => {
+                return self.start_elsewhere(h, id, starter, truecolor);
+            }
+            Some(Err(e)) => Some(Err(e)),
+            None => None,
+        };
         #[cfg(not(feature = "split"))]
         let through_root = None;
         let spawned = if let Some(spawned) = through_root {
@@ -208,6 +217,45 @@ impl App {
             }
         }
         if let Some(head) = self.heads.get_mut(h) {
+            head.told_truecolor(id, truecolor);
+        }
+        Ok(())
+    }
+
+    /// Hands the session of head `h`'s console `id`, which the root
+    /// process opened on a pty that the console's session process holds
+    /// alone, to that process: the console attaches the process's socket
+    /// and holds `starter`, the root process, which hangs the session up
+    /// when the console lets it go. The loop then reads the socket, and
+    /// the login picture goes to the process last. With no session
+    /// process, nothing could read the session, so it is hung up and the
+    /// error says why.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "One process for each session": the session process
+    ///   holds the pty master, and the compositor none.
+    #[cfg(feature = "session-processes")]
+    fn start_elsewhere(
+        &mut self,
+        h: usize,
+        id: u64,
+        starter: Box<dyn vtium_platform::pty::Remote>,
+        truecolor: bool,
+    ) -> Result<(), String> {
+        let Some(remote) = self.session_process_of(h, id) else {
+            starter.hang_up();
+            return Err("cannot start the session: vtium's root process started no session process to read it".to_owned());
+        };
+        let pty_id = self.next_pty_id();
+        if let Some(console) = self.heads.get_mut(h).and_then(|head| head.console_mut(id)) {
+            console.pty_id = Some(pty_id);
+            console.session.runs_elsewhere(starter);
+            console.session.attach(remote);
+        }
+        self.watch_remote(h, id);
+        if let Some(head) = self.heads.get_mut(h) {
+            #[cfg(feature = "images")]
+            head.place_login_image(id);
             head.told_truecolor(id, truecolor);
         }
         Ok(())
@@ -357,6 +405,9 @@ impl App {
             .into_iter()
             .flat_map(Head::consoles_mut)
             .filter_map(|c| {
+                // A session vtium took back from an earlier vtium. A
+                // console whose session runs in its session process holds
+                // no pty, and the root process reported its real status.
                 let adopted = c.session.pty().is_some_and(Pty::adopted);
                 c.session.take_exit().map(|status| (c.id, status, adopted))
             })

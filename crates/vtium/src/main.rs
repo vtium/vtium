@@ -827,6 +827,7 @@ mod tests {
                             Request::OpenSession { console, .. } => Some(Order::Pty {
                                 console: console.clone(),
                                 opened: refused,
+                                master: false,
                             }),
                             Request::StartHelper { helper, .. } => Some(Order::Helper {
                                 helper: *helper,

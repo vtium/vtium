@@ -138,6 +138,7 @@ impl Serve for Unserved {
             Request::OpenSession { console, .. } => Order::Pty {
                 console,
                 opened: refused,
+                master: false,
             },
             Request::StartHelper { helper, .. } => Order::Helper {
                 helper,
@@ -285,6 +286,21 @@ impl Processes {
         Ok(())
     }
 
+    /// Whether the drawing process gets a copy of each session's pty
+    /// master: only where the root process runs no session processes. A
+    /// build with `session-processes` that splits always runs them, since
+    /// it splits only when the account `vtium-session` exists.
+    ///
+    /// References:
+    /// - ADR-1400 D4, "One process for each session": the session process
+    ///   holds its console's pty master, and the compositor holds none.
+    fn passes_master(&self) -> bool {
+        #[cfg(feature = "session-processes")]
+        return self.session_processes.is_none();
+        #[cfg(not(feature = "session-processes"))]
+        true
+    }
+
     fn serve(&mut self, request: Request, out: &mut Outbox<'_>) -> io::Result<()> {
         match request {
             Request::OpenSession {
@@ -295,18 +311,24 @@ impl Processes {
             } => match self.sessions.open(&console, &grid, display, truecolor) {
                 Ok(master) => {
                     self.helpers.stop_login_picture(&console.head);
+                    // A console's session process holds the master alone
+                    // where the root process runs session processes, so
+                    // the drawing process reads no session's output.
+                    let master = self.passes_master().then_some(master);
                     out.order(
                         Order::Pty {
                             console,
                             opened: Ok(()),
+                            master: master.is_some(),
                         },
-                        Some(master),
+                        master,
                     )
                 }
                 Err(errno) => out.order(
                     Order::Pty {
                         console,
                         opened: Err(errno),
+                        master: false,
                     },
                     None,
                 ),
@@ -408,6 +430,13 @@ impl Processes {
             }
             self.unasked
                 .push_back(Order::SessionExit { console, status });
+        }
+        // A console's image helper that a session process holds serves
+        // one account until it ends, so the root process stops it when
+        // the pty changes owner.
+        #[cfg(feature = "session-processes")]
+        if self.session_processes.is_some() {
+            self.helpers.stop_other_owners(&self.sessions);
         }
         for (helper, status) in self.helpers.reap() {
             self.unasked.push_back(Order::HelperExit { helper, status });
