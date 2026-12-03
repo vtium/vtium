@@ -34,8 +34,8 @@
 //! remote takes the new socket, empties the mirror, and sends the new
 //! process everything the compositor sent the old one that sets its
 //! state: the settings, the font's name and trial, the picture offer,
-//! the rows above, the display's size, the grid, focus and whether the
-//! console shows.
+//! the rows above, the display's size, the grid, focus, whether the
+//! console shows and the cell under the pointer.
 //!
 //! The compositor keeps a copy of each picture's pixels on its own heap,
 //! as the session process keeps one in its store, so a console's
@@ -146,6 +146,8 @@ struct Sent {
     size: Option<protocol::Grid>,
     focus: Option<bool>,
     shown: Option<bool>,
+    /// The cell under the pointer and Ctrl, as the head last sent them.
+    hover: Option<protocol::Hover>,
     overlay: Option<(usize, String)>,
 }
 
@@ -159,6 +161,9 @@ pub struct Modes {
     pub tracking: vtium_term::MouseTracking,
     /// The program asked that Shift reach its mouse reports.
     pub captures_shift: bool,
+    /// The length of each phase of the cursor's blink that the program
+    /// set with `CSI 16 ; n ]`, in milliseconds, or none.
+    pub cursor_blink_ms: Option<u16>,
 }
 
 /// The answer to a copy: what it asked for and the text.
@@ -249,7 +254,9 @@ impl Remote {
     /// Sends the session process everything in [`Sent`], in the order a
     /// session's start sends it: the settings, the font's name and trial,
     /// the picture offer, the rows above, the display's size before the
-    /// grid it goes with, then focus and whether the console shows.
+    /// grid it goes with, then focus and whether the console shows, and
+    /// the cell under the pointer, so the new process names the link
+    /// there.
     fn send_state(&mut self) {
         if let Some(record) = self.sent.settings.clone() {
             self.send_settings(&record, Recolor::Now);
@@ -286,6 +293,9 @@ impl Remote {
         }
         if let Some(shown) = self.sent.shown {
             self.send(&ToSession::Shown(shown));
+        }
+        if let Some(hover) = self.sent.hover {
+            self.send(&ToSession::Hover(hover));
         }
     }
 
@@ -327,6 +337,12 @@ impl Remote {
     /// The keys the newest frame answers.
     pub fn answered(&self) -> u64 {
         self.answered
+    }
+
+    /// The number of the link under the pointer in the newest frame, by
+    /// which a copy names it.
+    pub fn hovered(&self) -> Option<u16> {
+        self.hovered
     }
 
     /// The notices the remote's refusals show, each once.
@@ -491,6 +507,7 @@ impl Remote {
             alternate: frame.alternate,
             tracking: tracking_from(frame.tracking),
             captures_shift: frame.captures_shift,
+            cursor_blink_ms: frame.cursor_blink_ms,
         };
         Ok(())
     }
@@ -785,7 +802,9 @@ impl Remote {
             Input::Report(report) => self.send(&ToSession::Pointer(pointer_to(&report))),
             Input::Hover { at, ctrl } => {
                 let at = at.map(|(c, r)| (n16(c), n16(r)));
-                self.send(&ToSession::Hover(protocol::Hover { at, ctrl }));
+                let hover = protocol::Hover { at, ctrl };
+                self.sent.hover = Some(hover);
+                self.send(&ToSession::Hover(hover));
             }
             Input::Select(select) => self.send(&ToSession::Select(select_to(select))),
             Input::Wheel { up, lines } => self.send(&ToSession::Wheel {
@@ -896,6 +915,11 @@ impl Remote {
     pub fn set_overlay(&mut self, overlay: Option<(usize, String)>) {
         self.sent.overlay.clone_from(&overlay);
         self.mirror.set_overlay(overlay);
+    }
+
+    /// The overlay row the screen shows, and its text.
+    pub fn overlay(&self) -> Option<&(usize, String)> {
+        self.sent.overlay.as_ref()
     }
 
     /// What the head's displays allow the console's pictures, and the

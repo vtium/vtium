@@ -477,7 +477,8 @@ fn a_copy_past_its_bounds_shows_its_notice() {
 
 // A session process that the broker starts again gets the state the
 // compositor set: the settings, the display's size before the grid, the
-// grid, focus and whether the console shows; and the mirror shows an
+// grid, focus, whether the console shows and the cell under the pointer,
+// so Ctrl still shows the address of the link there; and the mirror shows an
 // empty screen of the console's grid until the new process's first frame.
 //
 // References:
@@ -494,6 +495,10 @@ fn a_restarted_session_process_gets_its_state_and_an_empty_screen() {
     remote.take_settings(&settings, Recolor::Now);
     remote.input(Input::Focus(true));
     remote.input(Input::Shown(true));
+    remote.input(Input::Hover {
+        at: Some((2, 1)),
+        ctrl: true,
+    });
     stand.messages();
     stand.screen();
     feed(&mut stand.terminal, "before the restart");
@@ -537,6 +542,10 @@ fn a_restarted_session_process_gets_its_state_and_an_empty_screen() {
                 ToSession::Size(g),
                 ToSession::Focus(true),
                 ToSession::Shown(true),
+                ToSession::Hover(protocol::Hover {
+                    at: Some((2, 1)),
+                    ctrl: true
+                }),
             ] if *g == grid
         ),
         "{kinds:?}"
