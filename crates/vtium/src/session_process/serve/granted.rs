@@ -16,7 +16,7 @@
 //!
 //! References:
 //! - ADR-1101 D2: a file before login is refused.
-//! - ADR-1400 D4, the note of 2026-12-02 on a restarted session process: the compositor's answer says whether the helper may read files.
+//! - ADR-1400 D4, the later note of 2026-12-02 on a restarted session process: the compositor's answer says whether the helper may read files.
 
 use std::cell::RefCell;
 use std::os::fd::{BorrowedFd, OwnedFd};

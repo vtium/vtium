@@ -336,7 +336,7 @@ fn a_session_process_draws_what_one_process_draws_for_the_same_output() {
 // the one it set. The compositor sends the settings first, then the grid.
 //
 // References:
-// - ADR-1400 D4, the note of 2026-12-02 on a restarted session process: the first screen file waits for the compositor's grid.
+// - ADR-1400 D4, the later note of 2026-12-02 on a restarted session process: the first screen file waits for the compositor's grid.
 #[test]
 fn a_session_process_lays_its_first_screen_file_out_for_the_grid_it_is_sent() {
     let mut harness = Harness::start();
@@ -473,7 +473,7 @@ fn a_blink_interval_alone_sends_a_frame_that_carries_it() {
 // events to the program before the program draws anything.
 //
 // References:
-// - ADR-1400 D4, the note of 2026-12-02 on a restarted session process: a frame goes when a flag it carries changed.
+// - ADR-1400 D4, the later note of 2026-12-02 on a restarted session process: a frame goes when a flag it carries changed.
 #[test]
 fn a_mode_change_alone_sends_a_frame_that_carries_it() {
     use vtium_session_protocol::MouseTracking;

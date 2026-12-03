@@ -573,7 +573,7 @@ fn a_restarted_session_process_gets_its_state_and_an_empty_screen() {
 // and the remote sends nothing more.
 //
 // References:
-// - ADR-1400 D4, the note of 2026-12-02 on a restarted session process: a send to an ended session process.
+// - ADR-1400 D4, the later note of 2026-12-02 on a restarted session process: a send to an ended session process.
 #[test]
 fn a_send_to_a_session_process_that_ended_counts_its_socket_closed() {
     let (stand, mut remote) = pair(10, 4, 0);

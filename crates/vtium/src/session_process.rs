@@ -28,8 +28,8 @@
 //!   setup, its pty and its socket to the compositor.
 //! - ADR-1400 D4, the notes of 2026-12-02: a closed socket ends the
 //!   process, and a screen file for each grid.
-//! - ADR-1400 D4, the note of 2026-12-02 on a restarted session process: the first screen
-//!   file waits for the compositor's grid.
+//! - ADR-1400 D4, the later note of 2026-12-02 on a restarted session
+//!   process: the first screen file waits for the compositor's grid.
 //! - ADR-1400 D4, "The kernel floor": the scopes need landlock ABI 6.
 //! - ADR-1400 D4, the answer of 2026-11-30 on the order of confinement:
 //!   landlock, then seccomp.
