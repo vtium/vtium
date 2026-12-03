@@ -206,8 +206,8 @@ struct HostSettings {
     /// RIS return to, and mode 2501's initial state.
     #[cfg(feature = "bidi")]
     text_direction: TextDirection,
-    /// vtium.conf's `smooth-scroll`: DECSCLM's initial state, which DECSTR
-    /// and RIS return to.
+    /// vtium.conf's `smooth-scroll`: DECSCLM's initial state, which RIS
+    /// returns to.
     #[cfg(feature = "smooth-scroll")]
     smooth_scroll: bool,
 }
