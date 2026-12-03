@@ -56,6 +56,7 @@
 
 use super::{Alpha, Description, FrameLimits, Layout, Medium, Request};
 use crate::login::{Fit, Fitting, Form, Geometry, Position};
+use crate::words;
 
 /// The wire's version, which both ends of one build share.
 pub const VERSION: u32 = 6;
@@ -183,7 +184,7 @@ impl NoSeccomp {
             3 => Self::NotBuilt,
             4 => Self::NoFilters,
             5 => Self::TooOld,
-            _ => return Err(Malformed("a hello with an unknown seccomp reason")),
+            _ => return Err(Malformed(words::HELLO_UNKNOWN_SECCOMP_REASON)),
         }))
     }
 }
@@ -196,7 +197,7 @@ impl NoLandlock {
             2 => Self::TooOld,
             3 => Self::NotBuilt,
             4 => Self::NotEnabled,
-            _ => return Err(Malformed("a hello with an unknown landlock reason")),
+            _ => return Err(Malformed(words::HELLO_UNKNOWN_LANDLOCK_REASON)),
         }))
     }
 }
@@ -297,16 +298,16 @@ fn len32(n: usize) -> u32 {
 /// length, and it must hold at least `fixed` bytes.
 fn header(packet: &[u8], kind: u32, fixed: usize) -> Result<(), Malformed> {
     if packet.len() < fixed {
-        return Err(Malformed("a packet shorter than its fixed fields"));
+        return Err(Malformed(words::PACKET_SHORTER_THAN_FIXED_FIELDS));
     }
     if get32(packet, 0) != kind {
-        return Err(Malformed("a packet of another kind"));
+        return Err(Malformed(words::PACKET_ANOTHER_KIND));
     }
     if usize::try_from(get32(packet, 4)).ok() != Some(packet.len()) {
-        return Err(Malformed("a packet whose length field is not its length"));
+        return Err(Malformed(words::PACKET_WHOSE_LENGTH_FIELD_LENGTH));
     }
     if get32(packet, 8) != VERSION {
-        return Err(Malformed("a packet of another version"));
+        return Err(Malformed(words::PACKET_ANOTHER_VERSION));
     }
     Ok(())
 }
@@ -335,30 +336,26 @@ pub fn hello_version(packet: &[u8]) -> Option<u32> {
 pub fn decode_hello(packet: &[u8]) -> Result<Hello, Malformed> {
     header(packet, KIND_HELLO, HELLO_BYTES)?;
     if packet.len() != HELLO_BYTES {
-        return Err(Malformed("a hello of the wrong length"));
+        return Err(Malformed(words::HELLO_WRONG_LENGTH));
     }
     let seccomp = match get32(packet, 16) {
         0 => false,
         1 => true,
-        _ => return Err(Malformed("a hello with an unknown seccomp state")),
+        _ => return Err(Malformed(words::HELLO_UNKNOWN_SECCOMP_STATE)),
     };
     let no_seccomp = NoSeccomp::from_wire(get32(packet, 20))?;
     if seccomp == no_seccomp.is_some() {
-        return Err(Malformed(
-            "a hello whose seccomp filter is both in force and missing, or neither",
-        ));
+        return Err(Malformed(words::HELLO_WHOSE_SECCOMP_FILTER_BOTH_FORCE));
     }
     let landlock = get32(packet, 12);
     let no_landlock = NoLandlock::from_wire(get32(packet, 24))?;
     if !landlock_pair_holds(landlock, no_landlock) {
         return Err(Malformed(
-            "a hello whose landlock version and landlock reason contradict each other",
+            words::HELLO_WHOSE_LANDLOCK_VERSION_LANDLOCK_REASON,
         ));
     }
     if (no_seccomp == Some(NoSeccomp::Off)) != (no_landlock == Some(NoLandlock::Off)) {
-        return Err(Malformed(
-            "a hello that gives the setting as the reason for one part of its sandbox only",
-        ));
+        return Err(Malformed(words::HELLO_GIVES_SETTING_REASON_ONE_PART));
     }
     Ok(Hello {
         version: VERSION,
@@ -405,9 +402,7 @@ pub fn encode_request(id: u64, request: &Request) -> Result<Vec<u8>, Malformed> 
         .pixels
         .is_some_and(|d| d.compressed != request.inflate)
     {
-        return Err(Malformed(
-            "a description whose compression is not the request's",
-        ));
+        return Err(Malformed(words::DESCRIPTION_WHOSE_COMPRESSION_REQUEST));
     }
     let name = request.medium.name();
     let (layout, alpha, width, height) = match request.pixels {
@@ -465,27 +460,23 @@ pub fn decode_request(packet: &[u8]) -> Result<(u64, Request), Malformed> {
     header(packet, KIND_REQUEST, REQUEST_FIXED)?;
     let flags = get8(packet, 13);
     if flags & !FLAGS != 0 {
-        return Err(Malformed("a request with an unknown flag"));
+        return Err(Malformed(words::REQUEST_UNKNOWN_FLAG));
     }
     let name_len = usize::try_from(get32(packet, 72)).unwrap_or(usize::MAX);
     if REQUEST_FIXED.checked_add(name_len) != Some(packet.len()) {
-        return Err(Malformed(
-            "a request whose length is not its fields and its name",
-        ));
+        return Err(Malformed(words::REQUEST_WHOSE_LENGTH_FIELDS_NAME));
     }
     let name = packet.get(REQUEST_FIXED..).unwrap_or_default().to_vec();
     let medium = match get8(packet, 12) {
         b'd' if name.is_empty() => Medium::Direct(Vec::new()),
         b'f' | b't' | b's' if name.is_empty() || name.len() > NAME_MAX => {
-            return Err(Malformed("a named medium with no name or a name too long"));
+            return Err(Malformed(words::NAMED_MEDIUM_NO_NAME_NAME_TOO));
         }
         b'f' => Medium::File(name),
         b't' => Medium::TempFile(name),
         b's' => Medium::SharedMemory(name),
         _ => {
-            return Err(Malformed(
-                "a request with an unknown medium or a name for inline bytes",
-            ));
+            return Err(Malformed(words::REQUEST_UNKNOWN_MEDIUM_NAME_INLINE_BYTES));
         }
     };
     let on = |bit: u8| flags & bit != 0;
@@ -558,7 +549,7 @@ fn fitting(packet: &[u8]) -> Result<Option<Fitting>, Malformed> {
             return if rest.iter().all(|&b| b == 0) {
                 Ok(None)
             } else {
-                Err(Malformed("a request with no fit but a fitting"))
+                Err(Malformed(words::REQUEST_NO_FIT_BUT_FITTING))
             };
         }
         1 => Fit::Cover,
@@ -566,22 +557,22 @@ fn fitting(packet: &[u8]) -> Result<Option<Fitting>, Malformed> {
         3 => Fit::Stretch,
         4 => Fit::Natural,
         5 => Fit::Banner,
-        _ => return Err(Malformed("a request with an unknown fit")),
+        _ => return Err(Malformed(words::REQUEST_UNKNOWN_FIT)),
     };
     let position = match get8(packet, 89) {
         0 => None,
         n => Some(
             *Position::ALL
                 .get(usize::from(n).saturating_sub(1))
-                .ok_or(Malformed("a request with an unknown position"))?,
+                .ok_or(Malformed(words::REQUEST_UNKNOWN_POSITION))?,
         ),
     };
     let scale = get8(packet, 90);
     if !(1..=crate::login::SCALE_FULL).contains(&scale) {
-        return Err(Malformed("a request with a scale outside 1 to 100"));
+        return Err(Malformed(words::REQUEST_SCALE_OUTSIDE_1_100));
     }
     if get8(packet, 91) != 0 {
-        return Err(Malformed("a request with a reserved byte set"));
+        return Err(Malformed(words::REQUEST_RESERVED_BYTE_SET));
     }
     let rows = get32(packet, 92);
     let at = |o: usize| get32(packet, o);
@@ -609,12 +600,12 @@ fn frame_limits(packet: &[u8], on: bool) -> Result<Option<FrameLimits>, Malforme
         return if max_frames == 0 && max_frame_bytes == 0 {
             Ok(None)
         } else {
-            Err(Malformed("frame bounds without the frames flag"))
+            Err(Malformed(words::FRAME_BOUNDS_WITHOUT_FRAMES_FLAG))
         };
     }
     let count = usize::try_from(max_frames).unwrap_or(usize::MAX);
     if count == 0 || count > REPLY_FRAMES_MAX {
-        return Err(Malformed("a request whose max_frames is out of bounds"));
+        return Err(Malformed(words::REQUEST_WHOSE_MAX_FRAMES_OUT_BOUNDS));
     }
     Ok(Some(FrameLimits {
         max_frames,
@@ -632,12 +623,12 @@ fn description(packet: &[u8], inflate: bool) -> Result<Option<Description>, Malf
         2 => Layout::IndexAlpha,
         3 => Layout::Rgb,
         4 => Layout::Rgba,
-        _ => return Err(Malformed("a request with an unknown pixel layout")),
+        _ => return Err(Malformed(words::REQUEST_UNKNOWN_PIXEL_LAYOUT)),
     };
     let alpha = match alpha {
         0 => Alpha::Straight,
         1 => Alpha::Premultiplied,
-        _ => return Err(Malformed("a request with an unknown alpha")),
+        _ => return Err(Malformed(words::REQUEST_UNKNOWN_ALPHA)),
     };
     Ok(Some(Description {
         layout,
@@ -652,9 +643,7 @@ fn description(packet: &[u8], inflate: bool) -> Result<Option<Description>, Malf
 fn valid(r: &Request) -> Result<(), Malformed> {
     let direct = matches!(r.medium, Medium::Direct(_));
     if r.fit.is_some() && !(direct && r.any_image && r.frames.is_none()) {
-        return Err(Malformed(
-            "a login picture's fit beside anything but one inline picture",
-        ));
+        return Err(Malformed(words::LOGIN_PICTURE_FIT_BESIDE_ANYTHING_BUT));
     }
     if r.discard {
         let removable = matches!(r.medium, Medium::TempFile(_) | Medium::SharedMemory(_));
@@ -665,36 +654,36 @@ fn valid(r: &Request) -> Result<(), Malformed> {
             || r.frames.is_some()
             || r.pixels.is_some());
         if !removable || !alone || r.offset != 0 || r.max != 0 || r.min != 0 {
-            return Err(Malformed("a discard with anything but its name"));
+            return Err(Malformed(words::DISCARD_ANYTHING_BUT_NAME));
         }
     } else if r.png || r.any_image {
         if r.pixels.is_some() || (r.png && r.any_image) {
-            return Err(Malformed("a decode with a pixel description"));
+            return Err(Malformed(words::DECODE_PIXEL_DESCRIPTION));
         }
         if r.any_image && (!direct || r.inflate) {
-            return Err(Malformed("any image from anything but inline bytes"));
+            return Err(Malformed(words::ANY_IMAGE_ANYTHING_BUT_INLINE_BYTES));
         }
     } else {
         let Some(d) = r.pixels else {
-            return Err(Malformed("raw pixels without a description"));
+            return Err(Malformed(words::RAW_PIXELS_WITHOUT_DESCRIPTION));
         };
         if d.width == 0 || d.height == 0 || d.bytes() != Some(r.min) {
             return Err(Malformed(
-                "a description whose bytes are not those the picture needs",
+                words::DESCRIPTION_WHOSE_BYTES_THOSE_PICTURE_NEEDS,
             ));
         }
         if direct && !r.inflate {
-            return Err(Malformed("inline raw pixels without zlib"));
+            return Err(Malformed(words::INLINE_RAW_PIXELS_WITHOUT_ZLIB));
         }
     }
     if r.exact && !r.inflate {
-        return Err(Malformed("exact without inflate"));
+        return Err(Malformed(words::EXACT_WITHOUT_INFLATE));
     }
     if r.frames.is_some() && !r.any_image {
-        return Err(Malformed("the frames flag without the any-image flag"));
+        return Err(Malformed(words::FRAMES_FLAG_WITHOUT_ANY_IMAGE_FLAG));
     }
     if r.min > r.largest_bytes {
-        return Err(Malformed("a request that needs more bytes than its budget"));
+        return Err(Malformed(words::REQUEST_NEEDS_MORE_BYTES_THAN_BUDGET));
     }
     Ok(())
 }
@@ -741,13 +730,11 @@ pub fn decode_reply(packet: &[u8]) -> Result<ReplyHeader, Malformed> {
     let reason_len = usize::try_from(get32(packet, 40)).unwrap_or(usize::MAX);
     let frames = usize::try_from(get32(packet, 44)).unwrap_or(usize::MAX);
     if frames > REPLY_FRAMES_MAX {
-        return Err(Malformed("a reply with more frames than it may count"));
+        return Err(Malformed(words::REPLY_MORE_FRAMES_THAN_MAY_COUNT));
     }
     let delays_end = REPLY_FIXED.saturating_add(frames.saturating_mul(2));
     if reason_len > REASON_MAX || delays_end.checked_add(reason_len) != Some(packet.len()) {
-        return Err(Malformed(
-            "a reply whose length is not its fields, its delays and its reason",
-        ));
+        return Err(Malformed(words::REPLY_WHOSE_LENGTH_FIELDS_DELAYS));
     }
     let loops = match (
         get8(packet, 50),
@@ -755,10 +742,10 @@ pub fn decode_reply(packet: &[u8]) -> Result<ReplyHeader, Malformed> {
     ) {
         (0, 0) => None,
         (1, n) => Some(n),
-        _ => return Err(Malformed("a reply with an unknown loop flag")),
+        _ => return Err(Malformed(words::REPLY_UNKNOWN_LOOP_FLAG)),
     };
     if get8(packet, 51) != 0 {
-        return Err(Malformed("a reply with a reserved byte set"));
+        return Err(Malformed(words::REPLY_RESERVED_BYTE_SET));
     }
     let delays = packet
         .get(REPLY_FIXED..delays_end)
@@ -769,14 +756,14 @@ pub fn decode_reply(packet: &[u8]) -> Result<ReplyHeader, Malformed> {
         .map(|&b| u16::from_le_bytes(b))
         .collect();
     let status =
-        Status::from_wire(get32(packet, 12)).ok_or(Malformed("a reply with an unknown status"))?;
+        Status::from_wire(get32(packet, 12)).ok_or(Malformed(words::REPLY_UNKNOWN_STATUS))?;
     let pooled = match get8(packet, 36) {
         0 => false,
         1 => true,
-        _ => return Err(Malformed("a reply with an unknown pooled flag")),
+        _ => return Err(Malformed(words::REPLY_UNKNOWN_POOLED_FLAG)),
     };
     if packet.get(37..40) != Some(&[0, 0, 0]) {
-        return Err(Malformed("a reply with a reserved byte set"));
+        return Err(Malformed(words::REPLY_RESERVED_BYTE_SET));
     }
     Ok(ReplyHeader {
         status,

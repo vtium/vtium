@@ -117,7 +117,7 @@ impl Sink for Fill<'_> {
         let len = u64::try_from(self.file.data.len()).unwrap_or(u64::MAX);
         let need = len.saturating_add(u64::try_from(data.len()).unwrap_or(u64::MAX));
         if need > ITERM2_FILE_MAX {
-            self.failed = Some("the file passes ITERM2_FILE_MAX");
+            self.failed = Some("the file passes ITERM2_FILE_MAX"); // not on screen: a picture's note, which only info and debug log lines show
             return;
         }
         if need > self.file.cap {
@@ -138,13 +138,13 @@ impl Sink for Fill<'_> {
                 },
             };
             if !ok {
-                self.failed = Some("the budget refuses the file's buffer");
+                self.failed = Some("the budget refuses the file's buffer"); // not on screen: a picture's note, which only info and debug log lines show
                 return;
             }
             self.file.cap = grown;
             let room = usize::try_from(more).unwrap_or(0);
             if self.file.data.try_reserve_exact(room).is_err() {
-                self.failed = Some("memory refuses the file's buffer");
+                self.failed = Some("memory refuses the file's buffer"); // not on screen: a picture's note, which only info and debug log lines show
                 return;
             }
         }
@@ -167,7 +167,7 @@ fn fill_cause(why: &str) -> Cause {
 }
 
 /// The reason for base64 that does not decode.
-const BAD_BASE64: &str = "base64 that does not decode";
+const BAD_BASE64: &str = "base64 that does not decode"; // not on screen: a picture's note, which only info and debug log lines show
 
 /// Decodes `text` into `file` through `base64`, ending the base64 too when
 /// `last`; why it failed, if it did.
@@ -233,11 +233,11 @@ impl Iterm2 {
         self.drop_transfer(ctx);
         let (keys, base64) = split_keys(text);
         let Some(base64) = base64 else {
-            return ctx.note(Cause::Program, "an iTerm2 File= string with no ':'");
+            return ctx.note(Cause::Program, "an iTerm2 File= string with no ':'"); // not on screen: a picture's note, which only info and debug log lines show
         };
         let keys = Keys::parse(keys);
         if !keys.inline {
-            return ctx.note(Cause::Program, "an iTerm2 picture without inline=1");
+            return ctx.note(Cause::Program, "an iTerm2 picture without inline=1"); // not on screen: a picture's note, which only info and debug log lines show
         }
         let mut file = File::default();
         match fill(ctx, &mut Base64::new(), &mut file, base64, true) {
@@ -254,7 +254,7 @@ impl Iterm2 {
         self.drop_transfer(ctx);
         let keys = Keys::parse(split_keys(text).0);
         if !keys.inline {
-            return ctx.note(Cause::Program, "an iTerm2 picture without inline=1");
+            return ctx.note(Cause::Program, "an iTerm2 picture without inline=1"); // not on screen: a picture's note, which only info and debug log lines show
         }
         self.transfer = Some(Transfer {
             keys,
@@ -274,7 +274,7 @@ impl Iterm2 {
             t.parts = t.parts.saturating_add(1);
             if t.parts > ITERM2_PARTS_MAX {
                 self.drop_transfer(ctx);
-                return ctx.note(Cause::Console, "an iTerm2 transfer passes ITERM2_PARTS_MAX");
+                return ctx.note(Cause::Console, "an iTerm2 transfer passes ITERM2_PARTS_MAX"); // not on screen: a picture's note, which only info and debug log lines show
             }
         }
         if let Err(why) = fill(ctx, &mut t.base64, &mut t.file, text, last) {
@@ -293,7 +293,7 @@ impl Iterm2 {
         // max-graphic-size may have been lowered since the request
         let (max_w, max_h) = graphic(ctx);
         if size.0 > max_w || size.1 > max_h {
-            return ctx.note(Cause::Console, "an iTerm2 picture past max-graphic-size");
+            return ctx.note(Cause::Console, "an iTerm2 picture past max-graphic-size"); // not on screen: a picture's note, which only info and debug log lines show
         }
         // the box its keys give is checked first, so a picture the store
         // would refuse scrolls nothing, reserves nothing and is not copied
@@ -303,20 +303,20 @@ impl Iterm2 {
         let (Ok(draw_width), Ok(draw_height)) = (u32::try_from(dw), u32::try_from(dh)) else {
             return ctx.note(
                 Cause::Console,
-                "an iTerm2 picture's box passes BOX_CELLS_MAX",
+                "an iTerm2 picture's box passes BOX_CELLS_MAX", // not on screen: a picture's note, which only info and debug log lines show
             );
         };
         if !fits(dw, cell.0) || !fits(dh, cell.1) {
             return ctx.note(
                 Cause::Console,
-                "an iTerm2 picture's box passes BOX_CELLS_MAX",
+                "an iTerm2 picture's box passes BOX_CELLS_MAX", // not on screen: a picture's note, which only info and debug log lines show
             );
         }
         let count = u64::from(size.0).saturating_mul(u64::from(size.1));
         let charge = count.saturating_mul(4).saturating_add(IMAGE_OVERHEAD);
         // the budget refuses before a byte of the picture is copied
         let Ok(reservation) = ctx.reserve(Protocol::SIXEL, 0, charge) else {
-            return ctx.note(Cause::Console, "the budget refuses an iTerm2 picture");
+            return ctx.note(Cause::Console, "the budget refuses an iTerm2 picture"); // not on screen: a picture's note, which only info and debug log lines show
         };
         // and the frame allowance before a byte of the frames past the
         // first; refused, the picture is its first frame, still
@@ -335,7 +335,7 @@ impl Iterm2 {
             }
             return ctx.note(
                 Cause::Console,
-                "an iTerm2 picture's reply file does not read whole",
+                "an iTerm2 picture's reply file does not read whole", // not on screen: a picture's note, which only info and debug log lines show
             );
         };
         let (pixels, opaque) = copied.remove(0);
@@ -357,7 +357,7 @@ impl Iterm2 {
             if let Some(r) = ahead {
                 ctx.unreserve(r);
             }
-            return ctx.note(Cause::Console, "the store refuses an iTerm2 picture");
+            return ctx.note(Cause::Console, "the store refuses an iTerm2 picture"); // not on screen: a picture's note, which only info and debug log lines show
         };
         if let (Some(ahead), Payload::Frames { delays, loops, .. }) = (ahead, payload) {
             animate(ctx, key, size, ahead, copied, delays, *loops);
@@ -366,7 +366,7 @@ impl Iterm2 {
         if !place_scrolling(ctx, key, Some((draw_width, draw_height)), tall, false) {
             ctx.note(
                 Cause::Console,
-                "the store refuses an iTerm2 picture's place",
+                "the store refuses an iTerm2 picture's place", // not on screen: a picture's note, which only info and debug log lines show
             );
         }
     }
@@ -433,7 +433,7 @@ fn animate(
     let Some(reservations) = ctx.edit(|e| e.split_frames(ahead, key, each, n)).flatten() else {
         return ctx.note(
             Cause::Console,
-            "the frame allowance refuses an iTerm2 picture's frames",
+            "the frame allowance refuses an iTerm2 picture's frames", // not on screen: a picture's note, which only info and debug log lines show
         );
     };
     let mut reservations = reservations.into_iter();
@@ -461,7 +461,7 @@ fn animate(
             ctx.edit(|e| e.delete_frames(key));
             return ctx.note(
                 Cause::Console,
-                "the store refuses an iTerm2 picture's frame",
+                "the store refuses an iTerm2 picture's frame", // not on screen: a picture's note, which only info and debug log lines show
             );
         }
     }
@@ -478,7 +478,7 @@ fn animate(
     ) {
         ctx.note(
             Cause::Console,
-            "the store refuses an iTerm2 picture's animation",
+            "the store refuses an iTerm2 picture's animation", // not on screen: a picture's note, which only info and debug log lines show
         );
     }
 }
@@ -512,7 +512,7 @@ impl Handler for Iterm2 {
         };
         if !ctx.helper() {
             file.release(ctx);
-            return ctx.note(Cause::Console, "no image helper decodes an iTerm2 picture");
+            return ctx.note(Cause::Console, "no image helper decodes an iTerm2 picture"); // not on screen: a picture's note, which only info and debug log lines show
         }
         let File {
             data, reservation, ..
@@ -556,20 +556,20 @@ impl Handler for Iterm2 {
         match reply {
             Reply::Ok(payload) => match payload.size() {
                 Some(size) => Self::store(ctx, &keys, &payload, size),
-                None => ctx.note(Cause::Console, "an iTerm2 picture answered with no picture"),
+                None => ctx.note(Cause::Console, "an iTerm2 picture answered with no picture"), // not on screen: a picture's note, which only info and debug log lines show
             },
             Reply::Unreadable | Reply::TooShort | Reply::Corrupt => ctx.note(
                 Cause::Program,
-                "the image helper cannot decode an iTerm2 picture's file",
+                "the image helper cannot decode an iTerm2 picture's file", // not on screen: a picture's note, which only info and debug log lines show
             ),
             Reply::TooLarge => ctx.note(
                 Cause::Console,
-                "the image helper finds an iTerm2 picture past its bounds",
+                "the image helper finds an iTerm2 picture past its bounds", // not on screen: a picture's note, which only info and debug log lines show
             ),
-            Reply::OverBudget => ctx.note(Cause::Console, "the budget refuses an iTerm2 picture"),
+            Reply::OverBudget => ctx.note(Cause::Console, "the budget refuses an iTerm2 picture"), // not on screen: a picture's note, which only info and debug log lines show
             Reply::Failed => ctx.note(
                 Cause::Console,
-                "the image helper fails on an iTerm2 picture",
+                "the image helper fails on an iTerm2 picture", // not on screen: a picture's note, which only info and debug log lines show
             ),
         }
     }

@@ -94,7 +94,7 @@ pub(crate) struct Palette(Vec<u32>);
 
 impl fmt::Debug for Palette {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Palette({} registers)", self.0.len())
+        write!(f, "Palette({} registers)", self.0.len()) // not on screen: a Debug form, which a test's failure shows
     }
 }
 

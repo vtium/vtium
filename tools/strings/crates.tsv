@@ -46,3 +46,6 @@ vtium-script-samples
 # the sentences, a table whose rows keep each sentence with its source,
 # which NOTICE and COPYING are checked against (ADR-1514 D3)
 !vtium-script-samples/src/samples
+vtium-image
+# the bounds table, whose text only the crate's README shows
+!vtium-image/src/bounds.rs
