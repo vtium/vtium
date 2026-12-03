@@ -179,7 +179,7 @@ pub const HELP: [&str; 64] = [
     "match, a rule that needs udev, a head no rule uses, a device no rule",
     "places, a head whose VTs have no vtium enabled, a font helper vtium",
     "would refuse, or a look whose font set has no glyph for letters of the",
-    "system's language, which vtium then draws squeezed. The notes end with",
+    "system's language, which vtium then draws as hollow boxes. The notes end with",
     "what vtium would do with the file at start, and the file's policy.",
     "",
     "It only reads: vtium.conf, the font set font-name names, the font",
@@ -384,8 +384,8 @@ pub fn look_frit_unreadable(
 }
 
 /// A look whose font set, `frit`, leaves `left` of the everyday letters
-/// of the system locale's language, written in `script`, to the
-/// squeeze, the last step of the fallback (ADR-1401 D7, ADR-1302 D14),
+/// of the system locale's language, written in `script`, to the built-in
+/// font, which lacks them and draws each as a hollow box (ADR-1204 D1),
 /// and an installed font that covers them, `font`, when one does.
 pub fn squeezed_script(
     look: &str,
@@ -401,7 +401,7 @@ pub fn squeezed_script(
         None => "No installed font covers them; install a font for this language and add it to the font set.".to_owned(),
     };
     format!(
-        "Look {look:?}: the font set {set} has no glyph for {left} {letters} that the system's language writes in the {script} script. vtium draws those letters from its built-in font squeezed into their character cells, which keeps them whole but narrow. {fix}"
+        "Look {look:?}: the font set {set} has no glyph for {left} {letters} that the system's language writes in the {script} script. vtium's built-in font has none of them either, so vtium draws each as a hollow box. {fix}"
     )
 }
 

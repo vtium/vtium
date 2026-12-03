@@ -272,7 +272,7 @@ fn with_no_font_named_a_small_display_draws_the_built_in_8x8_strike() {
     let dir = with_terminus("default-font-small");
     with_cullet_mono(&dir, &["CulletMono-Regular.ttf", "CulletMono-Bold.ttf"]);
     let (_lp, app, lines) = boot(320, 240, &dir);
-    assert_eq!(app.font_name(), "unscii-8");
+    assert_eq!(app.font_name(), "vtium-builtin");
     assert_eq!(about_default(&lines), Vec::<&String>::new(), "{lines:?}");
 }
 
@@ -293,7 +293,7 @@ fn with_a_font_size_a_small_display_draws_the_first_default_set() {
 fn with_no_default_set_installed_vtium_logs_why_and_draws_the_built_in_font() {
     let dir = Scratch::new("default-font-none");
     let (_lp, app, lines) = boot(640, 480, &dir);
-    assert_eq!(app.font_name(), "unifont");
+    assert_eq!(app.font_name(), "vtium-builtin");
     let mut expected: Vec<&str> = Vec::new();
     if DEFAULT_SETS.contains(&"cullet-mono") {
         expected.push(

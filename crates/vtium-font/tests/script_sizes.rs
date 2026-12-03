@@ -4,7 +4,7 @@
 //! from one half to three quarters of k, each of the font's pixels a block
 //! of j by j screen pixels, placed whole against the text band (D1).
 
-#![cfg(feature = "unifont")]
+#![cfg(feature = "test-unifont")]
 #![expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,

@@ -485,9 +485,12 @@ pub(super) fn frit_struck(text: &str) -> bool {
 
 /// What `vtium check-config` says of the cell the frit `name`'s `text`
 /// states, where that needs no font parsed (#145): an unreadable
-/// `cell=`, a cell smaller than the built-in Unscii-8's 8x8, which the
-/// built-in is cropped to until the glyphs land, and a `builtin:` source
-/// whose own cell does not fit it, which gives nothing. Whether a font
+/// `cell=`, a cell smaller than the built-in font's 8x8 strike, which the
+/// built-in font is cropped to until the glyphs land, and a `builtin:`
+/// source whose own cell does not fit it, which gives nothing: the
+/// built-in font's 8x16 strike for `builtin:vtium-builtin` and for
+/// `builtin:unifont`, the spelling of frits written before Unifont left
+/// the binary, and its 8x8 strike for `builtin:unscii-8`. Whether a font
 /// file's glyphs fit is vtium-config's to check.
 pub fn frit_warnings(name: &str, text: &str) -> Vec<String> {
     if let Err(why) = frit_line_spacing(text) {
@@ -519,6 +522,7 @@ pub fn frit_warnings(name: &str, text: &str) -> Vec<String> {
         let own = match (key.trim(), value.trim()) {
             ("source", "builtin:unscii-8") => (8, 8),
             ("source", "builtin:unifont") => (8, 16),
+            ("source", v) if v.strip_prefix("builtin:") == Some(super::BUILTIN_NAME) => (8, 16),
             _ => continue,
         };
         if own.0 > cell.width || own.1 > cell.height {

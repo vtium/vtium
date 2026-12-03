@@ -1,14 +1,18 @@
 use super::*;
 use crate::{Canvas, Config, DrawState, Renderer};
-use vtium_font::set::{SetFace, builtin};
+use vtium_font::set::own::{self, OwnFace};
 use vtium_term::{Age, Cursor, Damage, Frame, Glyph, Line, LineId, Palette};
 
 const FIGURE: &str =
     "vtium: heads.conf:5: rule names undefined head \"desc\"; running the shipped rules";
 
-fn font(name: &str, height: u32) -> Font<SetFace> {
-    let set = builtin(name).expect("a built-in set");
-    Font::new(SetFace::new(set, height).expect("a cell"))
+/// The built-in font at the strike for `height`: 8×8, 8×16 or 16×32.
+fn font(height: u32) -> Font<OwnFace> {
+    let cell = vtium_font::Cell {
+        width: (height / 2).max(8),
+        height,
+    };
+    Font::new(own::face(cell).expect("a strike"))
 }
 
 fn display(width: u32, height: u32) -> Surface {
@@ -67,7 +71,7 @@ fn a_notice_draws_above_the_grid_and_leaves_the_terminals_cells_unchanged() {
     let before = rows.clone();
     let mut damage = Damage::new(40, 30);
     let palette = palette();
-    let mut r = Renderer::new(font("unscii-8", 8), w, h, Config::default());
+    let mut r = Renderer::new(font(8), w, h, Config::default());
     let mut canvas = Canvas::new(w, h, 0);
     r.draw(
         &frame(&rows, &damage, &palette, Age::NEVER),
@@ -79,13 +83,7 @@ fn a_notice_draws_above_the_grid_and_leaves_the_terminals_cells_unchanged() {
     let grid = canvas.clone();
 
     let area = Notice::new(FIGURE)
-        .draw(
-            &font("unscii-8", 8),
-            display(w, h),
-            Colors::NOTICE,
-            None,
-            &mut canvas,
-        )
+        .draw(&font(8), display(w, h), Colors::NOTICE, None, &mut canvas)
         .expect("a notice fits 320x240");
     assert_eq!((area.x, area.y, area.width), (0, 0, w));
     assert!(area.height > 0 && area.height < h, "{area:?}");
@@ -196,8 +194,8 @@ fn block(c: &Canvas, x: u32, y: u32, w: u32, h: u32) -> Vec<u32> {
 // glyphs, one a cell, in the box's colors
 #[test]
 fn the_notice_draws_each_line_in_the_fonts_glyphs() {
-    for (w, h, name, ch, lines) in [(320, 240, "unscii-8", 8, 3), (640, 480, "unifont", 16, 2)] {
-        let font = font(name, ch);
+    for (w, h, name, ch, lines) in [(320, 240, "8x8", 8, 3), (640, 480, "8x16", 16, 2)] {
+        let font = font(ch);
         let mut canvas = Canvas::new(w, h, 0);
         let area = Notice::new(FIGURE)
             .draw(&font, display(w, h), Colors::NOTICE, None, &mut canvas)
@@ -330,7 +328,7 @@ fn a_notice_taller_than_the_display_is_cut_to_whole_lines() {
     let mut canvas = Canvas::new(320, 240, 0);
     let area = Notice::new("x\n".repeat(100))
         .draw(
-            &font("unscii-8", 8),
+            &font(8),
             display(320, 240),
             Colors::NOTICE,
             None,
@@ -341,13 +339,7 @@ fn a_notice_taller_than_the_display_is_cut_to_whole_lines() {
     assert_eq!(area.height, 6 + 29 * 8);
     // a display that holds no line draws nothing
     let mut small = Canvas::new(16, 8, 7);
-    let none = Notice::new("x").draw(
-        &font("unscii-8", 8),
-        display(16, 8),
-        Colors::NOTICE,
-        None,
-        &mut small,
-    );
+    let none = Notice::new("x").draw(&font(8), display(16, 8), Colors::NOTICE, None, &mut small);
     assert_eq!(none, None);
     assert!(small.pixels().iter().all(|&p| p == 7));
 }
@@ -597,7 +589,7 @@ fn a_crop_draws_its_rectangle_of_the_sprite() {
 #[test]
 fn the_small_place_draws_the_cropped_sprite() {
     let (w, h) = (320, 400);
-    let font = font("unifont", 16);
+    let font = font(16);
     let mut canvas = Canvas::new(w, h, 0);
     let (sprite, monitor) = (sprite(), monitor());
     Notice::report(panic_report(
@@ -636,7 +628,7 @@ fn the_small_place_draws_the_cropped_sprite() {
 #[test]
 fn the_notice_draws_each_sprite_pixel_as_a_whole_square() {
     let (w, h) = (640, 400);
-    let font = font("unifont", 16);
+    let font = font(16);
     let mut canvas = Canvas::new(w, h, 0);
     let sprite = sprite();
     Notice::report(panic_report(
@@ -692,7 +684,7 @@ fn a_sprite_draws_only_what_its_palette_names() {
 #[test]
 fn the_notice_draws_the_drawing_in_the_fonts_glyphs() {
     let (w, h) = (640, 400);
-    let font = font("unifont", 16);
+    let font = font(16);
     let mut canvas = Canvas::new(w, h, 0);
     Notice::report(panic_report(3, Some(drawing())))
         .draw(&font, display(w, h), Colors::NOTICE, None, &mut canvas)
@@ -733,7 +725,7 @@ fn the_notice_draws_the_drawing_in_the_fonts_glyphs() {
 #[test]
 fn a_report_too_tall_for_its_display_counts_the_items_it_drops() {
     let three = report(&["happened"], &["error one", "error two", "error three"], 0);
-    let font = font("unscii-8", 8);
+    let font = font(8);
     // 4 lines of 8 between the edges and the quarter-cell insets
     let (w, h) = (320, 6 + 4 * 8);
     let drawn = |notice: Notice| {
@@ -810,7 +802,7 @@ fn a_report_too_tall_for_its_display_counts_the_items_it_drops() {
 #[test]
 fn every_orientation_draws_the_same_notice_and_mark_turned() {
     const UNTOUCHED: u32 = 0x0012_3456;
-    let font = font("unscii-8", 8);
+    let font = font(8);
     let (w, h) = (320, 240);
     let draw = |o: Orientation, dw: u32, dh: u32| {
         let mut c = Canvas::new(dw, dh, UNTOUCHED);
@@ -882,7 +874,7 @@ fn a_1_bit_display_draws_the_notice_in_black_and_white() {
     };
     // a rounded corner and a diagonal, sprites of partial coverage
     let area = Notice::new(format!("{FIGURE} \u{256d}\u{2571}"))
-        .draw(&font("unscii-8", 8), d, Colors::NOTICE, None, &mut canvas)
+        .draw(&font(8), d, Colors::NOTICE, None, &mut canvas)
         .expect("it fits");
     let box_ = block(&canvas, 0, 0, area.width, area.height);
     assert!(box_.iter().all(|&p| p == 0 || p == 0x00ff_ffff));
@@ -896,7 +888,7 @@ fn a_1_bit_display_draws_the_notice_in_black_and_white() {
         edge: Rgb::new(0xe0, 0xe0, 0xe0),
     };
     let mut canvas = Canvas::new(320, 240, 0);
-    Notice::new("x").draw(&font("unscii-8", 8), d, pale, None, &mut canvas);
+    Notice::new("x").draw(&font(8), d, pale, None, &mut canvas);
     assert_eq!(canvas.pixel(0, 0), Some(0), "the edge");
     assert!(block(&canvas, 5, 3, 8, 8).contains(&0), "the text");
 }
@@ -905,8 +897,8 @@ fn a_1_bit_display_draws_the_notice_in_black_and_white() {
 // it does and hollow where it does not, legible at 8 pixels
 #[test]
 fn the_mark_shows_whether_its_head_holds_the_focus() {
-    for (name, ch) in [("unscii-8", 8), ("unifont", 16), ("unifont", 32)] {
-        let font = font(name, ch);
+    for (name, ch) in [("8x8", 8), ("8x16", 16), ("16x32", 32)] {
+        let font = font(ch);
         let ink = |mark: Mark| {
             assert!(font.face().has_glyph(mark.char()), "{name} {mark:?}");
             let mut canvas = Canvas::new(320, 240, 0);
@@ -950,7 +942,7 @@ fn quote_escapes_what_a_file_could_hide() {
 /// The renderer's drawing of `w` by `h` turned as `o`, its cells blank
 /// but for a full block in the top right one, and that cell's display
 /// rectangle as the renderer placed it.
-fn top_right_cell(font: &Font<SetFace>, w: u32, h: u32, o: Orientation) -> (Canvas, Rect) {
+fn top_right_cell(font: &Font<OwnFace>, w: u32, h: u32, o: Orientation) -> (Canvas, Rect) {
     let cell = font.cell();
     let (vw, vh) = if o.turned() { (h, w) } else { (w, h) };
     let (cols, rows) = ((vw / cell.width) as usize, (vh / cell.height) as usize);
@@ -1002,13 +994,13 @@ fn top_right_cell(font: &Font<SetFace>, w: u32, h: u32, o: Orientation) -> (Canv
 #[test]
 fn the_mark_fills_the_grid_cell_it_is_given() {
     for (name, ch, w, h, o) in [
-        ("unscii-8", 8, 1366, 768, Orientation::Normal),
-        ("unscii-8", 8, 1366, 768, Orientation::Right),
-        ("unifont", 16, 640, 480, Orientation::Normal),
-        ("unifont", 16, 1366, 768, Orientation::UpsideDown),
-        ("unifont", 32, 1366, 768, Orientation::Left),
+        ("8x8", 8, 1366, 768, Orientation::Normal),
+        ("8x8", 8, 1366, 768, Orientation::Right),
+        ("8x16", 16, 640, 480, Orientation::Normal),
+        ("8x16", 16, 1366, 768, Orientation::UpsideDown),
+        ("16x32", 32, 1366, 768, Orientation::Left),
     ] {
-        let font = font(name, ch);
+        let font = font(ch);
         let (grid, cell) = top_right_cell(&font, w, h, o);
         let mut canvas = grid.clone();
         let d = Surface {
@@ -1051,15 +1043,15 @@ fn the_mark_fills_the_grid_cell_it_is_given() {
 fn the_notice_keeps_its_text_clear_of_the_mark() {
     let filler = "m".repeat(400);
     for (name, ch, w, h) in [
-        ("unscii-8", 8, 320, 240),
-        ("unscii-8", 8, 1050, 480),
-        ("unifont", 16, 324, 480),
-        ("unifont", 16, 900, 480),
-        ("unifont", 32, 600, 480),
-        ("unifont", 32, 1080, 480),
-        ("unifont", 32, 1080, 511),
+        ("8x8", 8, 320, 240),
+        ("8x8", 8, 1050, 480),
+        ("8x16", 16, 324, 480),
+        ("8x16", 16, 900, 480),
+        ("16x32", 32, 600, 480),
+        ("16x32", 32, 1080, 480),
+        ("16x32", 32, 1080, 511),
     ] {
-        let font = font(name, ch);
+        let font = font(ch);
         let (grid, cell) = top_right_cell(&font, w, h, Orientation::Normal);
         for text in [FIGURE, filler.as_str()] {
             let mut canvas = grid.clone();
@@ -1183,7 +1175,7 @@ fn a_font_without_the_circles_draws_the_mark_as_boxes() {
 // cell's do, so a shade keeps its pattern where the cut would empty it
 #[test]
 fn a_1_bit_notice_draws_a_shade_as_its_1_bit_pattern() {
-    let font = font("unscii-8", 8);
+    let font = font(8);
     let d = Surface {
         depth: Depth::One,
         ..display(320, 240)

@@ -18,8 +18,9 @@ vtium-font.workspace = true
 vtium-image = { workspace = true, optional = true }
 
 [dev-dependencies]
-# the tests draw PSF fonts, whose loader the console leaves out
-vtium-font = { workspace = true, features = ["psf"] }
+# the tests draw PSF fonts, whose loader the console leaves out, and GNU
+# Unifont, which vtium compiles no copy of (ADR-1204 D1)
+vtium-font = { workspace = true, features = ["psf", "test-unifont"] }
 # the stand-in GL, the counts and the glyphs put in at a wider reach
 # bound, which the tests under tests/ use
 vtium-render = { path = ".", features = ["test-hooks"] }

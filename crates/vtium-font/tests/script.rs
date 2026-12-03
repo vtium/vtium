@@ -5,7 +5,7 @@
 //! script glyph made from the face that draws the cell's normal glyph
 //! (D15).
 
-#![cfg(feature = "unifont")]
+#![cfg(feature = "test-unifont")]
 #![expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,

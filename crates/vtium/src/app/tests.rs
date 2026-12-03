@@ -1238,9 +1238,13 @@ fn a_display_whose_font_fails_takes_no_focus() {
     let heads = "version = 1\n[head a]\n[head b]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
     let (_lp, mut app) = seat(Some(heads), no_fonts());
     if let Some(head) = app.heads.first_mut() {
+        // a look's cell past every bound, which no font draws in
         head.font = Some(Chosen::Builtin {
-            name: Some("no-such-set"),
-            cell: None,
+            name: None,
+            cell: Some(vtium_font::Cell {
+                width: u32::MAX,
+                height: u32::MAX,
+            }),
         });
     }
     app.add_video(
@@ -1297,7 +1301,7 @@ fn a_frit_a_head_left_keeps_the_cells_of_the_heads_still_drawing_it() {
         cells
     };
     assert_eq!(asked(&app), [(8, 16), (16, 32)]);
-    app.switch_font(0, "unifont");
+    app.switch_font(0, crate::font::BUILTIN_NAME);
     assert_eq!(app.heads.first().and_then(Head::frit), None);
     assert_eq!(asked(&app), [(16, 32)], "b's cell alone");
 }
@@ -2534,7 +2538,7 @@ fn a_font_set_switched_away_and_back_keeps_its_chances_and_left_out_fonts() {
     let helper = app.helper("t").unwrap();
     helper.crashed_on(1, Instant::now());
     assert_eq!(helper.used(), (1, 0b10));
-    osc50(&mut app, "unifont");
+    osc50(&mut app, crate::font::BUILTIN_NAME);
     assert!(!app.frits.contains_key("t"), "no head draws the font set");
     osc50(&mut app, "t");
     assert_eq!(app.font_name(), "t");

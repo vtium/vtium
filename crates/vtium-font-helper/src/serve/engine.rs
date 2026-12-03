@@ -35,9 +35,8 @@ pub struct Paths {
     pub vconsole_conf: PathBuf,
     pub kernel_cmdline: PathBuf,
     /// The console's locale, in `LANG`'s form, which the console passes
-    /// with `--locale` when it starts the helper. It picks the built-in
-    /// font that draws the text of a set whose text font is missing, as
-    /// the console picks its own ([`vtium_font::set::builtin_name`]).
+    /// with `--locale` when it starts the helper. The built-in font is the
+    /// same in every locale, so the locale chooses nothing now.
     pub locale: String,
 }
 
@@ -310,9 +309,6 @@ pub struct Engine {
     /// layers. Then the built-in font draws the text in the text font's
     /// place ([`Engine::built_in_at`]), and the frit has no own cell.
     text_left_out: Option<TextOut>,
-    /// The console's locale ([`Paths::locale`]), which picks the built-in
-    /// font that stands in for a missing text font.
-    locale: String,
     /// The frit's `render=` lines, by the line of the source each is for
     /// ([`Engine::draws_as_bitmap`]).
     render: Vec<RenderLine>,
@@ -998,7 +994,6 @@ impl Engine {
             strikes,
             cell: frit.cell,
             text_left_out,
-            locale: paths.locale.clone(),
             render: frit.render,
             first_is_bitmap: std::cell::Cell::new(None),
         })
@@ -1061,19 +1056,18 @@ impl Engine {
         self.sources.iter().position(|(s, _)| own_regular(s))
     }
 
-    /// The built-in font that the console draws in a cell `cell` high, when
-    /// it draws the text in place of the frit's missing text font; else
-    /// `None`. It is the one the console picks, by the cell's height and
-    /// the console's locale ([`vtium_font::set::builtin_name`]), which the
-    /// console passes the helper as it starts it.
+    /// The built-in font that the console draws in a cell `cell`, when it
+    /// draws the text in place of the frit's missing text font; else
+    /// `None`. It is the strike the console picks for the cell, at the
+    /// largest whole multiple that fits ([`vtium_font::set::own::face`]).
     ///
     /// References:
     /// - ADR-1204 D5 and D7: the built-in font draws the text when the
     ///   set's text font is missing.
-    fn built_in_at(&self, cell: Cell) -> Option<vtium_font::set::SetFace> {
+    /// - ADR-1204 D1: which strike draws which cell.
+    fn built_in_at(&self, cell: Cell) -> Option<vtium_font::set::own::OwnFace> {
         self.text_left_out.as_ref()?;
-        let name = vtium_font::set::builtin_name(cell.height, &self.locale);
-        vtium_font::set::SetFace::new(vtium_font::set::builtin(name)?, cell.height)
+        vtium_font::set::own::face(cell)
     }
 
     /// Records that the frit's first source is a bitmap font, or is not,

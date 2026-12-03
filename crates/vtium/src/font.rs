@@ -17,10 +17,11 @@
 //! display's: the
 //! built-in font draws in that cell at once, and the helper's glyphs
 //! replace it, character by character, as they arrive ([`Chosen::Frit`],
-//! [`crate::deferred`], [`crate::helper`]). The built-ins are Unscii-8
-//! for cells under 16 pixels and unifont from 16, but in a zh, ja or ko
-//! locale, which Unscii-8 does not cover (D7). OSC 50 switches among the
-//! frits, the built-ins, the head's frit made on the fly and the fonts
+//! [`crate::deferred`], [`crate::helper`]). The built-in font, the only
+//! font compiled into vtium, draws at the strike that fits the cell, and
+//! every character outside its list as a hollow box (ADR-1204 D1). OSC 50
+//! switches among the frits, the built-in font, the head's frit made on
+//! the fly and the fonts
 //! root installed and trusts, given by their paths, while vtium runs, each
 //! by the name its query reports ([`by_name`], D5).
 //!
@@ -30,7 +31,6 @@
 //! that font stays, so a font that cannot be found never holds the start
 //! in a loop.
 
-use vtium_font::set::builtin_name;
 use vtium_font::sprite::Range;
 use vtium_font::{Cell, Face, Missing, Source, SpritePolicy};
 
@@ -272,60 +272,44 @@ pub use crate::config::keys::{FRIT_CELL_MAX, FRIT_CELL_MIN};
 /// draws it (ADR-1401 D2).
 pub type DisplayFace = Box<dyn Face + Send>;
 
-/// The built-in strike that draws in `cell` (#145, ADR-1200 D7), and the
-/// height it draws at. With no `name`, it is unifont at the largest whole
-/// factor whose cell fits in `cell`; where even unifont's 8x16 does not
-/// fit, it is the smaller strike, Unscii-8 at 8x8, but unifont in a zh, ja
-/// or ko locale. The built-in that `name` names keeps its own strike, at
-/// the largest whole factor whose cell fits, at least once. The face cuts
-/// a strike that does not fit ([`DeferredFace`]).
-fn builtin_strike(name: Option<&'static str>, cell: Cell, locale: &str) -> (&'static str, u32) {
-    let factor = |w: u32, h: u32| {
-        let across = cell.width.checked_div(w).unwrap_or(0);
-        across.min(cell.height.checked_div(h).unwrap_or(0))
-    };
-    let height = match name {
-        Some("unscii-8") => factor(8, 8).max(1).saturating_mul(8),
-        Some(_) => factor(8, 16).max(1).saturating_mul(16),
-        None => match factor(8, 16) {
-            0 => 8,
-            k => k.saturating_mul(16),
+/// The name the built-in font goes by in `font-name`, in OSC 50 and in
+/// vtium-config: its name in its sets' provenance.
+///
+/// References:
+/// - ADR-1204 D1: the built-in font and its name.
+pub const BUILTIN_NAME: &str = vtium_font::set::own::SET_NAME;
+
+/// The cell the built-in font draws in at `height` when it draws in its
+/// own cell, the font vtium falls back to: 8×8 under 16 pixels, and from
+/// 16 the largest whole multiple of 8×16 that fits. Its glyphs draw at the
+/// strike that fits that cell, centred where the strike's whole multiple
+/// is smaller ([`builtin_in`]).
+///
+/// References:
+/// - ADR-1200 D17: the cell, and the heights a zoom steps through.
+/// - ADR-1204 D1: which strike draws which cell.
+pub(super) fn builtin_cell(height: u32) -> Cell {
+    match height / 16 {
+        0 => Cell {
+            width: 8,
+            height: 8,
         },
-    };
-    (name.unwrap_or_else(|| builtin_name(height, locale)), height)
-}
-
-/// Whether a built-in glyph `drawn` pixels wide, in a cluster of
-/// `cells` cells of `cell`, is squeezed to fit them, the last step of the
-/// fallback (ADR-1302 D14): when it is exactly twice their width, or
-/// wider than them and 2 pixels more.
-pub fn squeezed(drawn: u32, cell: Cell, cells: u32) -> bool {
-    let w = cell.width.saturating_mul(cells);
-    drawn == w.saturating_mul(2) || drawn > w.saturating_add(2)
-}
-
-/// Whether the built-in fonts, drawing in `cell` under `locale`, squeeze
-/// `c` to fit its cells ([`squeezed`]); false where they lack it.
-pub fn builtin_squeezes(c: char, cell: Cell, locale: &str) -> bool {
-    let Some(face) = builtin_in(None, cell, locale) else {
-        return false;
-    };
-    let cells = u32::from(vtium_term::cluster_width(&[c]).max(1));
-    face.has_glyph(c)
-        && face
-            .draw(&[c], vtium_font::Style::default())
-            .is_some_and(|g| squeezed(g.width(), cell, cells))
-}
-
-/// The built-in face that draws in `cell`: the strike
-/// [`builtin_strike`] chooses, at its height.
-fn builtin_in(name: Option<&'static str>, cell: Cell, locale: &str) -> Option<DisplayFace> {
-    let (strike, height) = builtin_strike(name, cell, locale);
-    Chosen::Builtin {
-        name: Some(strike),
-        cell: None,
+        k => Cell {
+            width: k.saturating_mul(8),
+            height: k.saturating_mul(16),
+        },
     }
-    .face(height, locale)
+}
+
+/// The built-in font's face that draws in `cell`: the strike that fits
+/// it, at the largest whole multiple that fits, whose own cell the caller
+/// fits to `cell` where the two differ ([`DeferredFace`]).
+///
+/// References:
+/// - ADR-1204 D1: which strike draws which cell.
+fn builtin_in(cell: Cell) -> Option<DisplayFace> {
+    let face = vtium_font::set::own::face(cell)?;
+    Some(Box::new(face))
 }
 
 #[cfg(test)]

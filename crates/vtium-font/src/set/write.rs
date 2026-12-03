@@ -909,23 +909,25 @@ mod tests {
             written(&five_chunks()).as_deref(),
             Ok("f9589d871394767b3c8ea121db80c43e99e7bb566e08a12b5a14aacefcc17ca3")
         );
-        // the built-in sets, which build.rs writes with this writer, each
-        // chunk deflated, hashed without META (`without_meta`)
-        #[cfg(feature = "unifont")]
+        // the built-in font's three strikes, which build.rs writes with
+        // this writer, each chunk deflated, hashed without META
+        // (`without_meta`)
+        let strikes = [
+            &include_bytes!(concat!(env!("OUT_DIR"), "/builtin-8x8.vtglass"))[..],
+            include_bytes!(concat!(env!("OUT_DIR"), "/builtin-8x16.vtglass")),
+            include_bytes!(concat!(env!("OUT_DIR"), "/builtin-16x32.vtglass")),
+        ];
+        let digests: Vec<String> = strikes
+            .iter()
+            .map(|s| sha(&without_meta(&as_format_2_0(s))))
+            .collect();
         assert_eq!(
-            sha(&without_meta(&as_format_2_0(include_bytes!(concat!(
-                env!("OUT_DIR"),
-                "/unifont.vtglass"
-            ))))),
-            "b75720a67660fefb8d42112da52280dbd07e4ed82243667360ee7f7fc8d891c3"
-        );
-        #[cfg(feature = "unscii")]
-        assert_eq!(
-            sha(&without_meta(&as_format_2_0(include_bytes!(concat!(
-                env!("OUT_DIR"),
-                "/unscii-8.vtglass"
-            ))))),
-            "9fcf711cafe672b88df8b067382df45b0bd67db64d3d8836ba1a71161fc82592"
+            digests,
+            [
+                "b78c4d8610640f019ae63cf47f735ecbbe09c1f25c0fc9289da19e876687a5a8",
+                "1664f8fdfe4b6a1935728dbccea48b612aed133a75d934b403c9526514bcfc74",
+                "db464739f17c80dd76822b933075c157695df4f027aa702626629514333b9e53",
+            ]
         );
     }
 

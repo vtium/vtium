@@ -292,7 +292,7 @@ fn a_kept_trial_s_size_ends_with_its_session() {
 fn the_loop_wakes_when_a_trial_is_due_to_end() {
     let (_lp, mut app) = seat_with(
         &[
-            "--font-name=unscii-8",
+            "--font-name=vtium-builtin",
             "--no-blink",
             "--display-wait=forever",
         ],
@@ -316,7 +316,7 @@ fn the_loop_wakes_when_a_trial_is_due_to_end() {
         quiet.is_none_or(|w| w > Duration::from_secs(1)),
         "nothing else is due by then: {quiet:?}"
     );
-    osc50(&mut app, "trial:12:unifont", t);
+    osc50(&mut app, "trial:12:vtium-builtin", t);
     assert!(app.heads.first().unwrap().trial.is_some());
     assert_eq!(
         app.next_wake(late),

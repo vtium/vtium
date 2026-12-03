@@ -10,17 +10,24 @@
 //!
 //! A cell under 16 pixels high draws the 8×8 strike, one from 16 to 31 the
 //! 8×16 strike, and one from 32 the 16×32 strike, at the largest whole
-//! multiple of the strike that fits the cell ([`face`]).
+//! multiple of the strike that fits the cell ([`face`]). The font's face
+//! ([`OwnFace`]) draws every character outside the list as a hollow box,
+//! which vtium draws itself, as it draws its sprites.
 //!
 //! References:
 //! - ADR-1204 D1: the built-in font, its list, its strikes, which strike
-//!   draws which cell, and its name.
+//!   draws which cell, its name, and the hollow box for every other
+//!   character.
 
 use std::sync::{Arc, OnceLock};
 
 use super::face::SetFace;
 use super::read::Set;
-use crate::face::Cell;
+use crate::face::{Cell, Decorations, Face, REPLACEMENT, Style, Width};
+use crate::glyph::Glyph;
+use crate::policy::{RangeCoverage, SpritePolicy};
+use crate::script::{Origin, Script};
+use crate::sprite::{Range, hollow_box};
 
 pub use super::own_list::SET_NAME;
 
@@ -85,11 +92,139 @@ pub fn choose(cell: Cell) -> (usize, u32) {
 
 /// The built-in font's face for `cell`: the strike [`choose`] picks, at
 /// its multiple. Its own cell is that multiple of the strike's, which the
-/// caller centres in `cell` where the two differ.
-pub fn face(cell: Cell) -> Option<SetFace> {
+/// caller centres in `cell` where the two differ. `None` where that
+/// multiple's cell is past [`crate::CELL_SIDE_MAX`], as for a cell past
+/// every bound.
+pub fn face(cell: Cell) -> Option<OwnFace> {
     let (n, scale) = choose(cell);
-    let height = u32::from(CELLS.get(n)?.1).saturating_mul(scale);
-    SetFace::new(Arc::clone(strike(n)?), height)
+    let &(width, height) = CELLS.get(n)?;
+    let (width, height) = (
+        u32::from(width).checked_mul(scale)?,
+        u32::from(height).checked_mul(scale)?,
+    );
+    if width.max(height) > crate::CELL_SIDE_MAX {
+        return None;
+    }
+    SetFace::new(Arc::clone(strike(n)?), height).map(|face| OwnFace { face })
+}
+
+/// The built-in font's face at one strike and multiple: the strike's
+/// glyphs, and the hollow box as its U+25A1, the glyph a font draws for a
+/// character it lacks. So when the built-in font is all vtium has, every
+/// character outside its list draws as a hollow box as wide as the
+/// character's cells, and a question mark, which the font holds, never
+/// stands in for a missing character.
+///
+/// References:
+/// - ADR-1204 D1: every character outside the list draws as a hollow box
+///   as wide as its cells.
+/// - ADR-1200 D22, step 6: the replacement glyph is U+25A1.
+#[derive(Clone, Debug)]
+pub struct OwnFace {
+    face: SetFace,
+}
+
+impl OwnFace {
+    /// The strike's face, at the face's multiple, without the hollow box.
+    pub fn set_face(&self) -> &SetFace {
+        &self.face
+    }
+}
+
+/// Whether `cluster` is U+25A1 alone, the hollow box.
+fn hollow(cluster: &[char]) -> bool {
+    cluster == [REPLACEMENT]
+}
+
+/// The hollow box `cells` cells of `cell` wide, one cell or two.
+fn boxed(cell: Cell, cells: u32) -> Option<Glyph> {
+    let width = if cells >= 2 {
+        Width::Wide
+    } else {
+        Width::Narrow
+    };
+    hollow_box(cell, width)
+}
+
+impl Face for OwnFace {
+    fn cell(&self) -> Cell {
+        self.face.cell()
+    }
+    fn size_step(&self) -> u32 {
+        self.face.size_step()
+    }
+    fn has_glyph(&self, c: char) -> bool {
+        c == REPLACEMENT || self.face.has_glyph(c)
+    }
+    fn coverage(&self, range: Range) -> RangeCoverage {
+        self.face.coverage(range)
+    }
+    fn sprite_policy(&self) -> SpritePolicy {
+        self.face.sprite_policy()
+    }
+    fn advance(&self, c: char) -> Option<Width> {
+        match c {
+            REPLACEMENT => Some(Width::Narrow),
+            _ => self.face.advance(c),
+        }
+    }
+    fn draw(&self, cluster: &[char], style: Style) -> Option<Glyph> {
+        self.draw_cells(cluster, style, 1)
+    }
+    /// The hollow box for U+25A1, as wide as `cells`, else the strike's
+    /// glyph.
+    fn draw_cells(&self, cluster: &[char], style: Style, cells: u32) -> Option<Glyph> {
+        match hollow(cluster) {
+            true => boxed(self.cell(), cells),
+            false => self.face.draw(cluster, style),
+        }
+    }
+    fn last_resort(&self, style: Style) -> Option<Glyph> {
+        self.face.last_resort(style)
+    }
+    fn decorations(&self) -> Decorations {
+        self.face.decorations()
+    }
+    fn script_decorations(&self, script: Script) -> Decorations {
+        self.face.script_decorations(script)
+    }
+    fn strike_decorations(&self) -> Decorations {
+        self.face.strike_decorations()
+    }
+    fn scale(&self) -> u32 {
+        self.face.scale()
+    }
+    /// The strike's glyph at scale 1. The hollow box has none: it is drawn
+    /// at the cell's own size, with the light line of that size, as a
+    /// sprite is.
+    fn draw_unscaled(&self, cluster: &[char], style: Style) -> Option<Glyph> {
+        match hollow(cluster) {
+            true => None,
+            false => self.face.draw_unscaled(cluster, style),
+        }
+    }
+    fn last_resort_unscaled(&self, style: Style) -> Option<Glyph> {
+        self.face.last_resort_unscaled(style)
+    }
+    fn strike(&self) -> Option<(Cell, u32)> {
+        self.face.strike()
+    }
+    fn draw_multiple(&self, cluster: &[char], style: Style, multiple: u32) -> Option<Glyph> {
+        match hollow(cluster) {
+            true => {
+                let (cell, _) = self.face.strike()?;
+                let cell = Cell {
+                    width: cell.width.saturating_mul(multiple.max(1)),
+                    height: cell.height.saturating_mul(multiple.max(1)),
+                };
+                boxed(cell, 1)
+            }
+            false => self.face.draw_multiple(cluster, style, multiple),
+        }
+    }
+    fn origin(&self, cluster: &[char], style: Style) -> Origin {
+        self.face.origin(cluster, style)
+    }
 }
 
 #[cfg(test)]
@@ -394,5 +529,41 @@ mod tests {
         let f = face(cell(32, 64)).unwrap();
         assert_eq!(f.cell(), cell(32, 64));
         assert_eq!(face(cell(12, 24)).unwrap().cell(), cell(8, 16));
+        // no face past the bound on a cell's side
+        let max = crate::CELL_SIDE_MAX;
+        assert!(face(cell(max / 2, max)).is_some());
+        assert!(face(cell(max, max + 32)).is_none());
+        assert!(face(cell(u32::MAX, u32::MAX)).is_none());
+    }
+
+    /// Through a [`crate::Font`], a character outside the list draws as
+    /// the hollow box, as wide as its cells, at every strike and multiple,
+    /// whether the font draws it at the cell's size or stores it small; a
+    /// question mark, which the font holds, never stands in for it. U+25A1
+    /// itself draws as the same box.
+    #[test]
+    fn a_character_outside_the_list_draws_as_a_hollow_box() {
+        use crate::face::{Font, Style, Width};
+        for at in [cell(8, 8), cell(8, 16), cell(16, 32), cell(32, 64)] {
+            let face = face(at).unwrap();
+            let own = face.cell();
+            let font = Font::new(face);
+            for (c, width) in [('中', Width::Wide), ('\u{378}', Width::Narrow)] {
+                let want = hollow_box(own, width).unwrap();
+                let drawn = font.drawn(&[c], width, Style::default()).unwrap();
+                assert!(drawn.missing, "{c:?} at {at:?}");
+                assert_eq!(drawn.glyph, want, "{c:?} at {at:?}");
+                let small = font.glyph_unscaled(&[c], width, Style::default()).unwrap();
+                assert_eq!((small.glyph, small.scale), (want, 1), "{c:?} at {at:?}");
+            }
+            let boxed = font.drawn(&[REPLACEMENT], Width::Narrow, Style::default());
+            assert_eq!(
+                boxed.unwrap().glyph,
+                hollow_box(own, Width::Narrow).unwrap()
+            );
+            let question = font.drawn(&['?'], Width::Narrow, Style::default()).unwrap();
+            assert!(!question.missing);
+            assert_ne!(question.glyph, hollow_box(own, Width::Narrow).unwrap());
+        }
     }
 }

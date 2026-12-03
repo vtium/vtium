@@ -1084,7 +1084,7 @@ display card:mem-large -> large
     assert_eq!(grid(&s.app, "large"), Some((80, 20)));
     assert_eq!(
         s.app.font_name(),
-        "unifont",
+        "vtium-builtin",
         "the small head draws the built-in"
     );
     assert!(
@@ -1209,7 +1209,7 @@ display card:mem-large -> large
 /// `a_heads_look_sets_its_cell_and_the_looks_size_wins_over_it` checks;
 /// the program switches to frit `d`, which states a 10x20 cell of its own, and `d`
 /// draws in the look's 12x24 cell too, since the look is more specific
-/// than any frit the head draws. A switch to a built-in font, `unifont`,
+/// than any frit the head draws. A switch to the built-in font, `vtium-builtin`,
 /// draws it in the look's cell as well (ADR-1200 D7).
 #[test]
 fn an_osc_50_switch_keeps_the_looks_cell() {
@@ -1241,11 +1241,11 @@ display card:mem-small -> small
         "the new frit draws in the look's cell"
     );
     drop(s);
-    let script = "printf '\\033]50;unifont\\007'; echo switched; read b";
+    let script = "printf '\\033]50;vtium-builtin\\007'; echo switched; read b";
     let [small, _] = two_displays();
     let mut s = Seat::with_fonts(&[], Some(heads), [small], script, fonts);
     assert!(s.until(BOUND, |a| head_shows(a, "small", "switched")));
-    assert_eq!(s.app.font_name(), "unifont", "the switch took");
+    assert_eq!(s.app.font_name(), "vtium-builtin", "the switch took");
     assert_eq!(
         s.app.head("small").map(Head::cells),
         Some(vec![(12, 24)]),
@@ -1374,7 +1374,7 @@ display card:mem-small -> small
     let mut s = Seat::with_fonts(&[], Some(narrow), [small], "read x", fonts);
     assert!(s.until(BOUND, |a| a.cells().len() == 1));
     assert_eq!(s.app.head("small").map(Head::cells), Some(vec![(6, 16)]));
-    assert_eq!(s.app.font_name(), "unscii-8", "the strike that draws");
+    assert_eq!(s.app.font_name(), "vtium-builtin", "the strike that draws");
     drop(s);
 }
 
@@ -1542,9 +1542,9 @@ input class:keyboard -> roaming
 ";
         let [(small_node, small), large] = two_displays();
         let displays = [(small_node, small.lit()), large];
-        let switch = "printf '\\033]50;unifont\\007'; echo away; read b; \
+        let switch = "printf '\\033]50;vtium-builtin\\007'; echo away; read b; \
                       printf '\\033]50;t\\007'; echo back; read c; \
-                      printf '\\033]50;unifont\\007'; echo gone; read d; \
+                      printf '\\033]50;vtium-builtin\\007'; echo gone; read d; \
                       printf '\\033]50;t\\007'; echo again; read e";
         let script = format!("echo ready; read a; {switch}");
         logged();
@@ -1598,7 +1598,7 @@ input class:keyboard -> roaming
         {
             s.type_str("x\r");
             assert!(s.until(BOUND, |a| head_shows(a, "a", away)), "{case}");
-            assert_eq!(s.app.font_name(), "unifont", "{case}");
+            assert_eq!(s.app.font_name(), "vtium-builtin", "{case}");
             s.type_str("y\r");
             assert!(s.until(BOUND, |a| head_shows(a, "a", back)), "{case}");
             assert_eq!(s.app.font_name(), "t", "{case}");
@@ -4599,9 +4599,13 @@ display card:mem-small -> one
 ";
     // `asking` is written with the request, and its console's screen
     // shows it once the console has read that far.
-    let script = "echo ready; read a; printf 'asking\\033]50;unscii-8\\007'; echo asked; read b";
+    // the request names the font set `t`, which differs from the built-in
+    // font the head starts in
+    let (dir, fonts, _starts) = frits("hidden-request", &[]);
+    std::fs::write(dir.join("t.vtfrit"), "source=builtin:vtium-builtin\n").expect("a frit");
+    let script = "echo ready; read a; printf 'asking\\033]50;t\\007'; echo asked; read b";
     let displays = [("/dev/mem0", Memory::new(320, 160, "MEM-1", "mem-small"))];
-    let mut s = Seat::with_heads(&[], Some(heads), displays, script);
+    let mut s = Seat::with_fonts(&[], Some(heads), displays, script, fonts);
     assert!(s.until(BOUND, |a| head_shows(a, "one", "ready")));
     // A chord shows another console as the key is delivered, so the
     // second console is hidden before any turn reads what the line
@@ -4623,10 +4627,10 @@ display card:mem-small -> one
         })
     };
     assert!(s.until(BOUND, asked), "the hidden console asked");
-    assert_eq!(s.app.font_name(), "unifont", "the request waits");
+    assert_eq!(s.app.font_name(), "vtium-builtin", "the request waits");
     chord(&mut s, RIGHT);
     assert!(
-        s.until(BOUND, |a| a.font_name() == "unscii-8"),
+        s.until(BOUND, |a| a.font_name() == "t"),
         "shown, it switches the font"
     );
     assert!(s.until(BOUND, |a| head_shows(a, "one", "asked")));
@@ -7456,7 +7460,7 @@ fn a_looks_frit_others_can_change_draws_the_built_in_font_with_one_line() {
     assert_eq!(s.app.cells(), [(10, 20)]);
     end_shown_session(&mut s);
     assert!(
-        ["unifont", "unscii-8"].contains(&s.app.font_name()),
+        s.app.font_name() == "vtium-builtin",
         "the built-in font: {}",
         s.app.font_name()
     );

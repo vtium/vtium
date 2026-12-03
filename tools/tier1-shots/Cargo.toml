@@ -31,7 +31,9 @@ vtium-tier2 = { path = "../tier2" }
 vtium = { path = "../../crates/vtium", features = ["bidi"] }
 # the renderer that draws each picture, and the face it draws through
 vtium-render = { workspace = true, features = ["images", "bidi"] }
-vtium-font.workspace = true
+# GNU Unifont, which the tools read from vtium-font's data/unifont.hex at
+# run time; vtium compiles no copy of it (ADR-1204 D1)
+vtium-font = { workspace = true, features = ["test-unifont"] }
 # writes the PNGs, as the specimens are written
 vtium-specimens = { path = "../specimens" }
 

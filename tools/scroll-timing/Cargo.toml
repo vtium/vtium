@@ -53,9 +53,10 @@ vtium = { path = "../../crates/vtium", features = ["session-processes"] }
 # The wire way's terminal, which parses the scrolling text.
 vtium-term = { path = "../../crates/vtium-term" }
 # The wire way draws each frame with the console's own CPU renderer, in
-# the built-in unifont, so both ways time the redraw vtium does.
+# GNU Unifont, read from vtium-font's data at run time, so both ways time
+# the redraw vtium does.
 vtium-render = { path = "../../crates/vtium-render" }
-vtium-font = { path = "../../crates/vtium-font" }
+vtium-font = { path = "../../crates/vtium-font", features = ["test-unifont"] }
 # The socket between the two processes, the frame message and the screen
 # file, as the session process and the compositor use them.
 vtium-session-protocol = { path = "../../crates/vtium-session-protocol" }

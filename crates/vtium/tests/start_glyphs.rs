@@ -328,18 +328,29 @@ impl Drop for Seat {
 }
 
 /// A TUI started once the console has made the start set draws no glyph of
-/// its first screen from the font: every box-drawing, block and arrow
-/// character, the geometric shapes and the bold text are in the set.
+/// its first screen from the font but the two it lacks: every box-drawing,
+/// block and arrow character, the geometric shapes the built-in font holds
+/// and the bold text are in the set. The built-in font, which the seat
+/// draws in, lacks ▶ and ▾, so the frame draws each as the hollow box,
+/// which the set does not make.
+///
+/// References:
+/// - ADR-1204 D1: the built-in font's list, and the hollow box for every
+///   other character.
 fn a_tui_after_the_start_set_draws_its_first_frame_from_the_cache(mut seat: Seat) {
     assert!(
         seat.until(App::start_glyphs_done),
         "the display made the start set after its first frame"
     );
     seat.settle();
+    assert!(
+        !vtium_font::set::own::holds('\u{25b6}') && !vtium_font::set::own::holds('\u{25be}'),
+        "the built-in font lacks ▶ and ▾"
+    );
     assert_eq!(
         seat.tui(),
-        0,
-        "the TUI's first frame drew glyphs from the font"
+        2,
+        "the TUI's first frame drew glyphs from the font other than ▶ and ▾"
     );
 }
 

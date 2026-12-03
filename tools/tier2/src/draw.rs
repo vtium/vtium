@@ -1875,14 +1875,15 @@ mod tests {
     }
 
     // ADR-1301 D2, ADR-1200 D1 and D17: the engine's glyphs for a PSF test
-    // font and a built-in after it are, codepoint by codepoint, the PSF's
-    // own glyph where the font has one, and otherwise the built-in's,
-    // standing on the PSF's baseline. The oracle reads the PSF, the
-    // built-in set and the baseline its strike states directly, apart from
-    // the engine. Two of the pairs give the fill a cell other than its own
-    // (vtium/vtium#159): Unscii-8's 8×8 glyphs stand on the baseline of
-    // the 8×16 font, rows above its bottom, and unifont's 8×16 cell does
-    // not fit the 8×8 font's, so unifont gives that font nothing.
+    // font and a built-in source after it are, codepoint by codepoint, the
+    // PSF's own glyph where the font has one, and otherwise the built-in
+    // font's, standing on the PSF's baseline. builtin:unscii-8 draws the
+    // built-in font's 8×8 strike and builtin:unifont its 8×16 strike. The
+    // oracle reads the PSF, the strike and the baseline it states directly,
+    // apart from the engine. Two of the pairs give the fill a cell other
+    // than its own (vtium/vtium#159): the 8×8 glyphs stand on the baseline
+    // of the 8×16 font, rows above its bottom, and the 8×16 cell does not
+    // fit the 8×8 font's, so that strike gives that font nothing.
     #[test]
     fn a_psf_test_font_with_a_fill_draws_the_font_then_the_built_in() {
         for (font, fill) in [
@@ -1894,7 +1895,10 @@ mod tests {
             let bytes = font.bytes().unwrap();
             let psf = Psf::parse(&bytes).unwrap();
             let cell = psf.cell();
-            let builtin = vtium_font::set::builtin(fill).unwrap();
+            // builtin:unscii-8 draws the built-in font's 8x8 strike and
+            // builtin:unifont its 8x16 strike
+            let strike = if fill == "unscii-8" { 0 } else { 1 };
+            let builtin = Arc::clone(vtium_font::set::own::strike(strike).unwrap());
             let from = *builtin.cells().first().unwrap();
             let own = builtin.strikes().next().unwrap().baseline;
             let fill_face = SetFace::new(builtin, from.height).unwrap();

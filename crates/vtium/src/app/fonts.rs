@@ -280,7 +280,7 @@ impl App {
     /// The name of the font set the shown head draws, as OSC 50's query
     /// reports it.
     pub fn font_name(&self) -> &str {
-        self.shown().map_or("unifont", |head| {
+        self.shown().map_or(font::BUILTIN_NAME, |head| {
             head.chosen().name(head.font_size, &self.locale)
         })
     }

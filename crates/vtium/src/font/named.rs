@@ -169,16 +169,20 @@ impl Wanted {
     }
 }
 
-/// The built-in font `name` names, as its own name spells it, in `look`,
-/// the cell the head's look states, where it states one (ADR-1403 D5).
+/// The built-in font, where `name` is its name, [`super::BUILTIN_NAME`],
+/// in `look`, the cell the head's look states, where it states one
+/// (ADR-1403 D5). `unifont` and `unscii-8` name no built-in font: GNU
+/// Unifont is an installed font, the `unifont` layer, and Unscii-8 is the
+/// source of the built-in font's 8×8 strike.
+///
+/// References:
+/// - ADR-1204 D1, D2: the built-in font is the only font compiled in, and
+///   Unifont is a file.
 pub fn builtin_named(name: &str, look: Option<Cell>) -> Option<Chosen> {
-    ["unifont", "unscii-8"]
-        .into_iter()
-        .find(|b| *b == name)
-        .map(|b| Chosen::Builtin {
-            name: Some(b),
-            cell: look,
-        })
+    (name == super::BUILTIN_NAME).then_some(Chosen::Builtin {
+        name: Some(super::BUILTIN_NAME),
+        cell: look,
+    })
 }
 
 /// The font named `name` for OSC 50 (ADR-1200 D5): a built-in; else a
