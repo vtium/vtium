@@ -299,10 +299,13 @@ impl Remote {
         }
     }
 
-    /// A mirror for `layout`, which keeps the rows above the displays ask
-    /// for and the compositor's overlay row.
+    /// An empty mirror for `layout`, which keeps the rows above the
+    /// displays ask for and the compositor's overlay row. The mirror
+    /// starts again on its own damage clock, so every display that drew
+    /// the old screen reads each position as changed and draws the new
+    /// screen whole.
     fn new_mirror(&mut self, layout: protocol::Layout) {
-        self.mirror = Mirror::new(layout);
+        self.mirror.start_again(layout);
         #[cfg(feature = "scroll-pan")]
         self.mirror.ask_rows_above(usize::from(self.sent.reach));
         self.mirror.set_overlay(self.sent.overlay.clone());

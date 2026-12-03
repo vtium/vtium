@@ -185,6 +185,24 @@ impl Mirror {
         mirror
     }
 
+    /// Empties the mirror for `layout`, as [`Mirror::new`] makes it, for
+    /// a new screen file or a new session process. The mirror keeps the
+    /// clock of its damage ages and marks every position changed at the
+    /// clock's next stamp. A display keeps the age of the last screen it
+    /// drew, and a clock that started again would date every row of the
+    /// new screen older than that age, so the display would keep the old
+    /// rows' pixels. The ids of the lines go on from the old mirror's too.
+    pub fn start_again(&mut self, layout: Layout) {
+        let (cols, rows) = (usize::from(layout.cols), usize::from(layout.rows));
+        let mut damage = std::mem::replace(&mut self.damage, Damage::new(0, 0));
+        damage.resize(cols, rows);
+        let mut mirror = Mirror::new(layout);
+        mirror.damage = damage;
+        mirror.next_line = self.next_line;
+        mirror.lines = (0..rows).map(|_| mirror.blank()).collect();
+        *self = mirror;
+    }
+
     /// The grid the mirror is laid out for.
     pub fn layout(&self) -> Layout {
         self.layout
