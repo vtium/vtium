@@ -5,5 +5,5 @@
 name=showcase-terminus
 license=OFL-1.1
 source=file:/usr/local/share/fonts/vtium-showcase/ter-v32n.psf.gz
-source=builtin:unifont
+layer=unifont
 cell=16x32

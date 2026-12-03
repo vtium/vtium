@@ -6,6 +6,6 @@
 name=showcase-jetbrains
 license=OFL-1.1
 source=outline:/usr/local/share/fonts/vtium-showcase/JetBrainsMono-Regular.ttf
-source=builtin:unifont
+layer=unifont
 size=30
 cell=18x40

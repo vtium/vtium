@@ -23,4 +23,6 @@ source=outline:/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc
 render=smooth
 source=outline:/usr/share/fonts/noto/NotoColorEmoji.ttf
 render=smooth
-source=builtin:unifont
+source=hex:/usr/share/vtium/fonts/unifont_all-17.0.03.hex
+cover=U+0000-U+DFFF
+cover=U+F900-U+EFFFF

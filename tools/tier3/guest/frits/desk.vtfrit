@@ -3,5 +3,5 @@
 # characters it lacks. Its cell is stated, so the console never waits on the
 # helper for the fonts' own (ADR-1200 D17).
 source=file:/usr/local/share/tier3-fonts/vtium-test-8x16.psf
-source=builtin:unifont
+layer=unifont
 cell=8x16

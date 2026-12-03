@@ -2,5 +2,5 @@
 # at twice its 8x16 size, in a cell of 16x32.
 name=showcase-unifont
 license=OFL-1.1
-source=builtin:unifont
+layer=unifont
 cell=16x32

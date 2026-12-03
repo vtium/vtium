@@ -1,7 +1,7 @@
 # acceptance-outline: the acceptance pass's outline font set (ADR-1501 D6). DejaVu
 # Sans Mono for Latin, Greek and Cyrillic, then a Noto Sans font for each
-# script it lacks, then Noto Color Emoji, then the built-in unifont for
-# anything none of them holds. Each source is a file of Arch Linux's
+# script it lacks, then Noto Color Emoji, then GNU Unifont, the file
+# every vtium build installs, for anything none of them holds. Each source is a file of Arch Linux's
 # packages: ttf-dejavu, noto-fonts, noto-fonts-cjk and noto-fonts-emoji.
 # The acceptance pass records each file's SHA-256 and package with every pass, so
 # a change between two passes is told apart from a font update.
@@ -18,4 +18,6 @@ source=outline:/usr/share/fonts/noto/NotoSansDevanagari-Regular.ttf
 source=outline:/usr/share/fonts/noto/NotoSansThai-Regular.ttf
 source=outline:/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc
 source=outline:/usr/share/fonts/noto/NotoColorEmoji.ttf
-source=builtin:unifont
+source=hex:/usr/share/vtium/fonts/unifont_all-17.0.03.hex
+cover=U+0000-U+DFFF
+cover=U+F900-U+EFFFF

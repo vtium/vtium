@@ -8367,11 +8367,11 @@ printf 'wrote\t/etc/vtium/fonts/%s\nwrote\t/etc/vtium/vtium.conf\n' "$frit"
         self.assertEqual((got["was"], got["mode"]), ("755", "755"))
         self.assertEqual((got["before"], got["started"], got["state"], got["after"]),
                          (765, True, "active", os.getpid()))
-        # the set installed is the built-in Unscii-8 in its 8x8 cell, and
+        # the set installed is vtium built-in in its 8x8 cell, and
         # vtium.conf names it at its top level after what it held
         with open(os.path.join(root, "etc/vtium/fonts/t3-apply.vtfrit")) as f:
             self.assertEqual([l for l in f.read().splitlines() if not l.startswith("#")],
-                             ["source=builtin:unscii-8", "cell=8x8"])
+                             ["source=builtin:vtium-builtin", "cell=8x8"])
         with open(os.path.join(root, "etc/vtium/vtium.conf")) as f:
             self.assertEqual(f.read(), "no-blink\nfont-name=t3-apply\n")
         # the bundles are gone, and the agent stopped vtium before it

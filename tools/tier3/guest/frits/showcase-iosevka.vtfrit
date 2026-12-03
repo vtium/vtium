@@ -36,6 +36,6 @@ source=outline:/usr/local/share/fonts/vtium-showcase/NotoSansGeorgian-Regular.tt
 source=outline:/usr/local/share/fonts/vtium-showcase/NotoSansEthiopic-Regular.ttf
 source=outline:/usr/local/share/fonts/vtium-showcase/NotoSansTamil-Regular.ttf
 source=outline:/usr/local/share/fonts/vtium-showcase/NotoSansKannada-Regular.ttf
-source=builtin:unifont
+layer=unifont
 size=30
 cell=16x40

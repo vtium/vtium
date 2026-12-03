@@ -22,6 +22,6 @@ source=outline:/usr/local/share/fonts/vtium-showcase/NotoSansArabic-Regular.ttf
 source=outline:/usr/local/share/fonts/vtium-showcase/NotoSansHebrew-Regular.ttf
 source=outline:/usr/local/share/fonts/vtium-showcase/NotoSansGeorgian-Regular.ttf
 source=outline:/usr/local/share/fonts/vtium-showcase/NotoSansEthiopic-Regular.ttf
-source=builtin:unifont
+layer=unifont
 size=28
 cell=15x38
