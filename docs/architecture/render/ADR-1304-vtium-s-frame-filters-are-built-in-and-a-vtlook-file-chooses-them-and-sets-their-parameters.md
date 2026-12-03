@@ -547,6 +547,8 @@ The spatial layer fills the slot that ADR-1310, the record of smooth scrolling, 
 
 > Note 2026-11-24: the paragraph above is new on this date. ADR-1310, the record of smooth scrolling, brings it with its acceptance on this date, in its section "What the other records change to fit". The rest of this record is unchanged.
 
+> Note 2026-12-03 (the row slot built): slice 3 of ADR-1310 builds the row slot on the GPU path (ADR-1310 D9, its note of this date). The slot draws the grid's rows moved by the lag into the upright frame inside the composition, so every pass of the spatial layer, present's included, reads the rows where the slide shows them, as the paragraph above says. No test yet draws a look's spatial filters over a slide: vtium-render's tests of the slot and tier 2's `slide-half-row` screen draw with no vtlook.
+
 The CPU path draws two spatial filters, scanlines and mask, and no others. **Decided by the maintainer (2026-11-03):** a head on the CPU path whose look holds spatial filters draws the look's color layer, skips the spatial layer, and logs that once for the head, naming the look. The skip is the path's design and not a failure, so D6's fallback does not apply to it. `vtium check-config` warns when a look a head uses holds spatial filters and `hwaccel` is off or the build has no `gpu` feature. The maintainer left the door open to revisiting this if a cheap, compatible effect turns up. A spatial effect cheap enough for the CPU path, such as scanlines, which reads only the pixel it writes, could later run there too, in a change of its own.
 
 **Decided by the maintainer (2026-11-30):** scanlines and the mask run on the CPU path as well, because each reads only the pixel it writes. Curvature and glow stay on the GPU path.
