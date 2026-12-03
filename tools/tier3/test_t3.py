@@ -7956,10 +7956,13 @@ class SeatTest(unittest.TestCase):
 
     def test_the_seat_lines_are_the_ones_vtium_logs(self):
         # Each line the seat checks wait for, after its target, is a string
-        # of seat.rs, so a reworded line fails here and not in a VM.
-        with open(os.path.join(t3_common.ROOT, "crates", "vtium-platform", "src",
-                               "seat.rs")) as f:
-            source = f.read()
+        # of seat.rs or of vtium-platform's words, so a reworded line fails
+        # here and not in a VM.
+        source = ""
+        for name in ("seat.rs", "words.rs"):
+            with open(os.path.join(t3_common.ROOT, "crates", "vtium-platform", "src",
+                                   name)) as f:
+                source += f.read()
         for line in (t3_seat.SEAT_OPEN.replace("seat0", "{name}"), t3_seat.SEAT_WAITS,
                      t3_seat.SEAT_BUSY, t3_seat.SEAT_SHOWN.replace("%d", "{num}"),
                      t3_seat.SEAT_LOST):
