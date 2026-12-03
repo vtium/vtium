@@ -1008,6 +1008,15 @@ impl Pipeline {
         self.composition.moves_rows()
     }
 
+    /// Readies the row slot for `slot`, the row slot's work of the frame
+    /// about to begin, `None` while smooth scrolling is off for the
+    /// display: a ring the composition must make anew composes the frame
+    /// whole.
+    #[cfg(feature = "smooth-scroll")]
+    pub(crate) fn ready_slot(&mut self, slot: Option<&super::compose::Slot>) {
+        self.composition.ready_slot(slot);
+    }
+
     /// The areas of the upright frame where the last frame drew notices
     /// and the focus mark, which a move of rows carries with the rows.
     pub(crate) fn overlays_drawn(&self) -> Vec<Rect> {

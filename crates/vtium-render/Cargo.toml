@@ -67,3 +67,15 @@ bidi = ["vtium-term/bidi"]
 # - ADR-1310 D6: the pan, the copy, and the feature that builds them.
 # - ADR-1310 D10: the rows of history in the spare lines above the grid.
 scroll-pan = ["vtium-term/rows-beyond"]
+# slides the grid's rows by pixels on the GPU path while smooth scrolling is
+# on for a display: a ring of the rows drawn, which keeps the rows that
+# leave the screen beyond it, and the row slot, which draws the grid's area
+# from the ring at the slide's offset under the border, the pointer and the
+# notices; it takes effect only with `gpu`, and off by default, so the
+# minspec build compiles none of it
+#
+# References:
+# - ADR-1310 D4: the character and row slot inside the composition.
+# - ADR-1310 D5: the ring of drawn rows on the GPU path.
+# - ADR-1310 D7: the feature `smooth-scroll`, whose GPU half needs `gpu`.
+smooth-scroll = []

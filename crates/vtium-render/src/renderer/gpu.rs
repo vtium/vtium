@@ -65,6 +65,11 @@ pub(super) struct State {
     /// Whether the last frame drew the hovered link's row or the link
     /// labels over the screen's cells.
     decorated: bool,
+    /// The slide's lag the next frame shows, in the display's pixels along
+    /// the rows, while smooth scrolling is on for the display; `None` while
+    /// it is off.
+    #[cfg(feature = "smooth-scroll")]
+    slide: Option<i64>,
     /// The head's color table, which present's color step samples, with
     /// an id that tells a pipeline whether it holds the table already. It
     /// shares its nodes with the head's other holders of the table.
@@ -84,6 +89,8 @@ impl State {
             after_moves: false,
             moved: Vec::new(),
             decorated: false,
+            #[cfg(feature = "smooth-scroll")]
+            slide: None,
             #[cfg(feature = "filters")]
             table: None,
         }
@@ -141,6 +148,21 @@ impl State {
 }
 
 impl<F: Face> Renderer<F> {
+    /// Sets the slide the GPU path's next frames show: `Some(lag)` while
+    /// smooth scrolling is on for the display, the lag in the display's
+    /// pixels along the rows, positive while the text shows below its
+    /// place; `None` while it is off. A frame on the GPU path then keeps
+    /// the ring of the grid's drawn rows and draws the grid's area from it,
+    /// moved by the lag.
+    ///
+    /// References:
+    /// - ADR-1310 D2, "The offset is the renderer's": the binary reads the lag in the turn that takes the snapshot.
+    /// - ADR-1310 D5: the row slot on the GPU path.
+    #[cfg(feature = "smooth-scroll")]
+    pub fn set_slide(&mut self, slide: Option<i64>) {
+        self.gpu.slide = slide;
+    }
+
     /// Draws `frame` on the GPU path (ADR-1303): composes what changed into
     /// `pipeline`'s upright frame through the same front end as
     /// [`Renderer::draw`], with `overlays`, the console's notices and focus
@@ -197,6 +219,12 @@ impl<F: Face> Renderer<F> {
         #[cfg(feature = "filters")]
         pipeline.set_color_table(gl, self.gpu.table.as_ref().map(|(id, t)| (*id, t)))?;
         let border = pixel(mono::border(self.config.depth, state.background));
+        // the row slot needs the upright frame in one tile, as the move pass
+        // does
+        #[cfg(feature = "smooth-scroll")]
+        let slot = self.slot(frame, turn).filter(|_| pipeline.moves_rows());
+        #[cfg(feature = "smooth-scroll")]
+        pipeline.ready_slot(slot.as_ref());
         let begun = pipeline.begin(gl, &self.gpu_spec(), border, overlays)?;
         for r in begun.gone {
             self.redraw_area(turn.down(r));
@@ -294,6 +322,8 @@ impl<F: Face> Renderer<F> {
             marks: &marks,
             bars: &bars,
             shifts: &shifts,
+            #[cfg(feature = "smooth-scroll")]
+            slot,
         };
         let damage = match pipeline.frame(gl, &work, target, age) {
             Ok(damage) => damage,
@@ -411,6 +441,55 @@ impl<F: Face> Renderer<F> {
                 })
             })
             .collect()
+    }
+
+    /// The row slot's work for `frame` while smooth scrolling is on for the
+    /// display, in the upright frame that `turn` turns: the grid's columns
+    /// along the whole frame, where the grid's first row starts, the lag,
+    /// and how many rows the whole screen's lines moved since this
+    /// renderer's last frame. `None` while smooth scrolling is off, and for
+    /// a grid with no cell.
+    ///
+    /// References:
+    /// - ADR-1310 D4: only the grid's area slides; the border, the pointer and the notices stay.
+    /// - ADR-1310 D10, "Every build": the rows slide through the spare lines.
+    #[cfg(feature = "smooth-scroll")]
+    fn slot(&self, frame: &Frame<'_>, turn: Turn) -> Option<crate::gpu::compose::Slot> {
+        let lag = self.gpu.slide?;
+        let l = &self.layout;
+        let g = l.grid_for(frame);
+        if g.cols == 0 || g.rows == 0 {
+            return None;
+        }
+        let rows = crate::compose::int(g.rows);
+        let cols = crate::compose::int(g.cols);
+        let area = turn.up_area(l.area(
+            &g,
+            0,
+            0,
+            cols.saturating_mul(l.cw),
+            rows.saturating_mul(l.ch),
+        ));
+        let size = turn.upright();
+        let width = i64::from(size.width);
+        let (x0, x1) = (area.x.clamp(0, width), area.right().clamp(0, width));
+        let side = |v: i64| u32::try_from(v).unwrap_or(0);
+        if x1 <= x0 {
+            return None;
+        }
+        Some(crate::gpu::compose::Slot {
+            band: Rect {
+                x: side(x0),
+                y: 0,
+                width: side(x1.saturating_sub(x0)),
+                height: size.height,
+            },
+            top: area.y,
+            rows: g.rows,
+            height: side(l.ch),
+            lag,
+            scrolled: frame.scrolled().and_then(|n| i64::try_from(n).ok()),
+        })
     }
 
     /// A frame failed after its plan stamped its changes into the
