@@ -143,6 +143,9 @@ pub mod broker;
 mod clock_tests;
 #[cfg(test)]
 mod colorterm;
+pub mod conf_trial;
+#[cfg(test)]
+mod conf_trial_tests;
 #[cfg(test)]
 mod cursor_blink;
 mod devices;
@@ -529,11 +532,18 @@ pub struct App {
     /// Reads the configuration again as the start read it, for the font
     /// keys a session's end returns its console to (ADR-1201 D11) and for
     /// a reload; with none, the configuration vtium started with stands.
+    /// While a trial runs, it gives the candidate that runs.
     reread: Option<Reread>,
     /// The bytes of the vtium.conf that runs, which a reload compares the
     /// file it reads with to find the keys that changed; empty where no
     /// file runs.
     running_file: Vec<u8>,
+    /// Reads vtium.conf in a given directory, such as a trial's
+    /// candidate; with none, no candidate can be read.
+    read_at: Option<conf_trial::ReadAt>,
+    /// What ran before the trial of a candidate that runs, which going
+    /// back applies again; `None` while no trial runs.
+    ran: Option<conf_trial::Ran>,
     /// A reload was asked for, which the turn's end runs.
     reload_due: bool,
     /// The control socket and who may use it, where vtium listens on one:
@@ -774,6 +784,8 @@ impl App {
             gpu_source: None,
             reread: None,
             running_file: Vec::new(),
+            read_at: None,
+            ran: None,
             reload_due: false,
             control: None,
             asking: Vec::new(),
