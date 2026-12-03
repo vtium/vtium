@@ -168,6 +168,14 @@ fn layer_file(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}{}", layer::SUFFIX))
 }
 
+/// Whether the layers' folder of the frits' directory `frits` holds an
+/// entry for the layer `name`, whether or not vtium can then read it.
+pub(super) fn layer_present(frits: &Path, name: &str) -> bool {
+    layer_file(&layers_dir(frits), name)
+        .symlink_metadata()
+        .is_ok()
+}
+
 /// The frit `name`'s `text` with the sources of each layer it names in
 /// place of the layer's `layer=` line, and a sentence for each `layer=`
 /// line that adds nothing and for each line of a placed layer that vtium
@@ -437,6 +445,29 @@ pub(super) fn frit_outline(text: &str) -> bool {
                 k.trim() == "source" && (v.starts_with("outline:") || v.starts_with("font:"))
             })
     })
+}
+
+/// Whether a frit's `text`, with its layers in place, names no source of
+/// its own, only its layers' sources. The built-in font then draws the
+/// text in its own cell, and the layers' fonts draw the characters the
+/// built-in font lacks, so the frit has no cell of its own to ask the
+/// font helper for.
+///
+/// References:
+/// - ADR-1204 D5: a layer's font never sets the cell, and the built-in
+///   font takes the place of a missing text font.
+pub(super) fn frit_layers_only(text: &str) -> bool {
+    !text
+        .split('\n')
+        .zip(layer::lines(text))
+        .any(|(line, from)| {
+            matches!(from, layer::Line::Set(_))
+                && line
+                    .split('#')
+                    .next()
+                    .and_then(|body| body.split_once('='))
+                    .is_some_and(|(k, _)| k.trim() == "source")
+        })
 }
 
 /// Whether a frit's `text` gives a bitmap font with strikes as its first

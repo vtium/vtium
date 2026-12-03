@@ -8,7 +8,9 @@ use crate::deferred::{DeferredFace, Shared};
 use crate::helper::{FritText, OwnCell};
 use crate::layout::Zoom;
 
-use super::frits::{frit_cell_at, frit_name, frit_outline, frit_struck, points_under};
+use super::frits::{
+    frit_cell_at, frit_layers_only, frit_name, frit_outline, frit_struck, points_under,
+};
 use super::{
     BUILTIN_NAME, DisplayFace, FALLBACK_SIZE, GENERATED, auto_size, builtin_cell, builtin_in,
     frit_cell, frit_line_spacing, frit_size, points_to_pixels, whole_height,
@@ -65,6 +67,10 @@ pub enum Chosen {
         /// A `font-size` is configured, which sets the cell's height of a
         /// frit with strikes ([`Chosen::face_spaced`]).
         sized: bool,
+        /// It names no source of its own, only layers, so the built-in
+        /// font draws its text in the built-in font's own cell, and it
+        /// asks the helper for no cell.
+        layers_only: bool,
         /// `line-spacing=`, a whole percentage of the text's height
         /// (ADR-1302 D13), which vtium.conf's `font-line-spacing`
         /// overrides.
@@ -108,7 +114,10 @@ impl Chosen {
     /// outline frit only: points do not apply to bitmap fonts (the
     /// operator's decision on vtium/vtium#145). A name that is not a
     /// frit's goes to the helper as [`GENERATED`]. The error is why they
-    /// cannot be read.
+    /// cannot be read. The built-in font's name, [`BUILTIN_NAME`], which
+    /// the fallback of the `unifont` layer alone goes by, goes to the
+    /// helper as [`GENERATED`] too, since the helper refuses a set of that
+    /// name.
     pub fn frit(mut frit: FritText, sized: bool, look: Option<Cell>) -> Result<Chosen, String> {
         let cell = frit_cell(&frit.text)?;
         let size = frit_size(&frit.text)?;
@@ -116,8 +125,9 @@ impl Chosen {
         let fits = std::sync::Arc::new(crate::deferred::FritFits::of(&frit.text));
         let outline = frit_outline(&frit.text);
         let struck = frit_struck(&frit.text);
+        let layers_only = frit_layers_only(&frit.text);
         let name = frit.name.clone();
-        if !frit_name(&name) {
+        if !frit_name(&name) || name == BUILTIN_NAME {
             GENERATED.clone_into(&mut frit.name);
         }
         Ok(Chosen::Frit {
@@ -130,6 +140,7 @@ impl Chosen {
             heights: std::collections::BTreeMap::new(),
             struck,
             sized,
+            layers_only,
             line_spacing,
             fits,
             generated: Shared::default(),
@@ -151,7 +162,8 @@ impl Chosen {
     /// bitmap frit with no answer yet and no `font-size` configured, which
     /// `sized` says. Each height of a font with strikes can draw another
     /// strike, so its cell depends on the height, as an outline font's
-    /// does.
+    /// does. A frit of layers alone asks for none: the built-in font
+    /// draws its text in the built-in font's own cell.
     ///
     /// References:
     /// - ADR-1200 D17: an outline frit asks at each height (the maintainer,
@@ -161,6 +173,9 @@ impl Chosen {
     ///   font size and for each zoom step.
     pub fn wants_own_cell(&self, height: u32, sized: bool) -> bool {
         match self {
+            Chosen::Frit {
+                layers_only: true, ..
+            } => false,
             Chosen::Frit {
                 cell: None,
                 outline: true,

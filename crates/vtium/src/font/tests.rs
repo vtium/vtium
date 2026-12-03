@@ -1276,6 +1276,131 @@ fn a_name_no_frit_bears_is_a_one_source_frit() {
     );
 }
 
+/// A frits' directory with the `unifont` layer installed in its layers'
+/// folder, as the catalog writes it, and its sources: the layer read under
+/// the ownership check of the directory.
+fn with_unifont_layer(name: &str) -> (Scratch, Sources) {
+    let dir = Scratch::new(name);
+    std::fs::create_dir_all(dir.join("layers")).expect("the layers' folder");
+    std::fs::write(dir.join("layers/unifont.vtlayer"), UNIFONT_LAYER).expect("the layer");
+    let sources = Sources {
+        frits: dir.to_path_buf(),
+        trust: trust().below(&dir),
+        ..Sources::default()
+    };
+    (dir, sources)
+}
+
+/// The `unifont` layer's lines, as the catalog's file holds them.
+const UNIFONT_LAYER: &str = "role=fallback\nsource=hex:/usr/share/vtium/fonts/unifont_all-17.0.03.hex\ncover=U+0000-U+DFFF\ncover=U+F900-U+EFFFF\n";
+
+/// `text` with the `unifont` layer put in place, as a frit that names it
+/// is read.
+fn with_unifont(text: &str) -> String {
+    let mut read = |name: &str| Ok((name == "unifont").then(|| UNIFONT_LAYER.to_owned()));
+    layer::expand(text, &mut read).text
+}
+
+/// Every font set vtium makes on the fly, for a kbd name, a font file's
+/// path, an outline family or vconsole's font, at the start and for a
+/// path OSC 50 gives, ends in the `unifont` layer where the layer's file
+/// is installed: its one source, then GNU Unifont, then the built-in
+/// font. Its one source still sets the cell. Where the layer's file is
+/// missing, the set is its one source alone, which ends in the built-in
+/// font.
+///
+/// References:
+/// - ADR-1204 D2: the set's own sources, then Unifont, then the built-in
+///   font, in a set made on the fly as in a catalog set.
+#[test]
+fn a_set_made_on_the_fly_ends_in_the_unifont_layer_where_it_is_installed() {
+    let (_dir, sources) = with_unifont_layer("font-on-the-fly-unifont");
+    for (name, came, own) in [
+        ("ter-124n", Came::Vconsole, "source=vconsole\n"),
+        ("ter-v16n", Came::Config, "source=kbd:ter-v16n\n"),
+        ("/fonts/a.psf", Came::Config, "source=file:/fonts/a.psf\n"),
+        ("Iosevka Term", Came::Family, "source=font:Iosevka Term\n"),
+    ] {
+        let wanted = Wanted {
+            name: name.into(),
+            came,
+        };
+        let frit = frit_named(&sources, &wanted).expect("a set made on the fly");
+        let spliced = with_unifont(&format!("{own}layer=unifont\n"));
+        assert_eq!((frit.name.as_str(), &frit.text), (name, &spliced));
+        let none = Sources {
+            frits: PathBuf::from("/nonexistent/vtium-test-frits"),
+            ..Sources::default()
+        };
+        let alone = frit_named(&none, &wanted).expect("a set made on the fly");
+        assert_eq!(alone.text, own, "{name} with no layer installed");
+    }
+    let path = "/usr/share/fonts/TTF/DejaVu Sans Mono.ttf";
+    let osc = one_source(path, &sources).expect("a plain path");
+    let spliced = with_unifont(&format!("source=outline:{path}\nlayer=unifont\n"));
+    assert_eq!(osc.text, spliced);
+    // the one source, not the layer's font, is the set's first source
+    let chosen = Chosen::frit(
+        frit_named(
+            &sources,
+            &Wanted {
+                name: "ter-124n".into(),
+                came: Came::Vconsole,
+            },
+        )
+        .expect("the set"),
+        false,
+        None,
+    )
+    .expect("the font");
+    assert!(chosen.wants_own_cell(24, false));
+}
+
+/// With no font named, no default set installed and the `unifont` layer
+/// installed, vtium draws the layer alone under the built-in font's name:
+/// the built-in font draws the text, in its own cell, and GNU Unifont
+/// each character the built-in font lacks. The set holds no font of its
+/// own, so vtium asks the font helper for no cell, and the helper is
+/// handed it as a set made on the fly, since it refuses a set named for
+/// the built-in font. With neither installed, vtium draws its built-in
+/// font, with the reason.
+///
+/// References:
+/// - ADR-1204 D2: Unifont, then the built-in font, where no set can be
+///   used.
+/// - ADR-1204 D5: the built-in font takes the place of a missing text
+///   font, and a layer's font never sets the cell.
+#[test]
+fn with_no_default_set_the_unifont_layer_backs_the_built_in_font() {
+    let (_dir, sources) = with_unifont_layer("font-default-unifont");
+    let default = wanted(&config(&[]), "", "").expect("the default set");
+    let frit = frit_named(&sources, &default).expect("the layer alone");
+    assert_eq!(
+        (frit.name.as_str(), frit.text.as_str()),
+        (BUILTIN_NAME, with_unifont("layer=unifont\n").as_str())
+    );
+    let chosen = Chosen::frit(frit, false, None).expect("the font");
+    assert_eq!(chosen.name(16, "C"), BUILTIN_NAME);
+    let handed = match &chosen {
+        Chosen::Frit { frit, .. } => Some(frit.name.as_str()),
+        Chosen::Builtin { .. } => None,
+    };
+    assert_eq!(handed, Some(GENERATED));
+    assert!(!chosen.wants_own_cell(16, false));
+    for height in [8, 16, 32] {
+        let face = chosen.face(height, "C").expect("a face");
+        assert_eq!(face.cell(), builtin_cell(height), "at {height}");
+    }
+    let none = Sources {
+        frits: PathBuf::from("/nonexistent/vtium-test-frits"),
+        ..Sources::default()
+    };
+    assert_eq!(
+        frit_named(&none, &default),
+        Err(crate::words::default_set_missing("terminus"))
+    );
+}
+
 /// With no font named, vtium asks for the first default set and draws the
 /// first of the default sets installed in the catalog's console folder:
 /// `cullet-mono` and then `terminus`, or `terminus` alone in the minspec
@@ -2018,7 +2143,11 @@ fn a_font_path_that_is_not_plain_fails_the_first_check() {
 //   path, as it does at the start.
 #[test]
 fn the_frit_made_for_a_font_path_reads_back_the_same_path() {
-    let made = |path: &str| one_source(path).map(|frit| (frit.name, frit.text));
+    let none = Sources {
+        frits: PathBuf::from("/nonexistent/vtium-test-frits"),
+        ..Sources::default()
+    };
+    let made = |path: &str| one_source(path, &none).map(|frit| (frit.name, frit.text));
     let path = "/usr/share/fonts/TTF/DejaVu Sans Mono.ttf";
     assert_eq!(
         made(path),
@@ -2169,7 +2298,11 @@ fn the_font_helper_reads_the_font_set_made_for_each_kind_of_path() {
     ] {
         let path = std::fs::canonicalize(root.join(file)).expect("the fixture");
         let path = path.to_str().expect("a UTF-8 path");
-        let made = one_source(path).expect("a plain path").text;
+        let none = Sources {
+            frits: PathBuf::from("/nonexistent/vtium-test-frits"),
+            ..Sources::default()
+        };
+        let made = one_source(path, &none).expect("a plain path").text;
         assert_eq!(served_sources(&made), Ok(String::new()), "{made}");
     }
     let ttf =
