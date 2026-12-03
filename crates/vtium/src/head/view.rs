@@ -270,7 +270,7 @@ impl Job {
         // the pan and the copy draw the rows at rest and move the window
         // shown by the slide's lag
         #[cfg(all(feature = "scroll-pan", feature = "smooth-scroll"))]
-        drawing.renderer.set_ring_lag(self.slide.unwrap_or(0));
+        drawing.renderer.set_ring_lag(self.slide);
         drawing.way = Some(way);
         // the GPU path draws only into a buffer the screen's size, the
         // `redraw` way

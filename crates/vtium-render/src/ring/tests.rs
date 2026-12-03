@@ -2435,8 +2435,10 @@ mod slide {
     /// Each step of a slide and the lag its frame shows: three scrolls at
     /// rest that fill the rows of history, a line that slides over three
     /// frames, two lines that slide from two rows back, the view moved
-    /// back a line that slides the other way, and a frame drawn whole that
-    /// asks for a lag no line beside the window can show.
+    /// back a line that slides the other way, lines that slide until the
+    /// window passes the ring's end, where the lines of the moved window
+    /// lie in the other copy of the pan's buffer, and a frame drawn whole
+    /// that asks for a lag no line beside the window can show.
     const STEPS: &[(Step, i64)] = &[
         (Step::Scroll(1), 0),
         (Step::Scroll(1), 0),
@@ -2450,6 +2452,17 @@ mod slide {
         (Step::Still, 0),
         (Step::Scroll(-1), -16),
         (Step::Still, -8),
+        (Step::Still, 0),
+        (Step::Scroll(1), 16),
+        (Step::Still, 0),
+        (Step::Scroll(1), 16),
+        (Step::Still, 0),
+        (Step::Scroll(1), 16),
+        (Step::Still, 0),
+        (Step::Scroll(1), 16),
+        (Step::Still, 8),
+        (Step::Still, 0),
+        (Step::Scroll(1), 16),
         (Step::Still, 0),
         (Step::Whole, 16),
     ];
@@ -2524,7 +2537,7 @@ mod slide {
             todays.drawn(i, !drawn.damage.is_empty());
             let theirs = window(&todays.canvases[i], o, s, at_src);
 
-            pan.set_ring_lag(lag);
+            pan.set_ring_lag(Some(lag));
             let (i, age) = pans.take();
             let shown_before = pan.ring.src_shown;
             let (drawn, src) =
@@ -2556,7 +2569,7 @@ mod slide {
                 );
             }
 
-            copy.set_ring_lag(lag);
+            copy.set_ring_lag(Some(lag));
             let (i, age) = copies.take();
             let drawn = copy.draw_copy(
                 &frame,

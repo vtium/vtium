@@ -367,6 +367,10 @@ pub(crate) struct Ring {
     /// the terminal puts it ([`Renderer::set_ring_lag`]).
     #[cfg(feature = "smooth-scroll")]
     lag: i64,
+    /// The display slides, so its frames write both copies of each line
+    /// the pan draws: a window moved by a lag can show either.
+    #[cfg(feature = "smooth-scroll")]
+    slides: bool,
     /// The part of the lag the frame drawn last shows.
     #[cfg(feature = "smooth-scroll")]
     shown: i64,
@@ -997,8 +1001,9 @@ fn shift_band(pixels: &mut [u32], g: Geometry, base: u32, band: Rect, by: i64) {
 
 impl<F: Face> Renderer<F> {
     /// Sets the slide's lag that the frames [`Renderer::draw_pan`] and
-    /// [`Renderer::draw_copy`] draw next show, in the display's pixels
-    /// along the rows: positive while new output slides the text up, so
+    /// [`Renderer::draw_copy`] draw next show, `None` on a display that
+    /// does not slide. The lag is in the display's pixels along the rows:
+    /// positive while new output slides the text up, so
     /// the picture shows the text further down than the terminal puts it,
     /// and negative while the view slides back through the scrollback. The
     /// rows are drawn where they lie at rest, and the window shown moves
@@ -1007,16 +1012,20 @@ impl<F: Face> Renderer<F> {
     /// sight beyond the screen are those that left it, which the ring
     /// keeps until it draws over them. A frame shows as much of the lag as
     /// those lines reach, and none of it where the pan's buffer holds a
-    /// stale copy of one of them. 0, the default, shows the window at
-    /// rest, as a renderer that never slides.
+    /// stale copy of one of them. A lag of 0 shows the window at rest. On a
+    /// display that slides, the pan writes both copies of each line it
+    /// draws, at rest too, so that a later window moved by a lag finds
+    /// every line it shows in the copy it shows. `None`, the default,
+    /// draws as a renderer that never slides.
     ///
     /// References:
     /// - ADR-1310 D6: the row slot on the CPU path, by the pan over a tall buffer, and the copy where the driver refuses the pan.
     /// - ADR-1310 D2, "The offset is the renderer's": the lag is the display's state, read in the turn that takes the snapshot.
     /// - ADR-1310 D4: the grid's rows slide, and the notices and the arrow stay.
     #[cfg(feature = "smooth-scroll")]
-    pub fn set_ring_lag(&mut self, lag: i64) {
-        self.ring.lag = lag;
+    pub fn set_ring_lag(&mut self, lag: Option<i64>) {
+        self.ring.slides = lag.is_some();
+        self.ring.lag = lag.unwrap_or(0);
     }
 
     /// `state` for a frame drawn for the window at rest while a slide shows
@@ -1133,7 +1142,10 @@ impl<F: Face> Renderer<F> {
         #[cfg(not(feature = "smooth-scroll"))]
         let shown = 0i64;
         let w = g.window_shown(base, shown);
-        let both = shown != 0;
+        #[cfg(feature = "smooth-scroll")]
+        let both = self.ring.slides || shown != 0;
+        #[cfg(not(feature = "smooth-scroll"))]
+        let both = false;
         self.draw_stale_twins(&g, &plan.grid, &mut stale, (w, both));
         let flag = Cell::new(false);
         let painted = {

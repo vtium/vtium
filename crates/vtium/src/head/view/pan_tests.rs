@@ -1285,10 +1285,31 @@ fn a_slide_moves_the_window_by_the_lag_and_rests_where_it_rests_without_one() {
         let before = video.shown();
         feed(&mut term, b"\r\nnext");
         let mut shown = Vec::new();
+        let from = video.written.len();
         for lag in [16, 9, 2, 0] {
             draw_lag(&mut term, &mut view, &mut video, lag);
             shown.push((video.shown(), video.shown));
         }
+        // a character written in place after the slide, into each buffer
+        for _ in 0..2 {
+            feed(&mut term, b"x");
+            draw_lag(&mut term, &mut view, &mut video, 0);
+        }
+        // over the pan, a frame that only moves the window counts as a
+        // frame, so each buffer keeps its record and draws no more than the
+        // row it lacks, in its two copies, also after the slide; the copy
+        // copies the whole window at each frame that moves it
+        let row = (screen.0 * CELL.1) as usize;
+        let written: Vec<usize> = video.written[from..].iter().map(|w| w.0).collect();
+        let most = if refuses {
+            screen.0 as usize * screen.1 as usize
+        } else {
+            2 * row
+        };
+        assert!(
+            written.iter().all(|&px| px <= most),
+            "refuses {refuses}: the slide's frames wrote {written:?}"
+        );
         // the same frames drawn by a view that never slides
         fill(&mut other, 6);
         feed(&mut other, b"\x1b[?25l");
