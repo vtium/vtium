@@ -738,7 +738,7 @@ VARIANTS.update({
                                    "edid=on",
                             second={"device": "video0", "head": 1, "size": (640, 480)},
                             heads="tools/tier3/guest/heads/two-heads.conf", policy="open",
-                            frits=["desk.vtfrit", "panel.vtfrit"],
+                            frits=["vtium-test-8x16.vtfrit", "desk.vtfrit", "panel.vtfrit"],
                             screens=["cjk"], checks=["two-heads"]),
     "heads-off": dict(HEAD_VARIANT, heads="docs/heads/off.conf", policy="closed",
                       renderer=None, login=False, checks=["no-login", "getty-fallback"],

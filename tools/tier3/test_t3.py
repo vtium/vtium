@@ -610,7 +610,7 @@ class ImplementationTest(unittest.TestCase):
 
     def test_fonts_disc(self):
         # A variant drawing with the test fonts carries them, which
-        # guest/setup installs where its config names them; others carry none.
+        # guest/setup installs where its frit names them; others carry none.
         impl = t3_impl.tree(self.tree, self.tar)
         fonts = os.path.join(self.dir.name, "fonts")
         os.mkdir(fonts)
@@ -619,14 +619,16 @@ class ImplementationTest(unittest.TestCase):
                 f.write(name)
         impl["fonts"] = fonts
         disc = os.path.join(self.dir.name, "disc")
-        for variant, conf in (("2d-320x240-psf8", "vtium-test-8x8.psf"),
-                              ("2d-640x480-psf16", "vtium-test-8x16.psf")):
+        for variant, frit in (("2d-320x240-psf8", "vtium-test-8x8"),
+                              ("2d-640x480-psf16", "vtium-test-8x16")):
             with self.subTest(variant), mock.patch.object(t3_scenario, "make_iso"):
                 t3_scenario.build_disc(variant, self.dir.name, impl)
                 self.assertEqual(sorted(os.listdir(os.path.join(disc, "fonts"))),
                                  ["vtium-test-8x16.psf", "vtium-test-8x8.psf"])
                 with open(os.path.join(disc, "vtium.conf")) as f:
-                    self.assertIn("font-name=/usr/local/share/tier3-fonts/%s\n" % conf,
+                    self.assertIn("font-name=%s\n" % frit, f.read())
+                with open(os.path.join(disc, "frits", frit + ".vtfrit")) as f:
+                    self.assertIn("source=file:/usr/local/share/tier3-fonts/%s.psf\n" % frit,
                                   f.read())
         with mock.patch.object(t3_scenario, "make_iso"):
             t3_scenario.build_disc("2d-potato-min", self.dir.name, impl)
@@ -1750,7 +1752,7 @@ class VariantTest(unittest.TestCase):
                 with open(os.path.join(t3_common.GUEST, v["conf"])) as f:
                     conf = f.read()
                 self.assertIn("font-engine=psf\n", conf)
-                self.assertIn("/" + font + "\n", conf)
+                self.assertIn("font-name=%s\n" % font.removesuffix(".psf"), conf)
                 cases = t3_scenario.variant_cases(name)
                 self.assertEqual(cases, t3_evaluate.SMALL_SCREENS + ["vt-switch", "vt-restore"])
                 # every case judged by vtium's golden, the restore by cjk's
@@ -1765,15 +1767,21 @@ class VariantTest(unittest.TestCase):
         # own, 8 (vtium/vtium#118)
         with open(os.path.join(t3_common.GUEST, "vtium-small-8x8.conf")) as f:
             self.assertNotIn("font-size", f.read())
-        # each PSF variant's frits are in guest/frits, and each names its
-        # variant's font as its first source
+        # each PSF variant's configuration names the frit it installs from
+        # guest/frits, whose first source is a PSF font file and whose
+        # unifont layer draws what that font lacks (ADR-1204 D5): GNU
+        # Unifont is a file, not a font the console compiles in
         for variant, conf in t3_scenario.VARIANTS.items():
             if "frits" not in conf:
                 continue
             with open(os.path.join(t3_common.GUEST, conf["conf"])) as f:
                 font = re.search(r"^font-name=(.*)$", f.read(), re.M).group(1)
-            with open(os.path.join(t3_common.GUEST, "frits", conf["frits"][0])) as f:
-                self.assertIn("source=file:%s\n" % font, f.read(), variant)
+            self.assertIn(font + ".vtfrit", conf["frits"], variant)
+            for frit in conf["frits"]:
+                with open(os.path.join(t3_common.GUEST, "frits", frit)) as f:
+                    lines = [l for l in f.read().splitlines() if l and not l.startswith("#")]
+                self.assertRegex(lines[0], r"^source=file:/\S+\.psfu?(\.gz)?$", frit)
+                self.assertIn("layer=unifont", lines, frit)
         # vt-restore compares with the last screen, cjk, as in SCREENS
         self.assertEqual(t3_evaluate.SMALL_SCREENS[-1], t3_evaluate.SCREENS[-1])
         # every case of the minimal variants is judged by its golden in
