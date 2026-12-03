@@ -13,13 +13,16 @@
 //! record changes only what a reload changes at once: the three switches,
 //! the blink phases, the hold of mode 2026, the image limits, the palette
 //! and the scrollback's bounds where they rose. The keys that wait for a
-//! console's next session, or for vtium's restart, ride in the record
-//! too, and the terminal keeps the values it started with, as it keeps a
-//! scrollback bound that fell.
+//! console's next session ride in the record too: `backspace-delete`,
+//! `TERM`'s table, `text-direction`, `cluster-width` and the cursor's
+//! blink, and a scrollback bound that fell. The running session keeps the
+//! values it started with, and the reset that starts the console's next
+//! session gives the terminal the last record's values. A session process starts with each session, so
+//! its terminal is made from the newest record.
 //!
 //! References:
 //! - ADR-1400 D4, "One process for each session": a session process opens no file of its own.
-//! - ADR-1406 D3: the keys a reload applies at once, on every console.
+//! - ADR-1406 D3: the keys a reload applies at once, on every console, and those that wait for a console's next session, its edit of 2026-12-02.
 //! - ADR-1406 D4: at a reload the palette applies at once, and a program's own colors stay.
 
 use std::time::Duration;
@@ -105,19 +108,8 @@ impl Settings {
     /// graphics protocol and iTerm2's inline images, and tells it that no
     /// image helper runs until its session has one.
     pub(crate) fn terminal(&self, grid: (usize, usize), clock: Clock) -> Term {
-        let Scrollback {
-            cap,
-            lines,
-            bytes,
-            memory_set,
-        } = self.scrollback;
-        let mut terminal = Terminal::new(grid.0, grid.1, cap);
-        terminal.screen_mut().set_scrollback_max(lines);
-        if memory_set {
-            terminal.screen_mut().set_scrollback_memory(bytes);
-        } else {
-            terminal.screen_mut().set_scrollback_memory_from_grid(bytes);
-        }
+        let mut terminal = Terminal::new(grid.0, grid.1, self.scrollback.cap);
+        self.bound_scrollback(&mut terminal);
         #[cfg(feature = "images")]
         {
             use vtium_term::ImageString;
@@ -144,24 +136,63 @@ impl Settings {
     /// Gives `term` every setting but the scrollback's, which the terminal
     /// takes when it is made.
     pub(super) fn apply(&self, term: &mut Term) {
+        self.start_keys(term);
         let terminal = &mut term.terminal;
-        terminal.set_backspace_sends_delete(self.backspace_delete);
-        terminal.set_cursor_blink(self.cursor_blink);
         terminal.set_palette(self.palette.clone());
         terminal.set_font_ops(self.font_ops);
         terminal.set_window_ops(self.window_ops);
         terminal.set_display_ops(self.display_ops);
-        #[cfg(feature = "bidi")]
-        terminal.set_text_direction(self.text_direction);
-        terminal.set_cluster_width(self.cluster_width);
-        if let Some(Ok(table)) = crate::termcap::for_term(&self.term) {
-            terminal.set_termcap(table);
-        }
         terminal.set_sync_enabled(!self.sync_timeout.is_zero());
         #[cfg(feature = "images")]
         terminal.set_image_limits(self.image_limits);
         term.sync = Sync::new(self.sync_timeout, term.terminal.sync_frames());
         term.blink = self.blink;
+    }
+
+    /// Gives `term` what waits for a console's next session, at the reset
+    /// that starts it: the keys a session takes as it starts, and the
+    /// most lines and bytes the scrollback holds, so a bound that fell
+    /// takes effect on the scrollback the reset emptied.
+    pub(super) fn next_session(&self, term: &mut Term) {
+        self.start_keys(term);
+        self.bound_scrollback(&mut term.terminal);
+    }
+
+    /// Gives `terminal` the most lines and bytes its scrollback holds: the
+    /// bytes `sb-memory` sets, or else the budget that follows the grid.
+    fn bound_scrollback(&self, terminal: &mut Terminal) {
+        let Scrollback {
+            lines,
+            bytes,
+            memory_set,
+            ..
+        } = self.scrollback;
+        let screen = terminal.screen_mut();
+        screen.set_scrollback_max(lines);
+        if memory_set {
+            screen.set_scrollback_memory(bytes);
+        } else {
+            screen.set_scrollback_memory_from_grid(bytes);
+        }
+    }
+
+    /// Gives `term` the keys a session takes as it starts, which a reload
+    /// leaves until the console's next session: `backspace-delete`, the
+    /// cursor's blink, `text-direction`, `cluster-width` and the table
+    /// that XTGETTCAP answers from for `TERM`, which is empty for a `TERM`
+    /// vtium has no table for.
+    fn start_keys(&self, term: &mut Term) {
+        let terminal = &mut term.terminal;
+        terminal.set_backspace_sends_delete(self.backspace_delete);
+        terminal.set_cursor_blink(self.cursor_blink);
+        #[cfg(feature = "bidi")]
+        terminal.set_text_direction(self.text_direction);
+        terminal.set_cluster_width(self.cluster_width);
+        terminal.set_termcap(
+            crate::termcap::for_term(&self.term)
+                .and_then(Result::ok)
+                .unwrap_or_default(),
+        );
     }
 
     /// Gives `term`, which took `old` last, what a reload changes at once.

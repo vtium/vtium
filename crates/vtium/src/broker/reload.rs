@@ -547,6 +547,108 @@ mod tests {
         assert_eq!(order(&drawer).as_deref(), Some(edited.as_bytes()));
     }
 
+    /// The monotonic clock now, in microseconds, as systemd reads it when
+    /// it sends the reload signal.
+    fn monotonic_usec() -> u64 {
+        let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+        let secs = u64::try_from(now.tv_sec).unwrap();
+        let nanos = u64::try_from(now.tv_nsec).unwrap();
+        secs.saturating_mul(1_000_000).saturating_add(nanos / 1_000)
+    }
+
+    // systemd's reload protocol for `Type=notify-reload`, against a
+    // stand-in notification socket: at each signal systemd notes the
+    // monotonic clock and waits for `RELOADING=1` with a `MONOTONIC_USEC=`
+    // no earlier than that, then for `READY=1`, which the root process
+    // sends only once the drawing process has answered. A signal that
+    // comes while a reload runs is answered by a reload of its own, which
+    // begins after the first one's `READY=1` with a later time, so systemd
+    // waits for that one. A file the root process refuses begins and ends
+    // at once.
+    //
+    // References:
+    // - ADR-1406 D1: what systemd is told, and one reload at a time.
+    #[test]
+    fn systemd_hears_reloading_then_ready_once_the_drawing_process_answered() {
+        use std::os::unix::net::UnixDatagram;
+        let scratch = Scratch::new("notify");
+        let (mut jobs, broker, drawer) = started(&scratch, "bell\n", "sleep 1000");
+        let path = scratch.0.join("notify");
+        let systemd = UnixDatagram::bind(&path).unwrap();
+        systemd.set_nonblocking(true).unwrap();
+        let env = [(OsString::from("NOTIFY_SOCKET"), path.into_os_string())];
+        let loaded = vtium::config::load(&scratch.args(), &mut vtium::config::read_bytes);
+        let outcome = vtium::head::rules(&loaded.path, &loaded.file)
+            .on_vt(Some(VT))
+            .outcome;
+        jobs.processes.reloads = Some(Reloads::new(
+            scratch.args(),
+            Box::new(vtium::config::read_bytes),
+            (scratch.run(), Some(VT)),
+            outcome,
+            Some(Notifier::from_env(&env).unwrap().unwrap()),
+        ));
+        let heard = || -> Vec<String> {
+            let mut out = Vec::new();
+            let mut buf = [0_u8; 256];
+            while let Ok(n) = systemd.recv(&mut buf) {
+                out.push(String::from_utf8_lossy(&buf[..n]).into_owned());
+            }
+            out
+        };
+        // the time a `RELOADING=1` carries, which must not be before `since`
+        let reloading = |words: &[String], since: u64| match words {
+            [one] => one
+                .strip_prefix("RELOADING=1\nMONOTONIC_USEC=")
+                .and_then(|t| t.strip_suffix('\n'))
+                .and_then(|t| t.parse::<u64>().ok())
+                .is_some_and(|usec| usec >= since),
+            _ => false,
+        };
+        let applied = || {
+            Request::Reloaded(Reloaded::Applied {
+                next_session: KeySet::default(),
+                restart: KeySet::default(),
+                sessions_end: 0,
+            })
+        };
+        let mut out = Outbox::new(&broker);
+        let first = monotonic_usec();
+        reloads(&mut jobs).ask();
+        jobs.tick(&mut out);
+        assert!(order(&drawer).is_some());
+        let words = heard();
+        assert!(reloading(&words, first), "{words:?}");
+        // systemd signals again while the drawing process applies the
+        // first reload
+        let second = monotonic_usec();
+        reloads(&mut jobs).ask();
+        jobs.tick(&mut out);
+        assert_eq!(heard(), Vec::<String>::new(), "nothing before the answer");
+        jobs.serve(applied(), &mut out).unwrap();
+        assert_eq!(heard(), ["READY=1\n"], "the first reload ended");
+        jobs.tick(&mut out);
+        assert!(order(&drawer).is_some(), "the second signal's reload");
+        let words = heard();
+        assert!(reloading(&words, second), "{words:?}");
+        jobs.serve(applied(), &mut out).unwrap();
+        assert_eq!(heard(), ["READY=1\n"]);
+        // a refused file begins and ends at once
+        scratch.conf("font-size = big\n");
+        let third = monotonic_usec();
+        reloads(&mut jobs).ask();
+        jobs.tick(&mut out);
+        assert_eq!(
+            order(&drawer),
+            None,
+            "a refused file reaches no drawing process"
+        );
+        let words = heard();
+        assert_eq!(words.len(), 2, "{words:?}");
+        assert!(reloading(&words[..1], third), "{words:?}");
+        assert_eq!(words[1], "READY=1\n");
+    }
+
     // One reload runs at a time: signals that come while the drawing
     // process applies one ask for one more, which the root process orders
     // once the answer has come, and an answer nobody waits for is ignored.

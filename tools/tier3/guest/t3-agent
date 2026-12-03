@@ -149,15 +149,18 @@
 #                    control socket and waits for the answer (t3_split.py's
 #                    split-reload and reload checks); answers the line it
 #                    added, each line vtium reload printed, and whether it
-#                    exited 0. It does not run systemctl reload, which the
-#                    unit refuses: the unit has no ExecReload=, because
-#                    systemd resets and hangs up the unit's TTY around
-#                    every process the unit starts
+#                    exited 0
 #   reload-mode      puts mode = 1024x768 at the top of /etc/vtium/vtium.conf
 #                    and reloads as reload-look does, so vtium starts its
 #                    head again in place and sets the display's mode again
 #                    (t3_split.py's split-reload and reload checks); answers
 #                    as reload-look does
+#   reload-next      adds no-backspace-delete to /etc/vtium/vtium.conf, then
+#                    runs systemctl reload on vtium's unit on tty2, which
+#                    sends vtium SIGHUP and waits for its RELOADING=1 and
+#                    READY=1 under Type=notify-reload (t3_split.py's
+#                    split-reload and reload checks); answers the line it
+#                    added and systemctl's exit status
 #   unit-state       the active state and the sub-state of vtium's unit on
 #                    tty2
 #   hold-vt          adds a drop-in to vtium's unit on tty2 that keeps
@@ -966,6 +969,15 @@ while True:
             sed -i '1i mode = 1024x768' /etc/vtium/vtium.conf
             echo "conf $(head -n1 /etc/vtium/vtium.conf)"
             reload_tty2
+            ;;
+        reload-next)
+            printf '\nno-backspace-delete\n' >> /etc/vtium/vtium.conf
+            echo "conf $(tail -n1 /etc/vtium/vtium.conf)"
+            if timeout 60 systemctl reload "${units[0]}" 2>&1 | sed 's/^/said /'; [ "${PIPESTATUS[0]}" = 0 ]; then
+                echo "systemctl-reloaded ${units[0]}"
+            else
+                echo "systemctl reload failed"
+            fi
             ;;
         unit-state)
             echo "unit $(systemctl show -P ActiveState "${units[0]}") $(systemctl show -P SubState "${units[0]}")"

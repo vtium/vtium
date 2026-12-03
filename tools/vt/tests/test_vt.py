@@ -5216,8 +5216,28 @@ class Package(Case):
                 unit_part = lines[lines.index("[Unit]"):lines.index("[Service]")]
                 service = lines[lines.index("[Service]"):lines.index("[Install]")]
                 self.assertIn("Before=display-manager.service", unit_part)
-                self.assertIn("Type=notify", service)
+                self.assertIn("Type=notify-reload", service)
                 self.assertIn("NotifyAccess=main", service)
+
+    def test_systemctl_reload_sends_sighup_and_starts_no_process(self):
+        # ADR-1406 D1 and its note of 2026-12-03: systemctl reload reaches
+        # vtium through Type=notify-reload with ReloadSignal=SIGHUP. systemd
+        # sends the signal to the main process and waits for RELOADING=1
+        # and READY=1, and starts no process, so the unit's TTYPath= is
+        # never reset around a reload.
+        out, p = self.units("--name", "vtium", "--exec", "/usr/bin/vtium", "--by", "a test",
+                            "--seat", "--split", out=os.path.join(self.s.tmp, "reload"))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        for unit in ("vtium@.service", "vtium-seat@.service", "vtium-seat-split@.service"):
+            with self.subTest(unit=unit):
+                lines = [l for l in read(os.path.join(out, unit)).splitlines()
+                         if l and not l.startswith("#")]
+                service = lines[lines.index("[Service]"):lines.index("[Install]")]
+                self.assertEqual([l for l in service if l.startswith("Type=")],
+                                 ["Type=notify-reload"])
+                self.assertEqual([l for l in service if l.startswith("ReloadSignal=")],
+                                 ["ReloadSignal=SIGHUP"])
+                self.assertEqual([l for l in service if l.startswith("ExecReload=")], [])
 
     def test_no_unit_vtium_ships_has_exec_reload_beside_tty_path(self):
         # systemd resets, hangs up and disallocates a unit's TTYPath= around
@@ -5228,10 +5248,11 @@ class Package(Case):
         # process it starts. So on vtium's unit an ExecReload= command hangs
         # up vtium's VT before the command runs, and vtium exits and ends
         # every session there, as tier 3's reload-direct showed with systemd
-        # 262. No unit vtium ships or units.sh makes has both, so systemd
-        # refuses systemctl reload (ADR-1406 D1, the note of 2026-12-01). A
-        # drop-in's [Service] lines join a unit with TTYPath=, so a drop-in
-        # has no ExecReload= either.
+        # 262. No unit vtium ships or units.sh makes has both: systemctl
+        # reload sends SIGHUP under Type=notify-reload instead, which starts
+        # no process (ADR-1406 D1, the notes of 2026-12-01 and 2026-12-03).
+        # A drop-in's [Service] lines join a unit with TTYPath=, so a
+        # drop-in has no ExecReload= either.
         def directives(text):
             return [l.strip() for l in text.splitlines() if l.strip() and not l.lstrip().startswith(("#", ";"))]
         install = os.path.join(ROOT, "crates", "vtium", "install")

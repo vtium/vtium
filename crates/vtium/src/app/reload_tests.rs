@@ -318,18 +318,115 @@ fn a_font_a_program_switched_to_and_a_trial_stay_through_a_reload() {
 #[test]
 fn a_key_that_waits_is_named_once_and_keeps_its_running_value() {
     let dir = Scratch::new("reload-waits");
-    let (_lp, mut app) = seat(&dir, "cluster-width = double\nterm = xterm-256color\n");
-    conf(&dir, "cluster-width = single\nterm = vtium\n");
+    let (_lp, mut app) = seat(&dir, "display-wait = 5\nterm = xterm-256color\n");
+    conf(&dir, "display-wait = 9\nterm = vtium\n");
     assert_eq!(
         app.reload(),
         waits(&[
-            (Waits::Restart, "cluster-width"),
+            (Waits::Restart, "display-wait"),
             (Waits::NextSession, "term")
         ])
     );
-    assert_eq!(app.config.text(&keys::CLUSTER_WIDTH), Some("double"));
+    assert_eq!(app.config.number(&keys::DISPLAY_WAIT), Some(5));
     assert_eq!(app.config.text(&keys::TERM), Some("vtium"));
     assert_eq!(app.reload(), Ok(Vec::new()), "named once");
+}
+
+/// What the shown console's terminal does with the keys that wait for a
+/// console's next session: the bytes Backspace sends, the width rule of
+/// a syllable, the answer to XTGETTCAP for TN, whether the cursor a
+/// session starts with blinks, and in a build with right-to-left text the
+/// direction of a paragraph nobody wrote yet.
+fn next_session_keys(app: &mut App) -> (Vec<u8>, vtium_term::ClusterWidth, Vec<u8>, bool, String) {
+    use vtium_term::{Key, Mods};
+    let term = app.term_mut().unwrap();
+    term.terminal.take_replies();
+    term.terminal
+        .key(&Key::press(0xff08, 0, Mods::empty(), None));
+    let backspace = term.terminal.take_replies();
+    let _ = term.terminal.input(b"\x1bP+q544e\x1b\\");
+    let tn = term.terminal.take_replies();
+    #[cfg(feature = "bidi")]
+    let direction = format!("{:?}", term.terminal.screen().paragraph());
+    #[cfg(not(feature = "bidi"))]
+    let direction = String::new();
+    (
+        backspace,
+        term.terminal.screen().cluster_width(),
+        tn,
+        term.terminal.cursor_blinks(),
+        direction,
+    )
+}
+
+// After a reload, each key that waits for a console's next session is
+// named so, and the running session keeps the values it started with.
+// When its program ends, the console starts it again from a reset that
+// takes the reloaded values: `backspace-delete`, `TERM`'s table,
+// `text-direction`, `cluster-width` and the cursor's blink. A key only a
+// restart changes keeps its running value through the new session too.
+//
+// References:
+// - ADR-1406 D3, its edit of 2026-12-02: the keys that wait reach each console's next session, at the reset that starts it.
+#[test]
+fn a_reload_reaches_the_next_session_a_console_starts_again() {
+    let dir = Scratch::new("reload-respawn");
+    let (mut lp, mut app) = seat(
+        &dir,
+        "no-backspace-delete\ncluster-width = double\nterm = kmscon\nblink\ntext-direction = ltr\ndisplay-wait = 5\n",
+    );
+    let started = next_session_keys(&mut app);
+    conf(
+        &dir,
+        "backspace-delete\ncluster-width = single\nterm = xterm-vtium\nno-blink\ntext-direction = rtl\ndisplay-wait = 9\n",
+    );
+    let mut named = app.reload().unwrap();
+    named.sort_by(|a, b| (a.0.code(), &a.1).cmp(&(b.0.code(), &b.1)));
+    assert_eq!(
+        named,
+        [
+            (Waits::NextSession, "backspace-delete".to_owned()),
+            (Waits::NextSession, "cluster-width".to_owned()),
+            (Waits::NextSession, "term".to_owned()),
+            (Waits::NextSession, "text-direction".to_owned()),
+            (Waits::Restart, "display-wait".to_owned()),
+        ]
+    );
+    app.turn(Instant::now());
+    assert_eq!(
+        next_session_keys(&mut app),
+        started,
+        "the running session keeps its values"
+    );
+    let pid = app.pty().and_then(|p| p.child_id()).unwrap();
+    let _ = rustix::process::kill_process(
+        rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap(),
+        rustix::process::Signal::KILL,
+    );
+    let again = |app: &App| {
+        app.pty()
+            .and_then(|p| p.child_id())
+            .is_some_and(|p| p != pid)
+    };
+    for _ in 0..1000 {
+        if again(&app) {
+            break;
+        }
+        lp.dispatch(Some(Duration::from_millis(10)), &mut app)
+            .unwrap();
+        app.turn(Instant::now());
+    }
+    assert!(again(&app), "the console's program starts again");
+    let (backspace, width, tn, blinks, direction) = next_session_keys(&mut app);
+    assert_eq!(backspace, [0x7f], "backspace-delete");
+    assert_eq!(width, vtium_term::ClusterWidth::Single, "cluster-width");
+    assert_ne!(tn, started.2, "TERM's table");
+    assert!(!blinks, "the cursor's blink");
+    #[cfg(feature = "bidi")]
+    assert_ne!(direction, started.4, "text-direction");
+    #[cfg(not(feature = "bidi"))]
+    let _ = direction;
+    assert_eq!(app.config.number(&keys::DISPLAY_WAIT), Some(5));
 }
 
 /// Sends `reload` on a new connection to the control socket at `path`
@@ -624,7 +721,9 @@ fn a_larger_font_keeps_every_scrollback_line_under_the_cap() {
 // A process that runs under systemd tells its notification socket that
 // a reload begins, with `RELOADING=1` and the monotonic clock's time, and
 // that it ended, with `READY=1`, for a file that applies and for one that
-// does not.
+// does not. The time is no earlier than the moment the reload was asked
+// for, since systemd, which notes the clock as it sends SIGHUP under
+// `Type=notify-reload`, ignores a `RELOADING=1` from before its signal.
 #[test]
 fn systemd_hears_reloading_then_ready_for_each_reload() {
     use std::os::unix::net::UnixDatagram;
@@ -643,10 +742,17 @@ fn systemd_hears_reloading_then_ready_for_each_reload() {
         }
         out
     };
-    let reloading = |text: &str| {
+    let now = || {
+        let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+        let secs = u64::try_from(now.tv_sec).unwrap();
+        let nanos = u64::try_from(now.tv_nsec).unwrap();
+        secs.saturating_mul(1_000_000).saturating_add(nanos / 1_000)
+    };
+    let mut asked = now();
+    let reloading = |text: &str, asked: u64| {
         text.strip_prefix("RELOADING=1\nMONOTONIC_USEC=")
             .and_then(|t| t.strip_suffix('\n'))
-            .is_some_and(|usec| usec.parse::<u64>().is_ok_and(|u| u > 0))
+            .is_some_and(|usec| usec.parse::<u64>().is_ok_and(|u| u >= asked))
     };
     conf(&dir, "font-size = 8\n");
     assert_eq!(app.reload(), Ok(Vec::new()));
@@ -654,15 +760,16 @@ fn systemd_hears_reloading_then_ready_for_each_reload() {
     let [begun, ended] = words.as_slice() else {
         panic!("two words: {words:?}");
     };
-    assert!(reloading(begun), "{words:?}");
+    assert!(reloading(begun, asked), "{words:?}");
     assert_eq!(ended, "READY=1\n");
     conf(&dir, "font-size = big\n");
+    asked = now();
     assert_eq!(app.reload(), Err(Refused::Invalid));
     let words = heard();
     let [begun, ended] = words.as_slice() else {
         panic!("two words: {words:?}");
     };
-    assert!(reloading(begun), "{words:?}");
+    assert!(reloading(begun, asked), "{words:?}");
     assert_eq!(ended, "READY=1\n");
 }
 

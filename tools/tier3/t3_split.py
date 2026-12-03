@@ -24,18 +24,21 @@ which runs as root, about the two processes:
   `vtium reload --vt=tty2` as root. That asks vtium's root process over its
   control socket and waits for the answer. vtium reload must exit 0 and say
   that vtium reloaded vtium.conf, and the root process must log the drawing
-  process's answer, which the journal holds. The check does not run
-  `systemctl reload`, which the unit refuses: it has no `ExecReload=`,
-  because systemd resets and hangs up the unit's TTY around every process
-  the unit starts, so a reload command would end vtium as any hangup of its
-  VT does (ADR-1406 D1, the note of 2026-12-01). The screen must change to the
+  process's answer, which the journal holds. The screen must change to the
   new colors, the unit must be active again rather than reloading, both
   processes must keep running, and a line typed in the session must reach
   it, so the session was kept (ADR-1406 D1, D7, D8). The check then puts
   `mode = 1024x768` at the top of vtium.conf and reloads again. That starts
   vtium's head again in place: the display must take the new mode, both
   processes must keep running, and a line typed in the session must still
-  reach it (ADR-1406 D3).
+  reach it (ADR-1406 D3). Last, it adds `no-backspace-delete` to vtium.conf
+  and runs `systemctl reload` on vtium's unit, which under
+  `Type=notify-reload` sends vtium SIGHUP and waits for its RELOADING=1 and
+  READY=1. systemctl must exit 0, vtium must log the reload, the unit must
+  be active again and both processes must keep running. Backspace must
+  still send DEL in the session logged in, which keeps its value; once that
+  session ends and vtium starts the login again, and the check logs in
+  again, Backspace must send BS (ADR-1406 D1, D3, its edit of 2026-12-02).
 - drawer-kill holds the unit so that systemd neither restarts it nor resets
   the VT, sends SIGKILL to the drawing process, and reads the VT once the
   unit stopped: the root process must have put the VT back in text mode,
@@ -117,14 +120,18 @@ CHECKS = {
             "scheme, while both processes and the session logged in keep running; vtium reload "
             "exits 0 with the answer, the journal holds it, and the unit is active again; a "
             "second reload with a new mode starts the head again in place, the display takes "
-            "the mode, and the processes and the session keep running "
+            "the mode, and the processes and the session keep running; systemctl reload sends "
+            "SIGHUP and waits for vtium's answer, and a next-session key, backspace-delete, "
+            "reaches the login started again and not the running session "
             "(ADR-1406 D1, D3, D7, D8)",
     RELOAD_ONE: "vtium reload --vt=tty2, run as root, asks vtium, running as one process, "
                 "over its control socket to read vtium.conf again, and it draws the new color "
                 "scheme while its process and the session logged in keep running; vtium reload "
                 "exits 0 with the answer, vtium logs the reload, and the unit is active again; "
                 "a second reload with a new mode starts the head again in place, the display "
-                "takes the mode, and the process and the session keep running "
+                "takes the mode, and the process and the session keep running; systemctl reload "
+                "sends SIGHUP and waits for vtium's answer, and a next-session key, "
+                "backspace-delete, reaches the login started again and not the running session "
                 "(ADR-1406 D1, D3, D7, D8)",
     KILL: "When vtium's drawing process is killed, vtium's root process puts the VT back in "
           "text mode, lets the kernel switch VTs again, gives back a keyboard mode other than "
@@ -173,6 +180,12 @@ LOOK = "palette = nord"
 MODE = "mode = 1024x768"
 MODE_SIZE = (1024, 768)
 RELOADED_MODE_BACK = "T3-REHEADED"
+# The line reload-next adds to vtium.conf, a key that waits for a console's
+# next session, and the bytes Backspace sends before and after it reaches a
+# session, as od -An -tx1 prints them: DEL, vtium's default, then BS.
+NEXT = "no-backspace-delete"
+BACKSPACE_RUNNING = "7f"
+BACKSPACE_NEXT = "08"
 
 
 def parse_drawer(lines):
@@ -448,6 +461,60 @@ def judge_reload(sent, before, after, state, split=True, conf=LOOK):
     return None
 
 
+def judge_systemctl_reload(sent, before, after, state, split=True):
+    """Why reload-next's answer `sent` shows a systemctl reload that failed,
+    a vtium.conf that did not take NEXT, or a reload that ended a process or
+    left the unit reloading; None when it does not. `before`, `after` and
+    `state` are as judge_reload reads them."""
+    if not any(line.startswith("systemctl-reloaded ") for line in sent):
+        return "systemctl reload did not exit 0: %s" % "; ".join(sent)
+    if not any(line == "conf " + NEXT for line in sent):
+        return "vtium.conf did not take the line %s: %s" % (NEXT, "; ".join(sent))
+    # systemctl prints nothing, so the processes and the unit are judged
+    # as for vtium reload's answer
+    replied = ["reloaded x", "conf " + NEXT, "said " + REPLIED]
+    return judge_reload(replied, before, after, state, split=split, conf=NEXT)
+
+
+def events_size(vm):
+    """The bytes the guest has written on its event port so far."""
+    with open(vm.events, "rb") as f:
+        return len(f.read())
+
+
+def backspace_sends(vm, tag):
+    """The bytes Backspace sends to the session logged in on tty2, as
+    od -An -tx1 prints them: the session reads one byte in raw mode, says
+    it is ready on the event port, then reports the byte read, each under
+    the marker `tag`, which is new for each call."""
+    since = events_size(vm)
+    vm.type("stty raw -echo; echo T3-RAW-%s > /dev/ttyS1; echo T3-BS-%s $(head -c1 | od -An "
+            "-tx1) > /dev/ttyS1; stty sane\n" % (tag, tag))
+    vm.wait_serial("T3-RAW-" + tag, timeout=30, log_path=vm.events, since=since)
+    vm.keys("backspace")
+    line = vm.wait_serial("T3-BS-" + tag, timeout=30, log_path=vm.events, since=since)
+    return line.split("T3-BS-" + tag, 1)[1].split()
+
+
+def log_in_again(vm, log):
+    """Logs in as tester at the login prompt vtium started again, and waits
+    for the login shell's T3-LOGIN line, which must name a pty. A password
+    typed before login asks for it is lost, so it is typed again once when
+    no login came."""
+    since = events_size(vm)
+    vm.type("tester\n")
+    time.sleep(2)
+    vm.type("tester\n")
+    try:
+        line = vm.wait_serial("T3-LOGIN", timeout=20, log_path=vm.events, since=since)
+    except RuntimeError:
+        log("no login yet; typing the password again")
+        vm.type("tester\n")
+        line = vm.wait_serial("T3-LOGIN", timeout=60, log_path=vm.events, since=since)
+    if not re.search(r"T3-LOGIN /dev/pts/\d+$", line.strip()):
+        raise RuntimeError("the login after the session ended was not vtium's: %r" % line.strip())
+
+
 def check_reload(v, vm, work, caps, errors, log, split=True):
     """The split-reload check, or with `split` false the reload check
     (CHECKS)."""
@@ -491,6 +558,33 @@ def check_reload(v, vm, work, caps, errors, log, split=True):
             raise RuntimeError("after the new mode: " + why)
         vm.type("echo %s > /dev/ttyS1\n" % RELOADED_MODE_BACK)
         vm.wait_event(RELOADED_MODE_BACK, timeout=30)
+        # systemctl reload sends SIGHUP under Type=notify-reload and waits
+        # for vtium's RELOADING=1 and READY=1. backspace-delete waits for a
+        # console's next session: the session logged in keeps DEL, and the
+        # login vtium starts once that session ends takes BS.
+        since = t3_heads.serial_size(vm)
+        sent = vm.ask("reload-next", timeout=90)
+        for line in sent:
+            log("%s: %s" % (name, line))
+        vm.wait_serial(RELOADED if split else RELOADED_ONE, timeout=30, since=since,
+                       fail="was not reloaded")
+        nexted = parse_drawer(vm.ask("drawer"))
+        state = vm.ask("unit-state")
+        why = judge_systemctl_reload(sent, before, nexted, state, split=split)
+        if why:
+            raise RuntimeError("after systemctl reload: " + why)
+        running = backspace_sends(vm, "A")
+        log("%s: Backspace in the running session sends %s" % (name, running))
+        if running != [BACKSPACE_RUNNING]:
+            raise RuntimeError("after the reload Backspace in the running session sent %s, not "
+                               "the %s it started with" % (running, BACKSPACE_RUNNING))
+        vm.type("exit\n")
+        log_in_again(vm, log)
+        started = backspace_sends(vm, "B")
+        log("%s: Backspace in the next session sends %s" % (name, started))
+        if started != [BACKSPACE_NEXT]:
+            raise RuntimeError("Backspace in the session started after the reload sent %s, not "
+                               "the %s that no-backspace-delete gives" % (started, BACKSPACE_NEXT))
     except RuntimeError as e:
         errors[name] = str(e)
         return

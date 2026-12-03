@@ -1450,6 +1450,85 @@ mod settings_tests {
         assert_eq!(t.terminal.take_replies(), [0x7f]);
     }
 
+    // The keys that wait for the next session reach the console at the
+    // reset that starts its next session, from the last record it took:
+    // `backspace-delete`, `TERM`'s table, `text-direction`, `cluster-width`,
+    // the cursor's blink and a scrollback bound that fell. Until then the
+    // running session keeps the values it started with. A `TERM` with no table of vtium's leaves
+    // XTGETTCAP no table to answer from, as at a start under it.
+    //
+    // References:
+    // - ADR-1406 D3, its edit of 2026-12-02: the keys that wait reach each console's next session, at the reset that starts it.
+    #[test]
+    fn the_next_session_takes_the_keys_that_wait_from_the_last_record() {
+        let first = config(&["--term=kmscon", "--blink"]);
+        let mut session = session(&first);
+        let mut later = record(&config(&[
+            "--no-backspace-delete",
+            "--cluster-width=single",
+            "--term=xterm-256color",
+            "--no-blink",
+            #[cfg(feature = "bidi")]
+            "--text-direction=rtl",
+        ]));
+        later.scrollback.lines = LINES.1 / 2;
+        session.take_settings(later.clone(), Recolor::Now);
+        let read = |session: &mut Local| {
+            let t = session.term_mut();
+            t.terminal.take_replies();
+            t.terminal.key(&Key::press(0xff08, 0, Mods::empty(), None));
+            let backspace = t.terminal.take_replies();
+            let tn = replies(t, b"\x1bP+q544e\x1b\\");
+            #[cfg(feature = "bidi")]
+            let direction = Some(t.terminal.screen().paragraph());
+            #[cfg(not(feature = "bidi"))]
+            let direction: Option<()> = None;
+            (
+                backspace,
+                t.terminal.screen().cluster_width(),
+                tn,
+                t.terminal.cursor_blinks(),
+                direction,
+                t.terminal.screen().scrollback_max(),
+            )
+        };
+        let started = read(&mut session_of(record(&first)));
+        let wanted = read(&mut session_of(later.clone()));
+        assert_ne!(started.0, wanted.0, "backspace-delete differs");
+        assert_ne!(started.2, wanted.2, "TERM's table differs");
+        assert_ne!(started.3, wanted.3, "the cursor's blink differs");
+        assert_ne!(started.5, wanted.5, "the scrollback's bound differs");
+        #[cfg(feature = "bidi")]
+        assert_ne!(started.4, wanted.4, "text-direction differs");
+        assert_eq!(
+            read(&mut session),
+            started,
+            "the running session keeps its values"
+        );
+        session.end_session(true);
+        assert_eq!(
+            read(&mut session),
+            wanted,
+            "the next session takes the record's"
+        );
+        // a session that ends for good starts nothing, and takes nothing
+        let mut ended = self::session(&first);
+        ended.take_settings(later, Recolor::Now);
+        ended.end_session(false);
+        assert_eq!(read(&mut ended), started);
+    }
+
+    /// A session on the defaults' terminal that took `record` first and
+    /// ran a program, whose session then ended and started again from the
+    /// same record, so it reads as a console's next session reads under
+    /// `record`.
+    fn session_of(record: TermSettings) -> Local {
+        let mut session = Local::new(terminal(&config(&[]), LINES, BYTES, clock()));
+        session.take_settings(record, Recolor::Now);
+        session.end_session(true);
+        session
+    }
+
     // A later record raises the scrollback's bounds, and a record that
     // keeps them or lowers them leaves the scrollback as it is.
     #[test]

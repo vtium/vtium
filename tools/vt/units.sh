@@ -371,8 +371,8 @@ fi
 # exec_context_tty_reset in systemd's src/core/exec-invoke.c). On a unit of
 # vtium's, an ExecReload= would hang up vtium's VT before its command ran,
 # and vtium would exit and end every session there. So no unit made here
-# carries both, and systemctl reload is refused (ADR-1406 D1, the note of
-# 2026-12-01).
+# carries both: systemctl reload sends SIGHUP under Type=notify-reload, which
+# starts no process (ADR-1406 D1, the notes of 2026-12-01 and 2026-12-03).
 for f in "${made[@]}"; do
 	! { directives "$tmp/$f" | grep -q '^TTYPath=' && directives "$tmp/$f" | grep -q '^ExecReload='; } ||
 		die "the generated $f has ExecReload= beside TTYPath=, and systemd would hang up the VT before the reload's command ran"

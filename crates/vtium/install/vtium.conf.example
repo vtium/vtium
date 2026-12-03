@@ -220,7 +220,7 @@
 
 #allow-display-ops
 
-# -- Right-to-left text (vtium restarts) -------------------------------------
+# -- Right-to-left text (next session) ---------------------------------------
 
 ## Which way a paragraph of text runs when the program that writes it does not
 ## say.
@@ -231,15 +231,14 @@
 ## first letter. A paragraph that starts with an Arabic or Hebrew letter runs
 ## right to left, and any other paragraph runs left to right.
 ##
-## A change takes effect when vtium restarts. The key never changes text that
-## is already on the screen.
+## The key never changes text that is already on the screen.
 ##
 ## A build without right-to-left support (the `bidi` feature) accepts this key
 ## and does nothing with it.
 
 #text-direction=ltr
 
-# -- Syllables with vowel signs and joined consonants (vtium restarts) -------
+# -- Syllables with vowel signs and joined consonants (next session) ---------
 
 ## How many character cells a syllable takes when it has a spacing vowel sign
 ## or a virama that joins two consonants, in Tamil, Devanagari and other
@@ -247,8 +246,6 @@
 ##
 ## `double`, the default, gives such a syllable two cells, so கொ takes two.
 ## `single` gives it one cell and squeezes it to fit.
-##
-## A change takes effect when vtium restarts.
 
 #cluster-width=double
 

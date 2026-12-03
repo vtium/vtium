@@ -442,10 +442,13 @@ impl Local {
     /// console still holds go with the session that made them, so none
     /// holds the next session's output or changes its font or grid. A
     /// session that starts again begins from a hard reset (RIS), with
-    /// nothing of the last session's output left.
+    /// nothing of the last session's output left, and takes the keys that
+    /// wait for a console's next session from the last settings record,
+    /// so a reload's values reach it.
     ///
     /// References:
     /// - ADR-1201 D11: a request a hidden console holds ends with its session.
+    /// - ADR-1406 D3, its edit of 2026-12-02: the keys that wait reach the console's next session at the reset that starts it.
     pub fn end_session(&mut self, restart: bool) {
         let term = &mut self.term;
         term.sizing = None;
@@ -455,6 +458,9 @@ impl Local {
             term.terminal.input(b"\x1bc");
             term.terminal.take_replies();
             term.unparsed = false;
+            if let Some(settings) = &self.settings {
+                settings.next_session(term);
+            }
         }
     }
 }
