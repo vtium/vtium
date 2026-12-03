@@ -169,19 +169,7 @@ fn main() -> ExitCode {
         return ExitCode::from(status);
     }
     let loaded = config::load(&args, &mut config::read_file);
-    // The same reader, with its ownership check, reads the font keys again
-    // at a session's end (ADR-1201 D11), and the whole file at a reload
-    // (ADR-1406 D2). Under the privilege split, a reload's file is the one
-    // the root process read and passed to the drawing process (ADR-1406
-    // D8).
-    let reread: vtium::app::Reread = {
-        let args = args.clone();
-        #[cfg(feature = "split")]
-        let mut read = vtium::app::broker::from_root_or(config::read_file);
-        #[cfg(not(feature = "split"))]
-        let mut read = config::read_file;
-        Box::new(move || config::load(&args, &mut read))
-    };
+    let readers = Readers::of(&args);
     if loaded.check {
         // check-config reads a candidate whoever owns it, and judges its
         // ownership apart (ADR-1403 D3)
@@ -265,7 +253,7 @@ fn main() -> ExitCode {
     let heads = vtium::head::rules(&loaded.path, &loaded.file).on_vt(vt);
     #[cfg(feature = "split")]
     if let Some((link, vt, mode)) = drawer {
-        return leave(run_drawer(config, reread, start, heads, link, vt, mode));
+        return leave(run_drawer(config, readers, start, heads, link, vt, mode));
     }
     // Before the loop and the VT, so a failure opening either under a
     // closed policy still leaves the marker that keeps the getty off.
@@ -293,10 +281,10 @@ fn main() -> ExitCode {
         vtium_platform::take_passed,
     );
     let status = match path {
-        Some(path) => run_kernel(config, reread, start, heads, (keeper, kept), env, &path),
+        Some(path) => run_kernel(config, readers, start, heads, (keeper, kept), env, &path),
         None => run(
             config,
-            reread,
+            readers,
             start,
             heads,
             env,
@@ -321,6 +309,52 @@ fn main() -> ExitCode {
     leave(status_of(status))
 }
 
+/// The readers of vtium.conf that the running seat keeps, both on the
+/// start's command line and through the start's reader, with its
+/// ownership check. Under the privilege split, the file a reload applies
+/// is the one the root process read and passed to the drawing process.
+///
+/// References:
+/// - ADR-1201 D11: the font keys are read again at a session's end.
+/// - ADR-1406 D2: a reload reads the whole file as the start read it.
+/// - ADR-1406 D8: under the split the root process passes the bytes it read.
+/// - ADR-1401 D12: a trial reads the candidate staged in a directory of its own.
+struct Readers {
+    /// Reads the installed vtium.conf again.
+    reread: vtium::app::Reread,
+    /// Reads vtium.conf in a given directory, such as a trial's.
+    at: vtium::app::conf_trial::ReadAt,
+}
+
+impl Readers {
+    /// The readers on the command line `args`. A directory's vtium.conf
+    /// is read as `--configdir` given last among vtium's options would
+    /// read it, before the `--` that starts a login's command.
+    fn of(args: &[OsString]) -> Readers {
+        #[cfg(feature = "split")]
+        let (mut read, mut read_at) = (
+            vtium::app::broker::from_root_or(config::read_file),
+            vtium::app::broker::from_root_or(config::read_file),
+        );
+        #[cfg(not(feature = "split"))]
+        let (mut read, mut read_at) = (config::read_file, config::read_file);
+        let reread = {
+            let args = args.to_vec();
+            Box::new(move || config::load(&args, &mut read))
+        };
+        let args = args.to_vec();
+        let at = Box::new(move |dir: &Path| {
+            let mut args = args.clone();
+            let mut configdir = OsString::from("--configdir=");
+            configdir.push(dir);
+            let end = args.iter().position(|a| a == "--").unwrap_or(args.len());
+            args.insert(end, configdir);
+            config::load(&args, &mut read_at)
+        });
+        Readers { reread, at }
+    }
+}
+
 /// Runs the drawing process under the privilege split, on VT `vt`, which
 /// its root process at the other end of `link` holds, reaching its seat as
 /// `mode` says, and returns its exit status. The root process writes the
@@ -330,7 +364,7 @@ fn main() -> ExitCode {
 #[cfg(feature = "split")]
 fn run_drawer(
     config: config::Config,
-    reread: vtium::app::Reread,
+    readers: Readers,
     start: Start,
     heads: vtium::head::Start,
     link: vtium_broker_protocol::Link,
@@ -339,7 +373,7 @@ fn run_drawer(
 ) -> u8 {
     let env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
     let role = Role::Drawer { link, vt, mode };
-    status_of(run(config, reread, start, heads, env, role))
+    status_of(run(config, readers, start, heads, env, role))
 }
 
 /// The drawing process's courier to its root process at the other end of
@@ -450,7 +484,7 @@ fn leave(code: u8) -> ExitCode {
 
 fn run_kernel(
     config: config::Config,
-    reread: vtium::app::Reread,
+    readers: Readers,
     start: Start,
     heads: vtium::head::Start,
     (keeper, kept): Kept,
@@ -491,7 +525,7 @@ fn run_kernel(
         open,
         control,
     };
-    run(config, reread, start, heads, env, role)
+    run(config, readers, start, heads, env, role)
 }
 
 /// A VT and its number, or none on a system without VTs.
@@ -578,7 +612,7 @@ enum Role {
 /// VT it runs on.
 fn run(
     config: config::Config,
-    reread: vtium::app::Reread,
+    readers: Readers,
     start: Start,
     heads: vtium::head::Start,
     env: Vec<(OsString, OsString)>,
@@ -670,7 +704,8 @@ fn run(
     if let Some(socket) = control {
         app.listen_control(socket);
     }
-    app.set_config_reader(reread);
+    app.set_config_reader(readers.reread);
+    app.set_candidate_reader(readers.at);
     app.set_heads(heads);
     app.set_survival(kept.0, kept.1);
     // Under the privilege split, the root process holds the kept sessions
@@ -777,6 +812,44 @@ mod tests {
         }
     }
 
+    /// The reader of a directory's vtium.conf reads `vtium.conf` in that
+    /// directory, in place of the configuration directory the command
+    /// line names, and leaves the login's command as the command line
+    /// gives it, though the directory is named after vtium's options.
+    #[test]
+    fn a_directory_is_read_in_place_of_the_configuration_directory() {
+        use super::config::keys::{CONFIGDIR, LOGIN};
+        let args: Vec<std::ffi::OsString> = [
+            "--configdir=/nonexistent/etc",
+            "--login",
+            "--",
+            "/bin/sh",
+            "-c",
+            "exec sleep 30",
+        ]
+        .iter()
+        .map(std::ffi::OsString::from)
+        .collect();
+        let mut readers = super::Readers::of(&args);
+        let dir = std::path::Path::new("/nonexistent/trial");
+        let loaded = (readers.at)(dir);
+        assert_eq!(loaded.path, dir.join("vtium.conf"));
+        assert_eq!(loaded.config.text(&CONFIGDIR), Some("/nonexistent/trial"));
+        let login: Vec<&str> = loaded
+            .config
+            .command(&LOGIN)
+            .unwrap()
+            .iter()
+            .map(|a| a.to_str().unwrap())
+            .collect();
+        assert_eq!(login, ["/bin/sh", "-c", "exec sleep 30"]);
+        let installed = (readers.reread)();
+        assert_eq!(
+            installed.path,
+            std::path::Path::new("/nonexistent/etc/vtium.conf")
+        );
+    }
+
     /// `run` opens the VT through `notify::opened`, which sends systemd
     /// `READY=1` once the VT is open, and builds the app, which opens the
     /// cards and devices, only after it (ADR-1500 D7, "Ready before the
@@ -866,14 +939,20 @@ mod tests {
         let loaded = super::config::load(&args, &mut |_: &std::path::Path| Ok(None));
         let start = super::Start::new(&loaded.config, String::new());
         let heads = vtium::head::rules(&loaded.path, &loaded.file).on_vt(Some(7));
-        let reread: vtium::app::Reread =
-            Box::new(move || super::config::load(&args, &mut |_: &std::path::Path| Ok(None)));
+        let readers = super::Readers {
+            reread: Box::new(move || {
+                super::config::load(&args, &mut |_: &std::path::Path| Ok(None))
+            }),
+            at: Box::new(|_: &std::path::Path| {
+                super::config::load(&[], &mut |_: &std::path::Path| Ok(None))
+            }),
+        };
         let role = super::Role::Drawer {
             link: Link::passed(theirs).unwrap(),
             vt: 7,
             mode: super::broker::start::Mode::Direct,
         };
-        let status = super::run(loaded.config, reread, start, heads, Vec::new(), role).unwrap();
+        let status = super::run(loaded.config, readers, start, heads, Vec::new(), role).unwrap();
         assert_eq!(
             status,
             vtium::app::Exit::Signal.status(),

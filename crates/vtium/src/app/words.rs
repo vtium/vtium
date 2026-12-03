@@ -1,7 +1,9 @@
 //! Words the seat logs for a reload of vtium.conf: why a reload changed
 //! nothing, each changed key that waits, the keymap a reload could not
 //! compile, a word to systemd that did not go out, and a control socket
-//! the loop cannot watch.
+//! the loop cannot watch. Words it logs for a trial of a new
+//! configuration: the trial's start, a candidate not tried, going back
+//! and keeping.
 
 /// The log line of a reload that changed nothing because vtium.conf has
 /// an error that drops something. The lines before it name the error.
@@ -22,6 +24,38 @@ pub const RELOAD_CLOSED_POLICY: &str = "vtium.conf was not reloaded: the file st
 
 /// The log line of a reload that applied vtium.conf.
 pub const RELOADED: &str = "vtium.conf was reloaded.";
+
+/// The log line of a reload that changed nothing because a trial of a
+/// new configuration runs.
+pub const RELOAD_TRIAL_RUNNING: &str = "vtium.conf was not reloaded, because vtium is trying a new configuration. Reload again once the trial has ended.";
+
+/// The log line of a trial that began, with `path`, the vtium.conf vtium
+/// tries.
+pub fn trying(path: &std::path::Path) -> String {
+    let path = path.display();
+    format!(
+        "vtium is trying the configuration in {path}. It goes back to the configuration it ran before unless the trial is kept."
+    )
+}
+
+/// The log line of a trial vtium did not begin, with `path`, the
+/// vtium.conf it was given, which would not apply as a reload.
+pub fn not_tried(path: &std::path::Path) -> String {
+    let path = path.display();
+    format!(
+        "vtium did not try the configuration in {path}, because it would not apply as a reload of vtium.conf. vtium check-config {path} says why."
+    )
+}
+
+/// The log line of a trial that ended by going back.
+pub const WENT_BACK: &str = "vtium went back to the configuration it ran before the trial.";
+
+/// The log line of a trial that ended with the new configuration kept.
+pub const TRIAL_KEPT: &str = "vtium keeps the configuration it tried.";
+
+/// The log line of a trial that cannot go back while vtium runs, because
+/// the new configuration closed the policy that was open.
+pub const BACK_NEEDS_RESTART: &str = "vtium cannot go back to the configuration it ran before the trial while it runs, because the new configuration closed the policy. Only a restart of vtium goes back.";
 
 /// The log line of a reload under the privilege split whose vtium.conf
 /// the drawing process cannot read from the sealed file its root process
