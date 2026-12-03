@@ -6,9 +6,11 @@
 # SCRIPT_ASCII). The glyph steps print the picture's first lines and the
 # line steps its last three.
 #
-# The steps switch the font with OSC 50: the built-in unifont, then the
-# frit tools/vt/sections/frits/script-terminus.vtfrit, which run-vt.sh
-# stages with the acceptance pass's frits. Terminus 16 with a
+# The steps switch the font with OSC 50: the frit
+# tools/vt/sections/frits/script-unifont.vtfrit, which names the GNU
+# Unifont file every vtium build installs, then the frit
+# tools/vt/sections/frits/script-terminus.vtfrit. run-vt.sh stages both
+# with the acceptance pass's frits. Terminus 16 with a
 # script-source= line naming Terminus 12 stands in for the picture's 8x16
 # and 8x8 test fonts, which vtium-testfont builds in memory and which no
 # file holds for a review run. A setup step checks the character cell
@@ -31,10 +33,10 @@ intro: package, which the acceptance pass's bitmap font set also needs.
 cleanup: s=${PROBE_LOG%/*}/script-guide.font; [ ! -s "$s" ] || printf '\033]50;%s\a' "$(cat "$s")"; rm -f "$s"
 
 step: Set unifont at its own size, in 8x16 character cells
-run: s=${PROBE_LOG%/*}/script-guide.font; [ -s "$s" ] || { printf '\033]50;?\a'; IFS= read -rsd $'\a' -t 2 f; printf %s "${f#*50;}" >"$s"; }; printf '\033]50;unifont\a'; until printf '\033[16t'; IFS= read -rsd t -t 2 r; c=${r#*;}; c=${c#*;}x${c%;*}; [ "$c" = 8x16 ]; do echo "The character cells are $c pixels. Press Ctrl+- or Ctrl+=, then Enter."; read -r; done; printf '\033]50;?\a'; IFS= read -rsd $'\a' -t 2 f; echo "Font: ${f#*50;}, character cells $c pixels"
+run: s=${PROBE_LOG%/*}/script-guide.font; [ -s "$s" ] || { printf '\033]50;?\a'; IFS= read -rsd $'\a' -t 2 f; printf %s "${f#*50;}" >"$s"; }; printf '\033]50;script-unifont\a'; until printf '\033[16t'; IFS= read -rsd t -t 2 r; c=${r#*;}; c=${c#*;}x${c%;*}; [ "$c" = 8x16 ]; do echo "The character cells are $c pixels. Press Ctrl+- or Ctrl+=, then Enter."; read -r; done; printf '\033]50;?\a'; IFS= read -rsd $'\a' -t 2 f; echo "Font: ${f#*50;}, character cells $c pixels"
 do: when the command asks, press Ctrl+- to make the text smaller or
 do: Ctrl+= to make it larger, then Enter. It asks until the size is right.
-expect: the command ends with "Font: unifont, *character cells 8x16*
+expect: the command ends with "Font: script-unifont, *character cells 8x16*
 expect: pixels".
 
 step: unifont at its own size: the small glyphs
@@ -79,10 +81,10 @@ expect: *Wrong:* an underline under a superscript on the bottom row, or a
 expect: subscript's strike-through above its letters.
 
 step: Set unifont at twice its size, in 16x32 character cells
-run: s=${PROBE_LOG%/*}/script-guide.font; [ -s "$s" ] || { printf '\033]50;?\a'; IFS= read -rsd $'\a' -t 2 f; printf %s "${f#*50;}" >"$s"; }; printf '\033]50;unifont\a'; until printf '\033[16t'; IFS= read -rsd t -t 2 r; c=${r#*;}; c=${c#*;}x${c%;*}; [ "$c" = 16x32 ]; do echo "The character cells are $c pixels. Press Ctrl+- or Ctrl+=, then Enter."; read -r; done; printf '\033]50;?\a'; IFS= read -rsd $'\a' -t 2 f; echo "Font: ${f#*50;}, character cells $c pixels"
+run: s=${PROBE_LOG%/*}/script-guide.font; [ -s "$s" ] || { printf '\033]50;?\a'; IFS= read -rsd $'\a' -t 2 f; printf %s "${f#*50;}" >"$s"; }; printf '\033]50;script-unifont\a'; until printf '\033[16t'; IFS= read -rsd t -t 2 r; c=${r#*;}; c=${c#*;}x${c%;*}; [ "$c" = 16x32 ]; do echo "The character cells are $c pixels. Press Ctrl+- or Ctrl+=, then Enter."; read -r; done; printf '\033]50;?\a'; IFS= read -rsd $'\a' -t 2 f; echo "Font: ${f#*50;}, character cells $c pixels"
 do: when the command asks, press Ctrl+= to make the text larger or
 do: Ctrl+- to make it smaller, then Enter. It asks until the size is right.
-expect: the command ends with "Font: unifont, *character cells 16x32*
+expect: the command ends with "Font: script-unifont, *character cells 16x32*
 expect: pixels".
 
 step: unifont at twice its size: the small glyphs
@@ -125,10 +127,10 @@ expect: *Wrong:* an underline under a superscript on the bottom edge, or a
 expect: subscript's strike-through above its letters.
 
 step: Set unifont at three times its size, in 24x48 character cells
-run: s=${PROBE_LOG%/*}/script-guide.font; [ -s "$s" ] || { printf '\033]50;?\a'; IFS= read -rsd $'\a' -t 2 f; printf %s "${f#*50;}" >"$s"; }; printf '\033]50;unifont\a'; until printf '\033[16t'; IFS= read -rsd t -t 2 r; c=${r#*;}; c=${c#*;}x${c%;*}; [ "$c" = 24x48 ]; do echo "The character cells are $c pixels. Press Ctrl+- or Ctrl+=, then Enter."; read -r; done; printf '\033]50;?\a'; IFS= read -rsd $'\a' -t 2 f; echo "Font: ${f#*50;}, character cells $c pixels"
+run: s=${PROBE_LOG%/*}/script-guide.font; [ -s "$s" ] || { printf '\033]50;?\a'; IFS= read -rsd $'\a' -t 2 f; printf %s "${f#*50;}" >"$s"; }; printf '\033]50;script-unifont\a'; until printf '\033[16t'; IFS= read -rsd t -t 2 r; c=${r#*;}; c=${c#*;}x${c%;*}; [ "$c" = 24x48 ]; do echo "The character cells are $c pixels. Press Ctrl+- or Ctrl+=, then Enter."; read -r; done; printf '\033]50;?\a'; IFS= read -rsd $'\a' -t 2 f; echo "Font: ${f#*50;}, character cells $c pixels"
 do: when the command asks, press Ctrl+= to make the text larger or
 do: Ctrl+- to make it smaller, then Enter. It asks until the size is right.
-expect: the command ends with "Font: unifont, *character cells 24x48*
+expect: the command ends with "Font: script-unifont, *character cells 24x48*
 expect: pixels".
 
 step: unifont at three times its size: the small glyphs

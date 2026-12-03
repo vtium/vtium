@@ -195,10 +195,23 @@ fn main() -> ExitCode {
             gid: account.gid,
             groups: account.groups.unwrap_or_default(),
         });
+        // Whether a start runs a session process for each console, which
+        // keeps one station's sessions apart from another's: the kernel
+        // at vtium's floor, then both of the split's accounts, as the
+        // start judges them (ADR-1400 D4, "Stations").
+        #[cfg(feature = "session-processes")]
+        let sessions = check::Sessions::of(
+            vtium_platform::landlock::at_floor(&vtium_platform::landlock::abi()),
+            [broker::start::ACCOUNT, broker::start::SESSION_ACCOUNT]
+                .into_iter()
+                .find(|name| broker::start::lookup(name).is_none()),
+        );
+        #[cfg(not(feature = "session-processes"))]
+        let sessions = check::Sessions::of(true, None);
         #[cfg(feature = "split")]
-        return ExitCode::from(check::main(&loaded, &*clock(), drawer));
+        return ExitCode::from(check::main(&loaded, &*clock(), sessions, drawer));
         #[cfg(not(feature = "split"))]
-        return ExitCode::from(check::main(&loaded, &*clock()));
+        return ExitCode::from(check::main(&loaded, &*clock(), sessions));
     }
     for w in check::warnings(&loaded) {
         vtium::warn::warn(w);

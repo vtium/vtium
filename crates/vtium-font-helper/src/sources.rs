@@ -574,6 +574,82 @@ enum Look {
     Over,
 }
 
+/// The font file a `font:` source of `family` draws from among the
+/// outline fonts under `dirs`, and the other files that hold the family
+/// in the same style, so the name could as well have meant one of them.
+/// The file vtium draws from is the one [`find_outline_family`]'s search
+/// takes through `gate`, so it is the file the source loads. When that
+/// file holds a Regular face of the family, the others are the files
+/// that hold a Regular face of it too. When it holds none, the others
+/// are every file with a face of the family, since no file holds a
+/// Regular one and the search took the first. A file that holds the
+/// family only in another style, such as Bold beside the Regular file,
+/// is none of the others. The others come in the search's order: the
+/// order of `dirs`, then by path. `None` when no file holds the family,
+/// when no other file does, or when the search fails.
+///
+/// The scan opens every outline file under `dirs` that `gate` lists, at
+/// most [`FAMILY_FILES_MAX`] of them, to read its families, so only a
+/// sources query asks for it, and never a start.
+///
+/// References:
+/// - ADR-1500 D8: how a `font:` source finds its file among the installed
+///   outline fonts.
+pub fn shared_family(
+    family: &str,
+    dirs: &[PathBuf],
+    gate: &Gate,
+) -> Option<(PathBuf, Vec<PathBuf>)> {
+    let took = find_outline_family_capped(family, dirs, FAMILY_FILES_MAX, gate, &mut None)
+        .ok()
+        .flatten()?;
+    let roots: Vec<PathBuf> = dirs
+        .iter()
+        .filter_map(|d| std::fs::canonicalize(d).ok())
+        .collect();
+    // each file with a face of the family, as the search names it, and
+    // whether one such face is Regular
+    let mut holding = Vec::new();
+    for (_, path) in outline_files(dirs, gate)
+        .ok()?
+        .iter()
+        .take(FAMILY_FILES_MAX)
+    {
+        let (named, file) = if gate.active() {
+            (path.clone(), gate.open(path).ok())
+        } else {
+            let Some(real) = std::fs::canonicalize(path)
+                .ok()
+                .filter(|real| roots.iter().any(|r| real.starts_with(r)))
+            else {
+                continue;
+            };
+            let file = open_regular(&real).ok();
+            (real, file)
+        };
+        let faces = file
+            .and_then(|f| crate::names::faces(&f).ok())
+            .unwrap_or_default();
+        let regular = faces
+            .iter()
+            .filter(|f| crate::names::matches(f, family))
+            .map(|f| f.regular)
+            .max();
+        if let Some(regular) = regular
+            && !holding.iter().any(|(p, _)| *p == named)
+        {
+            holding.push((named, regular));
+        }
+    }
+    let took_regular = holding.iter().find(|(p, _)| *p == took)?.1;
+    let others: Vec<PathBuf> = holding
+        .into_iter()
+        .filter(|(p, regular)| *p != took && (*regular || !took_regular))
+        .map(|(p, _)| p)
+        .collect();
+    (!others.is_empty()).then_some((took, others))
+}
+
 /// The outline font file under `dirs` whose file name, less its extension,
 /// is `family`, or `family` and `Regular`, with case, blanks, `-` and `_`
 /// ignored: the first, as the family search's first pass orders them. Only the names in the folders are read, and no file is opened.

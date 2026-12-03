@@ -1,0 +1,15 @@
+# script-unifont: the font set of the unifont steps of the superscript and
+# subscript guide (tools/vt/checks/script.guide, ADR-1202 D3, D7 and D8).
+# GNU Unifont draws the normal text and the superscripts and subscripts, from
+# the file every vtium build installs, the one the unifont layer names. The
+# frit states no cell, so it draws at Unifont's own 8x16 cell and at whole
+# multiples of it, as the guide's steps ask with Ctrl+- and Ctrl+=. At twice
+# that size the small glyphs are Unifont's own at 8x16, and at three times it
+# Unifont at twice its size.
+#
+# License: SIL OFL 1.1, the option vtium takes of Unifont's two licenses.
+
+name=script-unifont
+license=OFL-1.1
+
+source=hex:/usr/share/vtium/fonts/unifont_all-17.0.03.hex

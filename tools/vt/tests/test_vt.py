@@ -5581,6 +5581,31 @@ class Guide(Case):
                                    capture_output=True, text=True, timeout=WAIT_BOUND)
                 self.assertEqual(p.returncode, 0, p.stderr)
 
+    def test_every_font_a_guide_switches_to_is_a_staged_font_set(self):
+        # A guide switches the font with OSC 50, and vtium takes only a frit
+        # in its frits directory, or a font set the system installs. vtium
+        # compiles in no font of its own name but its built-in font, so a
+        # guide names a frit run-vt.sh stages from tools/vt/sections/frits,
+        # or a set of vtium's catalog. The frits the guides' unifont steps
+        # use name only font files every vtium build installs, so the font
+        # is on the VT tour machine.
+        frits = os.path.join(VT, "sections", "frits")
+        catalog = {f[:-len(".vtfrit")] for _, _, fs in os.walk(os.path.join(ROOT, "crates", "vtium-config", "frits"))
+                   for f in fs if f.endswith(".vtfrit")}
+        checks = os.path.join(VT, "checks")
+        named = []
+        for g in sorted(f for f in os.listdir(checks) if f.endswith(".guide")):
+            for name in re.findall(r"\\033\]50;([^\\?%]+?)\\a", read(os.path.join(checks, g))):
+                named.append(name)
+                with self.subTest(guide=g, font=name):
+                    self.assertTrue(os.path.isfile(os.path.join(frits, f"{name}.vtfrit")) or name in catalog,
+                                    f"{g} switches to {name}, which is no staged frit and no set of vtium's catalog")
+        self.assertIn("script-unifont", named)
+        sources = re.findall(r"^(?:source|script-source|strike)=\w+:(/\S+)",
+                             read(os.path.join(frits, "script-unifont.vtfrit")), re.M)
+        self.assertEqual(sources, ["/usr/share/vtium/fonts/unifont_all-17.0.03.hex"])
+        self.assertIn(os.path.basename(sources[0]), FONT_FILE_NAMES)
+
     def test_broken_guides_are_refused(self):
         ok = "title: T\nstep: S\ndo: d\nexpect: e\n"
         for text, why in ((ok.replace("do: d", "do: hold Logo"), "name the Super (Windows) key, not Logo"),

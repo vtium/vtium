@@ -180,6 +180,61 @@ pub struct Host {
     /// frame rate: the machine's own, and not a test's, whose checks read
     /// no wall clock.
     pub gpu: bool,
+    /// Whether a start on this machine runs a session process for each
+    /// console, which keeps one station's sessions apart from another's.
+    pub sessions: Sessions,
+}
+
+/// Whether vtium runs a separate session process for each console, and
+/// why not. Only a build with the feature `session-processes` runs them,
+/// and it runs them only on a kernel at vtium's floor and with both of
+/// the accounts that the split runs its parts as. Without them, one
+/// process holds every console's terminal, the one vtium process or the
+/// drawing process, so a file that sets up stations warns
+/// ([`words::stations_share`]).
+///
+/// References:
+/// - ADR-1400 D4, "Stations": which vtium runs no session processes, and
+///   that check-config warns of stations there.
+/// - ADR-1400 D4, "The kernel floor": the split with session processes
+///   needs a kernel at the floor and both accounts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sessions {
+    /// A start runs a session process for each console.
+    Run,
+    /// The build leaves session processes out.
+    NotBuilt,
+    /// This account does not exist, so vtium runs as one process.
+    NoAccount(&'static str),
+    /// The kernel is below vtium's floor, so vtium runs as one process.
+    BelowFloor,
+}
+
+impl Sessions {
+    /// What a start of this build runs on a machine whose kernel is at
+    /// vtium's floor, `at_floor`, and that lacks `missing`, the first of
+    /// the split's accounts that does not exist, if any. The kernel is
+    /// judged first, then the accounts, as the start judges them. A
+    /// build without `session-processes` runs none on any machine.
+    pub fn of(at_floor: bool, missing: Option<&'static str>) -> Sessions {
+        match (at_floor, missing) {
+            _ if !cfg!(feature = "session-processes") => Sessions::NotBuilt,
+            (false, _) => Sessions::BelowFloor,
+            (true, Some(account)) => Sessions::NoAccount(account),
+            (true, None) => Sessions::Run,
+        }
+    }
+
+    /// Why a start runs no session process for each console, as the
+    /// stations warning says it; `None` when it runs them.
+    fn why_not(self) -> Option<String> {
+        match self {
+            Sessions::Run => None,
+            Sessions::NotBuilt => Some(words::SESSIONS_NOT_BUILT.to_owned()),
+            Sessions::NoAccount(account) => Some(words::sessions_no_account(account)),
+            Sessions::BelowFloor => Some(words::SESSIONS_BELOW_FLOOR.to_owned()),
+        }
+    }
 }
 
 impl Host {
@@ -199,6 +254,7 @@ impl Host {
                 |dir| dir.join("batch.conf"),
             ),
             gpu: true,
+            sessions: Sessions::of(true, None),
         }
     }
 }
@@ -232,6 +288,9 @@ pub struct Machine<'a> {
     /// The VTs vtium is enabled on, which a head's `vt` is checked against
     /// (ADR-1401 D3, "Enter on a head's own keyboard").
     pub vts: VtsEnabled<'a>,
+    /// Whether a start runs a session process for each console, which a
+    /// file that sets up stations is checked against.
+    pub sessions: Sessions,
 }
 
 /// What the check knows of the VTs vtium is enabled on.
@@ -329,6 +388,7 @@ fn outcome_with(
         udev_daemon: udev_daemon_runs(&host.udev_control),
         devices: (!loaded.no_devices).then_some(devices.as_slice()),
         vts,
+        sessions: host.sessions,
     };
     // the batch a start reads, and the gate each resource file passes
     let places = vtium_settings::batch::Places {
@@ -555,14 +615,17 @@ pub fn warn_unreadable(out: &mut Outcome, loaded: &Loaded, host: &Host, drawer: 
 /// The subcommand as the binary runs it on the machine's own files: it
 /// prints [`outcome`] and returns the exit status. It asks the glyph
 /// helper which of the locale's everyday letters each look's font set
-/// covers, and which fonts each font set lacks, waiting by `clock`. In a
-/// build with `split`, it also warns when `drawer`, the account of vtium's
-/// drawing process, cannot read vtium.conf (`unreadable`); `drawer` is
-/// `None` on a machine without the account, where vtium runs as one
-/// process.
+/// covers, and which fonts each font set lacks, waiting by `clock`.
+/// `sessions` says whether a start on this machine runs a session process
+/// for each console, which the binary finds from the kernel and the
+/// accounts. In a build with `split`, it also warns when `drawer`, the
+/// account of vtium's drawing process, cannot read vtium.conf
+/// (`unreadable`); `drawer` is `None` on a machine without the account,
+/// where vtium runs as one process.
 pub fn main(
     loaded: &Loaded,
     clock: &dyn Fn() -> std::time::Instant,
+    sessions: Sessions,
     #[cfg(feature = "split")] drawer: Option<Reader>,
 ) -> u8 {
     let env: Vec<_> = std::env::vars_os().collect();
@@ -582,16 +645,14 @@ pub fn main(
     let ask_sources =
         |frit: &helper::FritText| helpers.ask(frit, |helper, wait| helper.sources(wait, clock));
     let sources = FontSources { ask: &ask_sources };
+    let host = Host {
+        sessions,
+        ..Host::system(&loaded.config)
+    };
     #[cfg(not(feature = "split"))]
-    let out = outcome_with(
-        loaded,
-        &Host::system(&loaded.config),
-        Some(squeeze),
-        Some(sources),
-    );
+    let out = outcome_with(loaded, &host, Some(squeeze), Some(sources));
     #[cfg(feature = "split")]
     let out = {
-        let host = Host::system(&loaded.config);
         let mut out = outcome_with(loaded, &host, Some(squeeze), Some(sources));
         warn_unreadable(&mut out, loaded, &host, drawer.as_ref());
         out
