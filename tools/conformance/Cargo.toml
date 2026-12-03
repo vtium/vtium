@@ -42,6 +42,12 @@ images = ["vtium-term/images", "dep:vtium-render", "vtium-render/images"]
 # opt-in, so a workspace build without features keeps vtium-term without
 # bidi
 bidi = ["vtium-term/bidi"]
+# vtium-replay with DECSCLM, mode 4, which a program sets and resets and
+# DECRQM reports, as vtium's smooth-scroll build has it (ADR-1310 D8). The
+# reference host leaves smooth scroll off at the start, as vtium.conf's
+# default does. make conformance builds it; opt-in, so a workspace build
+# without features keeps vtium-term without it
+smooth-scroll = ["vtium-term/smooth-scroll"]
 
 [[bin]]
 name = "conformance-record"

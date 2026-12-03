@@ -289,10 +289,14 @@ fn view_has_golden(set: &Corpus, case: &runner::Case, golden_dir: &str) -> bool 
 }
 
 fn run(o: &Options) -> Result<bool, String> {
-    // the goldens hold what vtium-replay built with images and bidi prints
-    if !vtium_conformance::command::IMAGES || !vtium_conformance::BIDI {
+    // the goldens hold what vtium-replay built with images, bidi and
+    // smooth-scroll prints
+    if !vtium_conformance::command::IMAGES
+        || !vtium_conformance::BIDI
+        || !vtium_conformance::SMOOTH_SCROLL
+    {
         return Err(
-            "conformance run judges vtium-replay built with images and bidi: build with --features images,bidi, as make conformance does"
+            "conformance run judges vtium-replay built with images, bidi and smooth-scroll: build with --features images,bidi,smooth-scroll, as make conformance does"
                 .to_owned(),
         );
     }
@@ -403,7 +407,7 @@ fn cases_command(args: &[String]) -> Result<bool, String> {
         None => println!("wrote {bin} and {cuts}"),
     }
     println!(
-        "Each line below plays the case in one view. Build vtium-replay as make conformance does, with --features images,bidi, so that it prints what the goldens hold."
+        "Each line below plays the case in one view. Build vtium-replay as make conformance does, with --features images,bidi,smooth-scroll, so that it prints what the goldens hold."
     );
     for (flag, view, golden_dir) in [
         ("", "screen", "golden"),
