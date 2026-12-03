@@ -39,6 +39,7 @@ fn frame() -> Frame {
         cursor_blink_ms: Some(u16::MAX),
         smooth_scroll: true,
         moves: MOVES_MAX,
+        ended: true,
     }
 }
 
@@ -563,6 +564,12 @@ fn every_field_a_session_process_sends_is_bounded() {
     ));
     // the table of moves holds at most 64, as vtium-term's record keeps
     bound(d, f, 60, &[MOVES_MAX], &[MOVES_MAX + 1], "moves");
+    // the end of a synchronized update, a switch
+    bound(d, f, 61, &[1], &[2], words::FRAME_END);
+    assert!(matches!(
+        d(&patch(f, 61, &[0])),
+        Ok(FromSession::Frame(Frame { ended: false, .. }))
+    ));
     bound(
         d,
         to_three,
