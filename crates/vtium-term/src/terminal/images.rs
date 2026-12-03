@@ -46,7 +46,7 @@ impl ImageString {
     pub fn name(self) -> &'static str {
         match self {
             Self::Sixel => "sixel",
-            Self::Kitty => "kitty graphics",
+            Self::Kitty => "kitty graphics", // not on screen: a protocol's name, which only info and debug log lines show
             Self::Iterm2 => "iTerm2",
         }
     }

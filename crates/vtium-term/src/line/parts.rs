@@ -28,6 +28,7 @@ use super::{Line, LineFlags, LineId, LineSize, SizedRun, is_placeholder, width_o
 use crate::bounds::{CLUSTER_BYTES_PER_CELL, CLUSTER_MAX, COLUMNS_MAX, PLACEHOLDER_MARKS};
 use crate::cell::{Cell, ClusterOffset, Content, LinkIndex, StyleIndex, Width};
 use crate::style::Style;
+use crate::words;
 
 /// What a line holds, apart from its id, in the compact form
 /// [`Line::to_parts`] gives and [`Line::from_parts`] takes.
@@ -106,20 +107,20 @@ pub enum PartsError {
 impl fmt::Display for PartsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Cells => "the line has more cells than a screen is wide",
-            Self::Styles => "the style table is larger than the cells can name",
-            Self::Links => "the link table is larger than the cells can name",
-            Self::StyleIndex => "a cell names a style past the style table",
-            Self::LinkIndex => "a cell names a link past the link table",
-            Self::Arena => "the cluster arena is not a chain of UTF-8 clusters",
-            Self::ClusterOffset => "a cluster is named by no cell or by more than one",
-            Self::ClusterLength => "a cluster holds more codepoints than a cell keeps",
-            Self::Wide => "a wide character's two cells are apart",
-            Self::Runs => "the sized runs overlap or lie outside the cells",
-            Self::RunMarks => "the cells' sized run marks disagree with the runs",
-            Self::Permutation => "a row's drawing order is not a permutation",
-            Self::OrderWidth => "a row's drawing order is wider than its row",
-            Self::Paragraph => "a row's paragraph does not hold the row",
+            Self::Cells => words::TOO_MANY_CELLS,
+            Self::Styles => words::STYLE_TABLE_TOO_LARGE,
+            Self::Links => words::LINK_TABLE_TOO_LARGE,
+            Self::StyleIndex => words::STYLE_PAST_TABLE,
+            Self::LinkIndex => words::LINK_PAST_TABLE,
+            Self::Arena => words::ARENA_NOT_CLUSTERS,
+            Self::ClusterOffset => words::CLUSTER_NOT_NAMED_ONCE,
+            Self::ClusterLength => words::CLUSTER_TOO_LONG,
+            Self::Wide => words::WIDE_APART,
+            Self::Runs => words::RUNS_OVERLAP,
+            Self::RunMarks => words::RUN_MARKS_DISAGREE,
+            Self::Permutation => words::ORDER_NOT_PERMUTATION,
+            Self::OrderWidth => words::ORDER_TOO_WIDE,
+            Self::Paragraph => words::PARAGRAPH_OUTSIDE,
         })
     }
 }

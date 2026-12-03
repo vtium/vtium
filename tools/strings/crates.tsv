@@ -34,3 +34,15 @@ vtium-clipboard
 vtium-devices
 vtium-session-protocol
 vtium-broker-protocol
+vtium-term
+# the bounds table, whose text only the crate's README shows
+!vtium-term/src/bounds.rs
+# the modes table, which keeps each mode's citation in its row (ADR-1514 D3)
+!vtium-term/src/terminal/modes.rs
+vtium-parse
+# the bounds table, whose text only the crate's README shows
+!vtium-parse/src/bounds.rs
+vtium-script-samples
+# the sentences, a table whose rows keep each sentence with its source,
+# which NOTICE and COPYING are checked against (ADR-1514 D3)
+!vtium-script-samples/src/samples
