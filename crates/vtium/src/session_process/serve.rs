@@ -595,6 +595,9 @@ fn pty_size(grid: &Grid) -> vtium_platform::pty::Size {
     }
 }
 
+#[cfg(feature = "images")]
+mod granted;
+
 /// The session's pictures in a session process: its side of the image
 /// pipeline, and the pictures its frames place, each sent once under an
 /// id of the process's own.
@@ -606,7 +609,7 @@ mod pictures {
     use vtium::term::{PictureInput, PictureRequest, REPLY_TIMEOUT};
     use vtium_image::FramePlacement;
     use vtium_platform::calloop::RegistrationToken;
-    use vtium_platform::image_helper::Passed;
+    use super::granted::Granted;
 
     /// The loop's watch on the image helper's socket while a request is
     /// out; dropping it ends the watch.
@@ -634,8 +637,10 @@ mod pictures {
     /// a helper carries out and the host has none, the request waits, and
     /// the process asks the compositor with `ImageHelper`, the message a
     /// session sends when it has no helper. The compositor answers with
-    /// the socket of a helper that vtium's root process started, or says
-    /// that none started. The compositor has [`REPLY_TIMEOUT`] to answer,
+    /// the socket of a helper that vtium's root process started and
+    /// whether it may read files, or says that none started; a picture
+    /// that reads a file is refused on a helper for inline bytes alone
+    /// ([`Granted`]). The compositor has [`REPLY_TIMEOUT`] to answer,
     /// as a helper has to answer a request; past it, the request goes to
     /// the host, which has no helper and fails it as a failed start.
     ///
@@ -653,9 +658,9 @@ mod pictures {
     #[derive(Default)]
     pub(super) struct Pictures {
         store: vtium::term::Pictures<Watch>,
-        /// The sockets the compositor passes on, which the store's host
-        /// takes.
-        passed: Passed,
+        /// The sockets the compositor passes on, with what each helper
+        /// was granted, which the store's host takes.
+        passed: Granted,
         /// When the ask for a helper's socket stops waiting for the
         /// compositor's answer, while it waits.
         asked: Option<Instant>,
@@ -699,8 +704,8 @@ mod pictures {
             socket: Option<OwnedFd>,
         ) -> bool {
             // the answer to an ask goes to the host the session holds
-            if let ToSession::ImageHelper { started } = *message {
-                self.passed.give(socket.filter(|_| started));
+            if let ToSession::ImageHelper { started, files } = *message {
+                self.passed.give(socket.filter(|_| started), files);
                 self.asked = None;
                 return true;
             }

@@ -247,8 +247,18 @@ fn to_session_all() -> Vec<ToSession> {
             points: None,
         },
         ToSession::Offer(offer()),
-        ToSession::ImageHelper { started: true },
-        ToSession::ImageHelper { started: false },
+        ToSession::ImageHelper {
+            started: true,
+            files: true,
+        },
+        ToSession::ImageHelper {
+            started: true,
+            files: false,
+        },
+        ToSession::ImageHelper {
+            started: false,
+            files: false,
+        },
         ToSession::LoginPicture(login_picture()),
         ToSession::LoginPicture(LoginPicture {
             prompt_row: None,
@@ -880,8 +890,20 @@ fn every_field_the_compositor_sends_is_bounded() {
     );
     bound(d, off, 18, &le32(1), &le32(0), "cell height");
 
-    let helper = ToSession::ImageHelper { started: false }.encode();
+    let helper = ToSession::ImageHelper {
+        started: true,
+        files: false,
+    }
+    .encode();
     bound(d, helper, 4, &[1], &[2], "image helper started");
+    bound(d, helper, 5, &[1], &[2], "image helper files");
+    // a helper that may read files is one that started
+    let none = ToSession::ImageHelper {
+        started: false,
+        files: false,
+    }
+    .encode();
+    bound(d, none, 5, &[0], &[1], "image helper files");
 
     let login = ToSession::LoginPicture(login_picture()).encode();
     bound(
@@ -1061,8 +1083,14 @@ fn each_message_carries_exactly_the_descriptors_its_kind_names() {
         recolor: Recolor::Now,
     }));
     assert!(carries(ToSession::LoginPicture(login_picture())));
-    assert!(carries(ToSession::ImageHelper { started: true }));
-    assert!(!carries(ToSession::ImageHelper { started: false }));
+    assert!(carries(ToSession::ImageHelper {
+        started: true,
+        files: false
+    }));
+    assert!(!carries(ToSession::ImageHelper {
+        started: false,
+        files: false
+    }));
     assert!(carries(ToSession::FontName { bytes: 1 }));
     assert!(!carries(ToSession::FontName { bytes: 0 }));
     assert!(carries(ToSession::Trial {

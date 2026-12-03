@@ -222,27 +222,36 @@ impl RootHelpers {
 
     /// Starts an image helper for the session process of `console`, of
     /// `max_bytes` and `largest_file`, once the console's earlier one is
-    /// stopped, and gives this process's end of its socket.
+    /// stopped, and gives this process's end of its socket and whether
+    /// the helper may read files. The root process is asked first for a
+    /// helper that may read a file a picture names. It refuses that one
+    /// with `EACCES` before anyone has logged in, as vtium in one process
+    /// refuses a file before login, and the helper then starts for inline
+    /// bytes alone, as the pre-login account.
     #[cfg(all(feature = "session-processes", feature = "images"))]
     fn start_image_for(
         &self,
         console: &ConsoleRef,
         max_bytes: u64,
         largest_file: u64,
-    ) -> io::Result<OwnedFd> {
+    ) -> io::Result<(OwnedFd, bool)> {
         if let Some(earlier) = self.image_helpers.borrow_mut().remove(console) {
             self.stop(earlier);
         }
-        let launched = self.start(Helper::Image {
+        let image = |file| Helper::Image {
             console: console.clone(),
             max_bytes,
             largest_file,
-            file: false,
-        })?;
+            file,
+        };
+        let (launched, files) = match self.start(image(true)) {
+            Err(e) if e.raw_os_error() == Some(libc::EACCES) => (self.start(image(false))?, false),
+            started => (started?, true),
+        };
         self.image_helpers
             .borrow_mut()
             .insert(console.clone(), launched.id);
-        Ok(launched.socket)
+        Ok((launched.socket, files))
     }
 
     /// Takes this process's end of `console`'s session process's socket.
@@ -826,10 +835,12 @@ impl App {
     ///   that budget and the frames an animation takes past it, the most
     ///   the root process allows. The session process names no request's
     ///   size.
-    /// - The helper is started for inline bytes (`file: false`). The
-    ///   root process's rules give it the session user's account once
-    ///   someone has logged in, which is the account that reads a file a
-    ///   picture names, and the pre-login account before.
+    /// - The helper is started for files once someone has logged in, as
+    ///   the session user's account, and for inline bytes alone before, as
+    ///   the pre-login account, since the root process refuses a helper
+    ///   for files before login. The answer says which, and the session
+    ///   process refuses a picture that reads a file on a helper for inline
+    ///   bytes alone, as vtium in one process refuses a file before login.
     /// - The answer says that no helper started only when none can start
     ///   for the console, which the session process keeps for the rest of
     ///   the session: with no root process, or when the root process has
@@ -862,16 +873,16 @@ impl App {
                     .saturating_mul(vtium_image::FRAME_ALLOWANCE_FACTOR.saturating_add(1))
                     .min(IMAGE_BYTES_MAX);
                 let (Some(root), Ok(console)) = (root.as_ref(), console_ref(&name, id)) else {
-                    remote.image_helper(None);
+                    remote.image_helper(None, false);
                     continue;
                 };
                 match root.start_image_for(&console, budget, largest_file) {
                     // The session process holds the helper's socket, and
                     // the helper ends when that closes.
-                    Ok(socket) => remote.image_helper(Some(socket)),
+                    Ok((socket, files)) => remote.image_helper(Some(socket), files),
                     Err(e) if e.raw_os_error() == Some(libc::ENOEXEC) => {
                         log::warn!(target: "broker", "head {name} console {id}: vtium's root process has no image helper to start, so the console shows no picture that only the helper decodes: {e}");
-                        remote.image_helper(None);
+                        remote.image_helper(None, false);
                     }
                     Err(e) => {
                         log::warn!(target: "broker", "head {name} console {id}: vtium's root process starts no image helper for the console's session process now, so its picture fails: {e}");
@@ -1830,10 +1841,11 @@ mod tests {
     /// A session process's ask for an image helper is answered through
     /// the root process. The helper is sized for any picture of the
     /// console's newest offer, its largest file with the frames an
-    /// animation takes past the budget, and starts for inline bytes. The
-    /// next ask stops the earlier helper first, a start that fails for now
-    /// gets no answer, and one with no helper to start answers that none
-    /// starts.
+    /// animation takes past the budget. It starts for files, and where the
+    /// root process refuses that, as it does before login, for inline
+    /// bytes alone; the answer says which. The next ask stops the earlier
+    /// helper first, a start that fails for now gets no answer, and one
+    /// with no helper to start answers that none starts.
     ///
     /// References:
     /// - ADR-1400 D4, the later note of 2026-12-02 on the image helper's socket in a session process.
@@ -1845,7 +1857,12 @@ mod tests {
         let (broker, theirs) = Link::pair().unwrap();
         let again = Err(Errno(u16::try_from(libc::EAGAIN).unwrap()));
         let none = Err(Errno(u16::try_from(libc::ENOEXEC).unwrap()));
-        let seen = helper_root(broker, vec![Ok(()), Ok(()), again, none], Status::Code(0));
+        let before_login = Err(Errno(u16::try_from(libc::EACCES).unwrap()));
+        let seen = helper_root(
+            broker,
+            vec![Ok(()), before_login, Ok(()), again, none],
+            Status::Code(0),
+        );
         let (lp, mut app) = seat_with(&[], None, no_fonts());
         app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
             .unwrap();
@@ -1866,8 +1883,8 @@ mod tests {
         let told = |process: &SessionLink| {
             let mut told = Vec::new();
             while let SessionGot::Message(Ok((m, fd))) = process.next_to_session().unwrap() {
-                if let ToSession::ImageHelper { started } = m {
-                    told.push((started, fd.is_some()));
+                if let ToSession::ImageHelper { started, files } = m {
+                    told.push((started, files, fd.is_some()));
                 }
             }
             told
@@ -1882,42 +1899,50 @@ mod tests {
         };
         told(&process);
         ask(&mut app);
-        assert_eq!(told(&process), [(true, true)]);
+        assert_eq!(told(&process), [(true, true, true)], "a helper for files");
         ask(&mut app);
-        assert_eq!(told(&process), [(true, true)]);
+        assert_eq!(
+            told(&process),
+            [(true, false, true)],
+            "a helper for inline bytes, where files are refused"
+        );
         ask(&mut app);
         assert_eq!(told(&process), [], "a start that fails for now is answered");
         ask(&mut app);
-        assert_eq!(told(&process), [(false, false)]);
+        assert_eq!(told(&process), [(false, false, false)]);
         drop((app, lp));
         let seen = seen.join().unwrap();
         let console = console_ref("console", 1).unwrap();
-        let start = Helper::Image {
-            console,
+        let start = |file| Helper::Image {
+            console: console.clone(),
             max_bytes: 1000,
             largest_file: 1000 * (vtium_image::FRAME_ALLOWANCE_FACTOR + 1),
-            file: false,
+            file,
         };
         assert_eq!(
             seen,
             [
                 Request::StartHelper {
                     helper: 1,
-                    kind: start.clone()
+                    kind: start(true)
                 },
                 Request::StopHelper { helper: 1 },
                 Request::StartHelper {
                     helper: 2,
-                    kind: start.clone()
+                    kind: start(true)
                 },
-                Request::StopHelper { helper: 2 },
                 Request::StartHelper {
                     helper: 3,
-                    kind: start.clone()
+                    kind: start(false)
                 },
+                Request::StopHelper { helper: 3 },
                 Request::StartHelper {
                     helper: 4,
-                    kind: start
+                    kind: start(true)
+                },
+                Request::StartHelper {
+                    helper: 5,
+                    kind: start(true)
                 },
             ]
         );

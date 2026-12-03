@@ -584,7 +584,10 @@ fn a_session_process_decodes_a_png_through_the_image_helper_it_was_passed() {
     harness
         .link
         .send_to_session(
-            &ToSession::ImageHelper { started: true },
+            &ToSession::ImageHelper {
+                started: true,
+                files: false,
+            },
             Some(helper.socket.as_fd()),
         )
         .unwrap();

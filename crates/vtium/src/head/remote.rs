@@ -953,11 +953,13 @@ impl Remote {
     }
 
     /// Hands the session process the socket of the image helper the
-    /// broker started for it, or says that none started.
+    /// broker started for it, and whether the helper may read a file that
+    /// a picture names (`files`), or says that none started.
     #[cfg(feature = "images")]
-    pub fn image_helper(&mut self, socket: Option<OwnedFd>) {
+    pub fn image_helper(&mut self, socket: Option<OwnedFd>, files: bool) {
         let message = ToSession::ImageHelper {
             started: socket.is_some(),
+            files: files && socket.is_some(),
         };
         self.send_with(&message, socket.as_ref().map(AsFd::as_fd));
     }

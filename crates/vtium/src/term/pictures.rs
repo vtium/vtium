@@ -575,7 +575,7 @@ mod fold {
                     },
                     cell: (offer.cell_width, offer.cell_height),
                 })),
-                M::ImageHelper { started } => {
+                M::ImageHelper { started, .. } => {
                     take(PictureInput::ImageHelper(helper(
                         socket.filter(|_| started),
                     )));
