@@ -549,7 +549,13 @@ pub fn said(vt: u16, answer: &str) -> (String, bool) {
         Answer::NotApplied(Reason::Untrusted) => words::untrusted(vt),
         Answer::NotApplied(Reason::Missing) => words::missing(vt),
         Answer::NotApplied(Reason::ClosedPolicy) => words::closed_policy(vt),
+        Answer::Kept => words::kept(vt),
+        Answer::NoCandidate => words::no_candidate(vt),
+        Answer::CandidateInvalid => words::candidate_invalid(vt),
         Answer::TrialRunning => words::trial_running(vt),
+        Answer::NoTrial => words::no_trial(vt),
+        Answer::NoSupervisor => words::no_supervisor(vt),
+        Answer::Reverted => words::reverted(vt),
         Answer::UnknownRequest => words::unknown_request(vt),
         Answer::NotApplied(Reason::Other(_)) | Answer::Other(_) => words::answered(vt, answer),
     };

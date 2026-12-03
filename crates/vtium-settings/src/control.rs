@@ -1,19 +1,30 @@
 //! The control socket's words, which vtium and vtium-config share: where
-//! the socket of a VT is, the request that asks for a reload, and the
-//! answer, read into its parts and written back as the line vtium sends.
+//! the socket of a VT is, the requests, and the answers, each read into
+//! its parts and written back as the line that was sent.
 //!
-//! vtium listens on `/run/vtium/ttyN/control`, and the one request is
-//! `reload`. The answer is one line of codes: `ok`, then an item
+//! vtium listens on `/run/vtium/ttyN/control`. A request is one line:
+//! `reload` reads vtium.conf and the batch again; `trial` tries the
+//! candidate staged in the VT's `trial/` until a person keeps it with
+//! `k`; `preview` shows that candidate for a while and always goes back;
+//! and `revert` ends a trial that runs. On a trial's connection,
+//! vtium-config sends one more line, `installed`, once it has written
+//! the kept candidate into `/etc/vtium`. None of these requests takes an
+//! argument.
+//!
+//! An answer is one line of codes: `ok`, then an item
 //! `next-session=KEY`, `restart=KEY` or `sessions-end=head:NAME` for each
-//! change that waits; or `error` and a code, `not-applied` with its
-//! reason, `not-allowed`, `trial-running` or `unknown-request`. A code is
-//! never reused for another meaning once a release ships it, so a reader
-//! keeps an item or an answer it does not know as it came, and says it
-//! as it came. This module holds no socket: vtium serves the socket, and
-//! vtium-config asks it, each with its own.
+//! change that waits after a reload; `kept`, on a trial's connection once
+//! `k` keeps the candidate; or `error` and a code, `not-applied` with its
+//! reason, `not-allowed`, `no-candidate`, `candidate-invalid`,
+//! `trial-running`, `no-trial`, `no-supervisor`, `reverted` or
+//! `unknown-request`. A code is never reused for another meaning once a
+//! release ships it, so a reader keeps an item or an answer it does not
+//! know as it came, and says it as it came. This module holds no socket:
+//! vtium serves the socket, and vtium-config asks it, each with its own.
 //!
 //! References:
-//! - ADR-1401 D12: the control socket, and answers that are codes.
+//! - ADR-1401 D12: the control socket, its requests, the trial and the
+//!   preview, and answers that are codes.
 //! - ADR-1406 D7: the answer to `reload`, its codes, and that a code keeps its meaning.
 
 use std::fmt;
@@ -24,6 +35,76 @@ pub const FILE: &str = "control";
 
 /// The request that asks vtium to reload vtium.conf and the batch.
 pub const RELOAD: &str = "reload";
+
+/// The request that asks vtium to try the candidate staged in its VT's
+/// `trial/` until a person keeps it.
+pub const TRIAL: &str = "trial";
+
+/// The request that asks vtium to show the candidate staged in its VT's
+/// `trial/` for a while and then go back.
+pub const PREVIEW: &str = "preview";
+
+/// The request that asks vtium to end the trial that runs and go back.
+pub const REVERT: &str = "revert";
+
+/// The line vtium-config sends on a trial's connection once it has
+/// written the kept candidate into `/etc/vtium`, which ends the trial.
+pub const INSTALLED: &str = "installed";
+
+/// A request on the control socket, as one line. vtium serves only
+/// `reload` so far, and answers each of the others `error
+/// unknown-request`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// Read vtium.conf and the batch again and apply them.
+    Reload,
+    /// Apply the candidate staged in the VT's `trial/`, show the
+    /// countdown's notice, and keep the candidate only if a person
+    /// presses `k` at the machine.
+    Trial,
+    /// Apply the candidate staged in the VT's `trial/`, show the
+    /// countdown's notice, and always go back once it ends.
+    Preview,
+    /// End the trial that runs and go back to the configuration that ran
+    /// before it.
+    Revert,
+    /// On a trial's connection after `kept`: the kept candidate is now in
+    /// `/etc/vtium`, so the trial ends and vtium keeps running it.
+    Installed,
+}
+
+impl Request {
+    /// The request that the line `line` holds, with a line's end allowed
+    /// after it. `None` for a line that is no request this reader knows.
+    pub fn parse(line: &str) -> Option<Request> {
+        match line.strip_suffix('\n').unwrap_or(line) {
+            RELOAD => Some(Request::Reload),
+            TRIAL => Some(Request::Trial),
+            PREVIEW => Some(Request::Preview),
+            REVERT => Some(Request::Revert),
+            INSTALLED => Some(Request::Installed),
+            _ => None,
+        }
+    }
+
+    /// The request's word, the line that is sent with no line's end.
+    pub fn word(self) -> &'static str {
+        match self {
+            Request::Reload => RELOAD,
+            Request::Trial => TRIAL,
+            Request::Preview => PREVIEW,
+            Request::Revert => REVERT,
+            Request::Installed => INSTALLED,
+        }
+    }
+}
+
+/// The request as the line that is sent, with no line's end.
+impl fmt::Display for Request {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.word())
+    }
+}
 
 /// The control socket of VT `vt` under `run`, the folder of the VTs' run
 /// directories: `/run/vtium/ttyN/control` for [`crate::grant::RUN_DIR`].
@@ -87,20 +168,60 @@ impl Reason {
 /// vtium's answer to a request on its control socket.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Answer {
-    /// The file applied, and these changes wait.
+    /// The request did what it asked. After `reload`, the file applied
+    /// and these changes wait. After `trial` or `preview`, the
+    /// countdown's notice shows; after `preview`, a second `ok` says that
+    /// `k` kept the previewed path. After `revert`, vtium went back.
     Ok(Vec<Wait>),
+    /// A person pressed `k` during a trial's countdown, so vtium keeps
+    /// the candidate until vtium-config sends `installed`.
+    Kept,
     /// The file did not apply, for this reason, and vtium keeps its
     /// running configuration.
     NotApplied(Reason),
     /// vtium takes no request from this user.
     NotAllowed,
-    /// A trial of a configuration runs, so vtium did not reload.
+    /// There is no candidate to try in the VT's `trial/`, or vtium does
+    /// not trust it: a user other than root can change it.
+    NoCandidate,
+    /// The candidate would not apply as a reload applies a file: it is
+    /// not valid, or it states an open policy while a closed one runs.
+    CandidateInvalid,
+    /// A trial of a configuration runs, so vtium did not reload or start
+    /// another trial.
     TrialRunning,
+    /// No trial runs, so there is nothing to revert.
+    NoTrial,
+    /// Going back from the candidate needs vtium to restart, and vtium
+    /// found no service manager that would start it again.
+    NoSupervisor,
+    /// The trial or preview went back to the configuration that ran
+    /// before it: a key other than `k` was pressed, or the time ran out.
+    Reverted,
     /// vtium does not know the request.
     UnknownRequest,
     /// An answer this reader does not know, as it came.
     Other(String),
 }
+
+/// One line of each answer this reader knows, with no item after `ok`,
+/// so that each reader can check that it says every one in words.
+pub const ANSWERS: &[&str] = &[
+    "ok",
+    "kept",
+    "error not-applied invalid", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
+    "error not-applied untrusted", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
+    "error not-applied missing", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
+    "error not-applied closed-policy", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
+    "error not-allowed", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
+    "error no-candidate", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
+    "error candidate-invalid", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
+    "error trial-running", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
+    "error no-trial", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
+    "error no-supervisor", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
+    "error reverted", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
+    "error unknown-request", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
+];
 
 impl Answer {
     /// The answer that the line `line` holds. A line's end after it is
@@ -128,8 +249,14 @@ impl Answer {
             (Some("error"), Some("not-applied"), Some(code), None) => {
                 Answer::NotApplied(Reason::read(code))
             }
+            (Some("kept"), None, ..) => Answer::Kept,
             (Some("error"), Some("not-allowed"), None, None) => Answer::NotAllowed,
+            (Some("error"), Some("no-candidate"), None, None) => Answer::NoCandidate,
+            (Some("error"), Some("candidate-invalid"), None, None) => Answer::CandidateInvalid,
             (Some("error"), Some("trial-running"), None, None) => Answer::TrialRunning,
+            (Some("error"), Some("no-trial"), None, None) => Answer::NoTrial,
+            (Some("error"), Some("no-supervisor"), None, None) => Answer::NoSupervisor,
+            (Some("error"), Some("reverted"), None, None) => Answer::Reverted,
             (Some("error"), Some("unknown-request"), None, None) => Answer::UnknownRequest,
             _ => Answer::Other(line.to_owned()),
         }
@@ -173,8 +300,14 @@ impl fmt::Display for Answer {
                 Ok(())
             }
             Answer::NotApplied(reason) => write!(f, "error not-applied {}", reason.code()), // not on screen: a reply of the control socket's protocol, which vtium reload reads
+            Answer::Kept => f.write_str("kept"),
             Answer::NotAllowed => f.write_str("error not-allowed"), // not on screen: a reply of the control socket's protocol, which vtium reload reads
+            Answer::NoCandidate => f.write_str("error no-candidate"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
+            Answer::CandidateInvalid => f.write_str("error candidate-invalid"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
             Answer::TrialRunning => f.write_str("error trial-running"), // not on screen: a reply of the control socket's protocol, which vtium reload reads
+            Answer::NoTrial => f.write_str("error no-trial"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
+            Answer::NoSupervisor => f.write_str("error no-supervisor"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
+            Answer::Reverted => f.write_str("error reverted"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
             Answer::UnknownRequest => f.write_str("error unknown-request"), // not on screen: a reply of the control socket's protocol, which vtium reload reads
             Answer::Other(line) => f.write_str(line),
         }
@@ -217,9 +350,20 @@ mod tests {
                 Answer::NotApplied(Reason::Other("stale".into())),
             ),
             ("error not-allowed", Answer::NotAllowed),
+            ("kept", Answer::Kept),
+            ("error no-candidate", Answer::NoCandidate),
+            ("error candidate-invalid", Answer::CandidateInvalid),
             ("error trial-running", Answer::TrialRunning),
+            ("error no-trial", Answer::NoTrial),
+            ("error no-supervisor", Answer::NoSupervisor),
+            ("error reverted", Answer::Reverted),
             ("error unknown-request", Answer::UnknownRequest),
             ("busy", Answer::Other("busy".into())),
+            ("kept later", Answer::Other("kept later".into())),
+            (
+                "error reverted later",
+                Answer::Other("error reverted later".into()),
+            ),
         ];
         for (line, answer) in cases {
             assert_eq!(Answer::parse(line), answer, "{line}");
@@ -231,6 +375,67 @@ mod tests {
             ["vt", "mouse"]
         );
         assert!(Answer::NotAllowed.restart_keys().is_empty());
+    }
+
+    // The list of answers holds one line of each form this reader knows,
+    // so a new answer that a reader does not say in words fails that
+    // reader's test. Each answer's form is a number of its own here, and
+    // the match has no catch-all, so a new answer does not build until it
+    // has one.
+    #[test]
+    fn the_list_of_answers_holds_each_answer_once() {
+        fn form(answer: &Answer) -> Option<u8> {
+            Some(match answer {
+                Answer::Ok(_) => 0,
+                Answer::Kept => 1,
+                Answer::NotApplied(Reason::Invalid) => 2,
+                Answer::NotApplied(Reason::Untrusted) => 3,
+                Answer::NotApplied(Reason::Missing) => 4,
+                Answer::NotApplied(Reason::ClosedPolicy) => 5,
+                Answer::NotAllowed => 6,
+                Answer::NoCandidate => 7,
+                Answer::CandidateInvalid => 8,
+                Answer::TrialRunning => 9,
+                Answer::NoTrial => 10,
+                Answer::NoSupervisor => 11,
+                Answer::Reverted => 12,
+                Answer::UnknownRequest => 13,
+                Answer::NotApplied(Reason::Other(_)) | Answer::Other(_) => return None,
+            })
+        }
+        let forms: Vec<Option<u8>> = ANSWERS
+            .iter()
+            .map(|line| {
+                let answer = Answer::parse(line);
+                assert_eq!(answer.to_string(), *line);
+                form(&answer)
+            })
+            .collect();
+        assert_eq!(forms, (0..=13).map(Some).collect::<Vec<_>>());
+    }
+
+    // Each request reads from its line, with or without the line's end,
+    // and writes back as the same line; anything else is no request.
+    #[test]
+    fn each_request_reads_from_its_line_and_writes_back_as_it_came() {
+        for (line, request) in [
+            ("reload", Request::Reload),
+            ("trial", Request::Trial),
+            ("preview", Request::Preview),
+            ("revert", Request::Revert),
+            ("installed", Request::Installed),
+        ] {
+            assert_eq!(Request::parse(line), Some(request), "{line}");
+            assert_eq!(
+                Request::parse(&format!("{line}\n")),
+                Some(request),
+                "{line}"
+            );
+            assert_eq!(request.to_string(), line);
+        }
+        for line in ["", "confirm", "trial now", "Trial", "revert\n\n", "kept"] {
+            assert_eq!(Request::parse(line), None, "{line:?}");
+        }
     }
 
     #[test]
