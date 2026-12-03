@@ -294,11 +294,36 @@ pub fn conf_file(
         if route.judged != vtium_settings::Judged::Devices {
             out.notes.push(at(path, None, route.judged).to_string());
         }
+        if let Some(said) = stations(&reading.parsed.config, machine.sessions) {
+            out.counted.push(at(path, None, said).to_string());
+        }
     }
     out.notes
         .push(at(path, None, AtStart(Read::Trusted(trusted))).to_string());
     out.notes.push(at(path, None, Stating(trusted)).to_string());
     out
+}
+
+/// The warning on a file whose heads, `config`, can serve stations on a
+/// vtium that runs no session process for each console, as `sessions`
+/// says: several heads under the closed policy, where one process holds
+/// every station's terminals. `None` for one head, for the open policy,
+/// and where a start runs the session processes. It counts against the
+/// file, and vtium still starts with it.
+///
+/// References:
+/// - ADR-1400 D4, "Stations": the maintainer's decision that check-config
+///   warns, with exit status 1, and that vtium still starts.
+/// - ADR-1401 D5: a closed file that declares every display and input
+///   serves stations.
+fn stations(config: &Heads, sessions: super::Sessions) -> Option<String> {
+    let heads = config.heads.len();
+    if config.policy != vtium_settings::Policy::Closed || heads < 2 {
+        return None;
+    }
+    sessions
+        .why_not()
+        .map(|why| words::stations_share(heads, &why))
 }
 
 /// Whether a start that `runs` runs the file's own flow, or what survives

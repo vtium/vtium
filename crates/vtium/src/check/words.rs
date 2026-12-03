@@ -507,6 +507,35 @@ pub fn looks_unused(looks: &[vtium_settings::Look]) -> Option<String> {
     ))
 }
 
+/// The warning on a file whose `heads` heads under the closed policy can
+/// serve stations, several people at once on one machine, each at their
+/// own display and keyboard, on a vtium that runs no session process for
+/// each console, for the reason `why`, one of [`SESSIONS_NOT_BUILT`],
+/// [`sessions_no_account`] and [`SESSIONS_BELOW_FLOOR`].
+pub fn stations_share(heads: usize, why: &str) -> String {
+    format!(
+        "This file sets up stations: its {heads} heads under the closed policy let several people use one machine at once, each at their own display and keyboard. This vtium runs no separate session process for each console, because {why} So one process reads every station's terminal output and holds every station's terminals, and a program that takes that process over reaches every station. vtium still starts with this file and runs its stations."
+    )
+}
+
+/// Why vtium runs no session process for each console, in
+/// [`stations_share`]: the build leaves them out.
+pub const SESSIONS_NOT_BUILT: &str = "this build of vtium leaves out the feature session-processes, which vtium's packages include.";
+
+/// Why vtium runs no session process for each console, in
+/// [`stations_share`]: the account `account`, which vtium runs a part of
+/// itself as, does not exist.
+pub fn sessions_no_account(account: &str) -> String {
+    format!(
+        "the account {account} does not exist. vtium's packages create it, and vtium runs a part of itself as that account."
+    )
+}
+
+/// Why vtium runs no session process for each console, in
+/// [`stations_share`]: the kernel lacks the sandboxing that the session
+/// processes need.
+pub const SESSIONS_BELOW_FLOOR: &str = "this kernel lacks the sandboxing that the session processes need, landlock version 6, which Linux 6.12 and later have.";
+
 /// A candidate vtium.conf that is not there.
 pub const NO_SUCH_FILE: &str = "does not exist";
 

@@ -138,6 +138,7 @@ fn a_look_naming_a_scheme_the_draft_adds_passes_with_the_option() {
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
         gpu: false,
+        sessions: Sessions::Run,
     };
     let scheme_lines = |out: &Outcome| -> Vec<String> {
         out.stderr
@@ -251,6 +252,7 @@ fn under_a_configdir_the_color_schemes_are_the_configuration_directory_s() {
         console_fonts: Vec::new(),
         batch,
         gpu: false,
+        sessions: Sessions::Run,
     };
     let scheme_lines = |out: &Outcome| -> Vec<String> {
         out.stderr
@@ -356,6 +358,7 @@ fn with_active_counts_a_resource_the_draft_activates_as_active() {
         console_fonts: Vec::new(),
         batch,
         gpu: false,
+        sessions: Sessions::Run,
     };
     let f = file.display().to_string();
     let configdir = format!("--configdir={}", dir.display());

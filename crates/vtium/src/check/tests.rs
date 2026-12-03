@@ -175,6 +175,7 @@ fn check_config_says_what_it_finds_of_the_batch_file() {
         console_fonts: Vec::new(),
         batch: batch.clone(),
         gpu: false,
+        sessions: Sessions::Run,
     };
     let f = file.display().to_string();
     let b = batch.display().to_string();
@@ -1355,6 +1356,7 @@ fn machine(udev_daemon: bool) -> Machine<'static> {
         udev_daemon,
         devices: None,
         vts: VtsEnabled::FileAlone,
+        sessions: Sessions::Run,
     }
 }
 
@@ -1362,6 +1364,125 @@ fn checked(name: &str, text: &str, udev: bool) -> (HeadCheck, String) {
     let (_dir, file, trust) = heads_fixture(name, text, 0o644);
     let out = conf_file(&file, false, &trust, &machine(udev), &caps(4));
     (out, file.display().to_string())
+}
+
+// A file with several heads under the closed policy sets up stations,
+// and on a vtium that runs no session process for each console, one
+// process holds every station's terminals, so check-config warns and the
+// warning counts against the file, with the reason: a build without
+// session-processes, a missing account or a kernel below vtium's floor.
+// Where the session processes run, with one head, or under the open
+// policy, it says nothing of stations.
+//
+// References:
+// - ADR-1400 D4, "Stations": the warning, its exit status 1, and which
+//   vtium runs no session processes.
+#[test]
+fn stations_on_a_vtium_without_session_processes_warn() {
+    let closed = "version = 1\npolicy = closed\n[head kiosk]\n[head admin]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
+    let one = "version = 1\npolicy = closed\n[head kiosk]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
+    let open =
+        "version = 1\n[head kiosk]\n[head admin]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
+    let check = |name: &str, text: &str, sessions: Sessions| {
+        let (_dir, file, trust) = heads_fixture(name, text, 0o644);
+        let machine = Machine {
+            sessions,
+            ..machine(true)
+        };
+        let out = conf_file(&file, false, &trust, &machine, &caps(4));
+        let f = file.display().to_string();
+        let stations: Vec<String> = out
+            .counted
+            .iter()
+            .filter_map(|l| l.strip_prefix(&format!("{f}: ")))
+            .filter(|l| l.starts_with("This file sets up stations"))
+            .map(str::to_owned)
+            .collect();
+        stations
+    };
+    let account = words::sessions_no_account("vtium-session");
+    for (sessions, why) in [
+        (Sessions::NotBuilt, words::SESSIONS_NOT_BUILT),
+        (Sessions::NoAccount("vtium-session"), account.as_str()),
+        (Sessions::BelowFloor, words::SESSIONS_BELOW_FLOOR),
+    ] {
+        assert_eq!(
+            check("stations-warn", closed, sessions),
+            [words::stations_share(2, why)],
+            "{sessions:?}"
+        );
+        assert_eq!(check("stations-one", one, sessions), Vec::<String>::new());
+        assert_eq!(check("stations-open", open, sessions), Vec::<String>::new());
+    }
+    assert_eq!(
+        check("stations-run", closed, Sessions::Run),
+        Vec::<String>::new()
+    );
+    // the warning names the heads and the reason
+    let said = words::stations_share(2, words::SESSIONS_NOT_BUILT);
+    assert!(
+        said.contains("2 heads") && said.contains("session-processes"),
+        "{said}"
+    );
+}
+
+// A build decides whether it runs session processes before the machine
+// does: without session-processes it runs none anywhere, and with it the
+// kernel is judged before the accounts, as the start judges them.
+//
+// References:
+// - ADR-1400 D4, "The kernel floor" and "Stations".
+#[test]
+fn which_vtium_runs_session_processes() {
+    let built = cfg!(feature = "session-processes");
+    let or_not = |s: Sessions| if built { s } else { Sessions::NotBuilt };
+    assert_eq!(Sessions::of(true, None), or_not(Sessions::Run));
+    assert_eq!(
+        Sessions::of(false, Some("vtium")),
+        or_not(Sessions::BelowFloor)
+    );
+    assert_eq!(
+        Sessions::of(true, Some("vtium")),
+        or_not(Sessions::NoAccount("vtium"))
+    );
+}
+
+// The check run through outcome counts the stations warning on standard
+// error, with exit status 1, on the host's sessions.
+#[test]
+#[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+fn the_stations_warning_makes_the_status_1() {
+    let text = "version = 1\npolicy = closed\n[head kiosk]\n[head admin]\n[rules]\ndisplay * -> kiosk\ninput * -> kiosk\n";
+    let (dir, file, _) = heads_fixture("stations-status", text, 0o644);
+    let host = |sessions| Host {
+        conf_file: file.with_file_name("installed.conf"),
+        udev_control: file.clone(),
+        roots: nowhere(),
+        frits: PathBuf::from("/nonexistent/vtium/frits"),
+        frit_trust: font::trust().below(&dir),
+        systemd_root: PathBuf::from("/nonexistent/vtium/root"),
+        console_fonts: Vec::new(),
+        batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
+        gpu: false,
+        sessions,
+    };
+    let f = file.to_str().unwrap();
+    let warned = outcome_on(&["--no-devices", f], &host(Sessions::NotBuilt));
+    assert_eq!(warned.status, 1, "{:#?}", warned.stderr);
+    assert!(
+        warned.stderr.contains(&format!(
+            "{f}: {}",
+            words::stations_share(2, words::SESSIONS_NOT_BUILT)
+        )),
+        "{:#?}",
+        warned.stderr
+    );
+    let quiet = outcome_on(&["--no-devices", f], &host(Sessions::Run));
+    assert!(
+        !quiet.stderr.iter().any(|l| l.contains("stations")),
+        "{:#?}",
+        quiet.stderr
+    );
 }
 
 // ADR-1401 D7: a warning about the file itself counts against it
@@ -2301,6 +2422,7 @@ fn remarked(name: &str, text: &str, devices: &[Identity]) -> (Vec<String>, Vec<S
         udev_daemon: true,
         devices: Some(devices),
         vts: VtsEnabled::FileAlone,
+        sessions: Sessions::Run,
     };
     let out = conf_file(&file, false, &trust, &m, &caps(4));
     let bare = |n: &String| {
@@ -2899,6 +3021,7 @@ fn vt_notes(name: &str, text: &str, vts: VtsEnabled) -> (HeadCheck, String) {
         udev_daemon: true,
         devices: None,
         vts,
+        sessions: Sessions::Run,
     };
     let out = conf_file(&file, false, &trust, &machine, &caps(4));
     (out, file.display().to_string())
@@ -2997,6 +3120,7 @@ fn check_config_reads_the_systemd_links_of_its_host() {
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
         gpu: false,
+        sessions: Sessions::Run,
     };
     let off = "Head terminal-1 runs only on VT 12, and vtium is not enabled on VT 12";
     let out = outcome_on(&[f.as_str()], &host);
@@ -3053,6 +3177,7 @@ fn the_drafts_font_sets_count_in_place_of_the_installed_ones() {
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
         gpu: false,
+        sessions: Sessions::Run,
     };
     let missing = |name: &str, line: usize| {
         format!(
@@ -3183,6 +3308,7 @@ fn an_old_key_binding_name_is_a_note_and_the_check_passes() {
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
         gpu: false,
+        sessions: Sessions::Run,
     };
     let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", f.as_str()]
         .iter()
@@ -3222,6 +3348,7 @@ fn the_installed_head_file_and_the_udev_socket_are_the_hosts() {
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
         gpu: false,
+        sessions: Sessions::Run,
     };
     let out = outcome_on(&[], &host);
     assert_eq!(out.status, 1);
@@ -3301,6 +3428,7 @@ fn the_installed_file_named_as_the_candidate_is_checked_as_installed() {
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
         gpu: false,
+        sessions: Sessions::Run,
     };
     for named in [&file, &link] {
         let out = outcome_on(&[named.to_str().unwrap()], &host);
@@ -3338,6 +3466,7 @@ fn each_font_set_is_asked_each_question_once() {
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
         gpu: false,
+        sessions: Sessions::Run,
     };
     let (covered, lacked) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
     let cover = |_: &helper::FritText, _: &[u32]| {
@@ -3397,6 +3526,7 @@ fn a_font_file_line_is_said_once_for_a_set_the_top_level_and_looks_share() {
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
         gpu: false,
+        sessions: Sessions::Run,
     };
     let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", file.to_str().unwrap()]
         .iter()
@@ -3449,6 +3579,7 @@ fn a_missing_font_is_a_warning_and_an_older_one_a_note() {
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
         gpu: false,
+        sessions: Sessions::Run,
     };
     let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", file.to_str().unwrap()]
         .iter()
@@ -3558,6 +3689,7 @@ fn a_family_several_font_files_hold_is_a_note_naming_the_file_drawn() {
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
         gpu: false,
+        sessions: Sessions::Run,
     };
     let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", file.to_str().unwrap()]
         .iter()
@@ -3633,6 +3765,7 @@ fn only_missing_fonts_exit_with_their_own_status() {
             console_fonts: Vec::new(),
             batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
             gpu: false,
+            sessions: Sessions::Run,
         };
         let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", file.to_str().unwrap()]
             .iter()
@@ -3701,6 +3834,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
             console_fonts: vec![kbd.clone(), dir.join("gone")],
             batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
             gpu: false,
+            sessions: Sessions::Run,
         };
         let all: Vec<OsString> = [SUBCOMMAND, "--no-devices"]
             .iter()
@@ -3811,6 +3945,7 @@ fn a_font_name_that_names_no_font_is_a_warning() {
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
         gpu: false,
+        sessions: Sessions::Run,
     };
     let out = outcome_with(
         &config::load(&args, &mut config::read_bytes),
@@ -3895,6 +4030,7 @@ fn each_documented_head_file_checks_with_exit_0() {
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
         gpu: false,
+        sessions: Sessions::Run,
     };
     let mut files: Vec<PathBuf> = std::fs::read_dir(docs)
         .unwrap()
@@ -4101,6 +4237,7 @@ fn the_devices_present_give_hardware_findings_outside_the_status() {
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
         gpu: false,
+        sessions: Sessions::Run,
     };
     let out = outcome_on(&[file.to_str().unwrap()], &host);
     assert_eq!((out.status, out.stderr), (0, Vec::new()));
@@ -4138,6 +4275,7 @@ fn a_rule_noted_as_matching_nothing_is_noted_once() {
         udev_daemon: false,
         devices: Some(&[]),
         vts: VtsEnabled::FileAlone,
+        sessions: Sessions::Run,
     };
     let out = conf_file(&file, false, &trust, &machine, &caps(4));
     assert_eq!(
@@ -4200,6 +4338,7 @@ fn check_config_reports_a_look_s_pointer_theme_on_the_look_s_line() {
         console_fonts: Vec::new(),
         batch: dir.join("batch.conf"),
         gpu: false,
+        sessions: Sessions::Run,
     };
     let f = file.display().to_string();
     let out = outcome_on(&["--no-devices", f.as_str()], &host);
@@ -4760,6 +4899,7 @@ fn check_config_reports_the_vtlooks_vtium_conf_names() {
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
         gpu: false,
+        sessions: Sessions::Run,
     };
     let args: Vec<OsString> = [SUBCOMMAND, "--no-devices", f.as_str()]
         .iter()
@@ -4859,6 +4999,7 @@ fn a_top_level_vtlook_that_is_no_name_is_reported_once_where_it_is_given() {
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
         gpu: false,
+        sessions: Sessions::Run,
     };
     let check = |args: &[&str]| {
         let args: Vec<OsString> = [SUBCOMMAND, "--no-devices"]
@@ -4921,6 +5062,7 @@ fn a_vtium_conf_the_drawing_process_cannot_read_is_warned_of() {
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
         gpu: false,
+        sessions: Sessions::Run,
     };
     let vtium = Reader {
         name: "vtium".to_owned(),
@@ -5014,6 +5156,7 @@ fn a_candidate_notes_each_changed_key_with_when_a_reload_applies_it() {
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
         gpu: false,
+        sessions: Sessions::Run,
     };
     let f = file.display().to_string();
     let changed: Vec<String> = outcome_on(&["--no-devices", f.as_str()], &host)
@@ -5127,6 +5270,7 @@ fn a_connector_rule_names_a_card_without_a_udev_daemon() {
         console_fonts: Vec::new(),
         batch: PathBuf::from("/nonexistent/vtium/batch.conf"),
         gpu: false,
+        sessions: Sessions::Run,
     };
     let out = outcome_on(&[file.to_str().unwrap()], &host);
     let rules: Vec<&String> = out
