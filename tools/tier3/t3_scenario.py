@@ -392,19 +392,22 @@ VARIANTS["split-direct"] = dict(SEAT, tree_features=["split"],
                                         "drawer-kill"],
                                 agent=True, probe=True)
 # split-sessions runs split-direct's machine on a console built with
-# session-processes too (t3.build_features, "features"), which runs one
-# session process for each console as the account vtium-session (ADR-1400
-# D4, the third slice). It logs in, draws its screens and switches to tty3
-# and back as 2d-potato-min does, judged by its goldens; the switch starts
-# vtium on tty3 too, so two consoles run on two VTs. Its checks
-# (t3_sessions.CHECKS) read each session process's confinement from /proc,
-# have the probe make tty2's session process call kill on tty3's and
-# connect outside its domain through ptrace, and kill tty2's session process
-# until vtium stops starting it again. The variant runs only when named.
+# session-processes and images too (t3.build_features, "features"), which
+# runs one session process for each console as the account vtium-session
+# and draws each console from it (ADR-1400 D4, the third slice). It logs
+# in, draws its screens and switches to tty3 and back as 2d-potato-min
+# does, judged by its goldens; the switch starts vtium on tty3 too, so two
+# consoles run on two VTs. Its checks (t3_sessions.CHECKS) read each session
+# process's confinement and the drawing process's descriptors from /proc,
+# type into tty2's shell, draw a sixel picture there and kill its session
+# process once, have the probe make tty2's session process call kill on
+# tty3's and connect outside its domain through ptrace, and kill tty2's
+# session process until vtium stops starting it again. The variant runs
+# only when named.
 VARIANTS["split-sessions"] = dict(SEAT, tree_features=["split"],
-                                  features="session-processes,split",
-                                  checks=[t3_sessions.STATUS, t3_sessions.REACH,
-                                          t3_sessions.RESTART],
+                                  features="images,session-processes,split",
+                                  checks=[t3_sessions.STATUS, t3_sessions.SCREEN,
+                                          t3_sessions.REACH, t3_sessions.RESTART],
                                   agent=True, probe=True)
 # reload-direct runs the minspec tree, built without split, in direct mode,
 # so vtium runs as one process as root and listens on its control socket
