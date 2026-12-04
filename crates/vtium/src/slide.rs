@@ -38,10 +38,15 @@
 //! More rows than the screen holds arriving between two frames skip the
 //! slide: the display shows the newest frame with the lag at zero. So do
 //! the changes that are not a move of the whole screen, as a clear, a
-//! resize or a switch of screens, which [`Slide::jump`] takes. While a
-//! program holds updates (mode 2026), output starts no slide until the
-//! hold ends, a slide in progress goes on toward the frame the hold kept,
-//! and the person's scroll through the scrollback slides as ever.
+//! resize or a switch of screens, which [`Slide::jump`] takes.
+//!
+//! While a program holds updates (mode 2026), the loop takes no frame of a
+//! display that has its picture, so a slide in progress pauses until the
+//! hold ends, and the rows the hold kept arrive at the first frame after
+//! it as one move, which slides as any other or skips the slide past a
+//! screen. [`Slide::hold`] keeps output from starting a slide during a
+//! hold, for a caller that takes frames during one; the loop takes none,
+//! so the rows it would keep back are already counted at the hold's end.
 //!
 //! A display that slides asks for its next frame once its last frame's
 //! flip completes, and never has two frames on their way. A display whose
