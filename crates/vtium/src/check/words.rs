@@ -123,7 +123,7 @@ pub fn reads_frame_before(filter: &str) -> String {
 /// `vtium check-config --help`: the subcommand's usage and what it
 /// checks, one line of the screen to each item, an empty item between
 /// paragraphs. `vtium --help check-config` shows it too.
-pub const HELP: [&str; 65] = [
+pub const HELP: [&str; 68] = [
     "Usage: vtium check-config [OPTION]... [--no-devices]",
     "       [--with-frit FILE]... [--without-frit NAME]...",
     "       [--with-palette FILE]... [--without-palette NAME]...",
@@ -178,9 +178,12 @@ pub const HELP: [&str; 65] = [
     "Notes, printed on standard output, do not count: for example a weak",
     "match, a rule that needs udev, a head no rule uses, a device no rule",
     "places, a head whose VTs have no vtium enabled, a font helper vtium",
-    "would refuse, or a look whose font set has no glyph for letters of the",
-    "system's language, which vtium then draws as hollow boxes. The notes end with",
-    "what vtium would do with the file at start, and the file's policy.",
+    "would refuse, a look whose font set has no glyph for letters of the",
+    "system's language, which vtium then draws as hollow boxes, or a font",
+    "set whose CJK layer has no unifont layer after it, so that Han, kana",
+    "and Hangul draw as hollow boxes where that layer cannot draw them. The",
+    "notes end with what vtium would do with the file at start, and the",
+    "file's policy.",
     "",
     "It only reads: vtium.conf, the font set font-name names, the font",
     "helper's owner and mode, the vtium and vtium-session accounts, the",
@@ -403,6 +406,42 @@ pub fn squeezed_script(
     };
     format!(
         "Look {look:?}: the font set {set} has no glyph for {left} {letters} that the system's language writes in the {script} script. vtium's built-in font has none of them either, so vtium draws each as a hollow box. {fix}"
+    )
+}
+
+/// Whose font set a note on a partial stack is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StackOf<'a> {
+    /// The font set that the top level's `font-name` names.
+    TopLevel,
+    /// The font set of the look of this name.
+    Look(&'a str),
+}
+
+/// The note on the font set `set`, of `of`, whose stack names the CJK
+/// layers `partial`, in its order, with no `unifont` layer after them, so
+/// that Han, kana and Hangul draw as hollow boxes wherever those layers
+/// cannot draw them. A partial stack is a choice, not a fault, so the
+/// note says what completes it and that vtium still draws. vtium-config's
+/// Looks tab says the same of such a look.
+///
+/// References:
+/// - ADR-1204 D16, "Looks people write": the note names the CJK layer and
+///   says that adding the `unifont` layer after it completes the stack.
+pub fn partial_stack(of: StackOf<'_>, set: &str, partial: &[&str]) -> String {
+    let named: Vec<String> = partial.iter().map(|&l| l.to_owned()).collect();
+    let layers = crate::notice::words::listed(&named);
+    let last = partial.last().copied().unwrap_or_default();
+    let (layer, it) = match partial {
+        [_] => ("layer", "it"),
+        _ => ("layers", "them"),
+    };
+    let (whose, draws) = match of {
+        StackOf::TopLevel => (format!("The font set {set}"), "the font set"),
+        StackOf::Look(look) => (format!("Look {look:?}: its font set {set}"), "the look"),
+    };
+    format!(
+        "{whose} names the {layer} {layers} with no unifont layer after {it}, so Han, kana and Hangul draw as hollow boxes wherever {layers} cannot draw them. Adding the layer unifont after {last} completes the font set. vtium still draws {draws}."
     )
 }
 

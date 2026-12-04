@@ -54,7 +54,7 @@ use conf::{Helpers, same_file};
 #[cfg(feature = "split")]
 pub use drawer::Reader;
 pub use frits::{CONSOLE_FONT_FOLDERS, DraftFrits, with_frit_name};
-use frits::{font_name_frit, font_name_not_found, frit_layers, named_frit};
+use frits::{font_name_frit, font_name_not_found, frit_layers, named_frit, partial_note};
 use notes::{changed_notes, counts, warnings_of};
 pub use notes::{notes, semantics, warnings};
 pub use palettes::{DraftPalettes, with_palette_name};
@@ -414,6 +414,17 @@ fn outcome_with(
         .as_ref()
         .map(|(name, found)| frit_layers(name, &found.file, settings.frits, &settings.trust))
         .unwrap_or_default();
+    // the font-name frit's stack where it is partial, a note on the line
+    // that names it, which a start reads as it reads the font-name
+    let partial = font_name
+        .as_ref()
+        .and_then(|(name, found)| {
+            let of = words::StackOf::TopLevel;
+            partial_note(of, name, &found.file, &[], &settings.trust)
+        })
+        .zip(loaded.config.origin(&keys::FONT_NAME))
+        .filter(|(_, origin)| !(heads.refused && matches!(origin, Origin::File { .. })))
+        .map(|(said, origin)| format!("{origin}: {said}"));
     // the fonts the font-name frit needs and this machine lacks: a missing
     // font is a warning, and an older one a note
     let mut needs = font_name
@@ -528,6 +539,7 @@ fn outcome_with(
             .chain(renamed)
             .chain(notes(&loaded.config))
             .chain(root_refuses)
+            .chain(partial)
             .chain(needs.notes)
             .chain(heads.notes)
             .chain(scheme_notes)
@@ -625,5 +637,7 @@ pub fn main(
 mod lists_tests;
 #[cfg(test)]
 mod palettes_tests;
+#[cfg(test)]
+mod stack_tests;
 #[cfg(test)]
 mod tests;
