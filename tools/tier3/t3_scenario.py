@@ -1165,7 +1165,8 @@ def build_disc(variant, work, impl):
     showcase, a `no-udev` file if it runs without a udev daemon, the
     grub.cfg that picks the busybox boot if it boots busybox init, a
     `trace-pid1-signals` file if a case judges the kernel's trace of the
-    signals sent to PID 1 (t3_power), the test pictures
+    signals sent to PID 1 (t3_power), a `no-serial-getty` file if it
+    presses the power keys on systemd's guest (guest/setup), the test pictures
     (t3_pictures) in screens/pictures if it draws them, a `two-vts` file
     if it runs a second vtium on tty3 from the boot, a `udev-examples`
     file if it runs that check, whose guest installs the example hwdb
@@ -1210,6 +1211,8 @@ def build_disc(variant, work, impl):
         open(os.path.join(disc, "two-vts"), "w").close()
     if any(t3_power.EXPECT[case].get("dropped") for case in VARIANTS[variant].get("power", ())):
         open(os.path.join(disc, "trace-pid1-signals"), "w").close()
+    if VARIANTS[variant].get("power") and VARIANTS[variant].get("guest") != "sysvinit":
+        open(os.path.join(disc, "no-serial-getty"), "w").close()
     if "sysctl" in VARIANTS[variant]:
         with open(os.path.join(disc, "sysctl.conf"), "w") as f:
             f.write(VARIANTS[variant]["sysctl"])
