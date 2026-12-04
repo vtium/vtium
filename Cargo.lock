@@ -2098,6 +2098,7 @@ dependencies = [
  "vtium-font",
  "vtium-font-helper",
  "vtium-render",
+ "vtium-settings",
  "vtium-term",
  "vtium-testfont",
  "vtium-tier2",

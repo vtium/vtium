@@ -46,3 +46,8 @@ vtium-tier2 = { path = "../tier2" }
 vtium-testfont = { path = "../testfont", features = ["test-hooks"] }
 # the family search with no gate, which tests/script_frits.rs runs
 vtium-font-helper = { workspace = true, features = ["test-hooks"] }
+# the package's font folder put in place for each install tier, which
+# src/tiers.rs lays out
+vtium = { path = "../../crates/vtium", features = ["bidi", "test-hooks"] }
+# the built-in looks' chains and compiled layers, which src/tiers.rs reads
+vtium-settings.workspace = true
