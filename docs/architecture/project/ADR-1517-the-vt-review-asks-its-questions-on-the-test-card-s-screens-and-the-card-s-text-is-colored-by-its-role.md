@@ -28,6 +28,19 @@ basis:
 agent:
   name: Claude
   model: claude-opus-5-5
+considered:
+  - operator: aaronsb
+    said: "Whole screen"
+    via: the steering session, question tool, 2026-12-03
+    covers: [what a question shows]
+  - operator: aaronsb
+    said: "card only. a future issue we can write to move all the higher tier goldens over as sort of an adminstrative change"
+    via: the steering session, question tool, 2026-12-03
+    covers: [tier 2]
+  - operator: aaronsb
+    said: "Yes [yellow headings, gray explanations, the test in its own colors]"
+    via: the steering session, question tool, 2026-12-03
+    covers: [the colors]
 status: proposed
 date: 2026-12-03
 deciders:
