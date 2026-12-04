@@ -318,7 +318,10 @@ fn a_slide_turned_off_midway_shows_the_grid_at_rest() {
         }
         today.frame(None);
         slid.frame(Some(5));
-        assert!(today.upright() != slid.upright(), "{input:?}: the frame slides");
+        assert!(
+            today.upright() != slid.upright(),
+            "{input:?}: the frame slides"
+        );
         for gpu in [&mut today, &mut slid] {
             gpu.term.input(input.as_bytes());
         }

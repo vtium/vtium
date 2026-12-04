@@ -2549,7 +2549,9 @@ mod slide {
             let bare_at = |shows: i64| match shows {
                 0 => at_rest_bare.clone(),
                 _ => {
-                    let b = before_bare.as_ref().expect("a slide with a picture before it");
+                    let b = before_bare
+                        .as_ref()
+                        .expect("a slide with a picture before it");
                     slid(o, (b, &at_rest_bare), last, shows)
                 }
             };

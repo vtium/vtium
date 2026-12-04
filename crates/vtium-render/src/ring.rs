@@ -644,9 +644,7 @@ impl Held {
             before: before.map_or(self.before, |f| {
                 self.before.min(room(start.saturating_sub(f)))
             }),
-            after: after.map_or(self.after, |f| {
-                self.after.min(room(f.saturating_sub(end)))
-            }),
+            after: after.map_or(self.after, |f| self.after.min(room(f.saturating_sub(end)))),
             arrow: None,
             fences: (before, after),
             ..self
