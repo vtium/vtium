@@ -1,7 +1,8 @@
 #!/bin/bash
 # The acceptance pass (ADR-1501): the operator walks every page in sections/, in file
-# name order, in one pass, and answers each with one key. Below each page a
-# footer gives the page's guidance, held in its file: what a correct screen
+# name order, in one pass, and answers each with one key. Above each page a
+# title card names the page, the terminal and what the pass runs on
+# (title_card). Below each page a footer gives the page's guidance, held in its file: what a correct screen
 # looks like (its "# look-for:" lines) and what a defect looks like
 # ("# wrong-looks-like:"). Then one key answers it:
 #
@@ -148,12 +149,120 @@ read_size() {
 	[[ $rows =~ ^[1-9][0-9]*$ && $cols =~ ^[1-9][0-9]*$ ]] || { rows=25; cols=80; }
 }
 
-# A mark for a page's header when the terminal is smaller than the 80x25 the
-# pages are made for: a font switch changes the grid, so the size is read
+# A mark for the title card's bar when the terminal is smaller than the 80x25
+# the pages are made for: a font switch changes the grid, so the size is read
 # before each page.
 small_mark() {
 	[ "$rows" -lt 25 ] || [ "$cols" -lt 80 ] || return 0
-	printf '  \033[31m(%sx%s, smaller than 80x25)\033[0m' "$cols" "$rows"
+	printf '(%sx%s, smaller than 80x25)' "$cols" "$rows"
+}
+
+# The title card each screen of the walk opens with, in the form of the
+# specimens' test card (tools/specimens/src/card.rs): on row 1 a bar in bold
+# reverse video across the terminal's width, TITLE on its left and on its
+# right what the pass runs on, the render path, the vtlook and the grid; on
+# row 2, when FACTS is set, a row of facts, each label plain and each value
+# bold: the terminal, the font set FONT, else the one the terminal names,
+# and the cell and the text area in pixels when the terminal gives them;
+# then a rule of ─ across the width. The screen below the card starts on
+# row card_top, where the cursor is left.
+card_top=3
+title_card() {
+	local mark row=2
+	mark=$(small_mark)
+	# the terminal is asked first, so its answers come before the card
+	[ -z "${2:-}" ] || winops
+	bar "$1" "$mark"
+	if [ -n "${2:-}" ]; then
+		printf '\033[2;1H'
+		facts_row "${3:-}"
+		row=3
+	fi
+	printf '\033[%d;1H' "$row"
+	rule
+	card_top=$((row + 1))
+	printf '\033[%d;1H' "$card_top"
+}
+
+# The bar of the title card: TITLE on the left, and on the right the render
+# path, the vtlook and the grid, or MARK in its place, in red. What does not
+# fit the width goes, from the words "render path" on, and last TITLE's end.
+bar() {
+	local left=" $1" mark=$2 right path=${render_path%%,*} grid pad
+	grid=${mark:-${cols}x$rows}
+	for right in "render path $path${look:+, vtlook $look}  $grid " \
+		"$path${look:+, vtlook $look}  $grid " "$grid " ''; do
+		[ $((${#left} + ${#right} + 1)) -gt "$cols" ] || break
+	done
+	[ ${#left} -le $((cols - ${#right})) ] || left=${left:0:$((cols - ${#right}))}
+	printf -v pad '%*s' $((cols - ${#left} - ${#right})) ''
+	[ -z "$mark" ] || right=${right/"$mark"/$'\033[31m'"$mark"$'\033[39m'}
+	printf '\033[1;7m%s%s%s\033[0m' "$left" "$pad" "$right"
+}
+
+# A rule of ─ across the terminal's width.
+rule() {
+	local r
+	printf -v r '%*s' "$cols" ''
+	printf '%s' "${r// /─}"
+}
+
+# The title card's facts: the terminal, the font set FONT or the one the
+# terminal names now, and the cell and the text area in pixels, from what
+# winops last read, as one row that fits the width. The terminal's name is
+# cut short first, in its middle so that its start and its end, such as a
+# build's commit, stay, to no less than 12 characters; then the facts at the
+# end go.
+facts_row() {
+	local names=(terminal) values=("$(one_line "$label")") font=$1 i n len out=
+	values[0]=${values[0]//[[:cntrl:]]/ }
+	font=${font:-$now_font}
+	[ -z "$font" ] || { names+=(set) values+=("$font"); }
+	[ -z "$cell_px" ] || { names+=(cell) values+=("$cell_px"); }
+	[ -z "$area_px" ] || { names+=(area) values+=("$area_px"); }
+	while :; do
+		len=$((1 + 2 * (${#names[@]} - 1)))
+		for i in "${!names[@]}"; do len=$((len + ${#names[i]} + 1 + ${#values[i]})); done
+		[ "$len" -gt "$cols" ] || break
+		n=$((${#values[0]} - (len - cols) - 3))
+		if [ "$n" -ge 12 ]; then
+			values[0]=${values[0]:0:$((n / 2))}...${values[0]: -$((n - n / 2))}
+		elif [ ${#names[@]} -gt 1 ]; then
+			unset 'names[-1]' 'values[-1]'
+		else
+			values[0]=${values[0]:0:$((cols - 11 > 0 ? cols - 11 : 0))}
+			break
+		fi
+	done
+	for i in "${!names[@]}"; do
+		out+="${out:+  }${names[i]} "$'\033[1m'"${values[i]}"$'\033[0m'
+	done
+	printf ' %s' "$out"
+}
+
+# What the terminal says of its cell and its text area in pixels (XTWINOPS
+# 16 and 14) and of its font (OSC 50's query), into cell_px, area_px and
+# now_font, each empty when it says nothing.
+cell_px=
+area_px=
+now_font=
+winops() {
+	local r
+	cell_px='' area_px='' now_font=''
+	r=$(ask_closed $'\033[16t\033[14t\033]50;?\a') || return 0
+	[[ $r =~ $'\033'\[6\;([0-9]+)\;([0-9]+)t ]] && cell_px=${BASH_REMATCH[2]}x${BASH_REMATCH[1]}
+	[[ $r =~ $'\033'\[4\;([0-9]+)\;([0-9]+)t ]] && area_px=${BASH_REMATCH[2]}x${BASH_REMATCH[1]}
+	[[ $r =~ \]50\;([[:alnum:]._+-]{1,64})($'\a'|$'\033') ]] && now_font=${BASH_REMATCH[1]}
+	return 0
+}
+
+# Whether a page H rows high, with a footer of F rows, gets the title card's
+# facts row: it does, unless that row alone keeps the page and its footer,
+# or the page itself, from fitting the screen.
+facts_fit() {
+	local h=$1 f=$2
+	! { [ $((4 + h + f)) -gt "$rows" ] && [ $((3 + h + f)) -le "$rows" ]; } &&
+		! { [ $((4 + h)) -gt "$rows" ] && [ $((3 + h)) -le "$rows" ]; }
 }
 
 # Reads one key into $key. An escape sequence (an arrow key, a late reply from
@@ -282,8 +391,35 @@ footer_lines() {
 	)
 }
 
-# Draws page I; status is the page's exit status, 77 when this build cannot
-# show it, 78 when a review run should show it and it cannot (a regression).
+# The font set page I is drawn in, for its title card: the frit the walk
+# switches to for it, or the one the page switches to itself; nothing when
+# it names none, and the card names the one the terminal names.
+# ACCEPT_NOPROMPT draws a frit's page in the font the terminal has.
+page_font() {
+	local frit=${frits[$1]}
+	[ -z "$noprompt" ] || frit=
+	printf '%s' "${switches[$1]:-$frit}"
+}
+
+# The rows each page took, by entry and grid, as "I:COLSxROWS", when it was
+# last drawn there; drawn_at names the last page drawn and its grid.
+declare -A heights=()
+drawn_at=
+
+# Page I is drawn and the cursor is on ROW: keeps the rows the page took, for
+# the next time it is drawn at this grid, and succeeds when the page should
+# be drawn again without the title card's facts row (facts_fit). A page that
+# switched the font set changed the grid, and keeps its card as it is.
+refit() {
+	local h=$(($2 - card_top))
+	[ -z "${switches[$1]}" ] || return 1
+	heights[$drawn_at]=$h
+	[ "$card_top" -eq 4 ] && ! facts_fit "$h" ${#foot[@]}
+}
+
+# Draws page I under its title card; status is the page's exit status, 77
+# when this build cannot show it, 78 when a review run should show it and it
+# cannot (a regression).
 status=0
 unshown_why=
 unshown_status=
@@ -303,8 +439,17 @@ draw_page() {
 		unshown_status=77
 	fi
 	read_size
+	# The facts row goes when the page, drawn at this grid before, had no
+	# room for it.
+	footer_lines "$1"
+	drawn_at=$1:${cols}x$rows
+	local facts=1
+	[ -z "${heights[$drawn_at]:-}" ] || facts_fit "${heights[$drawn_at]}" ${#foot[@]} || facts=
 	clear_screen
-	printf '\033[1m[%d/%d] %s\033[0m%s\n\n' $(($1 + 1)) ${#pages[@]} "$(entry_name "$1")" "$(small_mark)"
+	# a page that cannot show names the font set the terminal names
+	local font=
+	[ -n "$unshown_why" ] || font=$(page_font "$1")
+	title_card "[$(($1 + 1))/${#pages[@]}] $(entry_name "$1")" "$facts" "$font"
 	status=0
 	if [ -n "$unshown_why" ]; then
 		status=$unshown_status
@@ -318,7 +463,7 @@ draw_page() {
 		return
 	fi
 	[ -z "$why_file" ] || : >"$why_file"
-	ACCEPT_TOP=3 ACCEPT_FRIT=$frit ACCEPT_WHY=$why_file bash "${pages[$1]}" || status=$?
+	ACCEPT_TOP=$card_top ACCEPT_FRIT=$frit ACCEPT_WHY=$why_file bash "${pages[$1]}" || status=$?
 	# A page that cannot show itself says why in the file ACCEPT_WHY names
 	# (common.inc's cannot_show and regression), and the record keeps that
 	# reason.
@@ -335,10 +480,48 @@ draw_page() {
 # The terminal's answer to QUERY, up to the byte FINAL, which is dropped;
 # empty when none comes within ACCEPT_ANSWER_WAIT seconds.
 ask_terminal() {
-	local reply=
+	local reply='' mode
+	mode=$(quiet) || return 0
 	printf '%s' "$1" >/dev/tty
 	IFS= read -rsd "$2" -t "$answer_wait" reply </dev/tty || reply=
+	unquiet "$mode"
 	printf '%s' "$reply"
+}
+
+# The terminal's answers to QUERY, read up to its answer to DA1 sent after
+# it. A terminal answers in the order it is asked, and every terminal
+# answers DA1, so a query in QUERY that the terminal does not answer costs
+# no wait. Fails when the DA1 answer does not come within
+# ACCEPT_ANSWER_WAIT seconds.
+ask_closed() {
+	local reply='' more mode
+	mode=$(quiet) || return 1
+	printf '%s\033[c' "$1" >/dev/tty
+	while IFS= read -rsd c -t "$answer_wait" more </dev/tty; do
+		reply+=$more
+		if [[ $reply =~ $'\033'\[\?[0-9\;]*$ ]]; then
+			unquiet "$mode"
+			printf '%s' "${reply%$'\033[?'*}"
+			return 0
+		fi
+		reply+=c
+	done
+	unquiet "$mode"
+	return 1
+}
+
+# Turns the terminal's echo off for a question to it, so that its answer is
+# not printed on the page, and prints what unquiet puts back: nothing when
+# the walk keeps echo off itself. Fails when there is no terminal to ask.
+quiet() {
+	{ : >/dev/tty; } 2>/dev/null || return 1
+	[ -n "$nopage" ] || return 0
+	stty -g </dev/tty 2>/dev/null && stty -echo </dev/tty 2>/dev/null
+	return 0
+}
+
+unquiet() {
+	[ -z "$1" ] || stty "$1" </dev/tty 2>/dev/null
 }
 
 # The cursor's row, asked of the terminal (DSR 6); fails when the terminal
@@ -888,13 +1071,15 @@ ask() {
 		# a page that switched the font set changed the grid
 		[ -z "${switches[$i]}" ] || read_size
 		footer_lines "$i"
-		if ! row=$(cursor_row) || [ $((row + ${#foot[@]})) -gt "$rows" ]; then
+		row=$(cursor_row) || row=
+		# drawn again without the facts row, which left it no room
+		[ -z "$row" ] || ! refit "$i" "$row" || continue
+		if [ -z "$row" ] || [ $((row + ${#foot[@]})) -gt "$rows" ]; then
 			drain
 			printf '\n\033[7m %s \033[0m' 'press a key for the questions on this page'
 			read_key
 			clear_screen
-			printf '\033[1m[%d/%d] %s: questions\033[0m\n' $((i + 1)) ${#pages[@]} \
-				"$(entry_name "$i")"
+			title_card "[$((i + 1))/${#pages[@]}] $(entry_name "$i"): questions" ''
 		fi
 		printf '%s\n' "${foot[@]}"
 		drain
@@ -977,7 +1162,8 @@ summary() {
 	local i id nt left=0
 	reset_terminal
 	clear_screen
-	printf '\033[1mvtium acceptance pass %s\033[0m\n\n' "$pass"
+	read_size
+	title_card "vtium acceptance pass $pass" 1
 	for i in "${!pages[@]}"; do
 		id=$(entry_id "$i")
 		nt=${notes[$i]:-}
@@ -1114,7 +1300,11 @@ if [ -n "$noprompt" ]; then
 		draw_page "$i"
 		[ "$status" -eq 77 ] || [ "$status" -eq 78 ] || {
 			footer_lines "$i"
-			printf '%s\n' "${foot[@]}"
+			if row=$(cursor_row) && refit "$i" "$row"; then
+				draw_page "$i"
+				footer_lines "$i"
+			fi
+			[ "$status" -eq 77 ] || [ "$status" -eq 78 ] || printf '%s\n' "${foot[@]}"
 		}
 		if [ "$i" -lt $((${#pages[@]} - 1)) ]; then
 			page_end 'press a key for next, q to quit'
@@ -1148,17 +1338,15 @@ if [ -n "$recording" ] && resumable; then
 	done
 fi
 
+# The title page: its card names the terminal and what the pass runs on.
 clear_screen
-printf '\033[1mvtium acceptance pass\033[0m\n\n'
-printf '  running   %s, render path %s%s\n' "$label" "${render_path%%,*}" "${look:+, vtlook $look}"
-printf '  terminal  TERM=%s, %s rows by %s columns\n' "${TERM:-unset}" "$rows" "$cols"
+title_card 'vtium acceptance pass' 1
 if [ -n "$(small_mark)" ]; then
 	printf '  \033[31mThe terminal is smaller than 80x25: a page may be cut, and its\n'
 	printf '  questions moved to a screen of their own.\033[0m\n'
 fi
 [ -z "$only" ] ||
 	printf '  \033[31mpages     only %d of the %d pages: this is not a full pass\033[0m\n' ${#chosen[@]} ${#all[@]}
-echo
 printf '  Each page says below it what right and wrong look like. Answer each with\n'
 printf '  one key: y looks right, n looks wrong, u unsure, s skip; c types a comment\n'
 printf '  first, b goes back a page, q quits, and the pass resumes later.\n'
@@ -1167,7 +1355,8 @@ if [ -n "$recording" ]; then
 else
 	printf '  \033[31mThe pass is not recorded: %s.\033[0m\n' "$why_not"
 fi
-echo
+# The pages' names, in four columns: with the card above, a full pass's
+# title page fits 80x25.
 names=()
 for f in "${files[@]}"; do names+=("$(name_of "$f")"); done
 n=${#pages[@]} per=$(((${#names[@]} + 3) / 4))

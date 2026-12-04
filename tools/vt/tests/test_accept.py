@@ -82,15 +82,23 @@ class Pty:
     """A program on a pseudo-terminal of 80x25, or SIZE as (rows, columns),
     read up to each prompt before
     it is answered. It answers DA1 with da1 and the cursor position query
-    with row 10, as a terminal would. FONT is the font it starts in, which
-    need not be one of FRITS: vtium names the font vconsole.conf gives by
-    that font's name, and OSC 50 switches only to a frit or a built-in."""
+    with row 10, as a terminal would, or with TRACK with the row the cursor
+    is on, from what the program drew since it last cleared the screen. It
+    answers XTWINOPS 16 and 14, the cell and the text area in pixels, with
+    8x16 and 640x400, or with WINOPS false neither. FONT is the font it
+    starts in, which need not be one of FRITS: vtium names the font
+    vconsole.conf gives by that font's name, and OSC 50 switches only to a
+    frit or a built-in."""
 
-    def __init__(self, argv, env, da1=DA1_TEXT, frits=("unifont",), size=(25, 80), font="unifont"):
+    def __init__(self, argv, env, da1=DA1_TEXT, frits=("unifont",), size=(25, 80), font="unifont",
+                 winops=True, track=False):
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             os.execve(argv[0], argv, env)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", *size, 0, 0))
+        self.size = size
+        self.winops = winops
+        self.track = track
         self.da1 = da1
         # As vtium does: OSC 50 switches to a frit in its frits directory,
         # here FRITS, and to nothing else; its query names the font in use.
@@ -123,9 +131,10 @@ class Pty:
         takes each OSC 50 font switch."""
         while True:
             rest = self.seen[self.answered:]
-            found = [(rest.find(q), q, a) for q, a in ((b"\x1b[c", self.da1), (b"\x1b[6n", b"\x1b[10;1R"),
-                                                       (b"\x1b[14t", b"\x1b[4;400;640t"), (b"\x1b]50;?\x07", None))
-                     if rest.find(q) >= 0]
+            queries = [(b"\x1b[c", self.da1), (b"\x1b[6n", b"\x1b[10;1R"), (b"\x1b]50;?\x07", None)]
+            if self.winops:
+                queries += [(b"\x1b[14t", b"\x1b[4;400;640t"), (b"\x1b[16t", b"\x1b[6;16;8t")]
+            found = [(rest.find(q), q, a) for q, a in queries if rest.find(q) >= 0]
             switch = re.search(rb"\x1b\]50;([^?\x07][^\x07]*)\x07", rest)
             if switch and (not found or switch.start() < min(found)[0]):
                 self.answered += switch.end()
@@ -137,6 +146,9 @@ class Pty:
                 return
             at, q, a = min(found)
             self.answered += at + len(q)
+            if q == b"\x1b[6n" and self.track:
+                drawn = self.seen[:self.answered].rsplit(b"\x1b[2J", 1)[-1]
+                a = b"\x1b[%d;1R" % min(extent(drawn.decode(errors="replace"), top=1)[0], self.size[0])
             if q == b"\x1b[6n" and self.after_dsr:
                 a, self.after_dsr = a + self.after_dsr, b""
             os.write(self.fd, a if a is not None else b"\x1b]50;" + self.font.encode() + b"\x07")
@@ -238,8 +250,8 @@ class Case(unittest.TestCase):
         env.update(extra)
         return {k: v for k, v in env.items() if v is not None}
 
-    def walk(self, env, *argv, da1=DA1_TEXT, frits=("unifont",), size=(25, 80), font="unifont"):
-        return Pty(["/bin/bash", ACCEPT_SH, *argv], env, da1, frits, size, font)
+    def walk(self, env, *argv, da1=DA1_TEXT, frits=("unifont",), size=(25, 80), font="unifont", **kw):
+        return Pty(["/bin/bash", ACCEPT_SH, *argv], env, da1, frits, size, font, **kw)
 
     def record(self):
         """The one record in the passes directory, and its path."""
@@ -2791,6 +2803,125 @@ class Reflow(Case):
         status, seen = reflow_run(resize_on_dsr=False)
         self.assertEqual(status, 77, seen[-600:])
         self.assertIn(b"The font set acceptance-large left the grid at 80 columns, so nothing rewrapped.", seen)
+
+
+SGR = re.compile(rb"\x1b\[[0-9;]*m")
+
+
+def card(seen, title):
+    """The last title card drawn for TITLE in SEEN: its bar as the screen
+    shows it, without its SGR codes; its facts row with them, or None when
+    the card has none; whether its rule spans the bar's width; and the row
+    the screen below it starts on."""
+    at = seen.rindex(b" " + title)
+    start = seen.rindex(b"\x1b[1;7m", 0, at)
+    end = seen.index(b"\x1b[0m", at)
+    bar = SGR.sub(b"", seen[start:end]).decode()
+    rest = seen[end + len(b"\x1b[0m"):]
+    m = re.match(rb"\x1b\[2;1H(?:((?:[^\x1b]|\x1b\[[0-9;]*m)*)\x1b\[3;1H)?((?:\xe2\x94\x80)+)\x1b\[(\d+);1H", rest)
+    assert m, rest[:300]
+    rule = m.group(2).decode()
+    return bar, m.group(1), len(rule) == len(bar), int(m.group(3))
+
+
+class TitleCard(Case):
+    """The title card each page of the walk opens with, in the specimens'
+    form: a bar, a row of facts and a rule."""
+
+    def one(self, size=(25, 80), **kw):
+        d = self.walk(self.env(ACCEPT_RENDER_PATH="gpu"), "one", size=size, **kw)
+        d.wait_for(b"press a key to start the pass")
+        d.send(b" ")
+        d.wait_for(b"[1/1] one")
+        d.wait_for(ASK)
+        return d
+
+    def done(self, d):
+        d.send(b"q")
+        d.wait_for(b"q exit")
+        d.send(b"q")
+        self.assertEqual(d.finish(), 0)
+
+    def test_the_bar_and_the_rule_fill_the_width(self):
+        for cols in (80, 132):
+            with self.subTest(cols=cols):
+                d = self.one(size=(25, cols))
+                self.done(d)
+                os.unlink(self.record()[0])
+                bar, _, rule, top = card(d.seen, b"[1/1] one")
+                self.assertEqual(len(bar), cols, repr(bar))
+                self.assertTrue(bar.startswith(" [1/1] one "), bar)
+                self.assertTrue(bar.endswith(f" render path gpu  {cols}x25 "), bar)
+                self.assertTrue(rule)
+                self.assertEqual(top, 4)
+
+    def test_the_facts_row_names_the_label_the_set_and_the_sizes(self):
+        d = self.one()
+        self.done(d)
+        bar, facts, _, _ = card(d.seen, b"[1/1] one")
+        self.assertIn("render path gpu", bar)
+        self.assertEqual(SGR.sub(b"", facts),
+                         b" terminal vtium dev build v1-test  set unifont  cell 8x16  area 640x400")
+        # each label plain and each value bold
+        self.assertIn(b"terminal \x1b[1mvtium dev build v1-test\x1b[0m", facts)
+        self.assertIn(b"cell \x1b[1m8x16\x1b[0m", facts)
+        # the title page and the closing page open with the card too
+        self.assertIsNotNone(card(d.seen[:d.seen.index(b"press a key to start")], b"vtium acceptance pass")[1])
+        self.assertIsNotNone(card(d.seen, b"vtium acceptance pass")[1])
+
+    def test_a_terminal_that_answers_no_xtwinops_gets_no_sizes_and_no_wait(self):
+        # The walk would wait 5 seconds for an answer; the page and its
+        # prompt come at once all the same.
+        d = self.walk(self.env(ACCEPT_RENDER_PATH="gpu", ACCEPT_ANSWER_WAIT="5"), "one", winops=False)
+        d.wait_for(b"press a key to start the pass")
+        d.send(b" ")
+        sent = time.monotonic()
+        d.wait_for(ASK)
+        self.assertLess(time.monotonic() - sent, 3)
+        self.done(d)
+        _, facts, _, _ = card(d.seen, b"[1/1] one")
+        self.assertEqual(SGR.sub(b"", facts), b" terminal vtium dev build v1-test  set unifont")
+
+    def tall(self, lines, *keys):
+        write(os.path.join(self.pages, "50-tall.sh"),
+              "# look-for: rows\n# wrong-looks-like: none\nprintf 'top [%s]\\n' \"$ACCEPT_TOP\"\n"
+              f"for i in $(seq 2 {lines}); do echo row $i; done\n")
+        if os.path.isdir(self.passes):
+            os.unlink(self.record()[0])
+        d = self.walk(self.env(), "tall", track=True)
+        d.wait_for(b"press a key to start the pass")
+        d.send(b" ")
+        d.wait_for(ASK)
+        for k in keys:
+            d.send(k)
+            d.wait_for(ASK)
+        self.done(d)
+        return d
+
+    def test_a_page_with_no_room_for_the_facts_row_gets_the_bar_and_the_rule(self):
+        # 19 rows and a footer of 3 fit 25 rows below a bar and a rule, and
+        # not below a facts row as well: the page is drawn again without
+        # it, as today's page started on row 3.
+        d = self.tall(19)
+        bar, facts, rule, top = card(d.seen, b"[1/1] tall")
+        self.assertEqual((len(bar), facts, rule, top), (80, None, True, 3))
+        last = d.seen[d.seen.rindex(b"[1/1] tall"):]
+        self.assertIn(b"top [3]", last)
+        self.assertNotIn(b"press a key for the questions", last)
+        # its first draw had the facts row
+        self.assertEqual(d.seen.count(b" [1/1] tall"), 2)
+        # r draws it again without the facts row at once
+        d = self.tall(19, b"r")
+        self.assertEqual(d.seen.count(b" [1/1] tall"), 3)
+        self.assertIsNone(card(d.seen, b"[1/1] tall")[1])
+
+    def test_a_page_with_room_for_the_facts_row_keeps_it(self):
+        d = self.tall(18)
+        _, facts, _, top = card(d.seen, b"[1/1] tall")
+        self.assertIsNotNone(facts)
+        self.assertEqual(top, 4)
+        self.assertIn(b"top [4]", d.seen)
+        self.assertEqual(d.seen.count(b" [1/1] tall"), 1)
 
 
 if __name__ == "__main__":
