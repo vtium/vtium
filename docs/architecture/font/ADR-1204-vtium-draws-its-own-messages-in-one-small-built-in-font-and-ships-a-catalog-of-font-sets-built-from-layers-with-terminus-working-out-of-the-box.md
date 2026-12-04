@@ -239,10 +239,18 @@ considered:
   - operator: aaronsb
     said: "vt-console"
     via: the maintainer's follow-up answer through the question tool, 2026-12-03, giving the spelling of the built-in Terminus look's name (the steering session's decision 280)
+  - operator: aaronsb
+    said: "A look a person writes whose font is missing falls as a miss of `min-cell` does: to the end of the default look's chain, Terminus and then the built-in font (\"Same as min-cell\")."
+    via: the maintainer's answer through the question tool, 2026-12-03, on the calls that the fix of D16 put to them in its author's report (the steering session's decision 281)
+    paraphrase: true
+  - operator: aaronsb
+    said: "Behind that fallback serve the look's own layers, then Unifont, not the default look's stack (\"The look's own, then Unifont\")."
+    via: the maintainer's answer through the question tool, 2026-12-03, on the calls that the fix of D16 put to them in its author's report (the steering session's decision 281)
+    paraphrase: true
 observable:
   - "Every catalog frit passes the catalog check: its text font first, then its layers in the order script, symbols, emoji, each source supplying only characters of its role, each font named with its upstream name, version and page, and its license line naming every source's license"
   - "On a machine with every font of a catalog frit installed, its specimen draws Latin text from its text font, box drawing from vtium's sprites, a Powerline separator and a Nerd Fonts icon from its symbols source, and an emoji in color, apart from terminus, which draws emoji from Unifont in 1 bit"
-  - "With fira-code chosen and Fira Code absent, the console draws text in the built-in font with the frit's symbols and emoji, logs one line that names Fira Code and its version, and vtium config fonts names Fira Code, its version and its upstream page"
+  - "With a look a person writes that names fira-code, and Fira Code absent, the console draws text in bitmap Terminus from 12 pixels up and in the built-in font below, with the frit's symbols and emoji and then Unifont behind it, logs one line that names Fira Code and its version, and vtium config fonts names Fira Code, its version and its upstream page"
   - "The frit that vtium makes for font-name=DejaVu Sans Mono holds that one source"
   - "With no vtium.conf, no font sets, no font files and no font helper, vtium reaches a login prompt drawn in the built-in font, and its notices draw in the built-in font"
   - "On a tier 3 guest with no other font installed and no font named, the full package draws a letter and a Nerd Fonts icon from Cullet Mono and a Han character from Unifont, and the minspec build draws a letter from bitmap Terminus; with cullet-mono's set removed, it draws a letter from bitmap Terminus; with font-name=terminus, it draws a letter from bitmap Terminus and a Han character and U+20000 from Unifont"
@@ -492,7 +500,9 @@ A kernel font is a required font that depends on the system, for three reasons:
 - **The fonts exist only while the kernel has a text console.** A kernel built without `CONFIG_VT` has no VTs (`drivers/tty/Kconfig`), and the framebuffer console is an option of its own, `CONFIG_FRAMEBUFFER_CONSOLE` (`drivers/video/console/Kconfig`). Tier 3 already runs vtium as on a machine without kernel VTs, with `/dev/tty0` hidden (`NOVT_VARIANTS` in `tools/tier3/t3_scenario.py`).
 - **The kernel hands out the font a VT holds now.** `KD_FONT_OP_GET` returns the VT's current font, which may be one a person loaded with `setfont`. `KD_FONT_OP_SET_DEFAULT` loads a built-in font by name, and doing so changes the console's font (`include/uapi/linux/kd.h`). vtium leaves each VT's font as its owner set it.
 
-So each kernel-font set draws with its font when the system offers it, and with the built-in font when it does not, by the missing-font rule of D7. The kernel-font sets sit beside the two out-of-the-box sets and the built-in font, which D1 and D2 guarantee.
+So each kernel-font set draws with its font when the system offers it, and with the font that the missing-font rule of D7 puts in its place when it does not. The kernel-font sets sit beside the two out-of-the-box sets and the built-in font, which D1 and D2 guarantee.
+
+> Edited 2026-12-03: the first sentence ended "and with the built-in font when it does not, by the missing-font rule of D7." A look that a person writes now falls from a missing font to bitmap Terminus, then the built-in font (D16).
 
 The fonts reach vtium in two ways. `linux-console` reads the font the VT holds when vtium starts, through the `console:` source (ADR-1200 D8), whichever font that is. So it reaches every kernel font, and also a font the person loaded, and it draws exactly what the console showed before vtium took the VT. The other sets name a file of kbd or of Terminus whose glyphs match a kernel font, so they draw the same font on every machine that has the file, whatever the console holds. On 2026-11-14 each kernel font's 222 glyphs from U+0021 to U+00FF, as code page 437 places them, were compared with every console font file on an Arch machine:
 
@@ -519,7 +529,9 @@ Each catalog set draws every kind of character that a terminal shows. The table 
 
 `terminus` is the one exception. The set names no symbols or emoji layer, so drawing it needs no outline rendering, and Unifont draws its emoji in 1 bit (D2).
 
-Behind a bitmap text font, the icons of an outline symbols font draw 1-bit, so they match the bitmap font around them (ADR-1200 D1, `render=`). A color emoji keeps its color behind every text font. A Nerd Fonts set works without its Nerd font, degraded: its text draws from the `unifont` layer and its icons as hollow boxes, and vtium-config names the font that completes it and its upstream page (D8). Where a font of the set is missing, the built-in font draws the characters of its list in that font's place (D1).
+Behind a bitmap text font, the icons of an outline symbols font draw 1-bit, so they match the bitmap font around them (ADR-1200 D1, `render=`). A color emoji keeps its color behind every text font. A Nerd Fonts set works without its Nerd font, degraded: its text draws from bitmap Terminus, as D7 has it for a missing text font, and its icons as hollow boxes, and vtium-config names the font that completes it and its upstream page (D8). Where a font of the set is missing, the built-in font draws the characters of its list in that font's place (D1).
+
+> Edited 2026-12-03: the third sentence said "its text draws from the `unifont` layer". A look that a person writes now falls from a missing text font to bitmap Terminus, then the built-in font (D16).
 
 ### D5: a font set is built from a text font and layers
 
@@ -529,7 +541,9 @@ A **layer** is a file that adds sources for one role. It lives in the `layers/` 
 
 A font set adds a layer with a `layer=NAME` line. vtium reads the set's lines in order and puts the layer's sources in place of that line. A layer holds sources alone. The set's own keys, such as `cell=`, `size=` and `line-spacing=`, apply to every source, the layers' included.
 
-The set's own first source is its text font, and it sets the character cell (ADR-1200 D17). When the text font is on the machine, the rule is the one that ADR-1200 D17 gives. When the text font is missing, the built-in font takes its place: the cell is the set's `cell=`, else the cell for the configured size, as for a console with no font named. So a layer's font never sets the cell.
+The set's own first source is its text font, and it sets the character cell (ADR-1200 D17). When the text font is on the machine, the rule is the one that ADR-1200 D17 gives. When the text font is missing, the font that D7 puts in its place draws the text: the cell is the set's `cell=`, else the cell for the configured size, as for a console with no font named. So a layer's font never sets the cell.
+
+> Edited 2026-12-03: the second sentence began "When the text font is missing, the built-in font takes its place". A look that a person writes now falls from a missing font to bitmap Terminus, then the built-in font (D16).
 
 The console reads each layer with the same ownership check it gives a frit, and sends the helper the set with its layers in place. The helper sees one list of sources, as it does now. `vtium config check` reads a set's layers too.
 
@@ -588,7 +602,9 @@ Four keys follow a `source=` line, in a set or in a layer, and describe the font
 | `sha256=` | for a source named by its path, the file's SHA-256 | A file with another hash still draws, and vtium-config reports the difference. |
 | `url=` | the font's upstream page, with the version | vtium-config names it beside the font's name. |
 
-vtium draws a set with every named font that it finds and that passes its `check=`. Each other font is missing, and its characters draw from the next source that has them, as for any missing source (ADR-1200 D1). When the text font is missing, the built-in font draws the text (D5). The console logs one line for each missing font, once a boot. The line names the set, the font and its version.
+vtium draws a set with every named font that it finds and that passes its `check=`. Each other font is missing, and its characters draw from the next source that has them, as for any missing source (ADR-1200 D1). When the text font is missing, the next font of the head's look's chain draws the text, and the built-in font ends every chain (D5, D16). The console logs one line for each missing font, once a boot. The line names the set, the font and its version.
+
+> Edited 2026-12-03: the paragraph's third sentence read "When the text font is missing, the built-in font draws the text (D5)." A look that a person writes now falls from a missing font to bitmap Terminus, then the built-in font, as on a miss of `min-cell` (D16, `considered`, 2026-12-03).
 
 vtium-config tells the person before they meet a gap. `vtium config fonts` lists each set's missing fonts, each by its name, its version and its upstream page. The TUI's Fonts and Looks views mark a set with a missing font, and name the missing fonts when the person chooses that set. `vtium check-config` prints the same lines for each set that vtium.conf names.
 
@@ -752,6 +768,8 @@ The maintainer decided every choice this record put to them on 2026-11-14, each 
 
 > Edited 2026-12-03, after the maintainer's read of this section: the look `vt-console` was named `classic`. A look that a person writes fell from its font to the built-in font on a miss of `min-cell`, "as ADR-1200 D9 has it for a font that cannot draw", and now falls to the end of `default`'s chain. The maintainer chose both, and confirmed Cullet Mono's icons behind Terminus and the reading of the protected names as this section gave them (`considered`, 2026-12-03).
 
+> Edited 2026-12-03, after the maintainer's second read: the paragraph on a look that a person writes was headed "`min-cell` in a look a person writes". It said "`default`'s layers serve behind either: Cullet Mono's icons, Symbols Nerd Font Mono, Noto Color Emoji and Unifont." and ended "A font of the look whose file is missing still draws as D7 says: the built-in font draws the text, with the set's other sources." The maintainer chose the same fall for a missing font as for a miss of `min-cell`, with the look's own layers and then Unifont behind it (`considered`, 2026-12-03). The observable for `fira-code` without Fira Code read "the console draws text in the built-in font with the frit's symbols and emoji".
+
 A look is a `[look NAME]` section of vtium.conf: a font set, a size, a vtlook and the look's other keys (ADR-1403 D1, D5). vtium compiles in three looks, as it compiles in the vtlook `default` (ADR-1304 D4). Each is text built into the console binary, so each loads with the binary alone. None ever fails to load: where a font file is missing, the next layer or the built-in font draws in its place.
 
 A look's **chain** is its list of text fonts, in order. vtium draws the text with the first font of the chain whose files are there and whose cell meets the cell that font needs, its `min-cell` (below). The layers after the chain serve whichever text font draws.
@@ -776,9 +794,9 @@ A look's **chain** is its list of text fonts, in order. vtium draws the text wit
 
 **`min-cell`.** A look states the cell its text font needs with `min-cell`, which ADR-1304 D7 defines beside a vtlook's `[requires]` keys. When the font's cell on the head misses it, vtium moves only the font on to the next in the look's chain. The look's colors, its vtlook and its other keys stay.
 
-**`min-cell` in a look a person writes.** A look that a person writes states `min-cell` in its section. Where its font misses that `min-cell`, vtium draws the look's text from the end of `default`'s chain: bitmap Terminus at its nine strikes, then the built-in font. `default`'s layers serve behind either: Cullet Mono's icons, Symbols Nerd Font Mono, Noto Color Emoji and Unifont. So Terminus draws the text, Unifont draws Han, kana and Hangul from 16 pixels up, and the look keeps its colors, its vtlook and its other keys. The maintainer decided this on 2026-12-03 (`considered`). A font of the look whose file is missing still draws as D7 says: the built-in font draws the text, with the set's other sources.
+**Where a look that a person writes falls.** A look that a person writes states `min-cell` in its section. Where its font misses that `min-cell`, or its font is missing as D7 counts one missing, vtium draws the look's text from the end of `default`'s chain: bitmap Terminus at its nine strikes, then the built-in font. The look's own layers serve behind either, and Unifont after them. So a look that names `cjk-jp` keeps that layer behind Terminus, Unifont draws what the look's layers lack from 16 pixels up, and the look keeps its colors, its vtlook and its other keys. The maintainer decided this on 2026-12-03 (`considered`).
 
-ADR-1200 D9 sends a font that cannot draw to the built-in font. For a miss of `min-cell` in a look that a person writes, this section decides instead, and ADR-1200 D9 gains a dated note that says so.
+ADR-1200 D9 sends a font that cannot draw to the built-in font. For a look that a person writes, this section decides instead, both where its font misses `min-cell` and where its font is missing, and ADR-1200 D9 gains a dated note that says so.
 
 **Complete layer stacks.** A layer for a script draws only where its font is installed and its glyphs fit the cell. Unifont's glyphs fit only a cell at least 8 pixels wide and 16 high. So a look that names a CJK layer, a layer for Han, kana or Hangul such as `cjk-jp`, also names the layers that draw those scripts where it cannot. That is the `unifont` layer after it, which every build installs. A look's stack is partial when it names a CJK layer and leaves out the `unifont` layer after it. Each built-in look that draws CJK names `unifont` last among its layers, and the test below holds each built-in look to its promise at every cell height.
 
@@ -835,7 +853,9 @@ So on a 640×480 or 800×480 display, where the automatic size gives 16-pixel ro
   > Note 2026-12-02: card 5b has landed, and Unifont is carried once, as the installed file.
 - vtium.conf files that name a renamed set need the new name.
 - The frit format gains a file kind and five keys, which vtium-config's template, its check and its TUI learn.
-- A required font that the person has not installed leaves the set's text in the built-in font.
+- A required font that the person has not installed leaves the set's text in bitmap Terminus, and in the built-in font under 12 pixels (D16).
+
+  > Edited 2026-12-03: the bullet ended "leaves the set's text in the built-in font." A look that a person writes now falls from a missing font to the end of `default`'s chain (D16).
 - The catalog check's font half needs the pinned fonts, so it runs where tier 2's and the specimens' fonts are fetched.
 
 ### Neutral
