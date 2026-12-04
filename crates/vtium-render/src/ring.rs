@@ -75,6 +75,7 @@ use std::time::Instant;
 use vtium_font::Face;
 use vtium_term::{Frame, LineSize, Move};
 
+#[cfg(feature = "smooth-scroll")]
 use super::pass::Plan;
 use super::{DrawState, Drawn, Grid, Layout, PartialRow, Placement, Renderer};
 use crate::bounds::{COPY_FRAMES, OVERSCAN_ROWS, TWIN_BUFFERS};
