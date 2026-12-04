@@ -631,6 +631,8 @@ EOF
 apply_keyed() {
     local said presses=0 from to pid
     coproc keyboard { python3 -I -c "$apply_keyboard" "$apply_uinput" 2>&1; }
+    # bash sets keyboard_PID with the coproc, which shellcheck does not know
+    # shellcheck disable=SC2154
     from=${keyboard[0]} to=${keyboard[1]} pid=$keyboard_PID
     IFS= read -r -t 10 said <&"$from"
     echo "$2 keyboard ${said:-none}"
