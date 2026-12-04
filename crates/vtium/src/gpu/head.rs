@@ -61,6 +61,7 @@
 //! - ADR-1303 D9: a buffer the render thread cannot import reaches its display through a staging copy, and a GL error drops the frame.
 //! - ADR-1303 D11 part 6: the displays lending their buffers as dma-bufs.
 
+use super::words;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 #[cfg(feature = "filters")]
@@ -183,7 +184,7 @@ impl Imports {
         self.targets
             .get(at)
             .map(|(_, t)| t)
-            .ok_or_else(|| Error::new(ErrorKind::Misuse, "an import kept and lost"))
+            .ok_or_else(|| Error::new(ErrorKind::Misuse, words::IMPORT_KEPT_LOST))
     }
 }
 
@@ -669,9 +670,7 @@ impl HeadGpu {
                 Some(OnGpuFrame::Refused(e.to_string()))
             }
             Hold::UntilRestart => {
-                self.lost = Some(format!(
-                    "a display refused it again after {TRIPS_BACK} trips back to it in this run, the last {e}"
-                ));
+                self.lost = Some(words::display_refused_again_after(TRIPS_BACK, e));
                 None
             }
         }
@@ -685,7 +684,7 @@ impl HeadGpu {
         if matches!(e.kind, ErrorKind::OutOfMemory | ErrorKind::ContextLost) {
             self.lost = Some(e.to_string());
         } else if let Some(end) = end {
-            self.lost = Some(format!("{end}, the last {e}"));
+            self.lost = Some(words::the_last(end, e));
         }
         if self.lost.is_some() {
             // a head that leaves the GPU path does not come back to it
@@ -753,10 +752,7 @@ impl HeadGpu {
         match fault {
             None => {}
             Some(SetUpFault::Limit) => {
-                return Err(Error::new(
-                    ErrorKind::Limit,
-                    "the test's GPU is too small for the display",
-                ));
+                return Err(Error::new(ErrorKind::Limit, words::TESTS_GPU_TOO_SMALL));
             }
             // the set-up's first call to GL fails with it
             Some(SetUpFault::Compile) => gl.raise(platform::ErrorKind::Compile),
@@ -843,13 +839,12 @@ impl HeadGpu {
         if !limits.fits_buffer(size) {
             return Err(Error::new(
                 ErrorKind::Limit,
-                format!(
-                    "its {}x{} buffer passes the GPU's largest renderbuffer, {}, or its largest viewport, {}x{}",
+                words::x_buffer_passes_gpus(
                     size.width,
                     size.height,
                     limits.renderbuffer,
                     limits.viewport.width,
-                    limits.viewport.height
+                    limits.viewport.height,
                 ),
             ));
         }
@@ -901,7 +896,7 @@ impl HeadGpu {
         else {
             return Err(Error::new(
                 ErrorKind::Misuse,
-                "a display drawn before its set-up",
+                words::DISPLAY_DRAWN_BEFORE_SET,
             ));
         };
         // A pipeline is made at the display's orientation, and draw_gpu
@@ -950,7 +945,7 @@ impl HeadGpu {
         else {
             return Err(Error::new(
                 ErrorKind::Misuse,
-                "a display drawn before its set-up",
+                words::DISPLAY_DRAWN_BEFORE_SET,
             ));
         };
         let target = imports.target(gl, lent, |gl, buffer| {

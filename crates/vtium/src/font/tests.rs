@@ -1897,7 +1897,7 @@ fn by_name_finds_a_frit_made_on_the_fly_after_the_frits_directory() {
     };
     let kbd = made("ter-124n");
     let named = |name: &str, text: &str| Ok((name.to_owned(), text.to_owned()));
-    let refused = Err("there is no font set of that name".to_owned());
+    let refused = Err(crate::font::words::THERE_FONT_SET_NAME.to_owned());
     let results = [
         found("ter-124n", Some(&kbd)),
         found("ter-124n", None),
@@ -1944,8 +1944,8 @@ fn no_paths() -> cullet::Gate {
 ///
 /// References:
 /// - ADR-1200 D5, "A qualifying font": the four checks.
-const NOT_PLAIN: &str = "a font's path must be absolute and plain: no `.`, `..` or empty component, no `/` at its end, no control character, no `#`, and no space at either end";
-const OUTSIDE: &str = "the file is not in a folder that vtium searches for fonts: those of font-paths, the package's font folder and kbd's console-font folders";
+const NOT_PLAIN: &str = crate::font::words::FONTS_PATH_MUST_ABSOLUTE;
+const OUTSIDE: &str = crate::font::words::FILE_FOLDER_SEARCHES_FONTS;
 fn inactive() -> String {
     format!(
         "the font is not active, because {} does not list it",
@@ -2352,7 +2352,7 @@ fn osc_50_refuses_a_font_path_the_helper_would_read_as_another_file() {
 }
 
 /// Why vtium refuses a path whose frit would name another file.
-const READS_ANOTHER: &str = "the font set vtium would make for this path would name another file";
+const READS_ANOTHER: &str = crate::font::words::FONT_SET_WOULD_MAKE;
 
 // The second check passes a file in a folder vtium searches for fonts,
 // or in a folder below one, compared by whole components. The folder

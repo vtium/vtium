@@ -135,7 +135,7 @@ pub(super) fn vtlook_findings(
             out.push(format!(
                 "{}: {}",
                 file.unwrap_or_default().display(),
-                crate::notice::more_errors(failure.more)
+                crate::notice::words::more_errors(failure.more)
             ));
         }
         let fails = |heads: &str| words::vtlook_fails(name, heads);
@@ -492,7 +492,7 @@ pub(super) fn palette_findings(
                 if failure.more > 0 {
                     counted.push(format!(
                         "{file}: {}",
-                        crate::notice::more_errors(failure.more)
+                        crate::notice::words::more_errors(failure.more)
                     ));
                 }
                 // a file the gate refuses has no errors of its own, so the

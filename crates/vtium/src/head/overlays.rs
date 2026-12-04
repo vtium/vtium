@@ -89,7 +89,7 @@ impl Head {
             }
         });
         let hint = (!self.kernel.is_empty()).then(|| {
-            crate::notice::esc_dismisses(
+            crate::notice::words::esc_dismisses(
                 self.notices.len().saturating_add(self.kernel.len()),
                 self.kernel_left,
             )

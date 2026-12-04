@@ -395,9 +395,11 @@ impl App {
     /// else that no head is active and the roaming chord that chooses one.
     pub(super) fn rescue_line(&self, node: &Path) -> String {
         match self.focus.and_then(|h| self.heads.get(h)) {
-            Some(head) => crate::notice::rescue(node.display(), head.name()),
-            None if self.heads().is_empty() => crate::notice::rescue_no_terminal(node.display()),
-            None => crate::notice::rescue_no_head(node.display(), &self.bindings),
+            Some(head) => crate::notice::words::rescue(node.display(), head.name()),
+            None if self.heads().is_empty() => {
+                crate::notice::words::rescue_no_terminal(node.display())
+            }
+            None => crate::notice::words::rescue_no_head(node.display(), &self.bindings),
         }
     }
 

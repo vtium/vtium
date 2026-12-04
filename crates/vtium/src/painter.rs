@@ -68,6 +68,7 @@ use vtium_platform::display::DisplayId;
 
 use crate::head::view::{Composed, Job};
 use crate::term::EchoFigures;
+use crate::words;
 
 /// The render thread's stack, in bytes: the vtium tests compose in 64 KiB
 /// in a debug build and in 16 KiB optimised.
@@ -320,7 +321,7 @@ impl Painter {
         let gone = Arc::new(AtomicBool::new(false));
         let ends = Arc::clone(&gone);
         let thread = std::thread::Builder::new()
-            .name(format!("render {name}"))
+            .name(words::render_name(name))
             .stack_size(if on_gpu { GPU_STACK } else { STACK })
             .spawn(move || {
                 draw_frames(gpu, &ready, &todo, &composed, &note, &wake);
@@ -537,7 +538,7 @@ impl Painter {
         self.path = Some(path);
         self.told = true;
         if let Some(why) = refused {
-            log::warn!("head {}: {why}, so it draws without the GPU", self.name);
+            words::head_draws_without_gpu(&self.name, &why, crate::log_to::warn(module_path!()));
         }
     }
 }
@@ -681,9 +682,10 @@ impl Painter {
         let let_go = self.ended.as_ref().map(|e| e.recv_timeout(within));
         match let_go {
             Some(Err(RecvTimeoutError::Timeout)) => {
-                log::warn!(
-                    "head {}: the GPU driver did not release the head within {LET_GO_MS} ms; vtium goes on without waiting",
-                    self.name
+                words::head_gpu_driver_did(
+                    &self.name,
+                    LET_GO_MS,
+                    crate::log_to::warn(module_path!()),
                 );
                 left().push(Left {
                     thread,
@@ -844,15 +846,14 @@ impl Figures {
         let f = std::mem::take(self);
         let e = std::mem::take(echoes);
         let mean = |sum: Duration, n: u32| sum.checked_div(n.max(1)).unwrap_or_default();
-        let mut line = format!(
-            "head {name}: {} frames, compose mean {} max {} us",
+        let mut line = words::head_frames_compose_mean(
+            name,
             f.frames,
             mean(f.compose.0, f.frames).as_micros(),
             f.compose.1.as_micros(),
         );
         if e.count > 0 {
-            line.push_str(&format!(
-                ", {} key echoes, key to present mean {} max {} us",
+            line.push_str(&words::key_echoes_key_present(
                 e.count,
                 mean(e.sum, e.count).as_micros(),
                 e.max.as_micros(),

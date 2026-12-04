@@ -211,8 +211,11 @@ mod tests {
     // its place
     #[test]
     fn the_panic_screen_carries_this_builds_drawing() {
-        let report =
-            crate::notice::panic(std::path::Path::new("/etc/vtium/vtium.conf"), Vec::new(), 0);
+        let report = crate::notice::words::panic(
+            std::path::Path::new("/etc/vtium/vtium.conf"),
+            Vec::new(),
+            0,
+        );
         let text = vtium_render::Drawing::text(FULL, SMALL);
         #[cfg(feature = "images")]
         let want = {

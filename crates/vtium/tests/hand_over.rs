@@ -273,7 +273,7 @@ impl Video for Card {
     }
     fn set_dpms(&mut self, id: DisplayId, dpms: Dpms) -> io::Result<()> {
         if !self.awake {
-            return Err(io::Error::other("the display is not online"));
+            return Err(io::Error::other("the stand-in display is not online"));
         }
         if !self.ours() {
             self.refused += 1;

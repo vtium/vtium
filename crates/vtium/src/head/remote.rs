@@ -55,6 +55,7 @@ use vtium_session_protocol::{self as protocol, FromSession, Got, Link, Refusal, 
 use vtium_term::{BlankRequest, BlankTimeout, FontRequest, GridRequest, Key, LinkId, Mods};
 
 use super::mirror::{Mirror, ScreenFile};
+use super::words;
 use crate::notice;
 use crate::term::requests::{Answer, Kind, Request};
 use crate::term::{Copy, Hints, Input, Recolor, Report, Select, Settings};
@@ -388,7 +389,7 @@ impl Remote {
                     if ended(&e) {
                         log::debug!(target: "session", "a console's session process has ended, so vtium stops reading it: {e}");
                     } else {
-                        log::warn!(target: "session", "vtium cannot read from a console's session process, so it stops reading it: {e}");
+                        words::cannot_read_consoles_session(&e, crate::log_to::warn("session"));
                     }
                     self.closed = true;
                     read.closed = true;
@@ -406,7 +407,10 @@ impl Remote {
                         Ok(()) => {}
                         Err(why) => {
                             read.refused = read.refused.saturating_add(1);
-                            log::warn!(target: "session", "vtium ignores a message from a console's session process: {why}")
+                            words::ignores_message_consoles_session(
+                                &why,
+                                crate::log_to::warn("session"),
+                            )
                         }
                     }
                 }
@@ -419,15 +423,15 @@ impl Remote {
     /// A message the protocol's reader refused. A picture or a copied
     /// text too large for the protocol shows its notice.
     fn refused(&mut self, why: Refusal) {
-        log::warn!(target: "session", "vtium ignores a message from a console's session process: {why}");
+        words::ignores_message_consoles_session(why, crate::log_to::warn("session"));
         match why {
-            Refusal::Field("picture size" | "picture width" | "picture height") => {
-                self.notices.push(notice::PICTURE_TOO_LARGE);
+            Refusal::Field(words::PICTURE_SIZE | words::PICTURE_WIDTH | words::PICTURE_HEIGHT) => {
+                self.notices.push(notice::words::PICTURE_TOO_LARGE);
             }
             // only a copy's text reaches 16 MiB, and its answer is lost
-            Refusal::Field("text bytes") if !self.copies.is_empty() => {
+            Refusal::Field(words::TEXT_BYTES) if !self.copies.is_empty() => {
                 self.copies.pop_front();
-                self.notices.push(notice::COPY_TOO_LARGE);
+                self.notices.push(notice::words::COPY_TOO_LARGE);
             }
             _ => {}
         }
@@ -483,13 +487,10 @@ impl Remote {
     fn take_screen(&mut self, layout: protocol::Layout, fd: Option<OwnedFd>) -> Result<(), Why> {
         let set = self.sent.size.map(|g| (g.cols, g.rows));
         if set != Some((layout.cols, layout.rows)) {
-            return Err(format!(
-                "a screen file of {} by {} is not laid out for the grid vtium set",
-                layout.cols, layout.rows
-            ));
+            return Err(words::screen_file_laid_out(layout.cols, layout.rows));
         }
-        let fd = fd.ok_or("a screen file came without its file")?;
-        let file = ScreenFile::open(fd, layout).map_err(|r| format!("a screen file: {r}"))?;
+        let fd = fd.ok_or(words::SCREEN_FILE_CAME_WITHOUT)?;
+        let file = ScreenFile::open(fd, layout).map_err(words::screen_file)?;
         self.screen = Some(file);
         self.new_mirror(layout);
         Ok(())
@@ -501,15 +502,9 @@ impl Remote {
     /// turn's end, since the rows were read.
     fn take_frame(&mut self, frame: &protocol::Frame) -> Result<(), Why> {
         self.undrawn = true;
-        let screen = self
-            .screen
-            .as_ref()
-            .ok_or("a frame came before any screen file")?;
+        let screen = self.screen.as_ref().ok_or(words::FRAME_CAME_BEFORE_ANY)?;
         if !frame.answers(self.keys) {
-            return Err(format!(
-                "a frame answers {} keys, and vtium sent {}",
-                frame.answered, self.keys
-            ));
+            return Err(words::frame_answers_keys_sent(frame.answered, self.keys));
         }
         self.mirror
             .read(
@@ -518,7 +513,7 @@ impl Remote {
                 #[cfg(feature = "images")]
                 &self.pictures,
             )
-            .map_err(|r| format!("a frame: {r}"))?;
+            .map_err(words::a_frame)?;
         self.answered = frame.answered;
         self.hovered = frame.hovered;
         self.frame_end |= frame.ended;
@@ -534,7 +529,7 @@ impl Remote {
 
     #[cfg(not(feature = "images"))]
     fn take_picture(&mut self, _: u32, _: u32, _: u32, _: Option<OwnedFd>) -> Result<(), Why> {
-        Err("this vtium shows no pictures".to_owned())
+        Err(words::SHOWS_PICTURES.to_owned())
     }
 
     /// A picture's pixels: within the console's budget, then copied out
@@ -553,17 +548,15 @@ impl Remote {
             .saturating_mul(4);
         let limit = self.sent.offer.map_or(0, |o| o.limit);
         if self.pictures.bytes_without(id).saturating_add(bytes) > limit {
-            self.notices.push(notice::PICTURE_OVER_BUDGET);
-            return Err(format!(
-                "a picture of {bytes} bytes is past the console's budget of {limit}"
-            ));
+            self.notices.push(notice::words::PICTURE_OVER_BUDGET);
+            return Err(words::picture_bytes_past_consoles(bytes, limit));
         }
         let pixels = fd
             .ok_or(Refusal::Descriptors(0))
             .and_then(|fd| protocol::read_sealed(fd, bytes))
             .map_err(|r| {
-                self.notices.push(notice::PICTURE_REFUSED);
-                format!("a picture: {r}")
+                self.notices.push(notice::words::PICTURE_REFUSED);
+                words::a_picture(r)
             })?;
         self.pictures.add(id, width, height, &pixels);
         Ok(())
@@ -571,14 +564,14 @@ impl Remote {
 
     #[cfg(not(feature = "images"))]
     fn drop_picture(&mut self, _: u32) -> Result<(), Why> {
-        Err("this vtium holds no pictures".to_owned())
+        Err(words::HOLDS_PICTURES.to_owned())
     }
 
     #[cfg(feature = "images")]
     fn drop_picture(&mut self, id: u32) -> Result<(), Why> {
         match self.pictures.remove(id) {
             true => Ok(()),
-            false => Err(format!("picture {id} is not one vtium holds")),
+            false => Err(words::picture_one_holds(id)),
         }
     }
 
@@ -596,8 +589,8 @@ impl Remote {
             (n, Some(fd)) => protocol::read_sealed(fd, u64::from(n)),
         };
         let text = read
-            .map_err(|r| format!("a text: {r}"))
-            .and_then(|b| String::from_utf8(b).map_err(|_| "a text is not UTF-8".to_owned()));
+            .map_err(words::a_text)
+            .and_then(|b| String::from_utf8(b).map_err(|_| words::TEXT_UTF.to_owned()));
         match kind {
             protocol::TextKind::Clipboard => {
                 self.asked.clipboard = Some(text?.into_bytes());
@@ -632,14 +625,14 @@ impl Remote {
             .copies
             .iter()
             .position(|(c, _)| *c == id)
-            .ok_or_else(|| format!("copy {id} is not one vtium asked for"))?;
-        let (_, what) = self.copies.remove(at).ok_or("the copy waits no more")?;
+            .ok_or_else(|| words::copy_one_asked(id))?;
+        let (_, what) = self.copies.remove(at).ok_or(words::COPY_WAITS_MORE)?;
         let link = matches!(what, protocol::CopyWhat::Link(_));
         if link && bytes > protocol::ADDRESS_BYTES_MAX {
-            self.notices.push(notice::COPY_REFUSED);
-            return Err(format!("a link's address of {bytes} bytes"));
+            self.notices.push(notice::words::COPY_REFUSED);
+            return Err(words::links_address_bytes(bytes));
         }
-        let text = text.inspect_err(|_| self.notices.push(notice::COPY_REFUSED))?;
+        let text = text.inspect_err(|_| self.notices.push(notice::words::COPY_REFUSED))?;
         self.copied.push_back(Copied { id, what, text });
         Ok(())
     }
@@ -876,8 +869,8 @@ impl Remote {
     fn paste(&mut self, bytes: &[u8]) {
         let max = usize::try_from(protocol::PASTE_BYTES_MAX).unwrap_or(usize::MAX);
         if bytes.len() > max {
-            self.notices.push(notice::PASTE_TOO_LARGE);
-            log::warn!(target: "session", "vtium pastes nothing: {} bytes is past the most a paste holds", bytes.len());
+            self.notices.push(notice::words::PASTE_TOO_LARGE);
+            words::pastes_nothing_bytes_past(bytes.len(), crate::log_to::warn("session"));
             return;
         }
         let n = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
@@ -1014,9 +1007,7 @@ impl Remote {
         let bytes = pixel_bytes(made.pixels.as_slice());
         match protocol::write_sealed("vtium-login-picture", &bytes) {
             Ok(fd) => self.send_with(&ToSession::LoginPicture(picture), Some(fd.as_fd())),
-            Err(e) => {
-                log::warn!(target: "session", "vtium cannot pass the login picture to a console's session process: {e}")
-            }
+            Err(e) => words::cannot_pass_login_picture(&e, crate::log_to::warn("session")),
         }
     }
 
@@ -1033,9 +1024,7 @@ impl Remote {
         }
         match protocol::write_sealed("vtium-text", bytes) {
             Ok(fd) => self.send_with(&message, Some(fd.as_fd())),
-            Err(e) => {
-                log::warn!(target: "session", "vtium cannot make the memory file of a message to a console's session process: {e}")
-            }
+            Err(e) => words::cannot_make_memory_file(&e, crate::log_to::warn("session")),
         }
     }
 
@@ -1052,14 +1041,14 @@ impl Remote {
         if let Err(e) = self.link.send_to_session(message, fd) {
             match e.kind() {
                 io::ErrorKind::WouldBlock => {
-                    log::warn!(target: "session", "a console's session process reads nothing, so vtium drops a message to it")
+                    log::warn!(target: "session", "{}", words::CONSOLES_SESSION_PROCESS_READS)
                 }
                 _ if ended(&e) => {
                     log::debug!(target: "session", "a console's session process has ended, so vtium sends it nothing more: {e}");
                     self.closed = true;
                 }
                 _ => {
-                    log::warn!(target: "session", "vtium cannot send to a console's session process: {e}");
+                    words::cannot_send_consoles_session(&e, crate::log_to::warn("session"));
                 }
             }
         }

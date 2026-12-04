@@ -5523,7 +5523,7 @@ fn the_start_logs_each_head_file_error_with_its_line() {
     let lines = logged();
     assert_eq!(
         start.line(),
-        Some("vtium.conf has errors: running the parts without errors.")
+        Some(vtium_settings::messages::words::LINE_PARTLY)
     );
     let at = |n: usize| format!("{}:{n}: ", path.display());
     for n in [4, 7, 8] {
@@ -5652,7 +5652,7 @@ fn a_frits_warning_from_the_helper_is_logged_once() {
     let (_dir, fonts, _go) = frit_fonts("warning", &answer, "cat \"$1\"; exec cat >/dev/null");
     logged();
     let mut h = with_fonts(&["--font-name=t"], fonts.clone());
-    let line = "the frit t:2: compress= has nothing to act on, and is ignored";
+    let line = "the font set t:2: compress= has nothing to act on, and is ignored";
     let mut lines = Vec::new();
     h.until(Duration::from_secs(10), |_| {
         lines.extend(logged());
@@ -6009,12 +6009,12 @@ fn a_bitmap_frits_own_cell_unanswered_falls_back_within_its_bound() {
     let lines = logged();
     let fell: Vec<&String> = lines
         .iter()
-        .filter(|l| l.starts_with("the frit t's own cell is not known"))
+        .filter(|l| l.starts_with("the font set t's own cell is not known"))
         .collect();
     assert_eq!(
         fell,
         [
-            "the frit t's own cell is not known (the helper gave no answer in 100 ms): it draws in the display's cell"
+            "the font set t's own cell is not known (the font helper gave no answer in 100 ms): it draws in the display's cell"
         ],
         "{lines:?}"
     );
@@ -6040,7 +6040,7 @@ fn a_bitmap_frits_own_cell_that_comes_late_is_taken_from_the_next_frame() {
     let fell = logged();
     assert!(
         fell.iter().any(|l| l
-            == "the frit t's own cell is not known (the helper gave no answer in 100 ms): it draws in the display's cell"),
+            == "the font set t's own cell is not known (the font helper gave no answer in 100 ms): it draws in the display's cell"),
         "{fell:?}"
     );
     std::fs::write(&go, b"").expect("the go file");
@@ -6181,7 +6181,7 @@ fn a_late_outline_cell_is_drawn_from_the_next_frame() {
     let lines = logged();
     assert!(
         lines.iter().any(|l| l
-            == "the frit t's cell at 22 pixels is not known (the helper gave no answer in 100 ms): it draws as wide as the built-in font"),
+            == "the font set t's cell at 22 pixels is not known (the font helper gave no answer in 100 ms): it draws as wide as the built-in font"),
         "{lines:?}"
     );
     // opening the FIFO to write lets the stand-in's answers go
@@ -7820,7 +7820,7 @@ fn osc_50_to_a_console_font_whose_cell_comes_late_draws_in_that_cell() {
     let lines = logged();
     assert!(
         lines.iter().any(|l| l.starts_with(&format!(
-            "the frit {path}'s own cell is not known (the helper gave no answer in"
+            "the font set {path}'s own cell is not known (the font helper gave no answer in"
         ))),
         "{lines:?}"
     );
@@ -7855,7 +7855,7 @@ fn a_console_font_named_at_the_start_whose_cell_comes_late_draws_in_that_cell() 
     let lines = logged();
     assert!(
         lines.iter().any(|l| l.starts_with(&format!(
-            "the frit {path}'s own cell is not known (the helper gave no answer in"
+            "the font set {path}'s own cell is not known (the font helper gave no answer in"
         ))),
         "{lines:?}"
     );

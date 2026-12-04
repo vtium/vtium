@@ -12,7 +12,7 @@ use super::systemd::{Link, Record, instance};
 use super::verbs::{Step, Stop, join, units};
 use super::{
     BOOTED, ETC, GETTY, LOGIND_VTS, Mode, RESERVED_VT, Reply, Systemd, TEMPLATE, UNIT_DIRS, VTIUM,
-    VTIUMS, WANTS, other_vtiums, text,
+    VTIUMS, WANTS, other_vtiums, words,
 };
 
 /// What vtium reads of systemd's state and its own records.
@@ -175,11 +175,11 @@ pub(super) fn systemctl_quiet(systemd: &mut dyn Systemd, args: &[&str]) -> Step<
     let line = args.join(" ");
     let reply = systemd
         .systemctl(args)
-        .map_err(|e| Stop(text::cannot_run(&line, &e.to_string())))?;
+        .map_err(|e| Stop(words::cannot_run(&line, &e.to_string())))?;
     if reply.ok {
         Ok(reply)
     } else {
-        Err(Stop(text::failed(&line, &reply.stderr)))
+        Err(Stop(words::failed(&line, &reply.stderr)))
     }
 }
 
@@ -250,7 +250,7 @@ impl State {
             .map(|w| units(w.keys(), n))
             .unwrap_or_default();
         for holder in self.held.get(&n).into_iter().flatten() {
-            let part = text::holder_cell(holder);
+            let part = words::holder_cell(holder);
             // An instance getty.target wants shows already.
             if let Holder::Unit { .. } = holder
                 && !cell.split(", ").any(|c| c == part)
@@ -259,10 +259,10 @@ impl State {
             }
         }
         if self.masked.contains(&n) {
-            cell = join(&cell, &text::masked_cell(n));
+            cell = join(&cell, &words::masked_cell(n));
         }
         if let Some(record) = self.records.get(&n) {
-            cell = join(&cell, text::recorded_cell(record));
+            cell = join(&cell, words::recorded_cell(record));
         }
         cell
     }

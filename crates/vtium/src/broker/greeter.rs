@@ -314,7 +314,7 @@ pub fn worker(args: &[OsString]) -> Option<u8> {
         }
     };
     if let Err(e) = send(&socket, &opened_answer(session.env())) {
-        log::warn!(target: "broker", "vtium's greeter worker cannot answer vtium's root process: {e}");
+        words::greeter_worker_cannot_answer(&e, vtium::log_to::warn("broker"));
     } else {
         // The broker sends nothing; a read returns once its end closes.
         let mut byte = [0u8; 1];
@@ -329,7 +329,7 @@ pub fn worker(args: &[OsString]) -> Option<u8> {
     match session.close() {
         Ok(()) => Some(0),
         Err(e) => {
-            log::warn!(target: "broker", "vtium's greeter worker cannot close the session: {e}");
+            words::greeter_worker_cannot_close(&e, vtium::log_to::warn("broker"));
             Some(FAILURE)
         }
     }

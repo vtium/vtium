@@ -42,6 +42,7 @@ use rustix::net::{
 };
 
 use super::storable;
+use super::words;
 
 /// The unit's notification socket, while the unit enables the store.
 pub struct Store {
@@ -72,9 +73,7 @@ impl Store {
         match Store::open(path.as_bytes(), capacity) {
             Ok(store) => Some(store),
             Err(e) => {
-                log::warn!(
-                    "cannot reach systemd's notification socket, so the sessions end if vtium restarts: {e}"
-                );
+                words::cannot_reach_systemds_notification(&e, crate::log_to::warn(module_path!()));
                 None
             }
         }
@@ -115,7 +114,7 @@ impl Store {
         if name.is_empty() || !storable(name) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!("systemd takes no descriptor named {name:?}"),
+                words::systemd_takes_descriptor_named(name),
             ));
         }
         let fds: Vec<BorrowedFd<'_>> = fd.into_iter().collect();
@@ -275,8 +274,9 @@ impl Watchdog {
                 Box::new(move || notifier.alive()),
             )),
             Err(e) => {
-                log::warn!(
-                    "vtium cannot reach systemd's notification socket, so systemd's watchdog may stop it: {e}"
+                words::cannot_reach_systemds_notification_2(
+                    &e,
+                    crate::log_to::warn(module_path!()),
                 );
                 None
             }
@@ -299,9 +299,7 @@ impl Watchdog {
             Ok(()) => self.failed = false,
             Err(e) => {
                 if !std::mem::replace(&mut self.failed, true) {
-                    log::warn!(
-                        "vtium cannot tell systemd's watchdog that it runs, so systemd may stop it: {e}"
-                    );
+                    words::cannot_tell_systemds_watchdog(&e, crate::log_to::warn(module_path!()));
                 }
             }
         }
@@ -319,9 +317,7 @@ pub fn opened<T>(
 ) -> io::Result<T> {
     let vt = open()?;
     if let Err(e) = ready(env) {
-        log::warn!(
-            "vtium cannot tell systemd that it holds its VT, so its unit may never start: {e}"
-        );
+        words::cannot_tell_systemd_holds(&e, crate::log_to::warn(module_path!()));
     }
     Ok(vt)
 }
@@ -341,7 +337,7 @@ pub fn passed(
         return Vec::new();
     };
     if number("LISTEN_PID") != Some(u64::from(pid)) {
-        log::warn!("systemd passed descriptors to another process, so vtium takes none of them");
+        log::warn!("{}", words::SYSTEMD_PASSED_DESCRIPTORS_ANOTHER);
         return Vec::new();
     }
     let Ok(count) = usize::try_from(count) else {
@@ -350,7 +346,7 @@ pub fn passed(
     let fds = match take(count) {
         Ok(fds) => fds,
         Err(e) => {
-            log::warn!("cannot take the {count} descriptors systemd passed: {e}");
+            words::cannot_take_descriptors_systemd(count, &e, crate::log_to::warn(module_path!()));
             return Vec::new();
         }
     };

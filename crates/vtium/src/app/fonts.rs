@@ -18,6 +18,7 @@ use crate::ordered;
 use crate::term::requests::Answer;
 
 use super::window_ops::NoStep;
+use super::words;
 use super::{App, after, logged_name};
 
 impl App {
@@ -119,7 +120,7 @@ impl App {
             // the one line a frit vtium does not read gets at the start: the
             // start's warnings leave it to this read
             Err(refusal) => {
-                log::warn!("{refusal} vtium draws its built-in font instead.");
+                words::draws_built_font_instead(&refusal, crate::log_to::warn(module_path!()));
                 return (Chosen::builtins(look), None);
             }
         };
@@ -136,9 +137,10 @@ impl App {
                 (chosen, made)
             }
             Err(why) => {
-                log::warn!(
-                    "the font {} is not drawn ({why}): vtium draws its built-in font",
-                    wanted.name
+                words::font_drawn_draws_built(
+                    &wanted.name,
+                    &why,
+                    crate::log_to::warn(module_path!()),
                 );
                 (Chosen::builtins(look), None)
             }
@@ -219,11 +221,16 @@ impl App {
                         cell.width,
                         cell.height
                     ),
-                    (Err(why), false) => log::warn!(
-                        "the frit {name}'s own cell is not known ({why}): it draws in the display's cell"
+                    (Err(why), false) => words::font_set_own_cell_known(
+                        &name,
+                        why,
+                        crate::log_to::warn(module_path!()),
                     ),
-                    (Err(why), true) => log::warn!(
-                        "the frit {name}'s cell at {height} pixels is not known ({why}): it draws as wide as the built-in font"
+                    (Err(why), true) => words::font_set_cell_pixels_known(
+                        &name,
+                        height,
+                        why,
+                        crate::log_to::warn(module_path!()),
                     ),
                 }
                 if let Some(frit) = self.frits.get_mut(&name) {
@@ -340,7 +347,7 @@ impl App {
             head.refont = true;
             let size = head.font_size;
             self.relayout(h);
-            Err(format!("it draws nothing at {size} pixels"))
+            Err(words::draws_nothing_pixels(size))
         });
         self.prune();
         // The frit the head left, where another head still draws it, keeps
@@ -374,11 +381,11 @@ impl App {
             }
             Err(why) => {
                 if head.font_refused == 0 {
-                    log::warn!(
-                        "OSC 50 asked for the font {}: {}; the font stays {}, and OSC 50's further refusals are counted until a switch",
+                    words::osc_asked_font_font(
                         logged_name(name),
                         why.trim_end_matches('.'),
-                        logged_name(&current)
+                        logged_name(&current),
+                        crate::log_to::warn(module_path!()),
                     );
                 }
                 head.font_refused = head.font_refused.saturating_add(1);
@@ -488,9 +495,12 @@ impl App {
                 "head {}: the font set {name} draws no smaller than {size} pixels, so a zoom out stops there",
                 head.name()
             ),
-            Some(why) => log::warn!(
-                "head {}: the font helper could not say which strike of the font set {name} draws below {size} pixels ({why}), so a zoom out stops there",
-                head.name()
+            Some(why) => words::head_font_helper_could(
+                head.name(),
+                name,
+                size,
+                why,
+                crate::log_to::warn(module_path!()),
             ),
         }
     }
@@ -680,11 +690,12 @@ impl App {
         self.relayout(h);
         self.prune();
         if let Some(head) = self.heads.get(h) {
-            log::warn!(
-                "head {}: the configured font draws nothing at {tried} pixels: the font and the size stay {} at {}",
+            words::head_configured_font_draws(
                 head.name(),
+                tried,
                 head.chosen().name(head.font_size, &self.locale),
-                head.font_size
+                head.font_size,
+                crate::log_to::warn(module_path!()),
             );
         }
     }

@@ -43,6 +43,7 @@ use vtium_image::{Cause, Switches};
 use vtium_platform::image_helper::{ImageHost, Session};
 use vtium_platform::pty::Pty;
 
+use super::words;
 use super::{Local, Term};
 
 /// How long the image helper has to answer a request before the request
@@ -174,7 +175,7 @@ fn session(pty: Option<&Pty>) -> Session {
         child: pty.and_then(Pty::child_id),
         pty_owner: match pty {
             Some(pty) => pty.slave_owner().map_err(|e| e.to_string()),
-            None => Err("the console has no pty".to_owned()),
+            None => Err(words::CONSOLE_HAS_PTY.to_owned()),
         },
     }
 }
@@ -271,7 +272,7 @@ impl<W> Pictures<W> {
         if old.is_none_or(|o| o.cell != given.cell) {
             let (w, h) = given.cell;
             if terminal.screen_mut().set_image_cell(w, h).is_err() {
-                log::warn!("images cannot be shown with character cells of {w}x{h}");
+                words::images_cannot_shown_character(w, h, crate::log_to::warn(module_path!()));
             }
         }
         if old.is_none_or(|o| o.limit != given.limit) {
@@ -437,14 +438,8 @@ impl Local {
             let name = note.protocol.name();
             let why = &note.why;
             match note.count {
-                1 => say(
-                    level,
-                    format_args!("head {head}: console {id}: {name}: {why}"),
-                ),
-                n => say(
-                    level,
-                    format_args!("head {head}: console {id}: {name}: {why} ({n} times)"),
-                ),
+                1 => words::picture_refused(head, id, name, why, |line| say(level, line)),
+                n => words::picture_refused_times(head, id, name, why, n, |line| say(level, line)),
             }
         }
     }

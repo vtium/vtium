@@ -16,6 +16,7 @@ use std::fmt;
 use std::time::{Duration, Instant};
 
 use super::protocol::Refusal;
+use super::words;
 
 /// The shortest time between two lines about refused messages. journald
 /// lets a unit write 10,000 lines in 30 s by default, and one line a
@@ -36,18 +37,13 @@ pub enum Line {
 impl fmt::Display for Line {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Line::First(why) => write!(
-                f,
-                "vtium's drawing process sent a message that vtium refuses, so vtium ignores the message: {why}"
-            ),
-            Line::Since { count: 1, latest } => write!(
-                f,
-                "vtium's drawing process sent 1 more message that vtium refuses and ignores: {latest}"
-            ),
-            Line::Since { count, latest } => write!(
-                f,
-                "vtium's drawing process sent {count} more messages that vtium refuses and ignores; the latest: {latest}"
-            ),
+            Line::First(why) => words::drawing_process_sent_message(why, |a| f.write_fmt(a)),
+            Line::Since { count: 1, latest } => {
+                words::drawing_process_sent_more(latest, |a| f.write_fmt(a))
+            }
+            Line::Since { count, latest } => {
+                words::drawing_process_sent_more_2(count, latest, |a| f.write_fmt(a))
+            }
         }
     }
 }

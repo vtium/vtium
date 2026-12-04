@@ -12,6 +12,7 @@ use crate::blank::Order;
 use crate::blink::Timer;
 
 use super::drawing::power_down;
+use super::words;
 use super::{App, after};
 
 impl App {
@@ -162,10 +163,14 @@ impl App {
                         .try_for_each(|id| video.set_dpms(id, Dpms::On))
                 };
                 if let Err(e) = unblanked {
-                    log::warn!("cannot unblank: {e}");
+                    words::cannot_unblank(&e, crate::log_to::warn(module_path!()));
                 }
                 if retake && let Err(e) = video.wake_up() {
-                    log::warn!("cannot set up {} again: {e}", node.display());
+                    words::cannot_set_up_again(
+                        node.display(),
+                        &e,
+                        crate::log_to::warn(module_path!()),
+                    );
                 }
             }
             self.darken();
@@ -196,7 +201,7 @@ impl App {
         }
         for video in self.videos.values_mut() {
             if let Err(e) = video.input() {
-                log::warn!("cannot wake the displays: {e}");
+                words::cannot_wake_displays(&e, crate::log_to::warn(module_path!()));
             }
         }
         self.user_input(now);

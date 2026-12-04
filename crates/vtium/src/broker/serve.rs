@@ -474,7 +474,7 @@ impl Processes {
             && let Some(order) = self.unasked.pop_front()
         {
             if let Err(e) = out.order(order, None) {
-                log::warn!(target: "broker", "vtium's root process cannot tell its drawing process: {e}");
+                words::root_process_cannot_tell_2(&e, vtium::log_to::warn("broker"));
             }
         }
         #[cfg(feature = "session-processes")]
@@ -486,7 +486,7 @@ impl Processes {
                 && let Some((order, fd)) = processes.next_order()
             {
                 if let Err(e) = out.order(order, fd) {
-                    log::warn!(target: "broker", "vtium's root process cannot tell its drawing process: {e}");
+                    words::root_process_cannot_tell_2(&e, vtium::log_to::warn("broker"));
                 }
             }
         }
@@ -498,7 +498,7 @@ impl Processes {
             && let Some(reload::Began::Ordered(order, fd)) = reloads.begin(&mut self.sessions)
             && let Err(e) = out.order(order, Some(fd))
         {
-            log::warn!(target: "broker", "vtium's root process cannot tell its drawing process: {e}");
+            words::root_process_cannot_tell_2(&e, vtium::log_to::warn("broker"));
             reloads.not_sent();
         }
         if !out.full()
@@ -506,7 +506,7 @@ impl Processes {
             && let Some((order, fd)) = reloads.begin_trial(&mut self.sessions)
             && let Err(e) = out.order(order, Some(fd))
         {
-            log::warn!(target: "broker", "vtium's root process cannot tell its drawing process: {e}");
+            words::root_process_cannot_tell_2(&e, vtium::log_to::warn("broker"));
             reloads.trial_not_sent(&mut self.sessions);
         }
     }

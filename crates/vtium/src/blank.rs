@@ -29,7 +29,7 @@ use vtium_platform::calloop::LoopHandle;
 use vtium_platform::rt_signal::{Process, RtSignals};
 
 use crate::app::App;
-use crate::notice::blank as text;
+use crate::notice::words::blank as text;
 
 /// What a signal from outside asks of the blank.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

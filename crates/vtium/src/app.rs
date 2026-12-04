@@ -244,7 +244,7 @@ fn logged_name(name: &str) -> String {
     if cut.is_empty() {
         shown
     } else {
-        format!("{shown}... (cut short: the name has {} bytes)", name.len())
+        words::cut_short_name_has(&shown, name.len())
     }
 }
 
@@ -356,20 +356,18 @@ pub fn login_scope(place: &str, pid: u32) -> Result<String, String> {
 /// A build without sd-bus cannot ask systemd's manager for the scope.
 #[cfg(not(feature = "logind"))]
 pub fn login_scope(_: &str, _: u32) -> Result<String, String> {
-    Err("this vtium is built without the logind feature, which asks systemd for it".to_owned())
+    Err(words::BUILT_WITHOUT_LOGIND_FEATURE.to_owned())
 }
 
 /// The log's line for a session on `place` that runs in the scope `unit`.
 fn in_scope(place: &str, unit: &str) -> String {
-    format!("The session on {place} runs in the systemd scope {unit}.")
+    words::session_runs_systemd_scope(place, unit)
 }
 
 /// The log's line for a session on `place` that gets no scope, because of
 /// `why`.
 fn no_scope(place: &str, why: &str) -> String {
-    format!(
-        "The session on {place} gets no logind session of its own: vtium cannot move it into a systemd scope, because {why}. The session runs inside vtium's own logind session instead."
-    )
+    words::session_gets_logind_session(place, why)
 }
 
 /// The seat, its devices and its heads.
@@ -967,9 +965,10 @@ impl App {
         let lines = match messages.take() {
             Ok(lines) => lines,
             Err(e) => {
-                log::warn!(
-                    "vtium cannot read the kernel's messages from {} any more: {e}. It shows no more of them on screen.",
-                    crate::kernel::KMSG
+                words::cannot_read_kernels_messages(
+                    crate::kernel::KMSG,
+                    &e,
+                    crate::log_to::warn(module_path!()),
                 );
                 self.kernel = None;
                 return false;

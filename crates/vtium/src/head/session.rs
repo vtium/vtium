@@ -30,6 +30,7 @@ use std::time::Duration;
 use vtium_platform::display::DisplayId;
 use vtium_render::Depth;
 
+use super::words;
 use crate::app::Exit;
 use crate::config::Config;
 use crate::head::Head;
@@ -77,20 +78,21 @@ pub(crate) fn console_shares(rules: &vtium_settings::Config, caps: Caps) -> Vec<
         .map(|h| {
             let asked = usize::try_from(h.consoles).unwrap_or(usize::MAX).max(1);
             if asked > caps.head {
-                log::warn!(
-                    "head {}: consoles = {asked} is more than head-consoles-max, so it opens {}",
-                    h.name,
-                    caps.head
+                words::head_consoles_more_than(
+                    &h.name,
+                    asked,
+                    caps.head,
+                    crate::log_to::warn(module_path!()),
                 );
             }
             let more = asked.min(caps.head).saturating_sub(1);
             let given = more.min(spare);
             if given < more {
-                log::warn!(
-                    "head {}: consoles-max ({}) leaves it {} consoles",
-                    h.name,
+                words::head_consoles_max_leaves(
+                    &h.name,
                     caps.total,
-                    given.saturating_add(1)
+                    given.saturating_add(1),
+                    crate::log_to::warn(module_path!()),
                 );
             }
             spare = spare.saturating_sub(given);
@@ -165,7 +167,7 @@ fn made(
             crate::head::look::with_look_vtlook(&mut settings, rules.look(h));
             let (own, reports) = config.for_head(&crate::config::path(config), &settings);
             for r in reports {
-                log::warn!("head {}: {r}; the top level's value stands", h.name);
+                words::head_top_levels_value(&h.name, &r, crate::log_to::warn(module_path!()));
             }
             let term = crate::head::terminal(config, lines, bytes, Rc::clone(clock));
             let scrollback = crate::head::scrollback(config, lines, bytes);
@@ -368,10 +370,7 @@ impl Head {
             }
         }
         if news {
-            log::warn!(
-                "Display {name} shows only black and white, but the programs already running on head {} were told they have 24-bit color. They keep that until they start again.",
-                self.name()
-            );
+            words::display_shows_only_black(name, self.name(), crate::log_to::warn(module_path!()));
         }
         news
     }
@@ -522,10 +521,7 @@ impl Head {
         if self.ended() || !self.started() {
             return Vec::new();
         }
-        log::warn!(
-            "head {}: its last display is gone: when-display-lost hangs its sessions up",
-            self.name()
-        );
+        words::head_last_display_gone(self.name(), crate::log_to::warn(module_path!()));
         let running: Vec<u64> = self.consoles().filter(|c| !c.ended).map(|c| c.id).collect();
         let mut ended = Vec::new();
         for id in running {
@@ -648,8 +644,8 @@ impl Head {
     /// - ADR-1406 D3: these keys apply at once, on every console.
     pub(crate) fn take_live(&mut self, config: &Config) {
         let bindings = crate::grab::Bindings::of(config);
-        self.ended_notice = crate::notice::session_ended(&bindings);
-        self.ended_notice_console = crate::notice::session_ended_console(&bindings);
+        self.ended_notice = crate::notice::words::session_ended(&bindings);
+        self.ended_notice_console = crate::notice::words::session_ended_console(&bindings);
         self.silent = crate::osd::silent(config);
         self.overlay_colors = crate::head::view::OverlayColors::configured(config);
         self.look_cell = crate::head::look_cell(config);
@@ -724,10 +720,12 @@ impl Head {
             Next::Oneshot => AfterExit::Ended,
             // The run ends in this turn, so the head draws no notice.
             Next::TooQuick => {
-                log::error!(
-                    "head {}: the session of console {id} ended within {} s of starting, more than {QUICK_RESTARTS} times in a row",
+                words::head_session_console_ended(
                     self.name(),
-                    QUICK.as_secs()
+                    id,
+                    QUICK.as_secs(),
+                    QUICK_RESTARTS,
+                    crate::log_to::error(module_path!()),
                 );
                 return AfterExit::GaveUp;
             }
@@ -744,10 +742,7 @@ impl Head {
         console.session.end_session(after == AfterExit::Restart);
         if after != AfterExit::Restart {
             console.ended = true;
-            log::warn!(
-                "head {}: console {id}: its program ended under oneshot, and it does not start again",
-                self.name()
-            );
+            words::head_console_program_ended(self.name(), id, crate::log_to::warn(module_path!()));
         }
         // Link hints end with the shown console's session.
         //

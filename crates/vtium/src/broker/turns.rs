@@ -17,6 +17,7 @@ use super::refusals::Refusals;
 use super::serve::Serve;
 use super::start::Started;
 use super::watch::{FAILURE, Seen};
+use super::words;
 use super::{Bounds, descriptors, watch};
 #[cfg(doc)]
 use super::{outbox, protocol::Order, refusals};
@@ -104,7 +105,7 @@ fn turns(
     let mut socket = match watch::watch(lp, link.as_fd(), pidfd) {
         Ok(watched) => Some(watched),
         Err(e) => {
-            log::error!(target: "broker", "vtium cannot watch its drawing process, so vtium stops it: {e}");
+            words::cannot_watch_drawing_process(&e, vtium::log_to::error("broker"));
             watch::kill(pidfd);
             back.run();
             return FAILURE;
@@ -138,7 +139,7 @@ fn turns(
         if let Some(watched) = socket.as_mut()
             && let Err(e) = watched.want(lp, !out.full(), out.waiting())
         {
-            log::error!(target: "broker", "vtium cannot watch its drawing process, so vtium stops it: {e}");
+            words::cannot_watch_drawing_process(&e, vtium::log_to::error("broker"));
             watch::kill(pidfd);
             back.run();
             return FAILURE;
@@ -161,7 +162,7 @@ fn turns(
             deadline.map(|d| d.saturating_duration_since(now)),
             &mut seen,
         ) {
-            log::error!(target: "broker", "vtium's root process cannot wait for events, so vtium stops its drawing process: {e}");
+            words::root_process_cannot_wait(&e, vtium::log_to::error("broker"));
             watch::kill(pidfd);
             back.run();
             return FAILURE;
@@ -169,7 +170,7 @@ fn turns(
         if seen.room
             && let Err(e) = out.flush()
         {
-            log::warn!(target: "broker", "vtium's root process cannot send to its drawing process: {e}");
+            words::root_process_cannot_send(&e, vtium::log_to::warn("broker"));
         }
         // The socket first, so a ready that the drawer sent before it
         // exited counts.
@@ -182,7 +183,7 @@ fn turns(
                     }
                     Ok(Got::Message(Ok(request))) => {
                         if let Err(e) = serve.serve(request, &mut out) {
-                            log::warn!(target: "broker", "vtium's root process cannot answer its drawing process: {e}");
+                            words::root_process_cannot_answer(&e, vtium::log_to::warn("broker"));
                         }
                     }
                     Ok(Got::Message(Err(refused))) => {
@@ -193,7 +194,7 @@ fn turns(
                         if let Some(answer) = refused.answer
                             && let Err(e) = out.order(answer, None)
                         {
-                            log::warn!(target: "broker", "vtium's root process cannot answer its drawing process: {e}");
+                            words::root_process_cannot_answer(&e, vtium::log_to::warn("broker"));
                         }
                     }
                     Ok(Got::Nothing) => break,
@@ -226,10 +227,9 @@ fn turns(
             stop_by = stop_at(clock());
         }
         if !ready && stop_by.is_none() && clock() >= ready_by {
-            log::error!(
-                target: "broker",
-                "vtium's drawing process did not start within {} ms, so vtium stops it",
-                bounds.start.as_millis()
+            words::drawing_process_did_start(
+                bounds.start.as_millis(),
+                vtium::log_to::error("broker"),
             );
             failed = true;
             let _ = out.stop();
@@ -238,11 +238,7 @@ fn turns(
         if let Some(by) = stop_by
             && clock() >= by
         {
-            log::warn!(
-                target: "broker",
-                "vtium's drawing process did not stop within {} ms, so vtium kills it",
-                bounds.stop.as_millis()
-            );
+            words::drawing_process_did_stop(bounds.stop.as_millis(), vtium::log_to::warn("broker"));
             let ended = watch::kill(pidfd);
             back.run();
             return status(ended, ready, failed);

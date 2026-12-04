@@ -25,6 +25,7 @@ use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 
 use super::protocol::{Link, Order};
+use super::words;
 
 /// The most orders the queue holds. The socket itself holds a few hundred
 /// orders before it is full, so the queue only takes the answers to the
@@ -54,14 +55,10 @@ impl<'a> Outbox<'a> {
     /// the queue is full.
     pub fn order(&mut self, order: Order, fd: Option<OwnedFd>) -> io::Result<()> {
         if order.carries_descriptor() != fd.is_some() {
-            return Err(io::Error::other(
-                "an order goes with a descriptor exactly when it carries one",
-            ));
+            return Err(io::Error::other(words::ORDER_GOES_DESCRIPTOR_EXACTLY));
         }
         if self.full() {
-            return Err(io::Error::other(format!(
-                "{QUEUE} orders already wait for vtium's drawing process to read them"
-            )));
+            return Err(io::Error::other(words::orders_already_wait_drawing(QUEUE)));
         }
         self.queue.push_back((order, fd));
         self.flush()

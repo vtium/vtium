@@ -93,52 +93,7 @@ pub const WITH_ACTIVE: &str = "--with-active";
 /// The subcommand's help, which `vtium check-config --help` and `vtium
 /// --help` show: the lines of [`words::HELP`], joined at compile time, so
 /// the binary holds one string and no table of the lines.
-pub const HELP: &str = match std::str::from_utf8(&HELP_BYTES) {
-    Ok(help) => help,
-    Err(_) => panic!("words::HELP is UTF-8 text"),
-};
-
-/// The length of [`HELP`]: each line of [`words::HELP`] and a newline
-/// between each two.
-#[expect(
-    clippy::indexing_slicing,
-    reason = "evaluated at compile time, where an index out of range fails the build"
-)]
-const HELP_LEN: usize = {
-    let mut len = 0;
-    let mut i = 0;
-    while i < words::HELP.len() {
-        len += words::HELP[i].len() + 1;
-        i += 1;
-    }
-    len - 1
-};
-
-/// The bytes of [`HELP`], the lines of [`words::HELP`] joined by newlines.
-#[expect(
-    clippy::indexing_slicing,
-    reason = "evaluated at compile time, where an index out of range fails the build"
-)]
-const HELP_BYTES: [u8; HELP_LEN] = {
-    let mut out = [0; HELP_LEN];
-    let mut at = 0;
-    let mut i = 0;
-    while i < words::HELP.len() {
-        let line = words::HELP[i].as_bytes();
-        let mut j = 0;
-        while j < line.len() {
-            out[at] = line[j];
-            at += 1;
-            j += 1;
-        }
-        if at < HELP_LEN {
-            out[at] = b'\n';
-            at += 1;
-        }
-        i += 1;
-    }
-    out
-};
+pub const HELP: &str = crate::joined!(words::HELP);
 
 /// The subcommand on the configuration `loaded`, which the command line
 /// named it in: the lines to print and the exit status.

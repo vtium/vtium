@@ -53,6 +53,7 @@ use vtium_settings::cullet;
 use vtium_term::{FontRequest, FontTrial};
 
 use super::App;
+use super::words;
 use crate::font::Chosen;
 use crate::head::Head;
 use crate::head::console::Fit;
@@ -489,9 +490,7 @@ impl App {
             return;
         }
         self.give_size(h, before);
-        log::warn!(
-            "Try live asked for {points} pt, which the font draws nothing at, so the size stays"
-        );
+        words::try_live_asked_pt(points, crate::log_to::warn(module_path!()));
     }
 
     /// Head `h` fits the displays as `fit` says again: its size in points

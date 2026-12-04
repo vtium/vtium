@@ -358,7 +358,7 @@ fn errors(out: &mut HeadCheck, path: &Path, rejected: &Rejected) {
     }
     if rejected.more > 0 {
         out.counted
-            .push(at(path, None, crate::notice::more_errors(rejected.more)).to_string());
+            .push(at(path, None, crate::notice::words::more_errors(rejected.more)).to_string());
     }
 }
 

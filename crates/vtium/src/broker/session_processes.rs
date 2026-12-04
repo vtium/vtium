@@ -140,28 +140,28 @@ impl SessionProcesses {
         respawn: Respawn,
     ) -> Result<(OwnedFd, Running), Errno> {
         let failed = |what: &str, e: &std::io::Error| {
-            log::warn!(target: "broker", "vtium's root process cannot start a session process: {what}: {e}");
+            words::root_process_cannot_start_3(what, e, vtium::log_to::warn("broker"));
             errno(e.raw_os_error().unwrap_or(libc::EIO))
         };
-        let (ours, theirs) = Link::pair().map_err(|e| failed("its socket", &e))?;
+        let (ours, theirs) = Link::pair().map_err(|e| failed(words::ITS_SOCKET, &e))?;
         let theirs = theirs
             .as_fd()
             .try_clone_to_owned()
-            .map_err(|e| failed("its socket", &e))?;
+            .map_err(|e| failed(words::ITS_SOCKET, &e))?;
         let started = start::spawn(&self.program, &self.account, theirs, self.root)
-            .map_err(|e| failed("its process", &e))?;
+            .map_err(|e| failed(words::ITS_PROCESS, &e))?;
         // The socket is new and empty, so the first message fits; the
         // process reads it once it has confined itself.
         if let Err(e) = ours.send_to_session(&ToSession::Pty, Some(master)) {
             let _ = rustix::process::pidfd_send_signal(&started.pidfd, Signal::KILL);
             self.stopping.push(started.pidfd);
-            return Err(failed("its pty", &e));
+            return Err(failed(words::ITS_PTY, &e));
         }
         (self.wake)(started.pidfd.as_fd());
         let ours = ours
             .as_fd()
             .try_clone_to_owned()
-            .map_err(|e| failed("its socket", &e))?;
+            .map_err(|e| failed(words::ITS_SOCKET, &e))?;
         Ok((
             ours,
             Running {

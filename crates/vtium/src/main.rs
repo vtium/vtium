@@ -49,7 +49,7 @@ mod broker;
 mod session_process;
 
 fn help() -> String {
-    let mut out = vtium::notice::usage::lines();
+    let mut out = vtium::notice::words::usage::lines();
     out.push('\n');
     for k in &KEYS {
         let arg = match k.kind {
@@ -83,11 +83,7 @@ fn version() -> String {
     } else {
         on.join(" ")
     };
-    format!(
-        "vtium {}\nrevision {}\nfeatures {features}\n",
-        env!("CARGO_PKG_VERSION"),
-        vtium::logger::REVISION
-    )
+    vtium::words::version(env!("CARGO_PKG_VERSION"), vtium::logger::REVISION, features)
 }
 
 #[expect(
@@ -144,7 +140,10 @@ fn main() -> ExitCode {
         match broker::drawer(&mut args) {
             Ok(link) => link,
             Err(e) => {
-                log::error!("vtium's drawing process cannot reach vtium's root process: {e}");
+                vtium::words::drawing_process_cannot_reach(
+                    &e,
+                    vtium::log_to::error(module_path!()),
+                );
                 return ExitCode::FAILURE;
             }
         }
@@ -205,7 +204,7 @@ fn main() -> ExitCode {
         vtium::warn::warn(w);
     }
     if loaded.refuses_start() {
-        log::error!("vtium cannot start with these options. See vtium --help.");
+        log::error!("{}", vtium::words::CANNOT_START_THESE_OPTIONS);
         return ExitCode::FAILURE;
     }
     let config = loaded.config;
@@ -239,7 +238,7 @@ fn main() -> ExitCode {
         None => match Tty::find() {
             Ok(path) => path,
             Err(e) => {
-                log::error!("cannot start: no VT found: {e}");
+                vtium::words::cannot_start_vt_found(&e, vtium::log_to::error(module_path!()));
                 return ExitCode::FAILURE;
             }
         },
@@ -470,8 +469,9 @@ fn leave(code: u8) -> ExitCode {
         // `exit_now_runs_no_exit_handler` shows that `exit_now` ends a
         // process with its status and runs no exit handler.
         if running > 0 {
-            log::warn!(
-                "{running} drawing thread(s) are still waiting on the GPU driver, so vtium exits at once, without its usual clean-up"
+            vtium::words::drawing_thread_still_waiting(
+                running,
+                vtium::log_to::warn(module_path!()),
             );
             use std::io::Write;
             let _ = io::stdout().flush();
@@ -511,7 +511,7 @@ fn run_kernel(
             Ok(vt) => return Ok(vt),
             Err(tty) => tty,
         }) else {
-            return Err(io::Error::other("the seat kept the VT it did not choose"));
+            return Err(io::Error::other(vtium::words::SEAT_KEPT_VT_DID));
         };
         let vt = KernelVt::new(lp, tty, num, |app: &mut App| app.vt.get::<KernelVt<Tty>>())?;
         let restore = vt.restorer()?;
@@ -733,7 +733,7 @@ fn run(
             }
             app.set_input(input);
         }
-        None => log::error!("no keymap, so vtium cannot read the keyboard"),
+        None => log::error!("{}", vtium::words::KEYMAP_CANNOT_READ_KEYBOARD),
     }
     #[cfg(feature = "logind")]
     if let Some(input) = app.input.as_ref() {
@@ -748,13 +748,13 @@ fn run(
     match udev {
         Ok(mut udev) => {
             if let Err(e) = udev.scan() {
-                log::warn!("cannot list the devices: {e}");
+                vtium::words::cannot_list_devices(&e, vtium::log_to::warn(module_path!()));
             }
             app.scanned();
             udev.insert(&lp.handle(), |app: &mut App| app.udev.as_mut())?;
             app.udev = Some(udev);
         }
-        Err(e) => log::warn!("cannot watch for new devices: {e}"),
+        Err(e) => vtium::words::cannot_watch_new_devices(&e, vtium::log_to::warn(module_path!())),
     }
 
     let started = if start.switch {
@@ -763,7 +763,7 @@ fn run(
         app.vt.wait()
     };
     if let Err(e) = started.as_ref() {
-        log::error!("cannot switch to vtium's VT: {e}");
+        vtium::words::cannot_switch_vt(e, vtium::log_to::error(module_path!()));
     }
     if matches!(started, Ok(Switch::Done)) && app.vt.is_active() {
         log::debug!("the VT is shown");

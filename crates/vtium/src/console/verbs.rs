@@ -14,8 +14,8 @@ use super::systemd::{Link, Record, UnitFile, drop_in_names, instance, template_p
 use super::{
     BOOTED, CONSOLES, DEV, DISPLAY_MANAGER, ETC, GETTY, Host, KMSCON, LOGIND_VTS, Mode, RECORDS,
     RESERVED_VT, Reply, SEAT, SEAT_PAM, SEAT_SPLIT, SEAT0, TEMPLATE, UNIT_DIRS, VTIUM, VTIUMS,
-    Verb, WANTS, Which, advice, graphical, held, other_vtiums, process, text, vt_digits,
-    which_word,
+    Verb, WANTS, Which, advice, graphical, held, other_vtiums, process, vt_digits, which_word,
+    words,
 };
 
 /// Who holds which VT, a VT once for each holder.
@@ -54,7 +54,7 @@ impl Run<'_, '_, '_> {
 
     pub(super) fn verb(&mut self, verb: Verb) -> Step<i32> {
         if !self.path(BOOTED).is_dir() {
-            return Err(Stop(text::NO_SYSTEMD.to_owned()));
+            return Err(Stop(words::NO_SYSTEMD.to_owned()));
         }
         if let Verb::Advise(which) = verb {
             return self.advise(which);
@@ -64,10 +64,10 @@ impl Run<'_, '_, '_> {
         if let Verb::Enable(which, Mode::Seat) = verb
             && let Some(block) = advice::seat_block(&self.facts())
         {
-            return Err(Stop(text::seat_cannot_run(block, &which_word(which))));
+            return Err(Stop(words::seat_cannot_run(block, &which_word(which))));
         }
         if verb != Verb::Status && !self.host.root_user {
-            return Err(Stop(text::needs_root(&verb.words())));
+            return Err(Stop(words::needs_root(&verb.words())));
         }
         if let Verb::Fallback(n) = verb {
             return self.fallback(n);
@@ -80,8 +80,8 @@ impl Run<'_, '_, '_> {
         let mut state = self.read(prefix)?;
         let problem = match unit {
             UnitFile::At(_) => None,
-            UnitFile::Masked => Some(text::template_masked(prefix)),
-            UnitFile::Missing => Some(text::not_installed(prefix)),
+            UnitFile::Masked => Some(words::template_masked(prefix)),
+            UnitFile::Missing => Some(words::not_installed(prefix)),
         };
         // enable needs its mode's unit. disable and status work on whichever
         // mode each VT has, so either unit will do for them.
@@ -98,8 +98,8 @@ impl Run<'_, '_, '_> {
             for p in VTIUMS {
                 let problem = match self.unit_file(p) {
                     UnitFile::At(_) => continue,
-                    UnitFile::Masked => text::template_masked(p),
-                    UnitFile::Missing => text::not_installed(p),
+                    UnitFile::Masked => words::template_masked(p),
+                    UnitFile::Missing => words::not_installed(p),
                 };
                 let named = state.template().names(p)
                     || state
@@ -124,7 +124,7 @@ impl Run<'_, '_, '_> {
             Verb::Status | Verb::Advise(_) => Ok(0),
             Verb::Enable(Which::Vt(n), _) => {
                 if self.refuse_one(&state, n)? {
-                    self.say(&text::already_given(n, prefix));
+                    self.say(&words::already_given(n, prefix));
                     return Ok(0);
                 }
                 let moved = state.other_unit(n);
@@ -132,9 +132,9 @@ impl Run<'_, '_, '_> {
                     self.reload()?;
                 }
                 if let Some(from) = moved {
-                    self.say(&text::moved(n, from, prefix));
+                    self.say(&words::moved(n, from, prefix));
                 }
-                self.say(&text::given(n, prefix, state.runs(n, prefix)));
+                self.say(&words::given(n, prefix, state.runs(n, prefix)));
                 Ok(0)
             }
             Verb::Enable(Which::All, _) => self.enable_all(&mut state, &unit),
@@ -143,19 +143,19 @@ impl Run<'_, '_, '_> {
                     // A run whose last step, the reload, failed finds its
                     // links done, so a run that changes nothing reloads.
                     self.reload()?;
-                    self.say(&text::not_given(n));
+                    self.say(&words::not_given(n));
                     return Ok(0);
                 }
                 let by_hand = self.disable_vt(&mut state, n)?;
                 if by_hand {
                     self.reload()?;
                 }
-                self.say(&text::taken_back(n, &state.vtium_running(n)));
+                self.say(&words::taken_back(n, &state.vtium_running(n)));
                 // `disable N` has undone everything `enable N` did, so it
                 // succeeds, and it says what the template link still does
                 // on the VT, which only `disable --all` changes.
                 if names_vtium(state.template()) && !state.wanted(n, GETTY) {
-                    self.say(&text::template_still_vtium(
+                    self.say(&words::template_still_vtium(
                         n,
                         state.template().unit().unwrap_or(VTIUM),
                     ));
@@ -218,7 +218,7 @@ impl Run<'_, '_, '_> {
             },
         };
         let sudo = !self.host.root_user;
-        for line in text::advice(&facts, which, &refusals, sudo) {
+        for line in words::advice(&facts, which, &refusals, sudo) {
             self.say(&line);
         }
         Ok(0)
@@ -236,8 +236,8 @@ impl Run<'_, '_, '_> {
                 Which::Vt(n) => self.refuse_one(&state, n).map(drop),
                 Which::All => self.refuse_all(&state),
             },
-            UnitFile::Masked => Err(Stop(text::template_masked(prefix))),
-            UnitFile::Missing => Err(Stop(text::not_installed(prefix))),
+            UnitFile::Masked => Err(Stop(words::template_masked(prefix))),
+            UnitFile::Missing => Err(Stop(words::not_installed(prefix))),
         };
         Ok(refused.err().map(|Stop(why)| why))
     }
@@ -493,11 +493,11 @@ impl Run<'_, '_, '_> {
             .host
             .systemd
             .loginctl(args)
-            .map_err(|e| Stop(text::cannot_ask_logind(&line, &e.to_string())))?;
+            .map_err(|e| Stop(words::cannot_ask_logind(&line, &e.to_string())))?;
         if reply.ok {
             Ok(reply)
         } else {
-            Err(Stop(text::cannot_ask_logind(
+            Err(Stop(words::cannot_ask_logind(
                 &line,
                 reply.stderr.trim_end(),
             )))
@@ -517,7 +517,7 @@ impl Run<'_, '_, '_> {
     /// Runs systemctl, saying so first and passing on what it printed.
     fn systemctl(&mut self, args: &[&str]) -> Step {
         let line = args.join(" ");
-        self.say(&text::running(&line));
+        self.say(&words::running(&line));
         let reply = self.systemctl_quiet(args)?;
         for printed in [&reply.stdout, &reply.stderr] {
             let printed = printed.trim_end();
@@ -535,7 +535,7 @@ impl Run<'_, '_, '_> {
     /// Refuses VT `n` while kmscon's console holds it.
     fn refuse_kmscon(&self, state: &State, n: u16) -> Step {
         if state.holds(n, KMSCON) {
-            return Err(Stop(text::kmscon_holds(n, state.own(n).names(KMSCON))));
+            return Err(Stop(words::kmscon_holds(n, state.own(n).names(KMSCON))));
         }
         Ok(())
     }
@@ -547,7 +547,7 @@ impl Run<'_, '_, '_> {
             return Err(Stop(why.clone()));
         }
         match state.held.get(&n) {
-            Some(holders) => Err(Stop(text::graphics_hold(n, holders))),
+            Some(holders) => Err(Stop(words::graphics_hold(n, holders))),
             None => Ok(()),
         }
     }
@@ -569,7 +569,7 @@ impl Run<'_, '_, '_> {
             && !state.vtium_runs(n)
             && let Some(logins) = state.logins.get(&n)
         {
-            return Err(Stop(text::login_on_reserved_vt(n, logins, false)));
+            return Err(Stop(words::login_on_reserved_vt(n, logins, false)));
         }
         // vtium on another of its units there would be stopped at the next
         // switch. Seat mode's logins carry no VT number, so the logins on
@@ -577,7 +577,7 @@ impl Run<'_, '_, '_> {
         if n == RESERVED_VT
             && let Some(other) = state.other_running(n)
         {
-            return Err(Stop(text::other_mode_on_reserved_vt(
+            return Err(Stop(words::other_mode_on_reserved_vt(
                 n,
                 other,
                 state.prefix,
@@ -591,17 +591,17 @@ impl Run<'_, '_, '_> {
     /// unit.
     fn refuse_vt(&self, state: &State, n: u16) -> Step {
         if state.holds(n, DEV) {
-            return Err(Stop(text::dev_holds(n)));
+            return Err(Stop(words::dev_holds(n)));
         }
         if state.masked.contains(&n) {
-            return Err(Stop(text::masked(n, state.prefix)));
+            return Err(Stop(words::masked(n, state.prefix)));
         }
         match state.own(n) {
             Link::Absent => Ok(()),
             link if names_vtium(link) => Ok(()),
             _ if state.stranded_getty(n) => Ok(()),
-            Link::To(to) => Err(Stop(text::own_link_elsewhere(n, to))),
-            _ => Err(Stop(text::own_link_not_link(n))),
+            Link::To(to) => Err(Stop(words::own_link_elsewhere(n, to))),
+            _ => Err(Stop(words::own_link_not_link(n))),
         }
     }
 
@@ -619,9 +619,9 @@ impl Run<'_, '_, '_> {
         let shown = format!("/{RECORDS}/{name}");
         if let Err(e) = written {
             let _ = std::fs::remove_file(&tmp);
-            return Err(Stop(text::cannot_write(&shown, &e.to_string())));
+            return Err(Stop(words::cannot_write(&shown, &e.to_string())));
         }
-        self.say(&text::recorded(what, &shown));
+        self.say(&words::recorded(what, &shown));
         Ok(())
     }
 
@@ -630,7 +630,7 @@ impl Run<'_, '_, '_> {
         match std::fs::remove_file(&path) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(Stop(text::cannot_remove(
+            Err(e) => Err(Stop(words::cannot_remove(
                 &format!("/{RECORDS}/{name}"),
                 &e.to_string(),
             ))),
@@ -645,7 +645,7 @@ impl Run<'_, '_, '_> {
         let shown = format!("/{dir}/{name}");
         match to {
             Some(to) => {
-                self.say(&text::linking(&shown, to));
+                self.say(&words::linking(&shown, to));
                 let tmp = dir_path.join(format!(".{name}.vtium-new"));
                 let _ = std::fs::remove_file(&tmp);
                 let made = std::fs::create_dir_all(&dir_path)
@@ -653,13 +653,13 @@ impl Run<'_, '_, '_> {
                     .and_then(|()| std::fs::rename(&tmp, &path));
                 if let Err(e) = made {
                     let _ = std::fs::remove_file(&tmp);
-                    return Err(Stop(text::cannot_write(&shown, &e.to_string())));
+                    return Err(Stop(words::cannot_write(&shown, &e.to_string())));
                 }
             }
             None => {
-                self.say(&text::removing(&shown));
+                self.say(&words::removing(&shown));
                 std::fs::remove_file(&path)
-                    .map_err(|e| Stop(text::cannot_remove(&shown, &e.to_string())))?;
+                    .map_err(|e| Stop(words::cannot_remove(&shown, &e.to_string())))?;
             }
         }
         Ok(())
@@ -727,8 +727,8 @@ impl Run<'_, '_, '_> {
             },
         };
         let (body, what) = match &record {
-            Record::Getty(to) => (format!("{to}\n"), text::getty_unit(n, to)),
-            _ => (String::new(), text::no_getty(n)),
+            Record::Getty(to) => (format!("{to}\n"), words::getty_unit(n, to)),
+            _ => (String::new(), words::no_getty(n)),
         };
         self.record(&format!("tty{n}"), &body, &what)?;
         state.records.insert(n, record);
@@ -790,10 +790,10 @@ impl Run<'_, '_, '_> {
     /// `enable 1` would refuse VT 1.
     fn refuse_all(&self, state: &State) -> Step {
         if state.template().names(KMSCON) {
-            return Err(Stop(text::KMSCON_TEMPLATE.to_owned()));
+            return Err(Stop(words::KMSCON_TEMPLATE.to_owned()));
         }
         if state.template_etc == Link::Other {
-            return Err(Stop(text::TEMPLATE_NOT_LINK.to_owned()));
+            return Err(Stop(words::TEMPLATE_NOT_LINK.to_owned()));
         }
         if let Some(why) = &state.sessions_unknown {
             return Err(Stop(why.clone()));
@@ -806,7 +806,7 @@ impl Run<'_, '_, '_> {
         // logind starts vtium there. A getty waiting at its login prompt
         // holds no session, so stopping it ends nothing.
         if let Some(holders) = state.held.get(&RESERVED_VT) {
-            return Err(Stop(text::graphics_on_reserved_vt(RESERVED_VT, holders)));
+            return Err(Stop(words::graphics_on_reserved_vt(RESERVED_VT, holders)));
         }
         // vtium on another of its units on VT 6 would be stopped at the
         // next switch, when logind starts the unit asked for there through
@@ -814,7 +814,7 @@ impl Run<'_, '_, '_> {
         if let Some(other) = state.other_running(RESERVED_VT)
             && (state.templated(RESERVED_VT) || state.other_unit(RESERVED_VT).is_some())
         {
-            return Err(Stop(text::other_mode_on_reserved_vt(
+            return Err(Stop(words::other_mode_on_reserved_vt(
                 RESERVED_VT,
                 other,
                 state.prefix,
@@ -828,13 +828,13 @@ impl Run<'_, '_, '_> {
                 .get(&RESERVED_VT)
                 .filter(|_| !state.vtium_runs(RESERVED_VT))
             {
-                return Err(Stop(text::login_on_reserved_vt(RESERVED_VT, logins, true)));
+                return Err(Stop(words::login_on_reserved_vt(RESERVED_VT, logins, true)));
             }
             if state.holds(RESERVED_VT, KMSCON) {
-                return Err(Stop(text::kmscon_on_reserved_vt(RESERVED_VT)));
+                return Err(Stop(words::kmscon_on_reserved_vt(RESERVED_VT)));
             }
             if state.holds(RESERVED_VT, DEV) {
-                return Err(Stop(text::dev_on_reserved_vt(RESERVED_VT)));
+                return Err(Stop(words::dev_on_reserved_vt(RESERVED_VT)));
             }
         }
         // A mask keeps vtium from a VT only where logind does not load
@@ -850,7 +850,7 @@ impl Run<'_, '_, '_> {
             let through_template = state.templated(n)
                 && (n == RESERVED_VT || ((2..=LOGIND_VTS).contains(&n) && !state.wanted(n, GETTY)));
             if !kept && state.masked.contains(&n) && through_template {
-                return Err(Stop(text::masked_under_template(n, n == RESERVED_VT)));
+                return Err(Stop(words::masked_under_template(n, n == RESERVED_VT)));
             }
         }
         // VT 1 gets `enable N` unless the development install, kmscon or
@@ -870,7 +870,7 @@ impl Run<'_, '_, '_> {
         let mut boot: Vec<u16> = Vec::new();
         let mut moves: Vec<u16> = Vec::new();
         for (n, holders) in &state.held {
-            kept.push(text::kept_graphics(*n, holders));
+            kept.push(words::kept_graphics(*n, holders));
         }
         let mut vts = state.vts();
         vts.extend(2..=LOGIND_VTS);
@@ -881,11 +881,11 @@ impl Run<'_, '_, '_> {
             // kmscon on a VT of its own keeps it: its own link wins over
             // the template.
             if state.holds(n, KMSCON) {
-                kept.push(text::kept_kmscon(n));
+                kept.push(words::kept_kmscon(n));
                 continue;
             }
             if state.holds(n, DEV) {
-                kept.push(text::kept_dev(n));
+                kept.push(words::kept_dev(n));
                 continue;
             }
             if state.masked.contains(&n) {
@@ -893,9 +893,9 @@ impl Run<'_, '_, '_> {
                 // The mask does not reach autovt@ttyN.service, which the
                 // VT's own link still loads as vtium (measured).
                 kept.push(if names_vtium(state.own(n)) {
-                    text::kept_masked_own_link(n)
+                    words::kept_masked_own_link(n)
                 } else {
-                    text::kept_masked(n, state.wanted(n, GETTY))
+                    words::kept_masked(n, state.wanted(n, GETTY))
                 });
                 continue;
             }
@@ -907,11 +907,11 @@ impl Run<'_, '_, '_> {
             // earlier claim left behind is claimed like the rest.
             match state.own(n) {
                 link @ Link::To(_) if !names_vtium(link) && !state.stranded_getty(n) => {
-                    kept.push(text::kept_own_link(n, link.unit().unwrap_or("?")));
+                    kept.push(words::kept_own_link(n, link.unit().unwrap_or("?")));
                     continue;
                 }
                 Link::Other => {
-                    kept.push(text::kept_own_link(n, "autovt"));
+                    kept.push(words::kept_own_link(n, "autovt"));
                     continue;
                 }
                 _ => {}
@@ -926,7 +926,7 @@ impl Run<'_, '_, '_> {
             } else if state.other_unit(n).is_some() {
                 moves.push(n);
             } else if state.wanted(n, GETTY) {
-                kept.push(text::kept_high_getty(n));
+                kept.push(words::kept_high_getty(n));
             }
         }
         let vt1_kept = vt1_kept(state);
@@ -936,7 +936,7 @@ impl Run<'_, '_, '_> {
             // A run whose last step, the reload, failed finds its links
             // done, so a run that changes nothing reloads.
             self.reload()?;
-            self.say(&text::already_all(state.prefix));
+            self.say(&words::already_all(state.prefix));
             for line in &kept {
                 self.say(line);
             }
@@ -962,7 +962,7 @@ impl Run<'_, '_, '_> {
                     Link::To(to) => format!("{to}\n"),
                     _ => String::new(),
                 };
-                self.record(TEMPLATE, &body, text::TEMPLATE_WHAT)?;
+                self.record(TEMPLATE, &body, words::TEMPLATE_WHAT)?;
             }
             self.link(ETC, TEMPLATE, Some(unit))?;
         }
@@ -974,7 +974,7 @@ impl Run<'_, '_, '_> {
         }
         self.reload()?;
         for &(n, from) in &moved {
-            self.say(&text::moved(n, from, state.prefix));
+            self.say(&words::moved(n, from, state.prefix));
         }
         let at_boot: Vec<u16> = (1..=LOGIND_VTS).filter(|&n| state.given(n)).collect();
         // The VTs from 2 to 5 where logind starts vtium through the
@@ -988,7 +988,7 @@ impl Run<'_, '_, '_> {
             })
             .collect();
         let vt6 = boot.contains(&RESERVED_VT) || state.templated(RESERVED_VT);
-        self.say(&text::given_all(state.prefix, &at_boot, &switched, vt6));
+        self.say(&words::given_all(state.prefix, &at_boot, &switched, vt6));
         for line in &kept {
             self.say(line);
         }
@@ -1006,7 +1006,7 @@ impl Run<'_, '_, '_> {
             // A run whose last step, the reload, failed finds its links
             // done, so a run that changes nothing reloads.
             self.reload()?;
-            self.say(text::NOT_GIVEN_ANY);
+            self.say(words::NOT_GIVEN_ANY);
             return Ok(0);
         }
         let mut running: Vec<u16> = Vec::new();
@@ -1033,26 +1033,28 @@ impl Run<'_, '_, '_> {
         }
         self.forget(TEMPLATE)?;
         self.reload()?;
-        self.say(text::TAKEN_BACK_ALL);
+        self.say(words::TAKEN_BACK_ALL);
         // Every vtium still running, the ones logind started through the
         // template included.
         let mut still = ordered::set(running);
         still.extend(state.vts().into_iter().filter(|&n| state.vtium_runs(n)));
         if !still.is_empty() {
-            self.say(&text::still_running(&still.into_iter().collect::<Vec<_>>()));
+            self.say(&words::still_running(
+                &still.into_iter().collect::<Vec<_>>(),
+            ));
         }
         Ok(0)
     }
 
     fn status(&mut self, state: &State) {
         let template = match state.template() {
-            Link::Absent => text::template_none(),
-            Link::Other => text::template_not_link(),
-            link => text::template_names(link.unit().unwrap_or("?")),
+            Link::Absent => words::template_none(),
+            Link::Other => words::template_not_link(),
+            link => words::template_names(link.unit().unwrap_or("?")),
         };
         self.say(&template);
         if let Some(dm) = &state.display_manager {
-            self.say(&text::status_display_manager(dm));
+            self.say(&words::status_display_manager(dm));
         }
         if let Some(why) = &state.sessions_unknown {
             self.say(why);
@@ -1068,7 +1070,7 @@ impl Run<'_, '_, '_> {
                     // A unit that holds the VT shows at boot, and a console
                     // running there in the running column already.
                     if let Holder::Session { .. } | Holder::Process { .. } = holder {
-                        running_graphics = join(&running_graphics, &text::holder_cell(holder));
+                        running_graphics = join(&running_graphics, &words::holder_cell(holder));
                     }
                 }
                 let running = join(
@@ -1088,7 +1090,7 @@ impl Run<'_, '_, '_> {
                 .map(|c| if c.is_empty() { "-".to_owned() } else { c })
             })
             .collect();
-        let header = text::STATUS_HEADER.map(str::to_owned);
+        let header = words::STATUS_HEADER.map(str::to_owned);
         let mut widths = header.clone().map(|h| h.len());
         for row in &rows {
             for (w, cell) in widths.iter_mut().zip(row) {
@@ -1124,7 +1126,7 @@ impl Run<'_, '_, '_> {
                 })
                 .collect();
             if !free.is_empty() {
-                self.say(&text::not_held_at_boot(&free, mode));
+                self.say(&words::not_held_at_boot(&free, mode));
             }
         }
         // Why each VT a unit that starts at boot, or a program with no
@@ -1136,7 +1138,7 @@ impl Run<'_, '_, '_> {
                 .cloned()
                 .collect();
             if !units.is_empty() {
-                self.say(&text::status_held(*n, &units));
+                self.say(&words::status_held(*n, &units));
             }
         }
     }

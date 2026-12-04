@@ -13,6 +13,7 @@ use vtium_settings::{By, Place};
 
 use crate::font::Chosen;
 
+use super::words;
 use super::{Head, PANIC_ERRORS_MAX, vt};
 
 /// One frit in use, shared by every head that draws it (ADR-1401 D1):
@@ -122,7 +123,7 @@ impl Start {
             log::error!("{}", at(path, e.line(), e));
         }
         if reading.errors.more > 0 {
-            let more = crate::notice::more_errors(reading.errors.more);
+            let more = crate::notice::words::more_errors(reading.errors.more);
             log::error!("{}", at(path, None, more));
         }
         for w in &reading.parsed.warnings {
@@ -154,7 +155,7 @@ impl Start {
                 .len()
                 .saturating_sub(first.len())
                 .saturating_add(reading.errors.more);
-            start.report = Some(crate::notice::panic(path, first, more));
+            start.report = Some(crate::notice::words::panic(path, first, more));
         }
         start
     }
@@ -271,18 +272,12 @@ pub(crate) fn place_display(
     match (placed.place, placed.by) {
         (Place::Elsewhere(other), By::Rule(line)) => {
             let other = rules.heads.get(other).map_or("?", |h| h.name.as_str());
-            let vt = heads
-                .vt()
-                .map_or_else(String::new, |vt| format!(" on VT {vt}"));
-            Err(format!(
-                "display {name} stays dark{vt}: the rule on line {line} of vtium.conf gives it to head {other}, which runs on other VTs"
-            ))
+            let vt = heads.vt().map_or_else(String::new, words::on_vt);
+            Err(words::display_stays_dark_rule(&name, &vt, line, other))
         }
-        (_, By::Rule(line)) => Err(format!(
-            "display {name} stays off: the rule on line {line} of vtium.conf sends it to off"
-        )),
+        (_, By::Rule(line)) => Err(words::display_stays_off_rule(&name, line)),
         _ => {
-            let unclaimed = format!("display {name} stays off: no rule in vtium.conf matches it");
+            let unclaimed = words::display_stays_off_rule_2(&name);
             // with no head declared, the rule is written for the head the
             // person declares first, NAME standing for its name
             let first = heads
@@ -304,13 +299,9 @@ pub(crate) fn place_display(
                 ));
             };
             Err(match first {
-                Some(_) => format!("{unclaimed}; add the rule `{rule}` to give it a head"),
-                None if !rules.heads.is_empty() => format!(
-                    "{unclaimed}, and no head of vtium.conf runs on this VT to give it. Name this VT in a head's `vt` key first, then add the rule `{rule}`."
-                ),
-                None => format!(
-                    "{unclaimed}, and vtium.conf declares no head to give it. Declare a head first with a `[head NAME]` section, then add the rule `{rule}`."
-                ),
+                Some(_) => words::add_rule_give_head(&unclaimed, &rule),
+                None if !rules.heads.is_empty() => words::head_conf_runs_vt(&unclaimed, &rule),
+                None => words::conf_declares_head_give(&unclaimed, &rule),
             })
         }
     }

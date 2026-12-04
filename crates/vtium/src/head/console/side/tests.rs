@@ -171,7 +171,7 @@ fn a_notice_the_session_process_raises_shows_on_the_head() {
     assert_eq!(read.refused, 1);
     let mut selection = None;
     head.session_answers(&mut selection);
-    assert_eq!(head.notice(), Some(crate::notice::PICTURE_TOO_LARGE));
+    assert_eq!(head.notice(), Some(crate::notice::words::PICTURE_TOO_LARGE));
 }
 
 // A copy the head asks of a session process is answered later, and the
@@ -323,7 +323,7 @@ fn a_remote_console_draws_the_overlay_row_a_local_console_draws() {
     let hints = || {
         vec![
             Input::Hints(Hints::Start),
-            Input::Note(Some(crate::notice::LINK_HINTS.to_owned())),
+            Input::Note(Some(crate::notice::words::LINK_HINTS.to_owned())),
         ]
     };
     step(consoles, &hints, None);
@@ -332,7 +332,11 @@ fn a_remote_console_draws_the_overlay_row_a_local_console_draws() {
     step(consoles, &|| hover(0, 3, true), Some((0, "x:two")));
     // a label on the bottom row alone puts the hint line on the top row
     let consoles = &mut both("plain\r\n\r\n\r\n\x1b]8;;x:low\x1b\\low\x1b]8;;\x1b\\");
-    step(consoles, &hints, Some((0, crate::notice::LINK_HINTS)));
+    step(
+        consoles,
+        &hints,
+        Some((0, crate::notice::words::LINK_HINTS)),
+    );
     step(consoles, &end, None);
 }
 

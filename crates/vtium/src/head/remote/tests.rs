@@ -382,7 +382,7 @@ fn a_picture_past_its_bounds_shows_its_notice() {
     };
     stand.send(&past, Some(file.as_fd()));
     assert_eq!(read(&mut remote), (0, 1));
-    assert_eq!(remote.take_notices(), [notice::PICTURE_TOO_LARGE]);
+    assert_eq!(remote.take_notices(), [notice::words::PICTURE_TOO_LARGE]);
     // 16384 by 8192 pixels: 512 MiB, which the protocol carries
     let at = FromSession::Picture {
         id: 1,
@@ -391,7 +391,7 @@ fn a_picture_past_its_bounds_shows_its_notice() {
     };
     stand.send(&at, Some(file.as_fd()));
     assert_eq!(read(&mut remote), (0, 1));
-    assert_eq!(remote.take_notices(), [notice::PICTURE_OVER_BUDGET]);
+    assert_eq!(remote.take_notices(), [notice::words::PICTURE_OVER_BUDGET]);
     assert_eq!(remote.pictures.bytes, 0, "nothing is held");
 }
 
@@ -407,7 +407,7 @@ fn a_paste_past_16_mib_shows_its_notice() {
     stand.messages();
     let paste = vec![b'a'; (16 << 20) + 1];
     remote.input(Input::Paste(&paste));
-    assert_eq!(remote.take_notices(), [notice::PASTE_TOO_LARGE]);
+    assert_eq!(remote.take_notices(), [notice::words::PASTE_TOO_LARGE]);
     assert!(stand.messages().is_empty(), "nothing is sent");
     remote.input(Input::Paste(&paste[1..]));
     assert!(remote.take_notices().is_empty());
@@ -449,18 +449,18 @@ fn a_copy_past_its_bounds_shows_its_notice() {
     };
     stand.send(&past, Some(file.as_fd()));
     assert_eq!(read(&mut remote), (0, 1));
-    assert_eq!(remote.take_notices(), [notice::COPY_TOO_LARGE]);
+    assert_eq!(remote.take_notices(), [notice::words::COPY_TOO_LARGE]);
     assert_eq!(remote.take_copied(), None);
     // not UTF-8
     let id = remote.copy(Copy::Selection).unwrap();
     stand.text(protocol::TextKind::Copied(id), b"\xff\xfe");
     assert_eq!(read(&mut remote), (0, 1));
-    assert_eq!(remote.take_notices(), [notice::COPY_REFUSED]);
+    assert_eq!(remote.take_notices(), [notice::words::COPY_REFUSED]);
     // a link's address past 2083 bytes
     let id = remote.copy(Copy::Link(LinkId::new(1))).unwrap();
     stand.text(protocol::TextKind::Copied(id), &[b'a'; 2084]);
     assert_eq!(read(&mut remote), (0, 1));
-    assert_eq!(remote.take_notices(), [notice::COPY_REFUSED]);
+    assert_eq!(remote.take_notices(), [notice::words::COPY_REFUSED]);
     assert_eq!(remote.take_copied(), None);
     // an answer nobody asked for, then the one asked for
     let id = remote.copy(Copy::Selection).unwrap();
@@ -668,7 +668,11 @@ fn each_check_refuses_what_fails_it() {
     // a clipboard text that is not UTF-8
     stand.text(protocol::TextKind::Clipboard, b"\xff");
     assert_eq!(read(&mut remote), (0, 1));
-    assert_eq!(remote.request(Kind::Clipboard, true), None, "not UTF-8");
+    assert_eq!(
+        remote.request(Kind::Clipboard, true),
+        None,
+        "a text that is not UTF-8"
+    );
     stand.text(protocol::TextKind::Clipboard, b"hi");
     assert_eq!(read(&mut remote), (0, 0));
     assert_eq!(
@@ -688,12 +692,12 @@ fn each_check_refuses_what_fails_it() {
         rustix::fs::ftruncate(&open, 16).unwrap();
         stand.send(&picture, Some(open.as_fd()));
         assert_eq!(read(&mut remote), (0, 1));
-        assert_eq!(remote.take_notices(), [notice::PICTURE_REFUSED]);
+        assert_eq!(remote.take_notices(), [notice::words::PICTURE_REFUSED]);
         // a picture whose file holds another size
         let short = protocol::write_sealed("picture", &[0xff; 12]).unwrap();
         stand.send(&picture, Some(short.as_fd()));
         assert_eq!(read(&mut remote), (0, 1));
-        assert_eq!(remote.take_notices(), [notice::PICTURE_REFUSED]);
+        assert_eq!(remote.take_notices(), [notice::words::PICTURE_REFUSED]);
         assert_eq!(remote.pictures.bytes, 0, "nothing is held");
         // the right one is held, within the budget
         let whole = protocol::write_sealed("picture", &[0xff; 16]).unwrap();

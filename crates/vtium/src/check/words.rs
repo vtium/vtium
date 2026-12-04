@@ -265,7 +265,7 @@ pub fn font_not_found(
             "vtium looked for the font set file {file} in {folder} and the category folders inside it."
         ),
         folders => {
-            let folders = crate::notice::listed(folders);
+            let folders = crate::notice::words::listed(folders);
             format!(
                 "vtium looked for the font set file {file} in {folder} and the category folders inside it, and for a kbd console font named {name:?} in {folders}."
             )
@@ -587,14 +587,14 @@ pub fn no_udev(key: impl Display) -> String {
 /// the first the head names, and the command that enables vtium there.
 pub fn vtium_not_enabled(head: &str, vts: &[u16], mode: crate::console::Mode) -> String {
     let first = vts.first().copied().unwrap_or_default();
-    let enable = crate::notice::enable_command(first, mode);
+    let enable = crate::notice::words::enable_command(first, mode);
     match vts {
         [_] => format!(
             "Head {head} runs only on VT {first}, and vtium is not enabled on VT {first}, so nothing shows this head. To enable vtium there, run {enable}."
         ),
         _ => {
             let each: Vec<String> = vts.iter().map(u16::to_string).collect();
-            let vts = crate::notice::listed(&each);
+            let vts = crate::notice::words::listed(&each);
             format!(
                 "Head {head} runs only on VTs {vts}, and vtium is enabled on none of them, so nothing shows this head. To enable vtium on VT {first}, run {enable}."
             )

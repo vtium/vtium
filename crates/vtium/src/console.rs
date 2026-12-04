@@ -53,8 +53,8 @@ mod held;
 mod process;
 mod state;
 mod systemd;
-mod text;
 mod verbs;
+mod words;
 
 pub use state::{Enabled, enabled_vts, running_vts};
 pub use systemd::{Host, Reply, RunningSystemd, Systemd};
@@ -194,12 +194,12 @@ impl Verb {
     /// The verb and its argument, as the user types them.
     fn words(self) -> String {
         match self {
-            Verb::Enable(w, m) => format!("enable {} {}", m.flag(), which_word(w)),
-            Verb::Advise(Some(w)) => format!("enable {}", which_word(w)),
+            Verb::Enable(w, m) => words::enable(m.flag(), which_word(w)),
+            Verb::Advise(Some(w)) => words::enable_2(which_word(w)),
             Verb::Advise(None) => "enable".to_owned(),
-            Verb::Disable(w) => format!("disable {}", which_word(w)),
+            Verb::Disable(w) => words::disable(which_word(w)),
             Verb::Status => "status".to_owned(),
-            Verb::Fallback(n) => format!("fallback {n}"),
+            Verb::Fallback(n) => words::fallback_n(n),
         }
     }
 }
@@ -230,26 +230,26 @@ pub fn parse(args: &[OsString]) -> Option<Result<Parsed, String>> {
 fn parse_words(args: &[OsString]) -> Result<Parsed, String> {
     let words = args
         .iter()
-        .map(|w| w.to_str().ok_or_else(|| text::not_utf8(w)))
+        .map(|w| w.to_str().ok_or_else(|| words::not_utf8(w)))
         .collect::<Result<Vec<_>, _>>()?;
     if words.iter().any(|w| *w == "--help" || *w == "-h") {
         return Ok(Parsed::Help);
     }
     let Some((verb, rest)) = words.split_first() else {
-        return Err(text::NO_VERB.to_owned());
+        return Err(words::NO_VERB.to_owned());
     };
     match *verb {
         "status" => match rest.first() {
-            Some(extra) => Err(text::extra_word(extra)),
+            Some(extra) => Err(words::extra_word(extra)),
             None => Ok(Parsed::Run(Verb::Status)),
         },
         "fallback" => match rest {
-            [] => Err(text::needs_which(verb)),
+            [] => Err(words::needs_which(verb)),
             [word] => match which(word)? {
                 Which::Vt(n) => Ok(Parsed::Run(Verb::Fallback(n))),
-                Which::All => Err(text::fallback_one_vt()),
+                Which::All => Err(words::fallback_one_vt()),
             },
-            [_, extra, ..] => Err(text::extra_word(extra)),
+            [_, extra, ..] => Err(words::extra_word(extra)),
         },
         "enable" => {
             let mut mode: Option<Mode> = None;
@@ -262,14 +262,14 @@ fn parse_words(args: &[OsString]) -> Result<Parsed, String> {
                 };
                 if let Some(flag) = flag {
                     if mode.is_some_and(|m| m != flag) {
-                        return Err(text::TWO_MODES.to_owned());
+                        return Err(words::TWO_MODES.to_owned());
                     }
                     if mode.is_some() {
-                        return Err(text::extra_word(word));
+                        return Err(words::extra_word(word));
                     }
                     mode = Some(flag);
                 } else if vts.is_some() {
-                    return Err(text::extra_word(word));
+                    return Err(words::extra_word(word));
                 } else {
                     vts = Some(which(word)?);
                 }
@@ -277,23 +277,23 @@ fn parse_words(args: &[OsString]) -> Result<Parsed, String> {
             Ok(Parsed::Run(match mode {
                 Some(mode) => match vts {
                     Some(vts) => Verb::Enable(vts, mode),
-                    None => return Err(text::needs_which(&format!("enable {}", mode.flag()))),
+                    None => return Err(words::needs_which(&words::enable_3(mode.flag()))),
                 },
                 None => Verb::Advise(vts),
             }))
         }
         "disable" => {
             let which = match rest {
-                [] => return Err(text::needs_which(verb)),
+                [] => return Err(words::needs_which(verb)),
                 [word] if *word == "--direct" || *word == "--seat" => {
-                    return Err(text::disable_no_mode(word));
+                    return Err(words::disable_no_mode(word));
                 }
                 [word] => which(word)?,
-                [_, extra, ..] => return Err(text::extra_word(extra)),
+                [_, extra, ..] => return Err(words::extra_word(extra)),
             };
             Ok(Parsed::Run(Verb::Disable(which)))
         }
-        other => Err(text::unknown_verb(other)),
+        other => Err(words::unknown_verb(other)),
     }
 }
 
@@ -302,11 +302,11 @@ fn which(word: &str) -> Result<Which, String> {
         return Ok(Which::All);
     }
     if word.starts_with('-') {
-        return Err(text::unknown_option(word));
+        return Err(words::unknown_option(word));
     }
     vt_number(word)
         .map(Which::Vt)
-        .ok_or_else(|| text::not_a_vt(word))
+        .ok_or_else(|| words::not_a_vt(word))
 }
 
 /// `N` or `ttyN`, for N from 1 to [`LAST_VT`].
@@ -331,7 +331,7 @@ pub fn run(verb: Verb, host: &mut Host<'_>, out: &mut dyn Write, err: &mut dyn W
     match run.verb(verb) {
         Ok(status) => status,
         Err(Stop(why)) => {
-            let _ = writeln!(err, "vtium console {}: {why}", verb.words());
+            let _ = words::stopped(verb.words(), &why, |line| writeln!(err, "{line}"));
             1
         }
     }
@@ -339,7 +339,8 @@ pub fn run(verb: Verb, host: &mut Host<'_>, out: &mut dyn Write, err: &mut dyn W
 
 /// `vtium console`'s usage.
 pub fn usage() -> &'static str {
-    text::USAGE
+    const USAGE: &str = crate::joined!(words::USAGE);
+    USAGE
 }
 
 /// The subcommand `args` names, run against the running system: `None`
@@ -365,7 +366,8 @@ pub fn subcommand(args: &[OsString], splits: fn() -> bool) -> Option<i32> {
             0
         }
         Err(e) => {
-            eprint!("vtium console: {e}\n{}", usage());
+            eprintln!("{}", words::refused(&e));
+            eprint!("{}", usage());
             2
         }
     })

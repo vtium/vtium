@@ -37,6 +37,7 @@ mod value;
 
 #[cfg(test)]
 mod tests;
+pub(crate) mod words;
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -140,7 +141,7 @@ impl fmt::Display for Origin {
             Origin::Default => write!(f, "default"),
             Origin::File { path, line: 0 } => write!(f, "{}", path.display()),
             Origin::File { path, line } => write!(f, "{}:{line}", path.display()),
-            Origin::CommandLine { arg } => write!(f, "argument {arg}"),
+            Origin::CommandLine { arg } => words::argument_arg(arg, |a| f.write_fmt(a)),
         }
     }
 }
@@ -294,38 +295,26 @@ fn quote(text: &str) -> String {
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Problem::UnknownKey(k) => write!(f, "unknown key {}, ignored", quote(k)),
-            Problem::CommandLineOnly(k) => {
-                write!(f, "{k} can be set only on the command line, ignored")
-            }
-            Problem::SectionOnly(k) => {
-                write!(f, "{k} can be set only in a [look NAME] section, ignored")
-            }
-            Problem::NeedsValue(k) => write!(f, "{k} needs a value, ignored"),
-            Problem::TakesNoValue(k) => write!(f, "{k} takes no value, ignored"),
+            Problem::UnknownKey(k) => words::unknown_key_ignored(quote(k), |a| f.write_fmt(a)),
+            Problem::CommandLineOnly(k) => words::can_set_only_command(k, |a| f.write_fmt(a)),
+            Problem::SectionOnly(k) => words::can_set_only_look(k, |a| f.write_fmt(a)),
+            Problem::NeedsValue(k) => words::needs_value_ignored(k, |a| f.write_fmt(a)),
+            Problem::TakesNoValue(k) => words::takes_value_ignored(k, |a| f.write_fmt(a)),
             Problem::NotANumber { key, value } => {
                 // the words a number key takes beside the number: " or
                 // auto" for one, ", refresh, or off" for more
                 let or = match keys::find(key).map(|k| k.kind) {
-                    Some(Kind::Number { words: [one], .. }) => format!(" or {one}"),
+                    Some(Kind::Number { words: [one], .. }) => words::or_one(one),
                     Some(Kind::Number {
                         words: [rest @ .., last],
                         ..
-                    }) => format!(", {}, or {last}", rest.join(", ")),
+                    }) => words::or_last(rest.join(", "), last),
                     _ => String::new(),
                 };
-                write!(
-                    f,
-                    "{key}={} is not a whole number{or}, ignored",
-                    quote(value)
-                )
+                words::whole_number_ignored(key, quote(value), &or, |a| f.write_fmt(a))
             }
             Problem::Clamped { key, value, used } => {
-                write!(
-                    f,
-                    "{key}={} is out of range, so {used} is used",
-                    quote(value)
-                )
+                words::out_range_used(key, quote(value), used, |a| f.write_fmt(a))
             }
             Problem::NotAChoice { key, value } => {
                 let choices: &[&str] = match keys::find(key).map(|k| k.kind) {
@@ -335,66 +324,54 @@ impl fmt::Display for Problem {
                 let choices = match choices {
                     [] => String::new(),
                     [one] => (*one).to_owned(),
-                    [a, b] => format!("{a} or {b}"),
-                    [rest @ .., last] => format!("{}, or {last}", rest.join(", ")),
+                    [a, b] => words::or_a_b(a, b),
+                    [rest @ .., last] => words::or_last_2(rest.join(", "), last),
                 };
-                write!(
-                    f,
-                    "{key}={} is not a value this setting takes. It takes {choices}. Because of this error, vtium ignores this setting.",
-                    quote(value)
-                )
+                words::value_setting_takes_takes(key, quote(value), &choices, |a| f.write_fmt(a))
             }
-            Problem::TooLong(k) => write!(f, "{k} is longer than {TEXT_MAX} bytes, ignored"),
+            Problem::TooLong(k) => {
+                words::longer_than_bytes_ignored(k, TEXT_MAX, |a| f.write_fmt(a))
+            }
             Problem::ControlCharacter(k) => {
-                write!(f, "{k} contains a control character, ignored")
+                words::contains_control_character_ignored(k, |a| f.write_fmt(a))
             }
-            Problem::BadCommand { key, why } => write!(f, "{key}: {why}, ignored"),
+            Problem::BadCommand { key, why } => {
+                words::ignored_key_why(key, why, |a| f.write_fmt(a))
+            }
             Problem::BadValue { key, value, why } => {
-                write!(f, "{key}={}: {why}, ignored", quote(value))
+                words::ignored_key_why_2(key, quote(value), why, |a| f.write_fmt(a))
             }
-            Problem::SwitchesVt { key, chord } => write!(
-                f,
-                "{key}: {chord} switches the VT, so vtium ignores this combination. No setting can bind Ctrl+Alt+F1 to F12 or the XF86Switch_VT keys"
-            ),
-            Problem::BoundTwice { chord, first, then } => write!(
-                f,
-                "{chord} is bound by both {first} and {then}. {first} keeps it, because vtium checks {first} first. To use it for {then}, remove it from {first}, or give {then} another combination"
-            ),
-            Problem::Renamed { old, new } => write!(
-                f,
-                "{old} is now called {new}. vtium reads {old} as {new} for now; rename it"
-            ),
-            Problem::NoKey => write!(f, "a line with no key, ignored"),
-            Problem::Nul => write!(f, "a line with a NUL byte, ignored"),
-            Problem::NotUtf8 => write!(f, "not UTF-8 text, ignored"),
-            Problem::LineTooLong => write!(f, "a line longer than {LINE_MAX} bytes, ignored"),
-            Problem::FileTooLong => {
-                write!(f, "longer than {FILE_MAX} bytes, so the rest is ignored")
+            Problem::SwitchesVt { key, chord } => {
+                words::switches_vt_ignores_combination(key, chord, |a| f.write_fmt(a))
             }
-            Problem::Unreadable(e) => write!(f, "cannot be read ({e}), ignored"),
-            Problem::NotAFile => write!(f, "not a regular file, ignored"),
-            Problem::StrayArgument(a) => write!(f, "unknown option {}, ignored", quote(a)),
-            Problem::LoginWithoutCommand => {
-                write!(f, "--login needs a command after --, ignored")
+            Problem::BoundTwice { chord, first, then } => {
+                words::bound_both_keeps_because(chord, first, then, |a| f.write_fmt(a))
             }
+            Problem::Renamed { old, new } => {
+                words::now_called_reads_now(old, new, |a| f.write_fmt(a))
+            }
+            Problem::NoKey => f.write_str(words::LINE_KEY_IGNORED),
+            Problem::Nul => f.write_str(words::LINE_NUL_BYTE_IGNORED),
+            Problem::NotUtf8 => f.write_str(words::UTF_TEXT_IGNORED),
+            Problem::LineTooLong => words::line_longer_than_bytes(LINE_MAX, |a| f.write_fmt(a)),
+            Problem::FileTooLong => words::longer_than_bytes_rest(FILE_MAX, |a| f.write_fmt(a)),
+            Problem::Unreadable(e) => words::cannot_read_ignored(e, |a| f.write_fmt(a)),
+            Problem::NotAFile => f.write_str(words::REGULAR_FILE_IGNORED),
+            Problem::StrayArgument(a) => {
+                words::unknown_option_ignored(quote(a), |a| f.write_fmt(a))
+            }
+            Problem::LoginWithoutCommand => f.write_str(words::LOGIN_NEEDS_COMMAND_AFTER),
             Problem::Untrusted(why) => write!(f, "{}", why.refusal()),
-            Problem::NotSilent => write!(
-                f,
-                "osd=silent does not apply, because another osd line has a value vtium cannot read. vtium runs as osd=off instead, so its notices still show. Correct the other osd line to hide them."
-            ),
-            Problem::NotAFritFile(path) => write!(
-                f,
-                "{} {} is not a font set file. It needs a regular file named NAME.vtfrit, where NAME is a font set's name. Because of this error, check-config ignores this option.",
-                crate::check::WITH_FRIT,
-                quote(path)
-            ),
-            Problem::NotAPaletteFile(path) => write!(
-                f,
-                "{} {} is not a color scheme file. It needs a regular file named NAME.palette, where NAME is a color scheme's name that no built-in color scheme has. Because of this error, check-config ignores this option.",
-                crate::check::WITH_PALETTE,
-                quote(path)
-            ),
-            Problem::More(n) => write!(f, "{n} more warnings"),
+            Problem::NotSilent => f.write_str(words::OSD_SILENT_DOES_APPLY),
+            Problem::NotAFritFile(path) => {
+                words::font_set_file_needs(crate::check::WITH_FRIT, quote(path), |a| f.write_fmt(a))
+            }
+            Problem::NotAPaletteFile(path) => {
+                words::color_scheme_file_needs(crate::check::WITH_PALETTE, quote(path), |a| {
+                    f.write_fmt(a)
+                })
+            }
+            Problem::More(n) => words::more_warnings(n, |a| f.write_fmt(a)),
         }
     }
 }
@@ -933,7 +910,7 @@ struct NotAFile;
 
 impl fmt::Display for NotAFile {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "not a regular file")
+        f.write_str(words::REGULAR_FILE)
     }
 }
 
@@ -1010,6 +987,6 @@ fn rejection(rejected: &vtium_settings::Rejected) -> io::Error {
             io::Error::new(io::ErrorKind::InvalidInput, NotAFile)
         }
         Some(vtium_settings::Problem::Unreadable(kind)) => io::Error::from(*kind),
-        _ => io::Error::other("cannot be read"),
+        _ => io::Error::other(words::CANNOT_READ),
     }
 }

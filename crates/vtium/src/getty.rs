@@ -24,6 +24,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::words;
 use rustix::fs::{Mode, OFlags, major, minor};
 use vtium_settings::Policy;
 
@@ -64,10 +65,9 @@ pub fn mark(dir: &Path, tty: Option<&Path>, policy: Policy) {
     };
     match vt_number(tty) {
         Some(vt) => mark_vt(dir, vt, policy),
-        None if matches!(policy, Policy::Closed) => log::warn!(
-            "{} is not a VT, so vtium cannot mark it to keep a login prompt off it (closed policy)",
-            tty.display()
-        ),
+        None if matches!(policy, Policy::Closed) => {
+            words::vt_cannot_mark_keep(tty.display(), crate::log_to::warn(module_path!()))
+        }
         None => {}
     }
 }
@@ -84,17 +84,19 @@ pub fn mark_vt(dir: &Path, vt: u16, policy: Policy) {
                 "{} keeps a login prompt off this VT if vtium fails (closed policy)",
                 marker.display()
             ),
-            Err(e) => log::error!(
-                "cannot write {}: {e}; if vtium fails, a login prompt starts on this VT although the policy is closed",
-                marker.display()
+            Err(e) => words::cannot_write_if_fails(
+                marker.display(),
+                &e,
+                crate::log_to::error(module_path!()),
             ),
         },
         Policy::Open => match std::fs::remove_file(&marker) {
             Ok(()) => log::info!("{} removed: vtium.conf's policy is open", marker.display()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => log::warn!(
-                "cannot remove {}: {e}; if vtium fails, no login prompt starts on this VT",
-                marker.display()
+            Err(e) => words::cannot_remove_if_fails(
+                marker.display(),
+                &e,
+                crate::log_to::warn(module_path!()),
             ),
         },
     }

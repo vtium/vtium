@@ -345,7 +345,7 @@ fn the_rows_above_the_screen_cross() {
     assert_eq!(frame.above, 5, "the four rows asked for, and one more");
     let (got, _) = link.mirror.snapshot();
     let want = taken(&mut term, 4);
-    assert_draws_alike(&want, &got, "rows above");
+    assert_draws_alike(&want, &got, "the rows above");
     // more output scrolls new rows above the screen
     feed(&mut term, "\r\nnine\r\nten");
     link.cross(&mut term).unwrap();
@@ -467,10 +467,12 @@ fn an_order_that_is_not_a_permutation_is_refused() {
         paragraph: 0..1,
         ..protocol::RowOrder::default()
     });
-    assert_eq!(
+    // the field's name is vtium-session-protocol's own words, which its
+    // words module keeps to itself
+    assert!(matches!(
         read_row(&mut link, &row),
-        Err(Refused::Protocol(protocol::Refusal::Field("row's order")))
-    );
+        Err(Refused::Protocol(protocol::Refusal::Field(_)))
+    ));
     let (after, _) = link.mirror.snapshot();
     assert_draws_alike(&before, &after, "after a refused order");
     // the same row in a true permutation is taken, in a build that draws
@@ -643,7 +645,9 @@ fn rows_whose_records_take_other_bytes_are_refused() {
     );
     assert_eq!(
         got,
-        Err(Refused::Protocol(protocol::Refusal::Field("row bytes")))
+        Err(Refused::Protocol(protocol::Refusal::Field(
+            crate::head::words::ROW_BYTES
+        )))
     );
     let (after, _) = link.mirror.snapshot();
     assert_draws_alike(&before, &after, "after a frame of a byte more");

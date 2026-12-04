@@ -14,6 +14,7 @@ use crate::config::{Config, Origin};
 use crate::helper::FritText;
 
 use super::frits::{frit_line, layer_present, with_layers};
+use super::words;
 use super::{
     Came, Chosen, DEFAULT_SET, DEFAULT_SETS, Sources, Wanted, frit, frit_text, gate, log_layer_note,
 };
@@ -308,7 +309,7 @@ pub fn by_name(
                 qualifying(name, folders, gate)?;
                 one_source(name, sources)?
             }
-            None => return Err("there is no font set of that name".to_owned()),
+            None => return Err(words::THERE_FONT_SET_NAME.to_owned()),
         },
     };
     Chosen::frit(frit, sized, look)
@@ -377,7 +378,7 @@ pub(super) fn one_source(path: &str, sources: &Sources) -> Result<FritText, Stri
     let own = wanted.own_line();
     match frit_line(&own, "source") {
         Ok(Some((1, read))) if read == path_source(path) => Ok(wanted.on_the_fly(sources)),
-        _ => Err("the font set vtium would make for this path would name another file".to_owned()),
+        _ => Err(words::FONT_SET_WOULD_MAKE.to_owned()),
     }
 }
 
@@ -410,25 +411,15 @@ pub(super) fn one_source(path: &str, sources: &Sources) -> Result<FritText, Stri
 pub fn qualifying(path: &str, folders: &[PathBuf], gate: &cullet::Gate) -> Result<(), String> {
     let file = Path::new(path);
     if !fontpath::plain(path) {
-        return Err("a font's path must be absolute and plain: no `.`, `..` or empty component, no `/` at its end, no control character, no `#`, and no space at either end".to_owned());
+        return Err(words::FONTS_PATH_MUST_ABSOLUTE.to_owned());
     }
     if !fontpath::inside(file, folders) {
-        return Err(
-            "the file is not in a folder that vtium searches for fonts: those of font-paths, the package's font folder and kbd's console-font folders".to_owned(),
-        );
+        return Err(words::FILE_FOLDER_SEARCHES_FONTS.to_owned());
     }
     if !gate.holds(file) {
-        return Err(format!(
-            "the font is not active, because {} does not list it",
-            batch::BATCH_FILE
-        ));
+        return Err(words::font_active_because_does(batch::BATCH_FILE));
     }
     let dir = file.parent().unwrap_or(file);
-    trusted_folder(dir, gate.rule.clone(), gate.mounts.clone()).map_err(|refused| {
-        format!(
-            "the folder {} fails the trust rule, because {}",
-            dir.display(),
-            refused.check
-        )
-    })
+    trusted_folder(dir, gate.rule.clone(), gate.mounts.clone())
+        .map_err(|refused| words::folder_fails_trust_rule(dir.display(), &refused.check))
 }

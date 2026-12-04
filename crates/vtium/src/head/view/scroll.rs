@@ -11,6 +11,7 @@ use vtium_font::Face;
 use vtium_platform::display::Token;
 use vtium_render::{Orientation, Renderer};
 
+use super::words;
 use crate::config::Config;
 
 /// How a display draws a scroll, as vtium.conf's `scroll-draw` asks for
@@ -54,9 +55,7 @@ impl ScrollDraw {
         if matches!(asked, ScrollDraw::Pan | ScrollDraw::Copy)
             && !TOLD.swap(true, Ordering::Relaxed)
         {
-            log::warn!(
-                "This build of vtium has no faster scrolling, so it ignores scroll-draw and redraws every line a scroll moves."
-            );
+            log::warn!("{}", words::BUILD_HAS_FASTER_SCROLLING);
         }
         ScrollDraw::Redraw
     }

@@ -55,6 +55,7 @@ use vtium_image::login::{Fit, Fitting, Form, Geometry, Made, Position, SCALE_FUL
 use vtium_platform::calloop::LoopHandle;
 use vtium_platform::image_helper::Session;
 
+use super::words;
 use super::{Helper, Make, REPLY_TIMEOUT, Watch};
 use crate::app::App;
 use crate::config::{Config, keys};
@@ -233,7 +234,7 @@ impl Login {
                     if let Some(host) = &mut self.host {
                         host.stop();
                     }
-                    self.fail(asked, "the image helper did not answer within 2 seconds");
+                    self.fail(asked, words::IMAGE_HELPER_DID_ANSWER);
                 }
             }
         }
@@ -252,7 +253,7 @@ impl Login {
             geometry,
         };
         if self.path.is_some() && !room(&fitting) {
-            self.fail(geometry, "the screen has no room for the picture");
+            self.fail(geometry, words::SCREEN_HAS_ROOM_PICTURE);
             return None;
         }
         let bytes = match self.path.as_deref().map(read) {
@@ -270,7 +271,7 @@ impl Login {
             self.host = make.map(|make| make());
         }
         let Some(host) = self.host.as_mut().filter(|h| h.available()) else {
-            self.fail(geometry, "the image helper cannot start");
+            self.fail(geometry, words::IMAGE_HELPER_CANNOT_START);
             return None;
         };
         let mut request = Request {
@@ -343,26 +344,20 @@ impl Login {
         let payload = match reply.checked(&answer) {
             Reply::Ok(payload) => payload,
             Reply::Corrupt | Reply::TooShort => {
-                return self.fail(
-                    geometry,
-                    "the file does not decode as a PNG or JPEG picture",
-                );
+                return self.fail(geometry, words::FILE_DOES_DECODE_PNG);
             }
             Reply::TooLarge | Reply::OverBudget => {
                 return self.fail(
                     geometry,
-                    &format!(
-                        "the picture is larger than {}×{} pixels or 256 MiB",
-                        self.largest.0, self.largest.1
-                    ),
+                    &words::picture_larger_than_pixels(self.largest.0, self.largest.1),
                 );
             }
             Reply::Unreadable | Reply::Failed => {
-                return self.fail(geometry, "the image helper cannot decode it");
+                return self.fail(geometry, words::IMAGE_HELPER_CANNOT_DECODE);
             }
         };
         let Some(size) = payload.size() else {
-            return self.fail(geometry, "the image helper sent no picture");
+            return self.fail(geometry, words::IMAGE_HELPER_SENT_PICTURE);
         };
         let fitting = Fitting {
             form: self.form,
@@ -371,16 +366,13 @@ impl Login {
         // the helper has fitted the picture already: a size it would not
         // make for this screen is refused before a pixel is read
         let Some(spot) = place(&fitting, size) else {
-            return self.fail(
-                geometry,
-                "the image helper's picture does not fit the screen",
-            );
+            return self.fail(geometry, words::IMAGE_HELPERS_PICTURE_DOES);
         };
         let Some(made) = payload
             .copy_into(Vec::new())
             .and_then(|(pixels, opaque)| spot.made(size, pixels, opaque))
         else {
-            return self.fail(geometry, "the image helper's picture cannot be read");
+            return self.fail(geometry, words::IMAGE_HELPERS_PICTURE_CANNOT);
         };
         self.state = State::Ready {
             geometry,
@@ -397,10 +389,7 @@ impl Login {
             return;
         }
         let path = self.path.as_deref().unwrap_or(Path::new(""));
-        say(&format!(
-            "Cannot show the login picture {}: {why}. vtium starts the login prompt without it.",
-            path.display()
-        ));
+        say(&words::cannot_show_login_picture(path.display(), why));
     }
 
     /// Gives the picture to a console whose session's program is about to
@@ -418,9 +407,8 @@ impl Login {
         }
         if !self.no_room_logged {
             self.no_room_logged = true;
-            say(&format!(
-                "Cannot show the login picture {}: the console's image memory cannot hold it. vtium starts the login prompt without it.",
-                self.path.as_deref().unwrap_or(Path::new("")).display()
+            say(&words::cannot_show_login_picture_2(
+                self.path.as_deref().unwrap_or(Path::new("")).display(),
             ));
         }
     }
@@ -428,7 +416,7 @@ impl Login {
 
 /// The reason [`open`] gives for a file that the account vtium runs as may
 /// not read.
-pub(crate) const DENIED: &str = "vtium may not read the file";
+pub(crate) const DENIED: &str = words::MAY_READ_FILE;
 
 /// The file at `path`, opened read-only, or why not, in the words of the
 /// log line. The console opens it as root on its main loop, so it opens
@@ -442,15 +430,13 @@ fn open(path: &Path) -> Result<std::fs::File, String> {
     let file = rustix::fs::open(path, flags, Mode::empty())
         .map(std::fs::File::from)
         .map_err(|e| match std::io::Error::from(e).kind() {
-            std::io::ErrorKind::NotFound => "the file does not exist".to_owned(),
+            std::io::ErrorKind::NotFound => words::FILE_DOES_EXIST.to_owned(),
             std::io::ErrorKind::PermissionDenied => DENIED.to_owned(),
-            _ => format!("vtium cannot open the file ({e})"),
+            _ => words::cannot_open_file(e),
         })?;
-    let meta = file
-        .metadata()
-        .map_err(|e| format!("vtium cannot read the file ({e})"))?;
+    let meta = file.metadata().map_err(|e| words::cannot_read_file(&e))?;
     if !meta.is_file() {
-        return Err("the file is not a regular file".to_owned());
+        return Err(words::FILE_REGULAR_FILE.to_owned());
     }
     Ok(file)
 }
@@ -463,7 +449,7 @@ fn picture_file(bytes: &[u8]) -> Result<(), String> {
     if png || jpeg {
         Ok(())
     } else {
-        Err("the file is not a PNG or JPEG picture".to_owned())
+        Err(words::FILE_PNG_JPEG_PICTURE.to_owned())
     }
 }
 
@@ -476,9 +462,9 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     file.take(LOGIN_IMAGE_FILE_MAX.saturating_add(1))
         .read_to_end(&mut bytes)
-        .map_err(|e| format!("vtium cannot read the file ({e})"))?;
+        .map_err(|e| words::cannot_read_file(&e))?;
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > LOGIN_IMAGE_FILE_MAX {
-        return Err("the file is larger than 64 MiB".to_owned());
+        return Err(words::FILE_LARGER_THAN_MIB.to_owned());
     }
     picture_file(&bytes)?;
     Ok(bytes)
@@ -495,15 +481,15 @@ pub(crate) fn unusable(path: &Path) -> Option<String> {
         let file = open(path)?;
         let len = file
             .metadata()
-            .map_err(|e| format!("vtium cannot read the file ({e})"))?
+            .map_err(|e| words::cannot_read_file(&e))?
             .len();
         if len > LOGIN_IMAGE_FILE_MAX {
-            return Err("the file is larger than 64 MiB".to_owned());
+            return Err(words::FILE_LARGER_THAN_MIB.to_owned());
         }
         let mut head = Vec::new();
         file.take(8)
             .read_to_end(&mut head)
-            .map_err(|e| format!("vtium cannot read the file ({e})"))?;
+            .map_err(|e| words::cannot_read_file(&e))?;
         picture_file(&head)
     };
     check().err()
@@ -807,11 +793,14 @@ mod tests {
         let text = file("text", b"this is no picture");
         let corrupt = file("corrupt", PNG);
         let cases = [
-            (missing.clone(), "the file does not exist"),
-            (text.clone(), "the file is not a PNG or JPEG picture"),
+            (missing.clone(), crate::head::images::words::FILE_DOES_EXIST),
+            (
+                text.clone(),
+                crate::head::images::words::FILE_PNG_JPEG_PICTURE,
+            ),
             (
                 corrupt.clone(),
-                "the file does not decode as a PNG or JPEG picture",
+                crate::head::images::words::FILE_DOES_DECODE_PNG,
             ),
         ];
         let (make, _) = helpers(Some(Reply::Corrupt));
@@ -852,7 +841,7 @@ mod tests {
         let mut login = login(path, Fit::Cover);
         login.step(Some(SCREEN), now(), Some(&*make));
         assert!(sent.borrow().is_empty());
-        assert!(said()[0].contains("the file is larger than 64 MiB"));
+        assert!(said()[0].contains(crate::head::images::words::FILE_LARGER_THAN_MIB));
     }
 
     // The first login prompt waits at most 2 seconds for the image helper.
@@ -1386,13 +1375,13 @@ mod tests {
             let why = why.expect("the open answered");
             assert_eq!(
                 why.as_deref(),
-                Some("the file is not a regular file"),
+                Some(crate::head::images::words::FILE_REGULAR_FILE),
                 "{}",
                 path.display()
             );
             assert_eq!(
                 unusable(&path).as_deref(),
-                Some("the file is not a regular file")
+                Some(crate::head::images::words::FILE_REGULAR_FILE)
             );
         }
     }
@@ -1411,7 +1400,7 @@ mod tests {
         let mut login = login(path, Fit::Cover);
         login.step(Some(SCREEN), now(), Some(&*make));
         assert!(login.made().is_none());
-        assert!(said()[0].contains("the image helper's picture does not fit the screen"));
+        assert!(said()[0].contains(crate::head::images::words::IMAGE_HELPERS_PICTURE_DOES));
     }
 
     /// An image helper that ignores the fit and answers a picture of 8×8.

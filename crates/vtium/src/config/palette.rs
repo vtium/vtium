@@ -36,6 +36,7 @@ use vtium_term::{Palette, Rgb};
 
 use super::Config;
 use super::keys::{self, Key};
+use super::words;
 
 /// The sixteen colors' keys, in palette order.
 const PALETTE_KEYS: [&Key; 16] = [
@@ -79,15 +80,16 @@ impl Schemes {
         if let Some((_, palette)) = self.read.iter().find(|(n, _)| n == name) {
             return palette.clone();
         }
-        const INSTEAD: &str = "In its place, the heads draw the color scheme that vtium.conf's top level names. When the top level names this color scheme, or one that fails too, the heads draw legacy.";
+        const INSTEAD: &str = words::PLACE_HEADS_DRAW_COLOR;
         let palette = match palette::read(name, folders, gate) {
             Ok(Some(scheme)) => Some(scheme.palette),
             Ok(None) => {
                 let names: Vec<String> = folders.iter().map(|f| f.display().to_string()).collect();
-                log(format!(
-                    "Color scheme {name}: there is no file {name}{} in {}. {INSTEAD}",
+                log(words::color_scheme_there_file(
+                    name,
                     palette::SUFFIX,
                     names.join(" or "),
+                    INSTEAD,
                 ));
                 None
             }

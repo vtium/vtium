@@ -213,8 +213,8 @@ impl Serving {
         }
         let left = self.left(now);
         Some(match self.kind {
-            Kind::Trial => crate::notice::trial(left),
-            Kind::Preview => crate::notice::preview(left),
+            Kind::Trial => crate::notice::words::trial(left),
+            Kind::Preview => crate::notice::words::preview(left),
         })
     }
 }

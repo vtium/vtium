@@ -117,9 +117,7 @@ pub fn open_session(
             },
             _,
         ) => Err(io::Error::from_raw_os_error(i32::from(errno.0))),
-        _ => Err(io::Error::other(
-            "vtium's root process answered a session's start with neither the pty's master nor a refusal",
-        )),
+        _ => Err(io::Error::other(words::ROOT_PROCESS_ANSWERED_SESSIONS)),
     }
 }
 
@@ -164,7 +162,7 @@ impl Remote for Starter {
             console: self.console.clone(),
         };
         if let Err(e) = self.courier.send(&request) {
-            log::warn!(target: "broker", "vtium cannot ask its root process to hang up a session: {e}");
+            words::cannot_ask_root_process(&e, crate::log_to::warn("broker"));
         }
     }
 }
@@ -225,12 +223,13 @@ impl RootHelpers {
             )) => {
                 self.session_ends.borrow_mut().insert(console.clone(), end);
             }
-            Ok((order, _)) => {
-                log::warn!(target: "broker", "vtium's root process started no session process for head {} console {}: {order:?}", console.head.as_str(), console.console)
-            }
-            Err(e) => {
-                log::warn!(target: "broker", "vtium cannot ask its root process for a session process: {e}")
-            }
+            Ok((order, _)) => words::root_process_started_session(
+                console.head.as_str(),
+                console.console,
+                &order,
+                crate::log_to::warn("broker"),
+            ),
+            Err(e) => words::cannot_ask_root_process_2(&e, crate::log_to::warn("broker")),
         }
     }
 
@@ -312,9 +311,7 @@ impl RootHelpers {
                 },
                 _,
             ) => Err(io::Error::from_raw_os_error(i32::from(errno.0))),
-            _ => Err(io::Error::other(
-                "vtium's root process answered without the helper's socket",
-            )),
+            _ => Err(io::Error::other(words::ROOT_PROCESS_ANSWERED_WITHOUT)),
         }
     }
 
@@ -322,7 +319,7 @@ impl RootHelpers {
     /// when the root process reaps it.
     pub fn stop(&self, id: u32) {
         if let Err(e) = self.courier.send(&Request::StopHelper { helper: id }) {
-            log::warn!(target: "broker", "vtium cannot ask its root process to stop a helper: {e}");
+            words::cannot_ask_root_process_3(&e, crate::log_to::warn("broker"));
         }
     }
 
@@ -411,9 +408,9 @@ impl image_helper::Launch for ImagesThroughRoot {
                 gid: *owner,
                 groups: None,
             }),
-            Err(why) => Err(image_helper::Refusal::NoAccount(format!(
-                "the pty's owner cannot be read: {why}"
-            ))),
+            Err(why) => Err(image_helper::Refusal::NoAccount(
+                words::ptys_owner_cannot_read(why),
+            )),
         };
         (account, None)
     }
@@ -449,9 +446,7 @@ impl image_helper::Launch for ImagesThroughRoot {
                 if e.raw_os_error() == Some(libc::ENOEXEC) {
                     self.none = true;
                 }
-                Err(format!(
-                    "vtium's root process starts no image helper for this request: {e}"
-                ))
+                Err(words::root_process_starts_image(&e))
             }
         }
     }
@@ -551,7 +546,7 @@ fn images_through_root(root: Rc<RootHelpers>) -> crate::head::images::Helpers {
         let host = match launch {
             Ok(launch) => image_helper::ImageHost::launched(Box::new(launch)),
             Err(e) => {
-                log::warn!(target: "broker", "head {head}: {host:?}: vtium starts no image helper: {e}");
+                words::head_starts_image_helper(head, host, &e, crate::log_to::warn("broker"));
                 image_helper::ImageHost::new(None, None)
             }
         };
@@ -571,12 +566,8 @@ pub(super) fn console_ref(head: &str, id: u64) -> io::Result<ConsoleRef> {
 /// The protocol's name of head `head`, or an error for a name the protocol
 /// cannot carry, which vtium.conf never gives.
 fn head_ref(head: &str) -> io::Result<Head> {
-    Head::new(head).ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "the head's name is not one vtium.conf allows",
-        )
-    })
+    Head::new(head)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, words::HEADS_NAME_ONE_CONF))
 }
 
 /// The longest line a trial's connection carries: `ok` and an item for
@@ -763,10 +754,7 @@ impl App {
                 )),
                 Ok(_) => break,
                 Err(e) => {
-                    log::warn!(
-                        target: "broker",
-                        "vtium's root process did not name the sessions it kept, so the consoles open as if none was kept: {e}"
-                    );
+                    words::root_process_did_name(&e, crate::log_to::warn("broker"));
                     break;
                 }
             }
@@ -812,9 +800,7 @@ impl App {
             #[cfg(not(feature = "session-processes"))]
             None => {
                 starter.hang_up();
-                Err(io::Error::other(
-                    "vtium's root process kept the pty's master, and this vtium runs no session process",
-                ))
+                Err(io::Error::other(words::ROOT_PROCESS_KEPT_PTYS))
             }
         }
     }
@@ -833,7 +819,7 @@ impl App {
         match vtium_session_protocol::Link::passed(end) {
             Ok(link) => Some(crate::head::remote::Remote::new(link)),
             Err(e) => {
-                log::warn!(target: "broker", "head {head} console {id}: vtium cannot use the socket of the console's session process, so the console's terminal runs in this process: {e}");
+                words::head_console_cannot_use(head, id, &e, crate::log_to::warn("broker"));
                 None
             }
         }
@@ -899,11 +885,21 @@ impl App {
                     // the helper ends when that closes.
                     Ok((socket, files)) => remote.image_helper(Some(socket), files),
                     Err(e) if e.raw_os_error() == Some(libc::ENOEXEC) => {
-                        log::warn!(target: "broker", "head {name} console {id}: vtium's root process has no image helper to start, so the console shows no picture that only the helper decodes: {e}");
+                        words::head_console_root_process(
+                            &name,
+                            id,
+                            &e,
+                            crate::log_to::warn("broker"),
+                        );
                         remote.image_helper(None, false);
                     }
                     Err(e) => {
-                        log::warn!(target: "broker", "head {name} console {id}: vtium's root process starts no image helper for the console's session process now, so its picture fails: {e}");
+                        words::head_console_root_process_2(
+                            &name,
+                            id,
+                            &e,
+                            crate::log_to::warn("broker"),
+                        );
                     }
                 }
             }
@@ -922,7 +918,7 @@ impl App {
             crate::power::PowerKey::Suspend => PowerKey::Suspend,
         };
         if let Err(e) = courier.send(&Request::Power { key }) {
-            log::error!(target: "broker", "vtium cannot ask its root process to run a power key: {e}");
+            words::cannot_ask_root_process_4(&e, crate::log_to::error("broker"));
         }
         true
     }
@@ -944,10 +940,9 @@ impl App {
                     }
                 }
                 Ok(Got::Message(Ok((order, fd)))) => self.broker_order(order, fd),
-                Ok(Got::Message(Err(why))) => log::warn!(
-                    target: "broker",
-                    "vtium's drawing process ignores a message from vtium's root process: {why}"
-                ),
+                Ok(Got::Message(Err(why))) => {
+                    words::drawing_process_ignores_message(why, crate::log_to::warn("broker"))
+                }
                 Ok(Got::Nothing) => return,
                 Ok(Got::Closed) | Err(_) => {
                     // The VT through the root process reports the hangup,
@@ -955,7 +950,7 @@ impl App {
                     match self.vt.get::<BrokerVt>() {
                         Some(vt) => vt.closed(),
                         None => {
-                            log::error!(target: "broker", "vtium's drawing process lost its root process, so it stops");
+                            log::error!(target: "broker", "{}", words::DRAWING_PROCESS_LOST_ROOT);
                             self.request_exit(Exit::Signal);
                         }
                     }
@@ -1022,11 +1017,11 @@ impl App {
                         self.watch_remote(h, console.console);
                     }
                 }
-                Err(e) => log::warn!(
-                    target: "broker",
-                    "head {} console {}: vtium cannot use the socket of the console's new session process: {e}",
+                Err(e) => words::head_console_cannot_use_2(
                     console.head.as_str(),
-                    console.console
+                    console.console,
+                    &e,
+                    crate::log_to::warn("broker"),
                 ),
             },
             (_, end) => {
@@ -1061,10 +1056,9 @@ impl App {
                             .collect(),
                     });
                 }
-                Some(Err(e)) => log::warn!(
-                    target: "broker",
-                    "vtium's drawing process cannot read the kernel's font from its root process: {e}"
-                ),
+                Some(Err(e)) => {
+                    words::drawing_process_cannot_read(&e, crate::log_to::warn("broker"))
+                }
                 None => {}
             },
             Order::Blank => self.order(blank::Order::Blank),
@@ -1112,7 +1106,12 @@ impl App {
             } => self.session_process_again(console, fd),
             #[cfg(feature = "session-processes")]
             Order::SessionProcessEnd { console, status } => {
-                log::warn!(target: "broker", "head {} console {}: the session process ended for good: {status:?}", console.head.as_str(), console.console);
+                words::head_console_session_process(
+                    console.head.as_str(),
+                    console.console,
+                    status,
+                    crate::log_to::warn("broker"),
+                );
                 if let Some(root) = &self.root_helpers {
                     root.session_process(console, None);
                 }
@@ -1322,7 +1321,7 @@ impl App {
         if let Some(courier) = &self.broker
             && let Err(e) = courier.send(request)
         {
-            log::warn!(target: "broker", "vtium cannot ask its root process to let a late session or helper go: {e}");
+            words::cannot_ask_root_process_5(&e, crate::log_to::warn("broker"));
         }
     }
 }

@@ -13,6 +13,7 @@ use vtium_settings::Trust;
 use crate::config::Config;
 use crate::config::keys::FONT_FRITS;
 
+use super::words;
 use super::{FRIT_CELL_MAX, FRIT_CELL_MIN};
 
 /// The frits' directory vtium is built with, `font-frits`'s default, set
@@ -126,7 +127,7 @@ pub fn trust() -> Trust {
 /// mends it, in the words vtium.conf's refusal uses
 /// ([`vtium_settings::Untrusted::reason`]).
 pub fn frit_text(path: &Path, trust: &Trust) -> Result<String, String> {
-    trusted_text(path, trust)?.ok_or_else(|| "the file is missing.".to_owned())
+    trusted_text(path, trust)?.ok_or_else(|| words::FILE_MISSING.to_owned())
 }
 
 /// The text of the file at `path`, read as [`frit_text`] reads a frit,
@@ -142,14 +143,11 @@ fn trusted_text(path: &Path, trust: &Trust) -> Result<Option<String>, String> {
     inspected.trusted.map_err(|why| why.reason().to_string())?;
     let bytes = inspected.bytes;
     if bytes.len() > crate::config::FILE_MAX {
-        return Err(format!(
-            "the file is longer than {} bytes.",
-            crate::config::FILE_MAX
-        ));
+        return Err(words::file_longer_than_bytes(crate::config::FILE_MAX));
     }
     String::from_utf8(bytes)
         .map(Some)
-        .map_err(|_| "the file is not UTF-8 text.".to_owned())
+        .map_err(|_| words::FILE_UTF_TEXT.to_owned())
 }
 
 /// The folder that holds the layers of every frit in the frits'
@@ -218,11 +216,12 @@ pub fn with_layers(name: &str, frits: &Path, text: &str, trust: &Trust) -> (Stri
 /// as `vtium-config check` does.
 fn layer_ignored(name: &str, dir: &Path, ignored: &layer::IgnoredIn) -> String {
     let layer::IgnoredIn { layer, ignored, .. } = ignored;
-    format!(
-        "font set {name}: line {} of the layer {layer} in {}: {} vtium ignores this line and reads the rest of the font set.",
+    words::font_set_line_layer(
+        name,
         ignored.line,
+        layer,
         quoted(&layer_file(dir, layer)),
-        ignored.why
+        &ignored.why,
     )
 }
 
@@ -233,40 +232,23 @@ pub fn layer_note(name: &str, dir: &Path, note: &layer::Note) -> String {
     let (n, layer) = (note.line, &note.layer);
     let file = || quoted(&layer_file(dir, layer));
     match &note.problem {
-        layer::Problem::BadName => format!(
-            "font set {name}: line {n}: layer={layer} does not name a layer. {} vtium draws the font set without it.",
-            layer::NAME_RULE
-        ),
-        layer::Problem::Missing => format!(
-            "font set {name}: line {n}: the layer {layer} is missing, because there is no file {}. vtium draws the font set without that layer.",
-            file()
-        ),
-        layer::Problem::Unread(why) => format!(
-            "font set {name}: line {n}: vtium does not read the layer {layer} from {}, because {why} vtium draws the font set without that layer.",
-            file()
-        ),
-        layer::Problem::Invalid(e) => format!(
-            "font set {name}: line {n}: the layer {layer} in {} has an error: {e}. vtium draws the font set without that layer.",
-            file()
-        ),
-        layer::Problem::Twice(first) => format!(
-            "font set {name}: line {n}: the layer {layer} is already on line {first}, so vtium leaves this line out."
-        ),
-        layer::Problem::RoleTaken { role, by, at } => format!(
-            "font set {name}: line {n}: the layer {layer} is a second {role} layer, after {by} on line {at}. A font set holds one {role} layer, so vtium draws the font set without {layer}."
-        ),
-        layer::Problem::TooManySources(count) => format!(
-            "font set {name}: line {n}: the layer {layer} would give the font set {count} sources, and a font set holds {} at most. vtium draws the font set without that layer.",
-            layer::SET_SOURCES_MAX
-        ),
-        layer::Problem::TooLarge => format!(
-            "font set {name}: line {n}: the layer {layer} would make the font set larger than {} bytes. vtium draws the font set without that layer.",
-            layer::SET_BYTES_MAX
-        ),
-        layer::Problem::TooManyLayers => format!(
-            "font set {name}: line {n}: the font set has more than {} layer= lines, so vtium does not read the layer {layer}.",
-            layer::LAYERS_MAX
-        ),
+        layer::Problem::BadName => words::font_set_line_layer_2(name, n, layer, layer::NAME_RULE),
+        layer::Problem::Missing => words::font_set_line_layer_3(name, n, layer, file()),
+        layer::Problem::Unread(why) => words::font_set_line_does(name, n, layer, file(), why),
+        layer::Problem::Invalid(e) => words::font_set_line_layer_4(name, n, layer, file(), e),
+        layer::Problem::Twice(first) => words::font_set_line_layer_5(name, n, layer, first),
+        layer::Problem::RoleTaken { role, by, at } => {
+            words::font_set_line_layer_6(name, n, layer, role, by, at)
+        }
+        layer::Problem::TooManySources(count) => {
+            words::font_set_line_layer_7(name, n, layer, count, layer::SET_SOURCES_MAX)
+        }
+        layer::Problem::TooLarge => {
+            words::font_set_line_layer_8(name, n, layer, layer::SET_BYTES_MAX)
+        }
+        layer::Problem::TooManyLayers => {
+            words::font_set_line_font(name, n, layer::LAYERS_MAX, layer)
+        }
     }
 }
 
@@ -290,11 +272,11 @@ pub fn log_layer_note(note: &str) {
 /// words it.
 fn unread(rejected: &vtium_settings::Rejected) -> String {
     match rejected.errors.first().map(|e| &e.problem) {
-        Some(vtium_settings::Problem::NotAFile) => "the file is not a regular file.".to_owned(),
+        Some(vtium_settings::Problem::NotAFile) => words::FILE_REGULAR_FILE.to_owned(),
         Some(vtium_settings::Problem::Unreadable(kind)) => {
-            format!("reading it failed ({}).", std::io::Error::from(*kind))
+            words::reading_failed(std::io::Error::from(*kind))
         }
-        _ => "the file cannot be read.".to_owned(),
+        _ => words::FILE_CANNOT_READ.to_owned(),
     }
 }
 
@@ -307,10 +289,7 @@ pub fn quoted(path: &Path) -> String {
 /// and `reason`, why, as [`frit_text`] words it. The start logs it, OSC
 /// 50's refusal quotes it and `vtium check-config` prints it.
 pub fn refusal(name: &str, path: &Path, reason: &str) -> String {
-    format!(
-        "vtium does not read the font set {name} from {}, because {reason}",
-        quoted(path)
-    )
+    words::does_read_font_set(name, quoted(path), reason)
 }
 
 /// The value of the one `key=` line in a frit's `text`, with its line
@@ -335,7 +314,7 @@ pub(super) fn frit_line<'a>(text: &'a str, key: &str) -> Result<Option<(usize, &
             continue;
         }
         if found.is_some() {
-            return Err(format!("line {n}: {key}= appears twice"));
+            return Err(words::line_appears_twice(n, key));
         }
         found = Some((n, value.trim()));
     }
@@ -359,11 +338,9 @@ pub fn frit_cell(text: &str) -> Result<Option<Cell>, String> {
     };
     let parsed =
         crate::config::keys::parse_cell(value).map(|(width, height)| Cell { width, height });
-    parsed.map(Some).ok_or_else(|| {
-        format!(
-            "line {n}: cell={value} is not WIDTHxHEIGHT in pixels, each from {FRIT_CELL_MIN} to {FRIT_CELL_MAX}"
-        )
-    })
+    parsed
+        .map(Some)
+        .ok_or_else(|| words::line_cell_widthxheight_pixels(n, value, FRIT_CELL_MIN, FRIT_CELL_MAX))
 }
 
 /// The size a frit's `text` starts at, `size=` (ADR-1200 D1), in points;
@@ -373,11 +350,9 @@ pub fn frit_size(text: &str) -> Result<Option<u32>, String> {
     let Some((n, value)) = frit_line(text, "size")? else {
         return Ok(None);
     };
-    frit_points(value).map(Some).ok_or_else(|| {
-        format!(
-            "line {n}: size={value} is not a size in points from {FRIT_SIZE_MIN} to {FRIT_SIZE_MAX}"
-        )
-    })
+    frit_points(value)
+        .map(Some)
+        .ok_or_else(|| words::line_size_size_points(n, value, FRIT_SIZE_MIN, FRIT_SIZE_MAX))
 }
 
 /// The line spacing a frit's `text` states, `line-spacing=` (ADR-1302
@@ -397,11 +372,7 @@ pub fn frit_line_spacing(text: &str) -> Result<Option<u32>, String> {
                 && (value == "0" || !value.starts_with('0'))
         })
         .map(Some)
-        .ok_or_else(|| {
-            format!(
-                "line {n}: line-spacing={value} is not a whole percentage from 0 to {LINE_SPACING_MAX}"
-            )
-        })
+        .ok_or_else(|| words::line_line_spacing_whole(n, value, LINE_SPACING_MAX))
 }
 
 /// Points in an inch: a point is 1/72 inch.
@@ -525,25 +496,18 @@ pub(super) fn frit_struck(text: &str) -> bool {
 /// file's glyphs fit is vtium-config's to check.
 pub fn frit_warnings(name: &str, text: &str) -> Vec<String> {
     if let Err(why) = frit_line_spacing(text) {
-        return vec![format!(
-            "font set {name}: {why}, so vtium uses its built-in font"
-        )];
+        return vec![words::font_set_uses_built(name, &why)];
     }
     let cell = match frit_cell(text) {
         Ok(Some(cell)) => cell,
         Ok(None) => return Vec::new(),
         Err(why) => {
-            return vec![format!(
-                "font set {name}: {why}, so vtium uses its built-in font"
-            )];
+            return vec![words::font_set_uses_built(name, &why)];
         }
     };
     let mut out = Vec::new();
     if cell.width < 8 || cell.height < 8 {
-        out.push(format!(
-            "font set {name}: its {}x{} character cell is smaller than the built-in font's 8x8, so the built-in font is cut to fit until the font set's characters are ready",
-            cell.width, cell.height
-        ));
+        out.push(words::font_set_x_character(name, cell.width, cell.height));
     }
     for (line, n) in text.split('\n').zip(1usize..) {
         let body = line.split('#').next().unwrap_or_default();
@@ -559,13 +523,14 @@ pub fn frit_warnings(name: &str, text: &str) -> Vec<String> {
             _ => continue,
         };
         if own.0 > cell.width || own.1 > cell.height {
-            out.push(format!(
-                "font set {name}: line {n}: the characters of source={} ({}x{}) do not fit the {}x{} character cell, so vtium does not use that source",
+            out.push(words::font_set_line_characters(
+                name,
+                n,
                 value.trim(),
                 own.0,
                 own.1,
                 cell.width,
-                cell.height
+                cell.height,
             ));
         }
     }

@@ -61,11 +61,12 @@ pub use vtium_settings::control::Request;
 use vtium_settings::control::{Answer, RELOAD, Reason, Wait};
 
 use crate::app::reload::{Refused, Reloaded, Waits};
-use crate::notice::blank as option_words;
+use crate::notice::words::blank as option_words;
 
-mod words;
+pub mod words;
 
-pub(crate) use words::USAGE;
+/// `vtium reload`'s usage as one text, the lines of [`words::USAGE`].
+pub(crate) const USAGE: &str = crate::joined!(words::USAGE);
 
 /// The subcommand's word, `vtium reload`.
 pub const WORD: &str = "reload";
@@ -116,7 +117,7 @@ pub fn bind_at(path: &Path) -> io::Result<OwnedFd> {
     if connect(&probe, &SocketAddrUnix::new(path)?).is_ok() {
         return Err(io::Error::new(
             io::ErrorKind::AddrInUse,
-            "a vtium answers there already",
+            words::ANSWERS_THERE_ALREADY,
         ));
     }
     let name = format!(
@@ -484,7 +485,7 @@ impl Listener {
                     "vtium refuses a request on its control socket from user {}, who is neither root, its own user nor logged in on one of its consoles",
                     c.uid
                 );
-                say(c.conn.as_fd(), "error not-allowed");
+                say(c.conn.as_fd(), words::ERROR_ALLOWED);
                 continue;
             }
             match c.request {
@@ -493,9 +494,11 @@ impl Listener {
                         "vtium refuses a trial on its control socket from user {}, since it takes a trial from root alone",
                         c.uid
                     );
-                    say(c.conn.as_fd(), "error not-allowed");
+                    say(c.conn.as_fd(), words::ERROR_ALLOWED);
                 }
-                Some(Request::Installed) | None => say(c.conn.as_fd(), "error unknown-request"),
+                Some(Request::Installed) | None => {
+                    say(c.conn.as_fd(), words::ERROR_UNKNOWN_REQUEST)
+                }
                 Some(request) => asked.push((request, Asked { conn: c.conn })),
             }
         }

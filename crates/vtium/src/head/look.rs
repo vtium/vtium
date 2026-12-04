@@ -83,6 +83,8 @@
 //! - ADR-1304 D15: the two shader folders, the administrator's first, under the trust rule and the batch.
 //! - ADR-1304 D16: the frame-rate floor, the higher of the machine's and the vtlook's, the run of 8 frames when a look loads or a display changes, the fallback for one display, and its log line.
 
+#[cfg(feature = "filters")]
+use super::words;
 use crate::config::{Config, keys};
 use crate::term::Recolor;
 use vtium_settings::vtlook;
@@ -199,11 +201,7 @@ impl Chosen {
         match unmet(&look.requires, display) {
             None => (self.table.clone(), None),
             Some(why) => {
-                let line = format!(
-                    "vtlook {}: display {} draws the built-in vtlook: requires {why}",
-                    look.name,
-                    described(display)
-                );
+                let line = words::vtlook_display_draws_built(&look.name, described(display), &why);
                 (None, Some(line))
             }
         }
@@ -214,10 +212,9 @@ impl Chosen {
     /// them again and draws the vtlook. `None` with no vtlook.
     pub(crate) fn met_again(&self, display: &Display<'_>) -> Option<String> {
         let look = self.vtlook.as_ref()?;
-        Some(format!(
-            "vtlook {}: display {} meets the vtlook's requirements again and draws the vtlook",
-            look.name,
-            described(display)
+        Some(words::vtlook_display_meets_vtlooks(
+            &look.name,
+            described(display),
         ))
     }
 }
@@ -298,21 +295,12 @@ impl Chosen {
             .collect();
         let (last, rest) = skipped.split_last()?;
         let said = if rest.is_empty() {
-            format!(
-                "the CPU path does not draw the spatial filter {last}, so head {head} draws the vtlook without it"
-            )
+            words::cpu_path_does_draw(last, head)
         } else {
-            format!(
-                "the CPU path does not draw the spatial filters {} and {last}, so head {head} draws the vtlook without them",
-                rest.join(", ")
-            )
+            words::cpu_path_does_draw_2(rest.join(", "), last, head)
         };
         self.cpu_said = true;
-        Some(format!(
-            "vtlook {} ({}): {said}",
-            look.name,
-            look.file.display()
-        ))
+        Some(words::vtlook_said(&look.name, look.file.display(), &said))
     }
 }
 
@@ -404,11 +392,7 @@ impl Chosen {
             refresh,
             ticks,
         };
-        let start = format!(
-            "vtlook {}: display {} draws the built-in vtlook: measuring: ",
-            look.name,
-            described(display)
-        );
+        let start = words::vtlook_display_draws_built_2(&look.name, described(display));
         Some((run, start))
     }
 }
@@ -449,7 +433,7 @@ fn described(display: &Display<'_>) -> String {
     let (w, h) = display.size;
     let depth = match display.depth {
         vtlook::Depth::One => "1 bit",
-        vtlook::Depth::Gray => "8-bit gray",
+        vtlook::Depth::Gray => words::BIT_GRAY,
         vtlook::Depth::Sixteen => "16 bits",
         vtlook::Depth::TwentyFour => "24 bits",
     };
@@ -470,27 +454,27 @@ fn unmet(requires: &vtlook::Requires, display: &Display<'_>) -> Option<String> {
         Depth::TwentyFour => "24",
     };
     if let Some(d) = requires.min_depth.filter(|&d| display.depth < d) {
-        return Some(format!("min-depth {}", depth(d)));
+        return Some(words::min_depth(depth(d)));
     }
     if let Some(d) = requires.max_depth.filter(|&d| display.depth > d) {
-        return Some(format!("max-depth {}", depth(d)));
+        return Some(words::max_depth(depth(d)));
     }
     let (w, h) = display.size;
     if let Some(s) = requires.min_size.filter(|s| w < s.width || h < s.height) {
-        return Some(format!("min-size {}x{}", s.width, s.height));
+        return Some(words::min_size_x(s.width, s.height));
     }
     if let Some(s) = requires.max_size.filter(|s| w > s.width || h > s.height) {
-        return Some(format!("max-size {}x{}", s.width, s.height));
+        return Some(words::max_size_x(s.width, s.height));
     }
     if let Some(d) = requires.min_dpi.filter(|&d| display.dpi < d) {
-        return Some(format!("min-dpi {d}"));
+        return Some(words::min_dpi(d));
     }
     if let Some(d) = requires.max_dpi.filter(|&d| display.dpi > d) {
-        return Some(format!("max-dpi {d}"));
+        return Some(words::max_dpi(d));
     }
     match (requires.gpu, display.gpu) {
-        (Gpu::Yes, false) => Some("gpu yes".to_owned()),
-        (Gpu::No, true) => Some("gpu no".to_owned()),
+        (Gpu::Yes, false) => Some(words::GPU_YES.to_owned()),
+        (Gpu::No, true) => Some(words::GPU_NO.to_owned()),
         _ => None,
     }
 }
@@ -1095,9 +1079,15 @@ mod tests {
             gpu: false,
             ..display
         };
-        assert_eq!(unmet(&requires, &cpu).as_deref(), Some("gpu yes"));
+        assert_eq!(
+            unmet(&requires, &cpu).as_deref(),
+            Some(crate::head::words::GPU_YES)
+        );
         requires.gpu = vtlook::Gpu::No;
-        assert_eq!(unmet(&requires, &display).as_deref(), Some("gpu no"));
+        assert_eq!(
+            unmet(&requires, &display).as_deref(),
+            Some(crate::head::words::GPU_NO)
+        );
         let edges = vtlook::Requires {
             min_depth: Some(vtlook::Depth::TwentyFour),
             max_depth: Some(vtlook::Depth::Sixteen),

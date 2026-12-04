@@ -286,7 +286,7 @@ fn installed_after_kept_keeps_the_candidate() {
     say(&trial, "installed");
     assert_eq!(
         heard(&mut lp, &mut app, &trial, Instant::now()),
-        "error unknown-request"
+        crate::control::words::ERROR_UNKNOWN_REQUEST
     );
     assert!(app.trial_answered(true), "k");
     assert_eq!(heard(&mut lp, &mut app, &trial, Instant::now()), "kept");
@@ -383,7 +383,7 @@ fn a_preview_always_goes_back_and_k_answers_ok() {
     assert!(app.trial_runs());
     assert!(app.trial_counts(), "its count runs from the drawn notice");
     assert_eq!(drawn(&app), nord.color(1), "the previewed color scheme");
-    let shown = crate::notice::preview(10);
+    let shown = crate::notice::words::preview(10);
     assert!(
         app.heads
             .iter()
@@ -476,7 +476,7 @@ fn a_trial_from_a_user_other_than_root_is_not_allowed() {
         let conn = ask(&path, request);
         assert_eq!(
             heard(&mut lp, &mut app, &conn, Instant::now()),
-            "error not-allowed",
+            crate::control::words::ERROR_ALLOWED,
             "{request}"
         );
     }
@@ -624,12 +624,12 @@ fn the_notice_shows_on_every_display_until_k() {
     let trial = counting(&mut lp, &mut app, &path, start);
     let lit: Vec<_> = app.heads.iter().filter(|h| !h.views.is_empty()).collect();
     assert!(!lit.is_empty());
-    let shown = crate::notice::trial(10);
+    let shown = crate::notice::words::trial(10);
     for head in &lit {
         assert_eq!(head.notice(), Some(shown.as_str()), "{}", head.name());
     }
     turns(&mut lp, &mut app, start + Duration::from_millis(1500));
-    let later = crate::notice::trial(9);
+    let later = crate::notice::words::trial(9);
     assert!(
         app.heads
             .iter()

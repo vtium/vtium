@@ -377,7 +377,7 @@ impl Video for Memory {
     }
     fn park(&mut self, _: DisplayId) -> io::Result<()> {
         if !self.awake || self.held {
-            return Err(io::Error::other("the display is not online"));
+            return Err(io::Error::other("the stand-in display is not online"));
         }
         // as a DRM card parks it: off, its buffer freed, reported removed,
         // and left dark until let go
@@ -3284,7 +3284,7 @@ fn a_console_the_open_chord_cannot_start_leaves_and_the_run_goes_on() {
     assert_eq!(consoles(&s.app, "small"), Some((1, 0)), "the console left");
     assert_eq!(
         notice(&s.app, "small").as_deref(),
-        Some("Console not opened: login could not start."),
+        Some(vtium::notice::words::NO_CONSOLE_OPENED),
         "the notice at the top of the head"
     );
     s.type_on(KBD_SMALL, "on\r");
@@ -4380,7 +4380,7 @@ fn after_a_closed_crash_loop_no_keyboard_switches_the_vt_or_reaches_a_session() 
     s.app.add_input(Path::new(KBD_SMALL), keyboard("kbd-small"));
     s.app.add_input(Path::new(KBD_LARGE), keyboard("kbd-large"));
     s.app.add_input(Path::new(roaming), keyboard("kbd-roaming"));
-    let stopped = vtium::notice::stopped();
+    let stopped = vtium::notice::words::stopped();
     let shown = s.until(BOUND, |a| {
         a.notice_screen().and_then(Head::notice) == Some(stopped.as_str())
     });
@@ -4418,7 +4418,7 @@ fn under_closed_a_crash_loop_stops_every_head_and_holds_the_vt() {
     s.app.add_input(Path::new(KBD_A), keyboard("kbd-a"));
     let marks = [dir.join("hup-1"), dir.join("hup-2")];
     let hung_up = s.until(BOUND, |_| marks.iter().all(|m| m.exists()));
-    let stopped = vtium::notice::stopped();
+    let stopped = vtium::notice::words::stopped();
     let shown = s.until(BOUND, |a| {
         a.notice_screen().and_then(Head::notice) == Some(stopped.as_str())
     });
@@ -4456,7 +4456,7 @@ fn after_a_closed_crash_loop_a_vt_switch_away_and_back_changes_nothing() {
     let dir = Scratch::new("heads-crash-loop-vt-switch");
     let mut s = crash_loop(&dir, "small", "closed");
     s.app.add_input(Path::new(KBD_LARGE), keyboard("kbd-large"));
-    let stopped = vtium::notice::stopped();
+    let stopped = vtium::notice::words::stopped();
     let shown = s.until(BOUND, |a| {
         a.notice_screen().and_then(Head::notice) == Some(stopped.as_str())
     });
@@ -5701,7 +5701,7 @@ fn d7_row(row: &Row) {
                     ),
                 };
                 let want = [
-                    "vtium.conf has errors and counts as closed: all input is off.".to_owned(),
+                    vtium_settings::messages::words::LINE_CLOSED_OFF.to_owned(),
                     format!(
                         "No display head can run because of the errors in {path}, listed below."
                     ),
@@ -5984,7 +5984,7 @@ fn a_broken_closed_file_runs_nothing_and_shows_the_panic_screen_on_the_boot_disp
     // the start logged each error with its line, so the seat logs the
     // console line alone, never the report
     let lines = logged();
-    let line = "vtium.conf has errors and counts as closed: all input is off.";
+    let line = vtium_settings::messages::words::LINE_CLOSED_OFF;
     assert!(lines.iter().all(|l| !l.contains('\n')), "{lines:#?}");
     assert!(lines.iter().any(|l| l == line), "{lines:#?}");
     assert!(
@@ -6665,7 +6665,7 @@ fn a_console_that_cannot_start_shows_a_notice_under_every_osd() {
         assert_eq!(consoles(&s.app, "small"), Some((1, 0)), "{args:?}");
         assert_eq!(
             notice(&s.app, "small").as_deref(),
-            Some(vtium::notice::NO_CONSOLE_OPENED),
+            Some(vtium::notice::words::NO_CONSOLE_OPENED),
             "{args:?}: the notice"
         );
         assert_eq!(
@@ -9172,7 +9172,7 @@ fn osd_silent_hides_an_open_files_console_line_and_the_guard_still_lights() {
         s.until(BOUND, |a| head_shows(a, "desk", "ready")),
         "the guard lit the boot display with a login"
     );
-    let line = "vtium.conf has errors: running the parts without errors.";
+    let line = vtium_settings::messages::words::LINE_PARTLY;
     let lines = log_until(&mut s, line);
     assert!(lines.iter().any(|l| l.contains(line)), "logged: {lines:#?}");
     assert_eq!(notice(&s.app, "desk"), None, "no notice");
@@ -9200,7 +9200,7 @@ fn under_closed_osd_silent_lights_no_display_for_a_console_line() {
         )];
         logged();
         let mut s = Seat::with_rules(&[osd], Some(start(text)), displays, ECHO, no_fonts());
-        let line = "vtium.conf has errors: running the parts without errors.";
+        let line = vtium_settings::messages::words::LINE_PARTLY;
         let lines = log_until(&mut s, line);
         assert!(lines.iter().any(|l| l.contains(line)), "{osd}: {lines:#?}");
         s.until(Duration::from_millis(200), |_| false);
@@ -9271,7 +9271,7 @@ fn the_panic_screen_looks_the_same_under_osd_silent_as_under_minimal() {
 fn a_closed_crash_loops_notice_shows_under_osd_silent() {
     let dir = Scratch::new("heads-crash-loop-closed-silent");
     let mut s = crash_loop_with(&["--osd=silent"], &dir, "small", "closed");
-    let stopped = vtium::notice::stopped();
+    let stopped = vtium::notice::words::stopped();
     assert!(
         s.until(BOUND, |a| a.notice_screen().and_then(Head::notice)
             == Some(stopped.as_str())),

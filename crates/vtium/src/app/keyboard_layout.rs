@@ -11,6 +11,7 @@ use vtium_platform::input::{Compiled, KeymapConfig};
 use vtium_platform::logind::LayoutFollow;
 
 use super::App;
+use super::words;
 
 /// Starts following the system's keyboard layout. `own` is vtium.conf's
 /// keymap settings, and `applied` what the seat's keymap was compiled from
@@ -27,7 +28,10 @@ pub fn follow(handle: &LoopHandle<'static, App>, own: KeymapConfig, applied: Com
                     move |_, _, app: &mut App| match follow.dispatch(app.input.as_mut()) {
                         Ok(()) => Ok(PostAction::Continue),
                         Err(e) => {
-                            log::warn!(target: "input", "vtium stops following the system's keyboard layout, because its connection to the system bus failed: {e}. The keyboard layout stays as it is until vtium starts again.");
+                            words::stops_following_systems_keyboard(
+                                &e,
+                                crate::log_to::warn("input"),
+                            );
                             Ok(PostAction::Remove)
                         }
                     },

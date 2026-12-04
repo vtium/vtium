@@ -4,7 +4,11 @@
 //! that cannot listen on its control socket.
 
 /// `vtium reload`'s usage, which `vtium reload --help` and vtium(8) show.
-pub const USAGE: &str = "Usage: vtium reload --vt N\nAsks the vtium on VT N to read vtium.conf and the batch again and apply them without ending a session, waits until it has, and prints its answer. It exits 0 when the file applied and 1 otherwise. Run it as root, as the user vtium runs as, or as a user logged in on one of that vtium's consoles. It sends no signal, so it never ends a vtium that cannot reload.\n";
+pub const USAGE: &[&str] = &[
+    "Usage: vtium reload --vt N",
+    "Asks the vtium on VT N to read vtium.conf and the batch again and apply them without ending a session, waits until it has, and prints its answer. It exits 0 when the file applied and 1 otherwise. Run it as root, as the user vtium runs as, or as a user logged in on one of that vtium's consoles. It sends no signal, so it never ends a vtium that cannot reload.",
+    "",
+];
 
 /// The first line of the answer `ok`: the vtium on VT `vt` applied
 /// vtium.conf.
@@ -168,3 +172,12 @@ pub fn not_listening(path: &str, why: &std::io::Error) -> String {
         "vtium cannot listen on its control socket {path}: {why}. vtium reload cannot reach this vtium, and SIGHUP still reloads it."
     )
 }
+
+/// An error that `bind_at` gives.
+pub const ANSWERS_THERE_ALREADY: &str = "a vtium answers there already";
+
+/// Text that `Listener::requests` shows or passes on.
+pub const ERROR_ALLOWED: &str = "error not-allowed";
+
+/// Text that `Listener::requests` shows or passes on.
+pub const ERROR_UNKNOWN_REQUEST: &str = "error unknown-request";

@@ -38,6 +38,7 @@ use vtium_platform::vt::broker::{Holder, SeatHolder};
 
 use super::outbox::Outbox;
 use super::protocol::Request;
+use super::words;
 
 /// The seat the broker serves. vtium's VTs are seat0's.
 const SEAT: &str = "seat0";
@@ -49,7 +50,7 @@ pub fn vt_path(args: &[OsString]) -> io::Result<PathBuf> {
     let start = vtium::start::Start::new(&loaded.config, String::new());
     match start.vt {
         Some(vt) => Ok(vt),
-        None => Tty::find()?.ok_or_else(|| io::Error::other("no VT found")),
+        None => Tty::find()?.ok_or_else(|| io::Error::other(words::VT_FOUND)),
     }
 }
 
@@ -156,7 +157,7 @@ impl Devices {
         };
         let orders = holder.borrow_mut().turn(now);
         if let Err(e) = send(orders, out) {
-            log::warn!(target: "broker", "vtium's root process cannot tell its drawing process about the VT: {e}");
+            words::root_process_cannot_tell(&e, vtium::log_to::warn("broker"));
         }
         holder.borrow().stops_drawer()
     }

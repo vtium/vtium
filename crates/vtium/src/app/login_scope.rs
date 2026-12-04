@@ -170,15 +170,15 @@ fn a_failed_scope_call_starts_the_session_all_the_same() {
     let seen = Seen::default();
     let (mut lp, mut app) = seat(
         FakeVt::on_logind_seat(2),
-        scope(&seen, Err("systemd is not the init process")),
+        scope(&seen, Err("systemd does not run here")),
     );
     let env = row(&mut lp, &mut app, "env:");
     end(&app);
     assert_eq!(seen.borrow().len(), 1);
     assert_eq!(env.as_deref(), Some("env:::::end"));
     assert_eq!(
-        no_scope("tty2", "systemd is not the init process"),
-        "The session on tty2 gets no logind session of its own: vtium cannot move it into a systemd scope, because systemd is not the init process. The session runs inside vtium's own logind session instead."
+        no_scope("tty2", "systemd does not run here"),
+        "The session on tty2 gets no logind session of its own: vtium cannot move it into a systemd scope, because systemd does not run here. The session runs inside vtium's own logind session instead."
     );
     assert_eq!(
         in_scope("tty2", "vtium-login-tty2-7.scope"),

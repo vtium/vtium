@@ -450,11 +450,13 @@ impl Head {
         }
         let session = &mut self.console.session;
         if !session.input(Input::Hints(Hints::Start)).took {
-            session.input(Input::Note(Some(crate::notice::NO_LINKS.to_owned())));
+            session.input(Input::Note(Some(crate::notice::words::NO_LINKS.to_owned())));
             self.note_shows = true;
             return;
         }
-        session.input(Input::Note(Some(crate::notice::LINK_HINTS.to_owned())));
+        session.input(Input::Note(Some(
+            crate::notice::words::LINK_HINTS.to_owned(),
+        )));
         self.note_shows = false;
         self.hints = Some(crate::hints::Hints::default());
     }
@@ -495,7 +497,7 @@ impl Head {
                 if let Some(uri) = uri {
                     let session = &mut self.console.session;
                     session.input(Input::Select(Select::Clear));
-                    let note = crate::notice::link_copied(&uri);
+                    let note = crate::notice::words::link_copied(&uri);
                     session.input(Input::Note(Some(note)));
                     self.note_shows = true;
                     *selection = Some(uri.into_bytes());

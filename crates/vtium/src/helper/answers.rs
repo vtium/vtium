@@ -10,6 +10,7 @@ use vtium_font::set::Set;
 use vtium_font::spacing::{Band, SpacedCell};
 use vtium_font::{Cell, Variant};
 
+use super::words;
 use crate::deferred::{Shown, Text};
 
 #[cfg(feature = "bidi")]
@@ -50,7 +51,7 @@ impl Helper {
             (Load::Reading(last), Some(n)) if n > last && known(n) => Load::Reading(n),
             (Load::NotBegun | Load::Reading(_), None) => Load::Done,
             _ => {
-                return Err("the helper said it read a font out of the font set's order".to_owned());
+                return Err(words::HELPER_SAID_READ_FONT.to_owned());
             }
         };
         if self.due.is_some() {
@@ -228,7 +229,7 @@ impl Helper {
                             }
                             cell_answer(answer, asked).map(|a| self.kept.push((asked, a)))
                         }
-                        None => Err("the helper answered a cell query not made".to_owned()),
+                        None => Err(words::HELPER_ANSWERED_CELL_QUERY.to_owned()),
                     }
                 }
                 // a warning answers nothing, so the answer is still due
@@ -246,20 +247,20 @@ impl Helper {
                 Event::Reading(source) => self.reading(Some(source), now),
                 Event::Read => self.reading(None, now),
                 Event::Coverage(..) | Event::Sources(_) | Event::DrawsNothing(_) => {
-                    Err("the helper answered a coverage or sources query not made".to_owned())
+                    Err(words::HELPER_ANSWERED_COVERAGE_SOURCES.to_owned())
                 }
                 Event::Pointer(kind, payload) => match &mut self.pointer {
                     Some((reply, _)) => reply.frame(kind, &payload),
-                    None => Err("the helper answered a pointer ask not made".to_owned()),
+                    None => Err(words::HELPER_ANSWERED_POINTER_ASK.to_owned()),
                 },
                 Event::Failed(why) => Err(failure(&why)),
                 // the last start of a search fails as its other starts do,
                 // and the source it added is left out
                 Event::Malformed(why) if self.suspect.is_some() => {
-                    self.restart(&format!("sent an answer vtium refused ({why})"), now);
+                    self.restart(&words::sent_answer_refused(&why), now);
                     break;
                 }
-                Event::Malformed(why) => Err(format!("the helper's answer was refused: {why}")),
+                Event::Malformed(why) => Err(words::helpers_answer_refused(&why)),
                 Event::Closed(status) => {
                     self.closed(status, now);
                     break;
@@ -282,15 +283,9 @@ impl Helper {
                 None => self.oldest_sent().map(|sent| after(sent, self.request)),
             };
             if asks_end.is_some_and(|end| end <= now) {
-                self.restart(
-                    &format!("left an ask unanswered for {} s", self.request.as_secs()),
-                    now,
-                );
+                self.restart(&words::left_ask_unanswered(self.request.as_secs()), now);
             } else if self.due.is_some_and(|d| d <= now) {
-                self.restart(
-                    &format!("gave no answer for {} s", self.answer_within().as_secs()),
-                    now,
-                );
+                self.restart(&words::gave_answer(self.answer_within().as_secs()), now);
             }
         }
         out
@@ -317,7 +312,7 @@ impl Helper {
         bytes: u64,
         now: Instant,
     ) -> Result<Option<Answer>, String> {
-        let not_asked = || "the helper answered what was not asked".to_owned();
+        let not_asked = || words::HELPER_ANSWERED_WHAT_ASKED.to_owned();
         let cells = set.cells();
         let &[drawn] = cells.as_slice() else {
             return Err(not_asked());
@@ -342,13 +337,10 @@ impl Helper {
             }
         };
         if !set.strikes().all(|s| s.style == variant.style) {
-            return Err("the helper answered in a style that was not asked for".to_owned());
+            return Err(words::HELPER_ANSWERED_STYLE_ASKED.to_owned());
         }
         if !set.strikes().all(|s| s.script == variant.script) {
-            return Err(
-                "the helper answered in a superscript or subscript that was not asked for"
-                    .to_owned(),
-            );
+            return Err(words::HELPER_ANSWERED_SUPERSCRIPT_SUBSCRIPT.to_owned());
         }
         let clusters: Vec<Text> = set.clusters().map(|(_, _, key)| key).collect();
         let store = Arc::clone(&self.store);
@@ -362,7 +354,7 @@ impl Helper {
         };
         let fresh = if fill {
             if !clusters.is_empty() {
-                return Err("the helper's fill carries a cluster".to_owned());
+                return Err(words::HELPERS_FILL_CARRIES_CLUSTER.to_owned());
             }
             if self.stopped.contains(&at) {
                 return Ok(None);
@@ -375,7 +367,7 @@ impl Helper {
             }
             for c in codepoints(&runs) {
                 let Some(c) = c.filter(|&c| !state.brought.has(c)) else {
-                    return Err("the helper's fill repeats a glyph".to_owned());
+                    return Err(words::HELPERS_FILL_REPEATS_GLYPH.to_owned());
                 };
                 state.brought.put(c, true);
             }
@@ -399,7 +391,7 @@ impl Helper {
             }
             for c in codepoints(&runs) {
                 if !c.is_some_and(|c| ask.want.remove(&c)) {
-                    return Err("the helper answered a glyph the ask did not name".to_owned());
+                    return Err(words::HELPER_ANSWERED_GLYPH_ASK.to_owned());
                 }
             }
             // in a build with right-to-left text, a cluster the ask named or
@@ -412,7 +404,7 @@ impl Helper {
                     ask.clusters.contains(t) || ask.clusters.iter().any(|k| part_of(t, k))
                 };
                 if !clusters.iter().all(named) {
-                    return Err("the helper answered a cluster the ask did not name".to_owned());
+                    return Err(words::HELPER_ANSWERED_CLUSTER_ASK.to_owned());
                 }
                 for t in &clusters {
                     ask.clusters.remove(t);
@@ -421,7 +413,7 @@ impl Helper {
             #[cfg(not(feature = "bidi"))]
             for t in &clusters {
                 if !ask.clusters.remove(t) {
-                    return Err("the helper answered a cluster the ask did not name".to_owned());
+                    return Err(words::HELPER_ANSWERED_CLUSTER_ASK.to_owned());
                 }
             }
             let Some(state) = self.known_of(at, (variant, doubled)) else {
@@ -524,13 +516,14 @@ impl Helper {
             return;
         }
         if self.warned.len() < WARNINGS_MAX {
-            log::warn!("the frit {why}");
+            words::the_font_set(&why, crate::log_to::warn(module_path!()));
             self.warned.insert(why);
         } else if !self.warnings_dropped {
             self.warnings_dropped = true;
-            log::warn!(
-                "the font helper sent more than {WARNINGS_MAX} warnings about the font set {}, so vtium logs no more of them this boot; run vtium config fonts to see each font the set lacks",
-                escaped(&self.frit.name)
+            words::font_helper_sent_more(
+                WARNINGS_MAX,
+                escaped(&self.frit.name),
+                crate::log_to::warn(module_path!()),
             );
         }
     }
@@ -571,7 +564,7 @@ impl Helper {
         let ask = self
             .asks
             .pop_front()
-            .ok_or_else(|| "the helper answered an ask not made".to_owned())?;
+            .ok_or_else(|| words::HELPER_ANSWERED_ASK_MADE.to_owned())?;
         if ask.doubled.is_none() && !self.asks.iter().any(|a| a.at == ask.at) {
             self.ask_bold_early(ask.at, now);
         }
@@ -679,7 +672,7 @@ impl Helper {
             .stopped
             .iter()
             .position(|&c| c == at)
-            .ok_or_else(|| "the helper took a stop not sent".to_owned())?;
+            .ok_or_else(|| words::HELPER_TOOK_STOP_SENT.to_owned())?;
         self.stopped.remove(i);
         Ok(())
     }
@@ -694,15 +687,12 @@ impl Helper {
         let epoch = self.epoch;
         let state = self
             .known(at, Variant::default())
-            .ok_or_else(|| "the helper ended a fill not asked for".to_owned())?;
+            .ok_or_else(|| words::HELPER_ENDED_FILL_ASKED.to_owned())?;
         if state.fill != Fill::Active {
             return Ok(());
         }
         if state.held.ranges().is_empty() {
-            return Err(format!(
-                "the helper answered no glyph at {}x{}",
-                cell.width, cell.height
-            ));
+            return Err(words::helper_answered_glyph_x(cell.width, cell.height));
         }
         state.fill = Fill::Done;
         let ms = |d: Duration| d.as_millis();
@@ -731,8 +721,8 @@ impl Helper {
         self.deferred.extend(self.late.drain(..));
         let clean = status.is_some_and(|s| s.success());
         let why = match status.and_then(|s| s.signal()) {
-            Some(SIGXCPU | 9) => "reached its CPU limit".to_owned(),
-            Some(sig) => format!("was ended by signal {sig}"),
+            Some(SIGXCPU | 9) => words::REACHED_CPU_LIMIT.to_owned(),
+            Some(sig) => words::ended_signal(sig),
             None => match status {
                 Some(s) => format!("exited ({s})"),
                 None => "exited".to_owned(),
@@ -752,9 +742,10 @@ impl Helper {
             let Some(used) = self.use_chance() else {
                 return self.fail(&no_chance_left(&why));
             };
-            log::warn!(
-                "the font helper {why}; vtium restarts it when it next needs it ({})",
-                chance(used)
+            words::font_helper_restarts_when(
+                &why,
+                chance(used),
+                crate::log_to::warn(module_path!()),
             );
         }
     }

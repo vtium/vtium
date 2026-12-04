@@ -672,8 +672,8 @@ impl Head {
             configured: (points, auto_size),
             wanted: 1,
             login: None,
-            ended_notice: crate::notice::session_ended(&bindings),
-            ended_notice_console: crate::notice::session_ended_console(&bindings),
+            ended_notice: crate::notice::words::session_ended(&bindings),
+            ended_notice_console: crate::notice::words::session_ended_console(&bindings),
             silent: crate::osd::silent(config),
             notices: Vec::new(),
             trial_notice: None,
@@ -1117,12 +1117,7 @@ impl Head {
         let chosen = self.chosen();
         chosen
             .face_spaced(height, locale, self.line_spacing)
-            .ok_or_else(|| {
-                format!(
-                    "font set {} has no characters at {height} pixels high",
-                    chosen.name(height, locale)
-                )
-            })
+            .ok_or_else(|| words::font_set_has_characters(chosen.name(height, locale), height))
     }
 
     /// The font at `height`, with the frit's sprite policy and the
@@ -1236,7 +1231,7 @@ impl Head {
                 && let Some(pty) = self.console.session.pty_mut()
                 && let Err(e) = pty.resize(size)
             {
-                log::warn!("cannot resize the pty: {e}");
+                words::cannot_resize_pty(&e, crate::log_to::warn(module_path!()));
             }
         }
         // Last, so mode 2048 reports the resize once it is complete, a new
@@ -1305,6 +1300,7 @@ mod tests;
 
 #[cfg(all(test, feature = "smooth-scroll"))]
 mod slide_tests;
+pub(crate) mod words;
 
 /// The settings record a console's terminal takes. Each test sets one key
 /// away from its default and checks that the key reaches two terminals

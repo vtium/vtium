@@ -36,6 +36,7 @@ use std::path::{Path, PathBuf};
 use vtium_settings::Policy;
 
 use crate::config::{Config, keys};
+use crate::words;
 
 /// The kernel command line.
 pub const CMDLINE: &str = "/proc/cmdline";
@@ -161,12 +162,12 @@ pub fn off_at_start(args: &[OsString], cmdline: &Path, run: &Path) -> Option<u8>
     let (vt, policy) = honored(args);
     crate::getty::mark(run, vt.as_deref(), policy);
     match policy {
-        Policy::Closed => log::warn!(
-            "vtium is turned off for this boot: the kernel command line sets {ENABLE}=0. vtium.conf's policy is closed, so no login prompt starts on this VT. Remove {ENABLE}=0 from the kernel command line to start vtium again."
-        ),
-        Policy::Open => log::warn!(
-            "vtium is turned off for this boot: the kernel command line sets {ENABLE}=0. Remove {ENABLE}=0 from the kernel command line to start vtium again."
-        ),
+        Policy::Closed => {
+            words::turned_off_boot_kernel(ENABLE, crate::log_to::warn(module_path!()))
+        }
+        Policy::Open => {
+            words::turned_off_boot_kernel_2(ENABLE, crate::log_to::warn(module_path!()))
+        }
     }
     Some(1)
 }
@@ -192,11 +193,12 @@ fn honored(args: &[OsString]) -> (Option<PathBuf>, Policy) {
                 .get_ref()
                 .and_then(|e| e.downcast_ref::<crate::config::NotTrusted>())
             {
-                Some(crate::config::NotTrusted(why)) => log::warn!(
-                    "vtium does not read the policy of {path}, because {}",
-                    why.reason()
+                Some(crate::config::NotTrusted(why)) => words::does_read_policy_because(
+                    &path,
+                    why.reason(),
+                    crate::log_to::warn(module_path!()),
                 ),
-                None => log::warn!("vtium does not read the policy of {path}: {e}."),
+                None => words::does_read_policy(&path, &e, crate::log_to::warn(module_path!())),
             }
             Policy::Open
         }

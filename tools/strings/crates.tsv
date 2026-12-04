@@ -27,9 +27,7 @@ vtium-settings
 !vtium-settings/src/keys
 # the bounds' table, whose text only the crate's README shows
 !vtium-settings/src/bounds.rs
-# check-config, crates/vtium/src/check.rs and check/; the console's words
-# move in a later card
-vtium/src/check
+vtium
 vtium-clipboard
 vtium-devices
 vtium-session-protocol
