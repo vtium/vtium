@@ -285,6 +285,38 @@ impl Chosen {
         }
     }
 
+    /// The cell the font draws in at `height`, where vtium knows it: the
+    /// built-in font's, a cell the look or the frit states, a frit of
+    /// layers alone, which draws in the built-in font's cell, and a cell
+    /// the font helper told. `None` while the helper has yet to tell the
+    /// cell of the frit's first source at `height`, as `min-cell` cannot
+    /// be judged before.
+    ///
+    /// References:
+    /// - ADR-1304 D7: vtium judges `min-cell` against the cell the font
+    ///   takes at the head's size, once the helper reports an outline
+    ///   font's cell.
+    pub fn known_cell(&self, height: u32) -> Option<Cell> {
+        let known = match self {
+            Chosen::Builtin { .. }
+            | Chosen::Frit {
+                layers_only: true, ..
+            } => true,
+            Chosen::Frit { .. } if self.stated().is_some() => true,
+            Chosen::Frit { heights, own, .. } => {
+                if self.outline() || self.struck() {
+                    heights.contains_key(&height)
+                } else {
+                    own.is_some()
+                }
+            }
+        };
+        known
+            .then(|| self.face(height, ""))
+            .flatten()
+            .map(|face| face.cell())
+    }
+
     /// The font's name, as OSC 50 spells it: the frit's, else the built-in
     /// font's, [`BUILTIN_NAME`], at every height and in every locale.
     pub fn name(&self, _height: u32, _locale: &str) -> &str {

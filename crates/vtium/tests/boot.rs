@@ -6424,7 +6424,7 @@ fn a_frit_with_an_unreadable_cell_leaves_the_built_in_font() {
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("the font t is not drawn (line 2: cell=10 is not WIDTHxHEIGHT")),
+            .any(|l| l.starts_with("look default: t cannot draw, so the built-in font draws in its place. line 2: cell=10 is not WIDTHxHEIGHT")),
         "{lines:?}"
     );
     assert!(lines.iter().all(|l| !l.contains("create")), "{lines:?}");
@@ -6586,6 +6586,15 @@ fn recording(name: &str) -> (Scratch, Sources) {
         ..no_fonts()
     };
     (scratch, fonts)
+}
+
+/// A frit's text whose one source is an outline font in the frits'
+/// directory of `fonts`, followed by the lines `rest`. The font file is
+/// there, so the set draws, and the stand-in helper never reads it.
+fn outline_text(fonts: &Sources, rest: &str) -> String {
+    let file = fonts.frits.join("f.ttf");
+    std::fs::write(&file, b"a font").expect("the font");
+    format!("source=outline:{}\n{rest}", file.display())
 }
 
 /// The first request in `bytes`: the frit's name and text, and the
@@ -6864,7 +6873,7 @@ fn a_zoom_steps_an_outline_frit_by_one_pixel() {
     let (_dir, fonts) = recording("outline-zoom");
     std::fs::write(
         fonts.frits.join("t.vtfrit"),
-        "source=outline:/f.ttf\ncell=10x20\n",
+        outline_text(&fonts, "cell=10x20\n"),
     )
     .expect("the frit");
     let mut h = with_fonts(&["--font-name=t", "--font-size=0"], fonts.clone());
@@ -6911,7 +6920,7 @@ const DPI_27_INCH: Option<(f64, f64)> = Some((108.9, 108.9));
 #[test]
 fn an_outline_frits_size_is_points_at_the_displays_density() {
     let (_dir, fonts) = recording("points");
-    let frit = "source=outline:/f.ttf\nsize=12\n";
+    let frit = &outline_text(&fonts, "size=12\n");
     assumed();
     let h = at_density(&["--font-size=0"], DPI_27_INCH, &fonts, frit);
     assert_eq!(h.app.cells(), [(8, 18)], "12 pt at 109 DPI");
@@ -6935,7 +6944,7 @@ fn an_outline_frits_size_is_points_at_the_displays_density() {
 #[test]
 fn display_dpi_wins_over_the_measured_density_unlogged() {
     let (_dir, fonts) = recording("display-dpi");
-    let frit = "source=outline:/f.ttf\nsize=12\n";
+    let frit = &outline_text(&fonts, "size=12\n");
     assumed();
     for dpi in [None, DPI_27_INCH] {
         let h = at_density(&["--font-size=0", "--display-dpi=144"], dpi, &fonts, frit);
@@ -6957,7 +6966,7 @@ fn points_convert_down_the_rows_at_the_lowest_density() {
     let equal = 0x3d;
     let minus = 0x2d;
     let (_dir, fonts) = recording("axis");
-    let frit = "source=outline:/f.ttf\nsize=12\n";
+    let frit = &outline_text(&fonts, "size=12\n");
     let mut h = at_density(&["--font-size=0"], Some((72.0, 144.0)), &fonts, frit);
     assert_eq!(h.app.cells()[0].1, 24, "12 pt at 144 DPI down");
     h.app.input_event(key(Mods::LOGO, equal), h.at());
@@ -6981,7 +6990,7 @@ fn points_convert_down_the_rows_at_the_lowest_density() {
 fn a_zoom_steps_an_outline_frit_by_one_point() {
     let (equal, minus) = (0x3d, 0x2d);
     let (_dir, fonts) = recording("point-zoom");
-    let frit = "source=outline:/f.ttf\nsize=12\n";
+    let frit = &outline_text(&fonts, "size=12\n");
     let mut h = at_density(&["--font-size=0"], None, &fonts, frit);
     let mut heights = vec![h.app.cells()[0].1];
     for k in [equal, equal, minus, minus, minus] {
@@ -7276,7 +7285,10 @@ fn a_frit_others_can_change_is_not_read() {
     assert_eq!(started, ["t", "vtium-builtin", "vtium-builtin"]);
     let lines = logged();
     for why in [&g, &o] {
-        let line = format!("{why} vtium draws its built-in font instead.");
+        let name = if why == &g { "g" } else { "o" };
+        let line = format!(
+            "look default: {name} cannot draw, so the built-in font draws in its place. {why}"
+        );
         assert_eq!(
             lines.iter().filter(|l| **l == line).count(),
             1,
@@ -7321,7 +7333,7 @@ fn a_refused_frit_is_logged_once_at_the_start() {
     assert_eq!(
         about,
         [&format!(
-            "vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only its owner can change it. vtium draws its built-in font instead."
+            "look default: g cannot draw, so the built-in font draws in its place. vtium does not read the font set g from \"{shown}\", because other users can change \"{shown}\" (mode 664). Run `chmod go-w {shown}` so that only its owner can change it."
         )],
         "{lines:?}"
     );
@@ -7444,9 +7456,10 @@ fn osc_50_switches_back_to_a_kbd_font_by_the_name_its_query_reported() {
 // ADR-1200 D5, D7, D9: the name OSC 50 reports for every font a head
 // starts in switches back to it at the size it had: a kbd name, a frit
 // made on the fly; the built-in font by the name its height gives it;
-// and, with no default set installed and the unifont layer installed,
-// the set vtium-builtin+unifont, which is in no file. A name no frit
-// bears that the configuration did not give stays refused, as
+// and, with no font of the look default's chain installed and the
+// unifont layer installed, still the built-in font, since the compiled
+// look reads no catalog layer. A name no frit bears that the
+// configuration did not give stays refused, as
 // osc_50_leaves_the_font_for_a_name_no_frit_bears_or_with_font_ops_off
 // checks.
 #[test]
@@ -7455,7 +7468,7 @@ fn osc_50_switches_back_to_each_font_a_head_starts_in() {
         (&["--font-name=ter-v16n"], "ter-v16n", false),
         (&["--font-size=8"], "vtium-builtin", false),
         (&[], "vtium-builtin", false),
-        (&[], "vtium-builtin+unifont", true),
+        (&[], "vtium-builtin", true),
     ];
     for (n, (args, name, layer)) in cases.into_iter().enumerate() {
         let (_dir, mut fonts) = recording(&format!("osc50-back-{n}"));

@@ -2118,9 +2118,16 @@ fn a_start_reads_and_logs_a_vtlook_once_for_the_files_head() {
 /// answers. The first ask, at the head's height, had no answer in time.
 fn struck_seat(test: &str) -> (Loop<App>, App, Scratch) {
     let dir = Scratch::new(&format!("app-{test}"));
+    // the fonts are there, so the set draws, but the helper reads none
+    let (sixteen, twelve) = (dir.join("16.bdf"), dir.join("12.bdf"));
+    std::fs::write(&sixteen, b"a font").unwrap();
     std::fs::write(
         dir.join("t.vtfrit"),
-        "source=bdf:/nonexistent/16.bdf\nstrike=bdf:/nonexistent/12.bdf\n",
+        format!(
+            "source=bdf:{}\nstrike=bdf:{}\n",
+            sixteen.display(),
+            twelve.display()
+        ),
     )
     .unwrap();
     let fonts = font::Sources {
@@ -3171,7 +3178,14 @@ fn a_late_outline_cell_is_drawn_at_its_own_width() {
     for (width, height) in [(18, 40), (42, 40), (13, 32)] {
         let test = format!("late-outline-{width}x{height}");
         let dir = Scratch::new(&format!("app-{test}"));
-        std::fs::write(dir.join("t.vtfrit"), "source=outline:/nonexistent/t.ttf\n").unwrap();
+        // the font is there, so the set draws, but the helper reads none
+        let ttf = dir.join("t.ttf");
+        std::fs::write(&ttf, b"a font").unwrap();
+        std::fs::write(
+            dir.join("t.vtfrit"),
+            format!("source=outline:{}\n", ttf.display()),
+        )
+        .unwrap();
         let fonts = font::Sources {
             frits: dir.to_path_buf(),
             trust: font::trust().below(&dir),

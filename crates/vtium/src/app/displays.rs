@@ -286,13 +286,7 @@ impl App {
         }
         self.choose_font(h);
         let dpi = self.dpi(h);
-        if let Some(height) = self
-            .heads
-            .get(h)
-            .map(|head| draw_height(head, dpi, &self.locale))
-        {
-            self.own_cell(h, height);
-        }
+        self.chain_font(h, dpi);
         // A console that the head shows while it waits for the cell of the
         // font set an OSC 50 switch chose would otherwise report the new
         // name with the cell the head keeps. So that console holds its

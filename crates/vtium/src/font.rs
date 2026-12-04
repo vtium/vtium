@@ -2,15 +2,19 @@
 //! height, its zoom steps and the automatic size, with the lookup's
 //! fallback.
 //!
-//! The font is `font-name` (ADR-1200 D9), else the default sets in turn,
-//! `cullet-mono` and then `terminus`, or `terminus` and then
-//! `cullet-mono` in the minspec build, where they are installed (ADR-1204
-//! D2, [`DEFAULT_SETS`]); vconsole's font is not in the order. A name is a
-//! frit's (`NAME.vtfrit` in the frits' directory), else a kbd name or a
-//! path becomes a frit made on the fly, which holds that one font and
-//! then the `unifont` layer where its file is installed ([`frit_named`],
-//! ADR-1204 D2). Where no default set can be used, the `unifont` layer
-//! alone backs the built-in font, as the set [`BUILTIN_WITH_UNIFONT`]. A
+//! A head draws its look's chain of text fonts ([`chain`], ADR-1204 D16):
+//! the first font whose files are there and whose cell meets its
+//! `min-cell`, the built-in font last. A head names a look, or draws the
+//! built-in look `default`, whose chain is `cullet-mono` and then
+//! `terminus`, or `terminus` and then `cullet-mono` in the minspec build
+//! ([`DEFAULT_SETS`]). The built-in looks are compiled in, so each loads
+//! with the binary alone. A font `font-name` names comes first in the
+//! chain (ADR-1200 D9), then the end of `default`'s chain, Terminus and
+//! the built-in font, with its own layers and then Unifont behind each.
+//! A name is a frit's (`NAME.vtfrit` in the frits' directory), else a kbd
+//! name or a path becomes a frit made on the fly, which holds that one
+//! font and then the `unifont` layer where its file is installed
+//! ([`frit_named`], ADR-1204 D2); vconsole's font is not in the order. A
 //! frit is generated at run time (ADR-1301 D2), in
 //! the cell it states ([`frit_cell`], #145), else the cell its first
 //! source gives, which the helper tells at the height the console draws
@@ -45,6 +49,7 @@ use crate::config::keys::{
 use crate::deferred::{DeferredFace, Shared};
 
 mod batch;
+mod chain;
 mod chosen;
 mod frits;
 mod named;
@@ -52,6 +57,9 @@ mod named;
 pub use batch::{
     Came, Found, Sources, Wanted, gate, load_batch, package_palettes, read_text, start_batch,
 };
+#[cfg(any(test, feature = "test-hooks"))]
+pub use chain::put_package_fonts;
+pub use chain::{Chain, Drawing, Link, LinkFont, chain, package_fonts};
 pub use chosen::{Chosen, Rung, ZOOM_IN_MAX, zoom};
 pub use frits::{
     CATEGORIES, FRITS, GENERATED, frit, frit_cell, frit_in_other_case, frit_line_spacing,
@@ -59,8 +67,8 @@ pub use frits::{
     other_case_warning, points_to_pixels, quoted, refusal, trust, whole_height, with_layers,
 };
 pub use named::{
-    BUILTIN_WITH_UNIFONT, FALLBACK_LAYER, builtin_named, by_name, default_frit, font_folders,
-    frit_named, qualifying, trusted_folder, wanted,
+    FALLBACK_LAYER, builtin_named, by_name, font_folders, frit_named, qualifying, trusted_folder,
+    wanted,
 };
 
 /// Each sprite range and the key that sets its source alone.
@@ -181,18 +189,20 @@ pub fn small_display(width: u32, height: u32) -> bool {
     width != 0 && height != 0 && (width < 80 * 8 || height < 25 * 16)
 }
 
-/// Whether vtium draws the default set on a head whose displays have
-/// `sizes`, each a width and height in pixels. The head counts as small
-/// when its smallest width and its smallest height make a small display
-/// ([`small_display`]), as the automatic size takes them, and there vtium
-/// draws the built-in font's 8×8 strike instead. With no display known yet
-/// the default set draws.
+/// Whether vtium draws the look `default`'s chain on a head whose
+/// displays have `sizes`, each a width and height in pixels, where no font
+/// is named. The head counts as small when its smallest width and its
+/// smallest height make a small display ([`small_display`]), as the
+/// automatic size takes them, and there vtium draws the built-in font's
+/// 8×8 strike instead. With no display known yet the chain draws.
 ///
 /// References:
 /// - ADR-1204 D2: on a display where the small-display rule picks 8-pixel
 ///   rows, vtium draws the built-in font's 8×8 strike in place of the
-///   default set, as it did when `terminus`, which has no strike under 12
+///   default font, as it did when `terminus`, which has no strike under 12
 ///   pixels, was the default.
+/// - ADR-1204 D16: the small-display rule keeps its meaning for the
+///   built-in look `default`.
 pub fn default_set_fits(sizes: impl IntoIterator<Item = (u32, u32)>) -> bool {
     let smallest = sizes
         .into_iter()
@@ -200,30 +210,22 @@ pub fn default_set_fits(sizes: impl IntoIterator<Item = (u32, u32)>) -> bool {
     smallest.is_none_or(|(w, h)| !small_display(w, h))
 }
 
-/// The font sets vtium tries in turn when no font is named, each from the
-/// catalog's `console` folder, before its built-in font. The build chooses
-/// their order ([`default_sets`]): `cullet-mono`, the outline Terminus
-/// with Nerd Fonts' icons, and then `terminus`, bitmap Terminus at every
-/// strike from 12 to 32 pixels; or, in the minspec build, which draws
-/// bitmaps for speed, `terminus` and then `cullet-mono`. Every vtium build
-/// installs both sets and their font files.
+/// The text fonts of the built-in look `default`'s chain, by the names of
+/// their font sets, in the order vtium tries them, before its built-in
+/// font. The build chooses their order ([`default_sets`]): `cullet-mono`,
+/// the outline Terminus with Nerd Fonts' icons, and then `terminus`, bitmap
+/// Terminus at every strike from 12 to 32 pixels; or, in the minspec
+/// build, which draws bitmaps for speed, `terminus` and then
+/// `cullet-mono`. Every vtium build installs both fonts' files.
 ///
 /// References:
-/// - ADR-1204 D2, amended 2026-12-02: the default sets come after the font
-///   that a head's look or `font-name` names, and before the built-in
-///   font; vconsole's `FONT=` is not in the order; and the minspec build
-///   draws `terminus` first.
+/// - ADR-1204 D2, amended 2026-12-02: the minspec build draws `terminus`
+///   first.
+/// - ADR-1204 D16: `default`'s chain, and the minspec builds' order.
 pub const DEFAULT_SETS: &[&str] = default_sets(
     option_env!("VTIUM_DEFAULT_FONT"),
     on_top_of_minspec(&crate::video::FEATURES_ON_TOP),
 );
-
-/// The first of the [`DEFAULT_SETS`], whose name a configuration that
-/// names no font asks for.
-pub const DEFAULT_SET: &str = match DEFAULT_SETS {
-    [first, ..] => first,
-    [] => "terminus",
-};
 
 /// The default sets of a build ([`DEFAULT_SETS`]). `named` is the set the
 /// build names with `VTIUM_DEFAULT_FONT`, which make's `DEFAULT_FONT`
