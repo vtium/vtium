@@ -43,7 +43,7 @@ bidi = ["dep:unicode-bidi"]
 rows-beyond = []
 # DECSCLM, mode 4: set asks for smooth scroll and reset for jump scroll.
 # The terminal keeps the state, which starts as the host's setting says and
-# which DECSTR and RIS return to that setting, and the host slides its
+# which RIS returns to that setting, and the host slides its
 # scrolls while the state is set. A build without the feature answers
 # DECRQM for mode 4 with 4, permanently reset, and SM and RM change nothing.
 # vtium's feature `smooth-scroll` turns it on. The minspec build carries

@@ -2,7 +2,7 @@ checkpoint 43
 size 8x2
 cursor 0,0
 flags AUTO_WRAP
-reply 1b5b3f343b3224791b5b3f343b3124791b5b3f343b3224791b5b3f343b322479
+reply 1b5b3f343b3224791b5b3f343b3124791b5b3f343b3224791b5b3f343b312479
 palette legacy fg=#e5e5e5 bg=#000000
 changed 16
 frame-cursor 0,0 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000

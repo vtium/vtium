@@ -429,6 +429,8 @@ impl App {
         for frit in self.frits.values() {
             due.extend(frit.helper.as_ref().and_then(Helper::deadline));
         }
+        // a trial of a configuration goes back by itself at its bound
+        due.extend(self.trial_due());
         due.extend(self.pointer_deadlines());
         // A notice's time runs out while the displays draw, and its screen
         // has no other timer, since its cursor is hidden (ADR-1401 D3).

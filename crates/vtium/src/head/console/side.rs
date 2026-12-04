@@ -163,6 +163,10 @@ struct Own {
     rows_asked: Vec<std::rc::Weak<std::cell::Cell<usize>>>,
     /// A frame came this turn.
     changed: bool,
+    /// A display still owes the finished frame of a synchronized update,
+    /// as the last pass of drawing ended, which the turn's end tells the
+    /// session process.
+    owed: bool,
     /// How the program ended, once the root process reported it.
     exit: Option<ExitStatus>,
 }
@@ -180,6 +184,7 @@ impl Own {
             #[cfg(feature = "scroll-pan")]
             rows_asked: Vec::new(),
             changed: false,
+            owed: false,
             exit: None,
         }
     }
@@ -619,11 +624,17 @@ impl Session {
 
     /// The turn ended. A session process is told that the screen it sent
     /// was drawn, and whether a display still owes a synchronized update's
-    /// frame.
+    /// frame. A console that no display `drawn` this turn, hidden or on a
+    /// VT that is not shown, owes none, as in this process.
+    ///
+    /// References:
+    /// - ADR-1401 D2, the later note of 2026-12-03: the session process takes
+    ///   its program's output again once every display took the frame.
     pub fn turn_end(&mut self, drawn: bool) {
         match (&mut self.remote, &mut self.own) {
             (Some(remote), Some(own)) => {
-                remote.turn_end(false);
+                own.owed &= drawn;
+                remote.turn_end(own.owed);
                 own.pacing.turn_end();
                 own.changed = false;
             }

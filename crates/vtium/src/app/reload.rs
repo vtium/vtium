@@ -49,10 +49,10 @@ use std::time::Instant;
 
 use vtium_platform::event_loop::{Loop, Signal};
 use vtium_settings::keys::reload::{Change, Place, Reload, changes};
-use vtium_settings::{Policy, Read, Rest, Stated};
+use vtium_settings::{Outcome, Policy, Read, Rest, Stated};
 
 use super::{App, physical_memory, to_usize, words};
-use crate::config::{Config, File, Problem, keys};
+use crate::config::{Config, File, Loaded, Problem, keys};
 use crate::control::{Listener, Who};
 use crate::survive::notify::Notifier;
 use crate::term::Recolor;
@@ -124,6 +124,15 @@ pub type Reloaded = Result<Vec<(Waits, String)>, Refused>;
 /// font helper's launcher reads `font-paths` at the start, and the font
 /// sources read `font-frits` there.
 const NOT_YET_IN_PLACE: [&keys::Key; 2] = [&keys::FONT_PATHS, &keys::FONT_FRITS];
+
+/// The bytes of a vtium.conf that was read, which a reload compares the
+/// next file with; empty where no file was read.
+pub(super) fn bytes_of(file: &File) -> Vec<u8> {
+    match file {
+        File::Read(bytes) => bytes.clone(),
+        File::Missing | File::Untrusted(_) | File::Inaccessible => Vec::new(),
+    }
+}
 
 /// What tells systemd that a reload begins: `RELOADING=1`, with the
 /// monotonic clock's time in microseconds, as sd_notify(3) asks.
@@ -210,14 +219,39 @@ impl App {
     /// Runs the reload asked for, at the end of a turn: by SIGHUP, or by
     /// requests on the control socket, which it answers once the reload
     /// has applied. Several requests before the turn's end share one
-    /// reload and its answer.
+    /// reload and its answer. The control socket's other requests, and
+    /// the trial they run, are served first (`conf_trial.rs`). While a
+    /// trial of a candidate runs, nothing reloads, and each request gets
+    /// `error trial-running`.
+    ///
+    /// References:
+    /// - ADR-1406 D2, D7: a reload during a trial answers `trial-running` and changes nothing.
     pub(super) fn reload_turn(&mut self, now: Instant) {
-        if let Some((listener, who)) = &self.control {
-            let asked = listener.reloads(who, &self.console_ptys());
-            self.reload_due |= !asked.is_empty();
-            self.asking.extend(asked);
+        let taken = match &self.control {
+            Some((listener, who)) => listener.requests(who, &self.console_ptys()),
+            None => Vec::new(),
+        };
+        let mut trials = Vec::new();
+        for (request, asked) in taken {
+            if request == crate::control::Request::Reload {
+                self.reload_due = true;
+                self.asking.push(asked);
+            } else {
+                trials.push((request, asked));
+            }
         }
+        self.serve_trial(trials, now);
         if std::mem::take(&mut self.reload_due) {
+            // A trial's candidate runs, and the configuration to go back to
+            // waits in memory, so a reload would replace one or the other.
+            if self.trial_runs() {
+                log::warn!("{}", words::RELOAD_TRIAL_RUNNING);
+                let line = vtium_settings::control::Answer::TrialRunning.to_string();
+                for asked in std::mem::take(&mut self.asking) {
+                    asked.answer(&line);
+                }
+                return;
+            }
             let reloaded = self.reload_at(now);
             let line = crate::control::answer(&reloaded);
             for asked in std::mem::take(&mut self.asking) {
@@ -239,43 +273,30 @@ impl App {
     /// The reload at `now`, between the two words to systemd.
     fn reload_at(&mut self, now: Instant) -> Reloaded {
         self.tell_systemd(&reloading());
-        let reloaded = self.apply(now);
+        let reloaded = match self.reread.as_mut() {
+            Some(read) => {
+                let loaded = read();
+                self.apply(loaded, now)
+            }
+            None => Err(Refused::Missing),
+        };
+        match &reloaded {
+            Ok(_) => log::info!("{}", words::RELOADED),
+            Err(why) => log::warn!("{}", why.said()),
+        }
         self.tell_systemd("READY=1\n");
         reloaded
     }
 
-    /// Reads vtium.conf and the batch, and applies them where they apply.
-    fn apply(&mut self, now: Instant) -> Reloaded {
-        let Some(read) = self.reread.as_mut() else {
-            return Err(Refused::Missing);
-        };
-        let loaded = read();
-        for w in crate::check::warnings(&loaded) {
-            crate::warn::warn(w);
-        }
-        let start = crate::head::rules(&loaded.path, &loaded.file);
-        let refused = match &loaded.file {
-            File::Read(_) => App::refusal(self.outcome.policy, start.read(), &loaded.reports),
-            File::Missing => Some(Refused::Missing),
-            File::Untrusted(_) | File::Inaccessible => Some(Refused::Untrusted),
-        };
-        if let Some(why) = refused {
-            log::warn!("{}", why.said());
-            return Err(why);
-        }
-        let new = match &loaded.file {
-            File::Read(bytes) => bytes.clone(),
-            _ => Vec::new(),
-        };
-        let changed = changes(&self.running_file, &new);
-        let mut config = loaded.config;
-        let (mut waiting, rebuilt) = self.waiting(&changed, &mut config);
-        let rebuild = rebuilt || super::reheads::reshaped(&self.file_rules, &start.rules);
-        if rebuild {
-            for name in self.kept_for_sessions(&start) {
-                waiting.push((Waits::SessionsEnd, name));
-            }
-        }
+    /// Applies `loaded`, a vtium.conf that was read, and the batch, where
+    /// it applies: the installed one at a reload, or a candidate at a
+    /// trial. Both go through the same checks and the same changes, and
+    /// the log names each changed key that waits. Returns those keys, or
+    /// why nothing changed.
+    pub(super) fn apply(&mut self, loaded: Loaded, now: Instant) -> Reloaded {
+        let start = self.admit(&loaded)?;
+        let outcome = self.outcome.reload(&start.read());
+        let waiting = self.put(loaded.config, bytes_of(&loaded.file), start, outcome, now);
         for (when, key) in &waiting {
             log::info!(
                 "{}",
@@ -286,9 +307,51 @@ impl App {
                 }
             );
         }
+        Ok(waiting)
+    }
+
+    /// The heads' start of `loaded`, once its warnings are logged, or why
+    /// it does not apply while the running policy runs.
+    pub(super) fn admit(&self, loaded: &Loaded) -> Result<crate::head::Start, Refused> {
+        for w in crate::check::warnings(loaded) {
+            crate::warn::warn(w);
+        }
+        let start = crate::head::rules(&loaded.path, &loaded.file);
+        let refused = match &loaded.file {
+            File::Read(_) => App::refusal(self.outcome.policy, start.read(), &loaded.reports),
+            File::Missing => Some(Refused::Missing),
+            File::Untrusted(_) | File::Inaccessible => Some(Refused::Untrusted),
+        };
+        match refused {
+            Some(why) => Err(why),
+            None => Ok(start),
+        }
+    }
+
+    /// Makes `config`, read from the vtium.conf whose bytes are `new`, with
+    /// the heads' start `start`, the running configuration under
+    /// `outcome`, and reads the batch again. Each changed key takes effect
+    /// as its class says. Returns each changed key that waits, with what
+    /// it waits for.
+    pub(super) fn put(
+        &mut self,
+        mut config: Config,
+        new: Vec<u8>,
+        start: crate::head::Start,
+        outcome: Outcome,
+        now: Instant,
+    ) -> Vec<(Waits, String)> {
+        let changed = changes(&self.running_file, &new);
+        let (mut waiting, rebuilt) = self.waiting(&changed, &mut config);
+        let rebuild = rebuilt || super::reheads::reshaped(&self.file_rules, &start.rules);
+        if rebuild {
+            for name in self.kept_for_sessions(&start) {
+                waiting.push((Waits::SessionsEnd, name));
+            }
+        }
         self.running_file = new;
         self.config = config;
-        self.outcome = self.outcome.reload(&start.read());
+        self.outcome = outcome;
         // The looks the file has now, under the heads, rules and labels
         // that run until the heads start again.
         self.rules.looks.clone_from(&start.rules.looks);
@@ -312,8 +375,7 @@ impl App {
         if names.iter().any(|k| k.starts_with("pointer-")) {
             self.reload_pointers();
         }
-        log::info!("{}", words::RELOADED);
-        Ok(waiting)
+        waiting
     }
 
     /// Why the trusted file whose sections read as `read`, with the top

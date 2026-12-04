@@ -1,6 +1,7 @@
 //! Words of the control socket: what `vtium reload` prints, its usage and
-//! the answer of the vtium it asked, said in sentences, and the log lines
-//! of a console that cannot listen on its control socket.
+//! the answer of the vtium it asked, said in sentences, including the
+//! answers of a trial of a configuration, and the log lines of a console
+//! that cannot listen on its control socket.
 
 /// `vtium reload`'s usage, which `vtium reload --help` and vtium(8) show.
 pub const USAGE: &str = "Usage: vtium reload --vt N\nAsks the vtium on VT N to read vtium.conf and the batch again and apply them without ending a session, waits until it has, and prints its answer. It exits 0 when the file applied and 1 otherwise. Run it as root, as the user vtium runs as, or as a user logged in on one of that vtium's consoles. It sends no signal, so it never ends a vtium that cannot reload.\n";
@@ -75,6 +76,47 @@ pub fn closed_policy(vt: u16) -> String {
 pub fn trial_running(vt: u16) -> String {
     format!(
         "The vtium on VT {vt} did not reload, because a trial of a configuration runs. Ask again once the trial ends."
+    )
+}
+
+/// The answer `kept`: a person pressed k during the trial of a
+/// configuration on VT `vt`.
+pub fn kept(vt: u16) -> String {
+    format!(
+        "The vtium on VT {vt} keeps the configuration on trial, because k was pressed at the machine."
+    )
+}
+
+/// The answer `error no-candidate`.
+pub fn no_candidate(vt: u16) -> String {
+    format!(
+        "The vtium on VT {vt} found no configuration to try that it trusts: none is staged, or a user other than root can change it. It changed nothing."
+    )
+}
+
+/// The answer `error candidate-invalid`.
+pub fn candidate_invalid(vt: u16) -> String {
+    format!(
+        "The vtium on VT {vt} did not try the staged configuration, because it has an error or states an open policy while a closed one runs. It keeps its running configuration."
+    )
+}
+
+/// The answer `error no-trial`.
+pub fn no_trial(vt: u16) -> String {
+    format!("No trial of a configuration runs on VT {vt}, so there is nothing to revert.")
+}
+
+/// The answer `error no-supervisor`.
+pub fn no_supervisor(vt: u16) -> String {
+    format!(
+        "The vtium on VT {vt} did not try the staged configuration. It states a closed policy, so only a restart of vtium could go back to the open one that runs, and no service manager that vtium knows would start it again."
+    )
+}
+
+/// The answer `error reverted`.
+pub fn reverted(vt: u16) -> String {
+    format!(
+        "The vtium on VT {vt} went back to the configuration it ran before the trial, because a key other than k was pressed or none was pressed in time."
     )
 }
 

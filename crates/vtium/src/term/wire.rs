@@ -410,6 +410,7 @@ impl Encoder {
             cursor_blink_ms: flags.cursor_blink_ms,
             smooth_scroll: flags.smooth_scroll,
             moves: moved,
+            ended: false,
         };
         drop(frame);
         self.palette = Some(wire_palette);

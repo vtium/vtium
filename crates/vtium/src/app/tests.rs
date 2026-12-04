@@ -5227,6 +5227,37 @@ fn a_console_no_display_draws_takes_output_after_an_update_ends() {
     );
 }
 
+/// A stand-in session process that runs the shown console of `app`'s
+/// first head, whose socket the loop watches. Its terminal is made from
+/// the settings record the console sent it, as a session process makes
+/// its own.
+#[cfg(feature = "session-processes")]
+#[expect(clippy::panic, reason = "a test fails by panicking")]
+fn attach_stand(app: &mut App) -> crate::head::remote::tests::Stand {
+    use std::os::fd::AsFd;
+    use vtium_session_protocol::{self as protocol, ToSession};
+    let head = app.heads.first_mut().unwrap();
+    let (grid, id) = (head.grid, head.console.id);
+    let (mut stand, link) = crate::head::remote::tests::stand(grid.0, grid.1, 0);
+    head.console
+        .session
+        .attach(crate::head::remote::Remote::new(link));
+    let Some((ToSession::Settings { bytes: n, .. }, Some(file))) =
+        stand.messages().into_iter().next()
+    else {
+        panic!("the settings come first");
+    };
+    let record = protocol::read_sealed(file.as_fd(), u64::from(n)).unwrap();
+    let record = protocol::Settings::decode(&record).unwrap();
+    let mut made = crate::term::Local::from_record(&record, grid, Rc::new(Instant::now));
+    stand.terminal = std::mem::replace(
+        &mut made.term_mut().terminal,
+        vtium_term::Terminal::new(1, 1, 0),
+    );
+    app.watch_remote(0, id);
+    stand
+}
+
 /// The pixels the one display of a seat holds once its shown console
 /// drew `bytes` as its program's output: from the console's terminal in
 /// this process, or with `remote`, from the frame a stand-in session
@@ -5234,10 +5265,7 @@ fn a_console_no_display_draws_takes_output_after_an_update_ends() {
 /// terminal is made from the settings record the console sent it, as a
 /// session process makes its own.
 #[cfg(feature = "session-processes")]
-#[expect(clippy::panic, reason = "a test fails by panicking")]
 fn drawn_by(remote: bool, bytes: &str) -> Vec<u8> {
-    use std::os::fd::AsFd;
-    use vtium_session_protocol::{self as protocol, ToSession};
     let t = Instant::now();
     let (mut lp, mut app) = seat(None, no_fonts());
     app.add_video(
@@ -5248,25 +5276,7 @@ fn drawn_by(remote: bool, bytes: &str) -> Vec<u8> {
     settle(&mut lp, &mut app, t);
     let mut held = None;
     if remote {
-        let head = app.heads.first_mut().unwrap();
-        let (grid, id) = (head.grid, head.console.id);
-        let (mut stand, link) = crate::head::remote::tests::stand(grid.0, grid.1, 0);
-        head.console
-            .session
-            .attach(crate::head::remote::Remote::new(link));
-        let Some((ToSession::Settings { bytes: n, .. }, Some(file))) =
-            stand.messages().into_iter().next()
-        else {
-            panic!("the settings come first");
-        };
-        let record = protocol::read_sealed(file.as_fd(), u64::from(n)).unwrap();
-        let record = protocol::Settings::decode(&record).unwrap();
-        let mut made = crate::term::Local::from_record(&record, grid, Rc::new(Instant::now));
-        stand.terminal = std::mem::replace(
-            &mut made.term_mut().terminal,
-            vtium_term::Terminal::new(1, 1, 0),
-        );
-        app.watch_remote(0, id);
+        let mut stand = attach_stand(&mut app);
         crate::head::remote::tests::feed(&mut stand.terminal, bytes);
         stand.screen();
         stand.frame(0);
@@ -5306,4 +5316,102 @@ fn a_console_in_a_session_process_draws_what_it_draws_in_this_one() {
     let blank = drawn_by(false, "");
     assert_ne!(local, blank, "the output drew something");
     assert!(local == remote, "the session process's frame draws alike");
+}
+
+// Under session processes, as in one process, a synchronized update's
+// end stops the program's output until every display took the finished
+// frame. The session process's
+// frame says that it ends the update. A display whose draw waits for its
+// flip in flight owes that frame, so the turn's `Drawn` says one is owed,
+// which keeps the session process from taking more output, and nothing
+// more is said while the flip lasts. Once the flip ends, the display
+// draws the frame, and `Drawn` says that none is owed. Each of three
+// updates is drawn in turn, and the display holds each one's screen. A
+// display that is off owes nothing.
+//
+// References:
+// - ADR-1401 D2, the later note of 2026-12-03: every finished frame of a synchronized update is drawn under session processes too.
+#[cfg(feature = "session-processes")]
+#[test]
+fn a_console_in_a_session_process_owes_each_finished_frame_until_the_flip_ends() {
+    use vtium_session_protocol::ToSession;
+    fn still<'a>(app: &'a mut App, node: &Path) -> &'a mut Still {
+        app.videos
+            .get_mut(node)
+            .and_then(|v| v.as_any().downcast_mut::<Still>())
+            .unwrap()
+    }
+    fn drawn_told(stand: &crate::head::remote::tests::Stand) -> Vec<ToSession> {
+        let told = stand.told().into_iter();
+        told.filter(|m| matches!(m, ToSession::Drawn { .. }))
+            .collect()
+    }
+    let t = Instant::now();
+    let (mut lp, mut app) = seat(None, no_fonts());
+    let node = PathBuf::from("/dev/mem0");
+    let mut device = Still::new(&[(1, "A")]);
+    device.waits_for_flip = true;
+    app.add_video(node.clone(), Box::new(device));
+    shown_at(&mut app, t);
+    settle(&mut lp, &mut app, t);
+    let mut stand = attach_stand(&mut app);
+    stand.screen();
+    // An update ends in the stand-in's terminal while the display's flip
+    // is in flight, and its frame comes.
+    let ends = |lp: &mut Loop<App>, app: &mut App, stand: &mut _, bytes: &str| {
+        still(app, &node).flipping = true;
+        let stand: &mut crate::head::remote::tests::Stand = stand;
+        crate::head::remote::tests::feed(&mut stand.terminal, bytes);
+        stand.frame_ending(0, true);
+        lp.dispatch(Some(Duration::ZERO), app).unwrap();
+        app.turn(t);
+        settle(lp, app, t);
+    };
+    for (k, bytes) in ["\x1b[HA", "\x1b[HB", "\x1b[HC"].into_iter().enumerate() {
+        let swaps = still(&mut app, &node).swaps;
+        ends(&mut lp, &mut app, &mut stand, bytes);
+        assert_eq!(
+            drawn_told(&stand),
+            [ToSession::Drawn { owed: true }],
+            "update {k}: the display owes its frame"
+        );
+        app.turn(t);
+        assert_eq!(
+            drawn_told(&stand),
+            [],
+            "update {k}: nothing while the flip lasts"
+        );
+        assert_eq!(
+            still(&mut app, &node).swaps,
+            swaps,
+            "update {k}: nothing composed in the flip"
+        );
+        still(&mut app, &node).flipping = false;
+        app.turn(t);
+        settle(&mut lp, &mut app, t);
+        assert_eq!(
+            still(&mut app, &node).swaps,
+            swaps + 1,
+            "update {k}: one frame once the flip ends"
+        );
+        assert_eq!(
+            drawn_told(&stand),
+            [ToSession::Drawn { owed: false }],
+            "update {k}: no display owes it once drawn"
+        );
+        let pixels = still(&mut app, &node).pixels.lock().unwrap().clone();
+        assert!(
+            pixels == drawn_by(false, bytes),
+            "update {k}: the display holds its screen"
+        );
+    }
+    ends(&mut lp, &mut app, &mut stand, "\x1b[HD");
+    assert_eq!(drawn_told(&stand), [ToSession::Drawn { owed: true }]);
+    app.deactivate();
+    app.turn(t);
+    assert_eq!(
+        drawn_told(&stand),
+        [ToSession::Drawn { owed: false }],
+        "a display that is off owes nothing"
+    );
 }

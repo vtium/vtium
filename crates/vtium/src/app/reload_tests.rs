@@ -35,7 +35,7 @@ use crate::scratch::Scratch;
 
 /// Writes `text` as `dir`'s vtium.conf, readable by everyone and written
 /// by its owner alone, as the ownership check asks.
-fn conf(dir: &Path, text: &str) {
+pub(super) fn conf(dir: &Path, text: &str) {
     let path = dir.join("vtium.conf");
     std::fs::write(&path, text).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -56,7 +56,7 @@ fn seat(dir: &Path, text: &str) -> (Loop<App>, App) {
 /// [`seat`] on a video device with the displays `ids`, by their ids and
 /// names, each head's console running `sleep` and holding its own
 /// numbered lines.
-fn seat_on(dir: &Path, text: &str, ids: &[(u32, &'static str)]) -> (Loop<App>, App) {
+pub(super) fn seat_on(dir: &Path, text: &str, ids: &[(u32, &'static str)]) -> (Loop<App>, App) {
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
     conf(dir, text);
     let configdir = format!("--configdir={}", dir.display());
@@ -137,10 +137,10 @@ fn kept(app: &mut App) -> Kept {
 }
 
 /// A console's session's process and its text, as [`kept`] reads them.
-type Kept = (Option<u32>, Vec<String>);
+pub(super) type Kept = (Option<u32>, Vec<String>);
 
 /// [`kept`] for head `h`'s shown console.
-fn kept_of(app: &mut App, h: usize) -> Kept {
+pub(super) fn kept_of(app: &mut App, h: usize) -> Kept {
     use vtium_term::Content;
     let head = app.heads.get_mut(h).unwrap();
     head.console
@@ -171,7 +171,7 @@ fn kept_of(app: &mut App, h: usize) -> Kept {
 }
 
 /// The color `i` the shown console draws.
-fn color(app: &App, i: u8) -> Rgb {
+pub(super) fn color(app: &App, i: u8) -> Rgb {
     app.term().unwrap().terminal.palette().color(i)
 }
 
@@ -431,7 +431,7 @@ fn a_reload_reaches_the_next_session_a_console_starts_again() {
 
 /// Sends `reload` on a new connection to the control socket at `path`
 /// and turns the seat until the answer comes, at most 100 turns.
-fn ask_over_socket(lp: &mut Loop<App>, app: &mut App, path: &Path) -> String {
+pub(super) fn ask_over_socket(lp: &mut Loop<App>, app: &mut App, path: &Path) -> String {
     use rustix::net::{RecvFlags, SendFlags, SocketAddrUnix};
     let conn = rustix::net::socket(
         rustix::net::AddressFamily::UNIX,
@@ -793,15 +793,15 @@ fn a_reload_gives_a_running_console_its_new_picture_limits() {
 }
 
 /// Two heads, `a` and `b`, each on its own display.
-const TWO: &str = "version = 1\n[head a]\n[head b]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
+pub(super) const TWO: &str = "version = 1\n[head a]\n[head b]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
 
 /// The index of the head named `name`.
-fn at(app: &App, name: &str) -> usize {
+pub(super) fn at(app: &App, name: &str) -> usize {
     app.heads.iter().position(|h| h.name() == name).unwrap()
 }
 
 /// The ids of the displays the head named `name` draws on.
-fn ids(app: &App, name: &str) -> Vec<u32> {
+pub(super) fn ids(app: &App, name: &str) -> Vec<u32> {
     app.heads[at(app, name)]
         .views
         .keys()
@@ -811,7 +811,7 @@ fn ids(app: &App, name: &str) -> Vec<u32> {
 
 /// What a start of the heads again must keep of heads `a` and `b`: each
 /// shown console's id, session and text.
-fn both(app: &mut App) -> Vec<(u64, Kept)> {
+pub(super) fn both(app: &mut App) -> Vec<(u64, Kept)> {
     ["a", "b"]
         .iter()
         .map(|name| {

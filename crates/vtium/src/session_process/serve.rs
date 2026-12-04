@@ -18,7 +18,9 @@
 //! time: after a frame it writes no row again until the compositor's
 //! `Drawn` says the compositor copied the rows out, and the changes in
 //! between go with the next frame. While a synchronized update holds the
-//! screen back it sends no frame.
+//! screen back it sends no frame. The frame that ends the update says so,
+//! and the process then parses none of the program's output and sends no
+//! frame until the compositor's `Drawn` says that no display owes it.
 //!
 //! A request for a font, a grid or the display's colors keeps the
 //! program's output back until the compositor's `Answered` for it, so a
@@ -33,6 +35,7 @@
 //! - ADR-1400 D4, "One process for each session": what a session process does, and what crosses each way.
 //! - ADR-1400 D4, the note of 2026-12-02 on a frame: a frame is the order to present, and none is sent while mode 2026 holds an update back.
 //! - ADR-1400 D4, the later note of 2026-12-02 on the compositor's messages: `Drawn`, and the pause until `Answered`.
+//! - ADR-1401 D2, the later note of 2026-12-03: the stop at a frame's end lasts until no display owes the frame.
 
 use std::os::fd::{AsFd, OwnedFd};
 use std::rc::Rc;
@@ -289,7 +292,12 @@ impl Serve {
             }
             ToSession::Drawn { owed } => {
                 self.in_flight = false;
-                if let Some(session) = &mut self.session {
+                // A synchronized update's end that waits for the frame in
+                // flight still owes its own frame, so the `Drawn` of the
+                // frame before it lets no output through.
+                if let Some(session) = &mut self.session
+                    && !session.term().present
+                {
                     session.present().finish(owed);
                 }
             }
@@ -535,8 +543,16 @@ impl Serve {
 
     /// Writes a frame into the screen file and sends it, when the screen
     /// changed or a synchronized update ended, no frame waits for the
-    /// compositor's `Drawn`, and no synchronized update holds the screen
-    /// back.
+    /// compositor's `Drawn`, no display owes the finished frame of an
+    /// update, and no synchronized update holds the screen back. The frame
+    /// that ends an update says so, and the program's output waits until
+    /// the compositor's `Drawn` says that no display owes it. Nothing is
+    /// written meanwhile, so the frame a display waits to draw stays the
+    /// one the compositor holds, and each `Drawn` answers a frame.
+    ///
+    /// References:
+    /// - ADR-1401 D2, the later note of 2026-12-03: every finished frame of a
+    ///   synchronized update is drawn under session processes too.
     fn frame(&mut self) {
         let Some(session) = &mut self.session else {
             return;
@@ -548,7 +564,8 @@ impl Serve {
         // cell, and the next frame carries it
         let flags = Flags::of(&session.term().terminal);
         self.dirty |= flags != self.flags_sent;
-        if self.in_flight {
+        let term = session.term();
+        if self.in_flight || (term.unshown && !term.present) {
             return;
         }
         let mut present = session.present();
@@ -573,6 +590,7 @@ impl Serve {
             Err(e) => return self.fail(format!("it cannot write its screen file: {e}")),
         };
         frame.answered = answered;
+        frame.ended = ended;
         self.send(&FromSession::Frame(frame), None);
         #[cfg(feature = "images")]
         for gone in self.pictures.gone() {
