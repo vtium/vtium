@@ -322,9 +322,13 @@ fn the_image_budget_follows_a_trial_its_going_back_and_its_keep() {
             },
         };
         jobs.serve(start, out).unwrap();
-        let Got::Message(Ok((Order::Helper { started, .. }, _))) = drawer.next_order().unwrap()
-        else {
-            panic!("no answer to the helper's start");
+        // the exit of a helper stopped before may come first
+        let started = loop {
+            match drawer.next_order().unwrap() {
+                Got::Message(Ok((Order::HelperExit { .. }, _))) => {}
+                Got::Message(Ok((Order::Helper { started, .. }, _))) => break started,
+                _ => panic!("no answer to the helper's start"),
+            }
         };
         if started.is_ok() {
             jobs.serve(Request::StopHelper { helper: *helper }, out)
