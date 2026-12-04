@@ -184,7 +184,6 @@ impl App {
         };
         let mut at = 0;
         loop {
-            self.put_link(h, at, false);
             let Some(head) = self.heads.get(h) else {
                 return;
             };
@@ -199,14 +198,25 @@ impl App {
                 .get(at.saturating_add(1))
                 .map(|l| l.name.clone());
             let (min, name) = (link.min_cell, link.name.clone());
-            let height = draw_height(head, dpi, &self.locale);
-            let judged = chain.judged(at, height);
-            let met = match (next, judged) {
+            // the height the link draws at, worked out without drawing it,
+            // so that a verdict vtium already holds changes nothing
+            let candidate = match chain.link_of(head.chosen()) == Some(at) {
+                true => None,
+                false => chain.chosen(at, head.sized(), head.look_cell()),
+            };
+            let height = height_of(
+                head,
+                candidate.as_ref().unwrap_or(head.chosen()),
+                (head.points, head.auto_size),
+                dpi,
+                &self.locale,
+            );
+            let met = match (next, chain.judged(at, height)) {
                 (None, _) | (_, Some(true)) => true,
                 (Some(_), Some(false)) => false,
                 _ if min == vtium_settings::looks::MinCell::Any => true,
                 (Some(next), None) => {
-                    self.share(h);
+                    self.put_link(h, at);
                     self.own_cell(h, height);
                     let Some(head) = self.heads.get_mut(h) else {
                         return;
@@ -240,7 +250,7 @@ impl App {
             }
             at = at.saturating_add(1);
         }
-        self.put_link(h, at, true);
+        self.put_link(h, at);
         if at != was {
             self.prune();
         }
@@ -251,23 +261,22 @@ impl App {
     }
 
     /// Head `h` draws link `at` of its chain, where it draws another, and
-    /// redraws in it; `shared` joins the link's frit to the frits in use,
-    /// with its helper and store, as a font the head goes on drawing needs.
-    fn put_link(&mut self, h: usize, at: usize, shared: bool) {
+    /// redraws in it, the link's frit joining the frits in use with its
+    /// helper and store.
+    fn put_link(&mut self, h: usize, at: usize) {
         let Some(head) = self.heads.get_mut(h) else {
             return;
         };
         let Some(chain) = head.chain.as_ref() else {
             return;
         };
-        if chain.link_of(head.chosen()) != Some(at)
-            && let Some(chosen) = chain.chosen(at, head.sized(), head.look_cell())
-        {
+        if chain.link_of(head.chosen()) == Some(at) {
+            return;
+        }
+        if let Some(chosen) = chain.chosen(at, head.sized(), head.look_cell()) {
             head.made = chain.made(at);
             head.font = Some(chosen);
             head.refont = true;
-        }
-        if shared {
             self.share(h);
         }
     }
@@ -1024,6 +1033,18 @@ pub(super) fn draw_height(head: &Head, dpi: f64, locale: &str) -> u32 {
 /// size `(points, auto_size)`, a console's [`crate::head::console::Fit`]:
 /// as [`draw_height`] has it.
 fn height_at(head: &Head, size: (Option<u32>, bool), dpi: f64, locale: &str) -> u32 {
+    height_of(head, head.chosen(), size, dpi, locale)
+}
+
+/// The height `head` would draw at in the font `chosen`, as
+/// [`height_at`] has it for the font the head draws.
+fn height_of(
+    head: &Head,
+    chosen: &Chosen,
+    size: (Option<u32>, bool),
+    dpi: f64,
+    locale: &str,
+) -> u32 {
     let (points, auto_size) = size;
     let height = if let Some(points) = points {
         font::points_to_pixels(points, dpi)
@@ -1031,11 +1052,11 @@ fn height_at(head: &Head, size: (Option<u32>, bool), dpi: f64, locale: &str) -> 
         let sizes = head.views.values().map(|v| v.size);
         let w = sizes.clone().map(|s| s.0).min().unwrap_or(0);
         let ht = sizes.map(|s| s.1).min().unwrap_or(0);
-        head.chosen().auto_height(w, ht, locale, dpi)
+        chosen.auto_height(w, ht, locale, dpi)
     } else {
         head.font_size
     };
-    head.chosen().snap(height)
+    chosen.snap(height)
 }
 
 /// The font the configuration gives a head ([`App::configured_font`]):
