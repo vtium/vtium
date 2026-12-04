@@ -104,6 +104,7 @@ impl View {
     /// the frame shows differs from the last frame's, so that the head
     /// maps the pointer again.
     pub fn slide_frame(&mut self, job: &mut Job, input: SlideInput, now: Instant) -> bool {
+        job.slid_from = Some((self.slide.clone(), self.seen));
         let before = self.slide_lag();
         let pacing = input.pacing;
         if !(job.snapshot.smooth && (self.row_slot || cpu_slot(job))) {

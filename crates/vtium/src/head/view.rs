@@ -215,6 +215,11 @@ pub struct Job {
     /// CPU path the pan and the copy move their window by it.
     #[cfg(feature = "smooth-scroll")]
     slide: Option<i64>,
+    /// The view's slide and what its last frame saw, from before this
+    /// frame took its step, which a frame the render thread refuses puts
+    /// back, so that the next frame counts the same rows once.
+    #[cfg(feature = "smooth-scroll")]
+    slid_from: Option<(Option<crate::slide::Slide>, Option<slide::Seen>)>,
 }
 
 impl Job {
@@ -1670,6 +1675,8 @@ impl View {
             floor: self.floor.as_ref().map(|(run, _)| *run),
             #[cfg(feature = "smooth-scroll")]
             slide: None,
+            #[cfg(feature = "smooth-scroll")]
+            slid_from: None,
         }))
     }
 
@@ -1767,6 +1774,15 @@ impl View {
             self.overlaid.extend(job.gone);
             self.overlay_sent = None;
             self.echo_owed = earliest(self.echo_owed, job.echo);
+            // the slide goes back to where it was before the frame's step,
+            // as the age it drew from does, so the next frame counts the
+            // same rows once
+            #[cfg(feature = "smooth-scroll")]
+            if let Some((slide, seen)) = job.slid_from {
+                self.slide = slide;
+                self.seen = seen;
+                return;
+            }
         }
         // the frame is not on its way, so no flip ends it
         #[cfg(feature = "smooth-scroll")]
