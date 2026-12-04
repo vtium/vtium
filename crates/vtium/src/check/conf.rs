@@ -280,9 +280,20 @@ pub fn conf_file(
     let runs = vtium_settings::resolve(&Read::Trusted(trusted)).runs;
     findings(&mut out, path, &reading.parsed, machine, settings, runs);
     // a file of looks with no head and no rule starts the built-in flow,
-    // whose heads use none of the file's looks
+    // whose heads name no look and so draw `default`: a `[look default]`
+    // section adjusts that look (ADR-1204 D16), and the file's other
+    // looks go unused
+    let drawn = vtium_settings::looks::BuiltinLook::Default.name();
+    let looks: Vec<&str> = reading
+        .parsed
+        .config
+        .looks
+        .iter()
+        .map(|l| l.name.as_str())
+        .filter(|&name| name != drawn)
+        .collect();
     if trusted.rest == vtium_settings::Rest::Empty
-        && let Some(unused) = words::looks_unused(&reading.parsed.config.looks)
+        && let Some(unused) = words::looks_unused(&looks)
     {
         out.notes.push(at(path, None, unused).to_string());
     }
