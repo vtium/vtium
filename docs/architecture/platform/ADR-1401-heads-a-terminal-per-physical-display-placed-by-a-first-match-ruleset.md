@@ -110,7 +110,7 @@ basis:
   - operator: aaronsb
     level: directed
     said: Pass the displays' owed state [to the session process, rather than accept that the stop ends once the mirror holds the frame], in alpha.14
-    via: 'decision 269 of the steering session''s decision list, 2026-12-03, on gap 1 of the B6 records card''s report, as the brief for the privilege split's fix relays it'
+    via: 'decision 269 of the steering session''s decision list, 2026-12-03, on gap 1 of the B6 records card''s report, as the brief for the privilege split''s fix relays it'
     paraphrase: true
 agent:
   name: Claude
