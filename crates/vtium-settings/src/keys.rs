@@ -3090,9 +3090,6 @@ mod tests {
         let raised = ["sb-size", "sb-memory", "sb-size-cap"];
         let in_place = [
             "cell",
-            // not yet in the record's list: a look's `min-cell` takes effect
-            // as its `cell` does, and the record gains it with ADR-1204 D16's
-            // other notes
             "min-cell",
             "missing",
             "display-dpi",
