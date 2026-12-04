@@ -146,7 +146,8 @@ if [ -d "$disc"/looks ]; then
     install -Dm644 -t /etc/vtium/looks "$disc"/looks/*.vtlook
 fi
 # A variant that checks vtium without a shipped frit removes it from the
-# install tree's frits, so vtium falls back past it (t3_fonts.py).
+# install tree's frits, so it shows that the built-in looks read none
+# (t3_fonts.py).
 if [ -f "$disc"/removed-frits ]; then
     while read -r name; do
         find /etc/vtium/fonts -name "$name.vtfrit" -delete

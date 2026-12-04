@@ -62,7 +62,8 @@ impl App {
     /// look's chain ([`font::chain`]): a font the look's section names
     /// heads it, and for `default` and a look a person wrote the top
     /// level's `font-name` does where the section names none; the chain's
-    /// first font whose files are there draws, and [`App::chain_font`]
+    /// first font whose files are there draws, where vtium can start the
+    /// font helper that reads them, and [`App::chain_font`]
     /// moves on from a font whose cell misses its `min-cell` once the head
     /// is laid out. The font draws in the cell the head's look states, the
     /// built-in font as a frit does (ADR-1200 D7, ADR-1403 D5). With it
@@ -126,13 +127,17 @@ impl App {
             .text(&keys::MIN_CELL)
             .and_then(vtium_settings::looks::MinCell::parse);
         let gate = font::gate();
-        let chain = font::chain(
+        // a console that cannot start the font helper reads no font file,
+        // so the built-in font draws alone
+        let helper = self.launcher.as_ref().map(|_| ()).map_err(String::as_str);
+        let chain = font::chain_with_helper(
             s,
             &head.drawing,
             Some(&wanted),
             from_section,
             min_cell,
             &|path| path.is_file() && gate.holds(path),
+            helper,
         )
         .keeping(head.chain.clone());
         let at = chain.link_of(head.chosen()).unwrap_or(0);

@@ -339,3 +339,59 @@ fn a_chain_keeps_what_it_judged_while_its_fonts_stay() {
     .keeping(Some(c));
     assert_eq!(other.judged(0, 16), None);
 }
+
+/// Where the console cannot start the font helper, which reads every font
+/// file, every font of a chain that is a frit counts as missing, though
+/// its files are there and active, and the built-in font ends the chain
+/// alone, with no layer, so it draws in its own cell: for each built-in
+/// look, for a font a person chose, and for a section's font.
+///
+/// References:
+/// - ADR-1204 D16: where a layer's font file is missing, the next layer or
+///   the built-in font draws.
+#[test]
+fn with_no_font_helper_every_chain_is_the_built_in_font_alone() {
+    let dir = Scratch::new("chain-no-helper");
+    let (_, sources) = package(&dir, &PACKAGED);
+    let own_font = dir.join("Mine.psf");
+    std::fs::write(&own_font, b"a font").unwrap();
+    let mine = Wanted {
+        name: own_font.display().to_string(),
+        came: Came::Config,
+    };
+    let gone: Result<(), &str> = Err("cannot open the font helper /nowhere");
+    let builtin = crate::words::BUILTIN_FONT;
+    for look in BuiltinLook::ALL {
+        let drawing = Drawing::Builtin(look);
+        for (wanted, from_section) in [(None, false), (Some(&mine), false), (Some(&mine), true)] {
+            let c = chain_with_helper(&sources, &drawing, wanted, from_section, None, &there, gone);
+            assert_eq!(names(&c), [(builtin, None)], "{} {wanted:?}", look.name());
+            assert!(matches!(
+                c.chosen(0, false, None),
+                Some(Chosen::Builtin { name: None, .. })
+            ));
+        }
+    }
+    let written = Drawing::Written("own".into());
+    let c = chain_with_helper(&sources, &written, Some(&mine), false, None, &there, gone);
+    assert_eq!(names(&c), [(builtin, None)]);
+    // the built-in font, named, stays the built-in font
+    let named = Wanted {
+        name: super::super::BUILTIN_NAME.into(),
+        came: Came::Config,
+    };
+    let c = chain_with_helper(&sources, &written, Some(&named), false, None, &there, gone);
+    assert!(matches!(c.links[0].font, LinkFont::Builtin { named: true }));
+    // with a helper, the same chains draw their frits
+    let c = chain_with_helper(
+        &sources,
+        &Drawing::Builtin(BuiltinLook::VtConsole),
+        None,
+        false,
+        None,
+        &there,
+        Ok(()),
+    );
+    assert_eq!(c.links.len(), 2);
+    assert!(matches!(c.links[0].font, LinkFont::Frit { .. }));
+}

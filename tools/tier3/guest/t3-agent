@@ -96,7 +96,8 @@
 #   bare             takes from vtium what a machine with nothing installed
 #                    lacks (t3_builtin.py): stops vtium's unit on tty2,
 #                    removes /etc/vtium, which holds vtium.conf, the font
-#                    sets and their built glyphs, the font files tier 3
+#                    sets and their built glyphs, the package's font folder
+#                    /usr/share/vtium/fonts, the font files tier 3
 #                    installs for vtium, and the font helper
 #                    /usr/bin/vtium-font-helper, then starts the unit again and
 #                    waits until it is active; answers the PID of vtium
@@ -285,14 +286,16 @@ keys=/run/t3-agent/second.keys
 # The file the seat-hold client writes once seatd enables it.
 held=/run/t3-agent/seat.held
 # What `bare` removes: vtium's configuration directory, with vtium.conf, the
-# font sets and their built glyphs in it; the folders where guest/setup
-# installs font files for vtium; and the font helper. T3_AGENT_ROOT puts
-# them below another directory, for the self-test.
+# font sets and their built glyphs in it; the package's font folder, whose
+# files the built-in looks name; the folders where guest/setup installs
+# font files for vtium; and the font helper. T3_AGENT_ROOT puts them below
+# another directory, for the self-test.
 bare_root=${T3_AGENT_ROOT:-}
 # The kernel's debugfs, which `planes` reads, below T3_AGENT_ROOT too.
 debugfs=${T3_AGENT_ROOT:-}/sys/kernel/debug
-bare_paths=(/etc/vtium /usr/local/share/tier3-fonts /usr/local/share/fonts/vtium-tier3
-            /usr/local/share/fonts/vtium-showcase /usr/bin/vtium-font-helper)
+bare_paths=(/etc/vtium /usr/share/vtium/fonts /usr/local/share/tier3-fonts
+            /usr/local/share/fonts/vtium-tier3 /usr/local/share/fonts/vtium-showcase
+            /usr/bin/vtium-font-helper)
 
 # The privileged step that apply-root runs, the console that runs its
 # check, and the folder for its bundles, below T3_AGENT_ROOT too.

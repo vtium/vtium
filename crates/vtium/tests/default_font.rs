@@ -8,8 +8,10 @@
 //! `builtin` win over the top level's `font-name`, and a font a person
 //! chose falls to Terminus. vconsole's console font is not in the order.
 //! Each test boots the seat on the fake VT with one display in memory,
-//! with no font helper, and expects its build's order,
-//! `vtium::font::DEFAULT_SETS`.
+//! with a font helper that starts and answers nothing, and expects its
+//! build's order, `vtium::font::DEFAULT_SETS`. With no font helper at
+//! all, every font of a chain counts as missing, and the built-in font
+//! draws alone.
 //!
 //! References:
 //! - ADR-1204 D16: the built-in looks, their chains, which look a head
@@ -20,6 +22,12 @@
 
 #[path = "common/scratch.rs"]
 mod scratch;
+#[path = "common/helper.rs"]
+#[expect(
+    dead_code,
+    reason = "this binary's helper is the stand-in shell, which answers nothing"
+)]
+mod stand_in;
 
 use std::any::Any;
 use std::ffi::OsString;
@@ -129,20 +137,34 @@ impl Video for Memory {
 }
 
 /// The frits' directory in `dir`, which holds no font set, so every font
-/// a built-in look draws comes from the texts compiled into vtium.
-fn sources(dir: &Path) -> Sources {
+/// a built-in look draws comes from the texts compiled into vtium, and
+/// the font helper `helper`, where there is one.
+fn sources(dir: &Path, helper: Option<vtium::helper::Command>) -> Sources {
     let frits = dir.join("frits");
     std::fs::create_dir_all(&frits).expect("the frits' directory");
     Sources {
         trust: vtium::font::trust().below(dir),
         frits,
-        helper: None,
+        helper,
+    }
+}
+
+/// A font helper that vtium can start, which answers nothing: the chain
+/// a head draws is judged with no cell known, and each font stays.
+fn silent_helper() -> vtium::helper::Command {
+    vtium::helper::Command {
+        program: stand_in::stand_in_shell().to_path_buf(),
+        args: ["-c", "exec sleep 30"]
+            .into_iter()
+            .map(OsString::from)
+            .collect(),
+        account: None,
     }
 }
 
 /// The seat booted with no font named on a display of `w` by `h`, the
-/// package's fonts in `dir`, and the lines it logged while it started. The
-/// font helper is a path where none is, so no helper starts.
+/// package's fonts in `dir`, and the lines it logged while it started,
+/// with a font helper that answers nothing ([`silent_helper`]).
 fn boot(w: u32, h: u32, dir: &Path) -> (Loop<App>, App, Vec<String>) {
     boot_with(w, h, dir, &[], None)
 }
@@ -155,6 +177,19 @@ fn boot_with(
     dir: &Path,
     more: &[&str],
     heads: Option<&str>,
+) -> (Loop<App>, App, Vec<String>) {
+    boot_helped(w, h, dir, more, heads, Some(silent_helper()))
+}
+
+/// [`boot_with`], with the font helper `helper`. With none, the font
+/// helper is a path where none is, so no helper can start.
+fn boot_helped(
+    w: u32,
+    h: u32,
+    dir: &Path,
+    more: &[&str],
+    heads: Option<&str>,
+    helper: Option<vtium::helper::Command>,
 ) -> (Loop<App>, App, Vec<String>) {
     logged();
     let args: Vec<OsString> = ["--font-helper=/nonexistent/vtium-config"]
@@ -177,7 +212,7 @@ fn boot_with(
         clock,
         Vec::new(),
     );
-    app.set_font_sources(sources(dir));
+    app.set_font_sources(sources(dir, helper));
     if let Some(heads) = heads {
         app.set_heads(vtium::head::Start::trusted(
             Path::new("vtium.conf"),
@@ -337,6 +372,39 @@ fn with_no_font_file_installed_vtium_logs_why_and_draws_the_built_in_font() {
         expected.iter().collect::<Vec<_>>(),
         "{lines:?}"
     );
+}
+
+/// With every font file installed and active but no font helper to read
+/// them, vtium draws its built-in font alone, in its own cell, and logs
+/// one line for each font of the chain, which says that the helper cannot
+/// start. The built-in font's 8×16 strike is cut from Terminus, but its
+/// cell is its own, not one that Terminus's files give.
+///
+/// References:
+/// - ADR-1204 D16: where a layer's font file is missing, the next layer or
+///   the built-in font draws; a font vtium cannot read draws no glyph.
+/// - ADR-1204 D1: the built-in font draws without the font helper.
+#[test]
+fn with_no_font_helper_vtium_draws_the_built_in_font_alone() {
+    let dir = Scratch::new("default-font-no-helper");
+    package(&dir, &PACKAGED);
+    let (_lp, app, lines) = boot_helped(1920, 1080, &dir, &[], None, None);
+    assert_eq!(app.font_name(), "vtium-builtin");
+    let chain = about_chain(&lines);
+    assert_eq!(chain.len(), DEFAULT_SETS.len(), "{lines:?}");
+    for (line, font) in chain.iter().zip(DEFAULT_SETS) {
+        let start = format!(
+            "look default: {font} cannot draw, so the built-in font draws in its place. vtium cannot start the font helper, which reads every font file: "
+        );
+        assert!(line.starts_with(&start), "{line}");
+        assert!(line.contains("/nonexistent/vtium-config"), "{line}");
+    }
+    // a look's section and the top level's font fall the same way
+    let heads = "version = 1\n[head desk]\nlook = vt-console\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let (_lp, app, _) = boot_helped(1920, 1080, &dir, &[], Some(heads), None);
+    assert_eq!(app.font_name(), "vtium-builtin");
+    let (_lp, app, _) = boot_helped(1920, 1080, &dir, &["--font-name=ter-v16n"], None, None);
+    assert_eq!(app.font_name(), "vtium-builtin");
 }
 
 /// With no text font installed and Unifont installed, the built-in font

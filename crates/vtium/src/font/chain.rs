@@ -296,6 +296,9 @@ enum Missing {
     Inactive(String),
     /// The frit cannot be read, for the reason given.
     Unread(String),
+    /// The font helper, which reads the frit's font files, cannot start,
+    /// for the reason given.
+    NoHelper(String),
 }
 
 /// A font that a chain may hold, before vtium checks its files.
@@ -337,6 +340,36 @@ pub fn chain(
     min_cell: Option<MinCell>,
     active: &dyn Fn(&Path) -> bool,
 ) -> Chain {
+    chain_with_helper(
+        sources,
+        look,
+        wanted,
+        from_section,
+        min_cell,
+        active,
+        Ok(()),
+    )
+}
+
+/// [`chain`] for a console that can start the font helper, which reads
+/// every font file a frit names, where `helper` is `Ok`. Where it is not,
+/// every font of the chain that is a frit counts as missing, for the
+/// reason `helper` gives, and the built-in font ends the chain alone, in
+/// its own cell, with no layer: a font vtium cannot read draws no glyph.
+///
+/// References:
+/// - ADR-1204 D16: where a layer's font file is missing, the next layer or
+///   the built-in font draws.
+/// - ADR-1204 D1: the built-in font draws without the font helper.
+pub fn chain_with_helper(
+    sources: &Sources,
+    look: &Drawing,
+    wanted: Option<&Wanted>,
+    from_section: bool,
+    min_cell: Option<MinCell>,
+    active: &dyn Fn(&Path) -> bool,
+    helper: Result<(), &str>,
+) -> Chain {
     let fonts = package_fonts();
     let wanted = wanted.filter(|w| w.came != Came::Default);
     let mut candidates = match wanted {
@@ -360,6 +393,9 @@ pub fn chain(
                 .collect()
         }
     };
+    if let Err(why) = helper {
+        without_helper(&mut candidates, why);
+    }
     if let (Some(min), Some(first)) = (min_cell, candidates.first_mut())
         && !matches!(first.link.font, LinkFont::Builtin { .. })
     {
@@ -415,6 +451,32 @@ fn log_fall(look: &str, font: &str, why: &Missing, next: &str) {
             next,
             crate::log_to::warn(module_path!()),
         ),
+        Missing::NoHelper(reason) => crate::words::chain_font_unread(
+            look,
+            font,
+            super::words::no_font_helper(reason.trim_end_matches('.')),
+            next,
+            crate::log_to::warn(module_path!()),
+        ),
+    }
+}
+
+/// `candidates`, a chain's fonts, for a console that cannot start the font
+/// helper, for `why`: each frit counts as missing, and the built-in font,
+/// which ends every chain, draws alone.
+fn without_helper(candidates: &mut [Candidate], why: &str) {
+    let last = candidates.len().saturating_sub(1);
+    for (i, c) in candidates.iter_mut().enumerate() {
+        if !matches!(c.link.font, LinkFont::Frit { .. }) {
+            continue;
+        }
+        match i == last {
+            true => c.link.font = LinkFont::Builtin { named: false },
+            false => {
+                c.missing
+                    .get_or_insert_with(|| Missing::NoHelper(why.to_owned()));
+            }
+        }
     }
 }
 

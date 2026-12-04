@@ -152,7 +152,7 @@ The goldens of `builtin-font` (`../README.md`, The built-in font) are vtium's ca
 
 | Golden | What it shows |
 |---|---|
-| `builtin-font/builtin-login.png` | 1366×768, after the agent stopped vtium, removed `/etc/vtium`, the font files tier 3 installs for vtium and the font helper, and started vtium again. `tier3 login:` in the top row, in white on black in vtium built-in's 8×16 strike, cut from Terminus, 3 pixels in from the left edge, and the block cursor after it; the rest of the screen is black. Its sidecar `builtin-login.tol` masks the cursor's cell, which blinks with no vtium.conf. |
+| `builtin-font/builtin-login.png` | 1366×768, after the agent stopped vtium, removed `/etc/vtium`, the package's font folder, the font files tier 3 installs for vtium and the font helper, and started vtium again. `tier3 login:` in the top row, in white on black in vtium built-in's 8×16 strike, cut from Terminus, 3 pixels in from the left edge, and the block cursor after it; the rest of the screen is black. Its sidecar `builtin-login.tol` masks the cursor's cell, which blinks with no vtium.conf. |
 | `builtin-font/builtin-notice.png` | The same screen once the kernel logged `tmpfs: Unknown parameter 'vtium_tier3_warning'` at level err. The notice box spans the top of the display and holds that message, then the line `Press Esc to dismiss this message (15)`, the count at its first value, in black on pale red with a red border. The box's text is vtium built-in's 8×16 strike, cut from Terminus, where `kmsg-notice/kernel-message.png` shows the same box in Unifont. The box covers the login prompt's row, and the rest of the screen is black. |
 
 ## Moved with vtium built-in (card 5b of ADR-1204 D14)

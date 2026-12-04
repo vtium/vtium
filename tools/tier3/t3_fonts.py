@@ -1,19 +1,25 @@
-"""Tier 3's case of the two font sets every build installs (ADR-1204 D2).
+"""Tier 3's case of the built-in look `default` (ADR-1204 D16).
 
-With no font named, vtium draws its default sets in turn: the outline set
-`cullet-mono`, and then `terminus` where it cannot use `cullet-mono`, in a
-console built with any feature, and `terminus` alone in the minspec console.
-`cullet-mono` draws Cullet Mono, then Noto Color Emoji and Unifont.
-`terminus` draws bitmap Terminus at nine strikes from 12 to 32 pixels, then
-GNU Unifont, then the built-in font. This case draws a row of probe
-characters with each set at cells 16, 24 and 40 pixels high, one variant for
-each set and height, with no font named, and works out from the pixels which
-font drew each probe. One more variant removes the `cullet-mono` set from a
-console built with features, and checks that vtium logs the fallback and
-draws `terminus`. The guest of `default-font-16` names a kbd console font
-in vconsole.conf, as a machine set up for the kernel's console does, and
-vtium must still draw and log its default set, since vconsole's font is not
-in its order.
+With no font named, a head draws the built-in look `default`, which vtium
+compiles in. Its chain of text fonts is Cullet Mono, which needs a cell of
+at least 8x16 (its `min-cell`), then bitmap Terminus at nine strikes from
+12 to 32 pixels, then the built-in font, in a console built with any
+feature; the minspec console puts Terminus first. Its layers follow
+whichever text font draws: Cullet Mono's Nerd Fonts icons, Symbols Nerd
+Font Mono, Noto Color Emoji and GNU Unifont. The look reads no font set
+file, so removing the catalog's `cullet-mono.vtfrit` changes nothing.
+
+This case draws a row of probe characters with no font named, at cells
+16, 24 and 40 pixels high, on the minspec console and on a console built
+with the full package's features, and works out from the pixels which font
+drew each probe. At 16 pixels Cullet Mono's cell is 7x16, under its
+`min-cell`, so the full console logs the miss and draws Terminus's 16-pixel
+strike, with Han from Unifont. One more variant removes the catalog's
+`cullet-mono` set from that console's guest, and must draw what
+`cullet-mono-16` draws. The guest of `default-font-16` names a kbd console
+font in vconsole.conf, as a machine set up for the kernel's console does,
+and vtium must still draw and log the look `default`, since vconsole's font
+is not in its order.
 
 The font helper cannot say which of a set's sources drew a character: its
 sources query names only the sources a machine lacks, and the specimen tells
@@ -26,28 +32,35 @@ the pixels instead.
   exactly and matches no other source's glyph. The candidates are each
   Terminus strike and Unifont, at each whole factor that fits the cell.
 - An outline glyph cannot be drawn on the host as the font helper draws it.
-  So the cullet-mono variants switch the console, with `vtium-config
-  use-frit`, to the reference set `cullet-alone`, which holds Cullet Mono
-  Regular alone, and draw the same row again. The helper then draws Cullet
-  Mono's own glyphs, and a probe that Cullet Mono draws in the set must be
-  the same, pixel for pixel, in both captures, and match no bitmap
-  source's glyph.
+  So where Cullet Mono draws the text, the variant switches the console,
+  with `vtium-config use-frit`, to the reference set `cullet-alone`, which
+  holds Cullet Mono Regular alone, and draws the same row again. The helper
+  then draws Cullet Mono's own glyphs, and a probe that Cullet Mono draws in
+  the look must be the same, pixel for pixel, in both captures, and match no
+  bitmap source's glyph. Where Terminus draws the text, the Nerd Fonts icon
+  comes from Cullet Mono's faces in 1 bit: one color, neither blank nor a
+  hollow box, and no bitmap source's glyph. The guest image holds no
+  Symbols Nerd Font Mono, so no other font holds the icon.
 - A color emoji shows color, which no 1-bit source and no outline in the
-  set can give, so a probe from Noto Color Emoji passes when its cells hold
-  color.
+  look can give, so a probe from Noto Color Emoji passes when its cells hold
+  color. Noto Color Emoji is active only where the variant's batch lists it,
+  in the full console's guests; the minspec guest has none, so Unifont draws
+  the emoji there.
 
 vtium is judged in the cell the console draws in when each screen is
 captured, on row PROBE_ROW of the screen that guest/screens/font-probe.sh
 prints, from the grid's origin on the display (see `grid_origin`). The case reads that cell
 from vtium's log up to the capture (see `console_cell`). When the font
-helper answers a set's cell query too late, vtium first draws in a
-fallback cell and moves to the set's own cell later, so the last line that
+helper answers a frit's cell query too late, vtium first draws in a
+fallback cell and moves to the frit's own cell later, so the last line that
 names a cell before the capture is the one that counts. A capture drawn
-while the set's cell was still not known fails the case.
+while the frit's cell was still not known fails the case.
 
 References:
-- ADR-1204 D2: the two sets, what draws each cell height, and the tier 3
-  check this case runs.
+- ADR-1204 D16: the built-in look `default`, its chain and layers, what
+  each cell height draws, and the minspec builds' order.
+- ADR-1304 D7: `min-cell`, and the one log line for each miss.
+- ADR-1204 D2: Terminus's strikes and the cell they give.
 - ADR-1200 D17: how a font size in points gives the cell's height.
 """
 
@@ -62,7 +75,7 @@ import t3img
 from t3_qemu import wait_stable
 
 CASE = "font-sources"
-# The cell heights each set is drawn at, in pixels. Each variant's vtium.conf
+# The cell heights the look is drawn at, in pixels. Each variant's vtium.conf
 # sets display-dpi=72, at which a font size in points is that many pixels.
 SIZES = (16, 24, 40)
 # The probes, with the column of the screen where font-probe.sh prints each.
@@ -76,22 +89,29 @@ NAMES = {LETTER: "the letter g", POWERLINE: "the Powerline separator U+E0B0",
          HAN: "the Han character U+4E2D", PLANE2: "U+20000", EMOJI: "the emoji U+1F600",
          ICON: "the Nerd Fonts icon U+F121", LOGO: "the Font Logos icon U+F303"}
 
-# Where the install tree puts the fonts of both sets.
+# Where the install tree puts the fonts of the built-in looks.
 FONTS = "usr/share/vtium/fonts/"
 UNIFONT = FONTS + "unifont_all-17.0.03.hex"
 # The width of Unifont's narrow glyphs, in pixels; a wide glyph is twice it.
 UNIFONT_WIDTH = 8
 TERMINUS_STRIKES = (12, 14, 16, 18, 20, 22, 24, 28, 32)
-# The reference set the cullet-mono variants switch to (guest/frits).
+# The frits vtium makes for the built-in look default's two text fonts,
+# named by the look and the font (crates/vtium/src/font/chain.rs).
+TERMINUS = "default.terminus"
+CULLET_MONO = "default.cullet-mono"
+# The reference set the variants switch to where Cullet Mono draws the text
+# (guest/frits).
 REFERENCE = "cullet-alone"
 # The full package's features, which the cullet-mono variants' vtium is
-# built with, so it draws cullet-mono when no font is named.
+# built with, so its look default tries Cullet Mono first.
 FEATURES = "bidi,gpu,images"
-# The variant whose guest lacks the cullet-mono set, and the line vtium logs
-# when it falls back from cullet-mono to terminus (crates/vtium/src/words.rs).
+# The line vtium logs when Cullet Mono's cell at 16 pixels misses its
+# min-cell (crates/vtium/src/words.rs, chain_font_under_min_cell).
+MIN_CELL_MISS = ("look default: cullet-mono takes a 7x16 cell, under its min-cell 8x16; "
+                 "terminus draws.")
+# The variant whose guest lacks the catalog's cullet-mono set, which the
+# built-in look does not read.
 REMOVED = "cullet-mono-removed-16"
-FALLBACK = ("No font is named, and the default font set cullet-mono is not installed. "
-            "vtium uses the font set terminus instead.")
 # The variant whose guest names a console font in vconsole.conf, and that
 # font: a kbd font the guest image holds, VGA's shapes for Latin-2, which no
 # Terminus strike shares, so its glyphs fail the probes as well as the log.
@@ -108,33 +128,40 @@ VCONSOLE_REPORT = re.compile(r"TIER3-INSTALL-OK .*? vconsole: ([^;]*);")
 # What the case shows and what correct looks like, for the report.
 CHECKS = {
     CASE: "A row of probe characters drawn with no font named, at a cell 16, 24 or 40 pixels "
-          "high, in one of the two font sets every build installs (ADR-1204 D2): terminus in "
-          "the minspec console and where the cullet-mono set is removed, and cullet-mono in a "
-          "console built with features. The case works out from the pixels which font drew "
-          "each probe. "
-          "Correct for terminus: the letter and the Powerline separator from Terminus's strike "
-          "of the cell's height, or its 32-pixel strike at 40; the Han character, U+20000 and "
-          "the emoji from Unifont, in 1 bit; the Nerd Fonts icon as a hollow box. Correct for "
-          "cullet-mono: the letter and the Nerd Fonts icon from Cullet Mono, the emoji in "
-          "color from Noto Color Emoji, the Han character from Unifont, or a hollow box where "
-          "the cell is narrower than Unifont's 8-pixel glyphs, and the Font Logos "
-          "icon as a hollow box. Where the guest's vconsole.conf names the kbd font %s, "
-          "vtium still logs the default set as the console's font, and no line of vtium's "
-          "names %s." % (VCONSOLE_FONT, VCONSOLE_FONT),
+          "high, in the built-in look default (ADR-1204 D16): Terminus in the minspec "
+          "console, Cullet Mono from 24 pixels in a console built with features, and Terminus "
+          "at 16 pixels there, where Cullet Mono's 7x16 cell misses its min-cell 8x16, also "
+          "with the catalog's cullet-mono set removed. The case works out from the pixels "
+          "which font drew each probe. "
+          "Correct where Terminus draws: the letter and the Powerline separator from "
+          "Terminus's strike of the cell's height, or its 32-pixel strike at 40; the Han "
+          "character and U+20000 from Unifont, in 1 bit; the emoji from Unifont in 1 bit in "
+          "the minspec console and in color from Noto Color Emoji in the full one; the Nerd "
+          "Fonts icon from Cullet Mono's faces in 1 bit; the Font Logos icon as a hollow box. "
+          "The full console logs the miss of min-cell. Correct where Cullet Mono draws: the "
+          "letter and the Nerd Fonts icon from Cullet Mono, the emoji in color from Noto Color "
+          "Emoji, the Han character from Unifont, and the Font Logos icon as a hollow box. "
+          "Every variant logs the look's own frit as the console's font. Where the guest's "
+          "vconsole.conf names the kbd font %s, no line of vtium's names %s."
+          % (VCONSOLE_FONT, VCONSOLE_FONT),
 }
 
 
 def variants():
     """{name: variant} of the case, each with no font named, on the minspec
     machine at 1366x768: default-font-N, which runs the minspec console and
-    draws terminus, and cullet-mono-N, which runs vtium built with the full
-    package's features in place of the minspec binary, draws cullet-mono
-    and installs the reference set REFERENCE, for each N of SIZES; and
-    REMOVED, which runs that build with the cullet-mono set removed from
-    the guest ("removed_frits"), so vtium falls back to terminus. The guest
-    of VCONSOLE names VCONSOLE_FONT in vconsole.conf ("vconsole_font").
-    Each logs in, draws no screen of the scenario and runs the check
-    CASE."""
+    draws Terminus, and cullet-mono-N, which runs vtium built with the full
+    package's features in place of the minspec binary, for each N of SIZES;
+    and REMOVED, which runs that build with the catalog's cullet-mono set
+    removed from the guest ("removed_frits"). Each variant states the frit
+    vtium logs as the console's font at the start ("chose"), the frit that
+    draws the probes ("frit"), whether vtium logs MIN_CELL_MISS
+    ("min_cell_miss") and whether the emoji draws in color ("color_emoji").
+    At 16 pixels the full console chooses Cullet Mono, misses its min-cell
+    and draws Terminus; from 24 it draws Cullet Mono and installs the
+    reference set REFERENCE. The guest of VCONSOLE names VCONSOLE_FONT in
+    vconsole.conf ("vconsole_font"). Each logs in, draws no screen of the
+    scenario and runs the check CASE."""
     base = {
         "device": "virtio-vga,xres=1366,yres=768,edid=on",
         "display": "none",
@@ -147,16 +174,21 @@ def variants():
         "checks": [CASE],
     }
     out = {}
+    full = dict(base, features=FEATURES, chose=CULLET_MONO, color_emoji=True)
     for size in SIZES:
         out["default-font-%d" % size] = dict(base, conf="vtium-default-font-%d.conf" % size,
-                                             font_set="terminus", size=size)
-        out["cullet-mono-%d" % size] = dict(base, conf="vtium-cullet-mono-%d.conf" % size,
-                                            font_set="cullet-mono", size=size,
-                                            features=FEATURES,
-                                            deferred_frits=[REFERENCE + ".vtfrit"])
+                                             chose=TERMINUS, frit=TERMINUS, size=size)
+        conf = "vtium-cullet-mono-%d.conf" % size
+        if size < 18:
+            # Cullet Mono's cell is 0.46 times as wide as it is high, so it
+            # meets 8x16 from 18 pixels up (ADR-1204 D16)
+            out["cullet-mono-%d" % size] = dict(full, conf=conf, frit=TERMINUS, size=size,
+                                                min_cell_miss=True)
+        else:
+            out["cullet-mono-%d" % size] = dict(full, conf=conf, frit=CULLET_MONO, size=size,
+                                                deferred_frits=[REFERENCE + ".vtfrit"])
     out[VCONSOLE]["vconsole_font"] = VCONSOLE_FONT
-    out[REMOVED] = dict(base, conf="vtium-default-font-16.conf", font_set="terminus", size=16,
-                        features=FEATURES, removed_frits=["cullet-mono"])
+    out[REMOVED] = dict(out["cullet-mono-16"], removed_frits=["cullet-mono"])
     return out
 
 
@@ -368,22 +400,27 @@ def colored(pixels):
 
 # --- the verdict ------------------------------------------------------------
 
-def judge_terminus(img, cell, size, glyphs, origin=(0, 0)):
-    """(found, faults) for the default set terminus drawn at `size` pixels in
-    cells of `cell`, in a grid whose top left lies at `origin`: `found`
-    names the sources that match each probe, and `faults` says where they
-    are not the ones ADR-1204 D2 expects, or where the letter or the
-    Powerline separator has ink outside its own cells, as when the grid is
-    not where vtium places it. Those two come from the Terminus strike that
-    sets the cell, whose glyphs lie inside their cells; Unifont's glyphs sit
-    on Terminus's baseline and can reach into the row above, so they are
-    not checked. The Nerd Fonts icon draws as a hollow box, because no
-    source of the set holds it: Terminus lacks it, and the unifont layer
-    leaves the private-use areas out."""
+def judge_terminus(img, cell, size, glyphs, origin=(0, 0), color_emoji=False):
+    """(found, faults) for the look default drawn with Terminus at `size`
+    pixels in cells of `cell`, in a grid whose top left lies at `origin`:
+    `found` names the sources that match each probe, and `faults` says
+    where they are not the ones ADR-1204 D16 expects, or where the letter or
+    the Powerline separator has ink outside its own cells, as when the grid
+    is not where vtium places it. Those two come from the Terminus strike
+    that sets the cell, whose glyphs lie inside their cells; Unifont's
+    glyphs sit on Terminus's baseline and can reach into the row above, so
+    they are not checked. The emoji draws in color from Noto Color Emoji
+    where `color_emoji` holds, and from Unifont in 1 bit otherwise. The
+    Nerd Fonts icon draws from Cullet Mono's faces, behind Terminus in 1
+    bit (`icon_in_one_bit`). The Font Logos icon draws as a hollow box:
+    Cullet Mono leaves it out, the guest has no Symbols Nerd Font Mono, and
+    the unifont layer leaves the private-use areas out."""
     strike = max(s for s in TERMINUS_STRIKES if s <= size)
     unifont = "Unifont" if size < 32 else "Unifont x%d" % (size // 16)
     want = {LETTER: "Terminus %d px" % strike, POWERLINE: "Terminus %d px" % strike,
-            HAN: unifont, PLANE2: unifont, EMOJI: unifont}
+            HAN: unifont, PLANE2: unifont}
+    if not color_emoji:
+        want[EMOJI] = unifont
     background = paper(img, cell, origin)
     found, faults = {}, []
     for char, source in want.items():
@@ -398,17 +435,53 @@ def judge_terminus(img, cell, size, glyphs, origin=(0, 0)):
         elif len(set(drawn.values())) != 1:
             faults.append("%s is drawn in %d colors, not in 1 bit"
                           % (NAMES[char], len(set(drawn.values()))))
-    icon = set(ink(img, region(ICON, cell, origin), background))
-    found[ICON] = ["a hollow box"] if hollow_box(icon) else []
-    if not found[ICON]:
-        faults.append("%s is not a hollow box" % NAMES[ICON])
+    if color_emoji:
+        drawn = ink(img, region(EMOJI, cell, origin), background)
+        if colored(drawn.values()):
+            found[EMOJI] = ["Noto Color Emoji"]
+        else:
+            found[EMOJI] = matches(set(drawn), glyphs[ord(EMOJI)], cell[1])
+            faults.append("%s holds no color, so Noto Color Emoji did not draw it"
+                          % NAMES[EMOJI])
+    icon = ink(img, region(ICON, cell, origin), background)
+    found[ICON], fault = icon_in_one_bit(icon, glyphs[ord(ICON)], cell[1])
+    if fault:
+        faults.append(fault)
+    logo = set(ink(img, region(LOGO, cell, origin), background))
+    found[LOGO] = ["a hollow box"] if hollow_box(logo) else []
+    if not found[LOGO]:
+        faults.append("%s is not a hollow box" % NAMES[LOGO])
     return found, faults
 
 
+def icon_in_one_bit(drawn, glyphs, height):
+    """(found, fault) for the Nerd Fonts icon's ink `drawn` ({(x, y):
+    color}) where Terminus draws the text: Cullet Mono's faces draw it
+    through the look's cover= lines for the private-use areas, in 1 bit
+    behind a bitmap font. So the icon is one color, neither blank nor a
+    hollow box, and no bitmap source's glyph of `glyphs` at a cell `height`
+    pixels high; `fault` is None when it is.
+
+    References:
+    - ADR-1204 D16: Cullet Mono's icons behind Terminus, in 1 bit."""
+    on = set(drawn)
+    if not on or hollow_box(on):
+        return [], "%s is %s, not Cullet Mono's icon" % (
+            NAMES[ICON], "blank" if not on else "a hollow box")
+    names = matches(on, glyphs, height)
+    if names:
+        return names, "%s matches %s, not Cullet Mono's icon" % (NAMES[ICON],
+                                                                  " and ".join(names))
+    colors = len(set(drawn.values()))
+    if colors != 1:
+        return ["Cullet Mono"], "%s is drawn in %d colors, not in 1 bit" % (NAMES[ICON], colors)
+    return ["Cullet Mono"], None
+
+
 def judge_cullet(img, reference, cell, size, glyphs, origin=(0, 0)):
-    """(found, faults) for the outline set cullet-mono drawn at `size` pixels
-    in cells of `cell`, in a grid whose top left lies at `origin`, with
-    `reference` the same row drawn with the reference set REFERENCE,
+    """(found, faults) for the look default drawn with Cullet Mono at `size`
+    pixels in cells of `cell`, in a grid whose top left lies at `origin`,
+    with `reference` the same row drawn with the reference set REFERENCE,
     Cullet Mono alone."""
     unifont = "Unifont" if size < 32 else "Unifont x%d" % (size // 16)
     background = paper(img, cell, origin)
@@ -441,24 +514,20 @@ def judge_cullet(img, reference, cell, size, glyphs, origin=(0, 0)):
     else:
         found[EMOJI] = matches(set(drawn[EMOJI]), glyphs[ord(EMOJI)], cell[1])
         faults.append("%s holds no color, so Noto Color Emoji did not draw it" % NAMES[EMOJI])
-    # Cullet Mono's cell is 0.46 times as wide as it is high, so at 16 and 17
-    # pixels it is 7 pixels wide, too narrow for Unifont's 8-pixel glyphs, and
-    # no source draws the Han character: vtium draws a hollow box.
+    # The look draws Cullet Mono only in a cell of at least 8x16, its
+    # min-cell, where Unifont's 8-pixel glyphs fit.
     #
     # References:
-    # - ADR-1204 D2, amended 2026-11-18: cullet-mono draws CJK through
-    #   Unifont from 18 pixels up.
+    # - ADR-1204 D16: Cullet Mono's min-cell, and Unifont's Han from 16
+    #   pixels up.
     if cell[0] < UNIFONT_WIDTH:
-        found[HAN] = ["a hollow box"] if hollow_box(set(drawn[HAN])) else []
-        if not found[HAN]:
-            faults.append("%s is not a hollow box, though Unifont's %d-pixel glyphs do not fit "
-                          "a %d-pixel cell" % (NAMES[HAN], UNIFONT_WIDTH, cell[0]))
-    else:
-        names = matches(set(drawn[HAN]), glyphs[ord(HAN)], cell[1])
-        found[HAN] = names
-        if names != [unifont]:
-            faults.append("%s matches %s, not %s alone" % (
-                NAMES[HAN], " and ".join(names) or "no source's glyph", unifont))
+        faults.append("Cullet Mono draws in a %dx%d cell, under its min-cell %dx16"
+                      % (cell[0], cell[1], UNIFONT_WIDTH))
+    names = matches(set(drawn[HAN]), glyphs[ord(HAN)], cell[1])
+    found[HAN] = names
+    if names != [unifont]:
+        faults.append("%s matches %s, not %s alone" % (
+            NAMES[HAN], " and ".join(names) or "no source's glyph", unifont))
     found[LOGO] = ["a hollow box"] if hollow_box(set(drawn[LOGO])) else []
     if not found[LOGO]:
         faults.append("%s is not a hollow box" % NAMES[LOGO])
@@ -494,23 +563,27 @@ BITMAP_CELL = (
     re.compile(r"the frit ([^\s']+)'s own \d+x\d+ cell came after the wait: it draws in it "
                r"from the next frame"),
 )
-# vtium's warning that a set's cell is not known in time: the console then
-# draws in a fallback cell until a late answer comes.
-NOT_KNOWN = re.compile(r"the frit ([^\s']+)'s (?:own cell|cell at \d+ pixels) is not known "
-                       r"\(.*\): it draws (?:in the display's cell|as wide as the built-in font)")
+# vtium's warning that a frit's cell is not known in time: the console then
+# draws in a fallback cell until a late answer comes. vtium calls the frit
+# a font set there (crates/vtium/src/app/words.rs).
+NOT_KNOWN = re.compile(r"the (?:frit|font set) ([^\s']+)'s (?:own cell|cell at \d+ pixels) is "
+                       r"not known \(.*\): it draws (?:in the display's cell|as wide as the "
+                       r"built-in font)")
 
 
-def console_cell(log_text, font_set, screen):
-    """The cell, as (W, H), that the console drawing `font_set` draws in at
-    the end of `log_text`, the serial log up to the capture of `screen`.
+def console_cell(log_text, frit, screen):
+    """The cell, as (W, H), that the console drawing the frit `frit` draws
+    in at the end of `log_text`, the serial log up to the capture of
+    `screen`.
 
-    The cell is the one the last display line or the last of the set's
+    The cell is the one the last display line or the last of the frit's
     outline cell lines names. Raises RuntimeError, quoting vtium's line,
-    when the set's cell is still not known at the end of the log, since
+    when the frit's cell is still not known at the end of the log, since
     the capture then shows a fallback cell. It also raises when vtium's
-    last line about the set's cell names a strike or a bitmap font's cell
+    last line about the frit's cell names a strike or a bitmap font's cell
     with no display line after it, since then no line names the cell the
-    console draws in."""
+    console draws in. Lines about another frit, such as the one a look's
+    chain moved on from, do not count."""
     cell = warning = unnamed = None
     for line in log_text.splitlines():
         line = line.strip()
@@ -519,48 +592,64 @@ def console_cell(log_text, font_set, screen):
             cell, unnamed = (int(m.group(1)), int(m.group(2))), None
             continue
         m = OUTLINE_CELL.search(line) or LATE_OUTLINE_CELL.search(line)
-        if m and m.group(1) == font_set:
+        if m and m.group(1) == frit:
             cell, warning, unnamed = (int(m.group(2)), int(m.group(3))), None, None
             continue
         m = next((m for m in (r.search(line) for r in BITMAP_CELL) if m), None)
-        if m and m.group(1) == font_set:
+        if m and m.group(1) == frit:
             warning, unnamed = None, line
             continue
         m = NOT_KNOWN.search(line)
-        if m and m.group(1) == font_set:
+        if m and m.group(1) == frit:
             warning = line
     if warning:
-        raise RuntimeError("the console drew %s before vtium knew the font set %s's cell, so "
+        raise RuntimeError("the console drew %s before vtium knew the frit %s's cell, so "
                            "the capture shows a fallback cell. vtium logged: %s"
-                           % (screen, font_set, warning))
+                           % (screen, frit, warning))
     if unnamed:
-        raise RuntimeError("the console drew %s after the font set %s's cell changed, and no "
+        raise RuntimeError("the console drew %s after the frit %s's cell changed, and no "
                            "line names the cell it draws in now. vtium logged: %s"
-                           % (screen, font_set, unnamed))
+                           % (screen, frit, unnamed))
     if cell is None:
         raise RuntimeError("the console logged no cell size")
     return cell
 
 
-def vconsole_ignored(log_text, font_set, kbd_font):
+def chose(log_text, frit):
+    """Raises RuntimeError unless every line of `log_text`, the serial log
+    up to the capture, in which vtium names the font it chose for the
+    console names `frit`, the frit of the built-in look default's first
+    text font, and at least one line does. A console that read a catalog
+    font set instead names that set.
+
+    References:
+    - ADR-1204 D16: the built-in look is compiled in and reads no font set
+      file."""
+    chosen = FONT_IS.findall(log_text)
+    if set(chosen) != {frit}:
+        raise RuntimeError("vtium chose %s, not the built-in look default's %s"
+                           % (" and ".join(dict.fromkeys(chosen)) or "no font it logged", frit))
+
+
+def vconsole_ignored(log_text, frit, kbd_font):
     """Raises RuntimeError unless `log_text`, the serial log up to the
     capture, shows a guest whose vconsole.conf names `kbd_font` and a vtium
-    that chose `font_set` all the same: guest/setup's report names the
-    font, every line in which vtium names the font it chose names
-    `font_set`, and no line of vtium's names `kbd_font`.
+    that chose `frit` all the same: guest/setup's report names the font,
+    every line in which vtium names the font it chose names `frit`, and no
+    line of vtium's names `kbd_font`.
 
     References:
     - ADR-1204 D2, amended 2026-12-02: vconsole's `FONT=` is not in the
-      order, so with no font named vtium draws its default sets."""
+      order, so with no font named vtium draws the look default."""
     m = VCONSOLE_REPORT.search(log_text)
     if not m or m.group(1) != kbd_font:
         raise RuntimeError("the guest's setup did not report vconsole.conf naming FONT=%s: %s"
                            % (kbd_font, "vconsole: %s" % m.group(1) if m else "no report"))
     chosen = FONT_IS.findall(log_text)
-    if set(chosen) != {font_set}:
-        raise RuntimeError("with vconsole.conf naming FONT=%s, vtium chose %s, not the default "
-                           "set %s" % (kbd_font, " and ".join(dict.fromkeys(chosen)) or
-                                       "no font it logged", font_set))
+    if set(chosen) != {frit}:
+        raise RuntimeError("with vconsole.conf naming FONT=%s, vtium chose %s, not the built-in "
+                           "look default's %s" % (kbd_font, " and ".join(dict.fromkeys(chosen))
+                                                  or "no font it logged", frit))
     named = [line.strip() for line in log_text.splitlines()
              if VTIUM_LINE.search(line) and kbd_font in line]
     if named:
@@ -585,28 +674,31 @@ def draw(vm, work, screen, last, log):
 
 
 def run(v, vm, work, caps, errors, log):
-    """The check CASE on a logged-in console: draws the probes, and for the
-    cullet-mono set draws them again with the reference set, then judges
-    the capture. As with every check without a golden, the case keeps its
-    capture only when it passes, since a check with a capture passes; when
-    it fails, `errors` says why, and the capture stays in WORK."""
+    """The check CASE on a logged-in console: draws the probes, and where
+    Cullet Mono draws the text draws them again with the reference set,
+    then judges the capture. As with every check without a golden, the case
+    keeps its capture only when it passes, since a check with a capture
+    passes; when it fails, `errors` says why, and the capture stays in
+    WORK."""
     try:
         last = wait_stable(vm, os.path.join(work, "wait.ppm"))
-        font_set = v["font_set"]
+        frit = v["frit"]
         path, img, serial = draw(vm, work, "font-probe", last, log)
-        cell = console_cell(serial, font_set, "font-probe")
+        cell = console_cell(serial, frit, "font-probe")
         if cell[1] != v["size"]:
             raise RuntimeError("the console's cell is %dx%d, not %d pixels high"
                                % (cell[0], cell[1], v["size"]))
-        if v.get("removed_frits") and FALLBACK not in serial:
-            raise RuntimeError("vtium did not log that it falls back from cullet-mono to "
-                               "terminus: %s" % FALLBACK)
         if v.get("vconsole_font"):
-            vconsole_ignored(serial, font_set, v["vconsole_font"])
+            vconsole_ignored(serial, v["chose"], v["vconsole_font"])
+        chose(serial, v["chose"])
+        if v.get("min_cell_miss") and MIN_CELL_MISS not in serial:
+            raise RuntimeError("vtium did not log that Cullet Mono's cell misses its min-cell: "
+                               "%s" % MIN_CELL_MISS)
         glyphs = source_glyphs(os.path.join(work, "disc", "tree.tar"), COLUMNS)
         origin = grid_origin(v, cell)
-        if font_set == "terminus":
-            found, faults = judge_terminus(img, cell, v["size"], glyphs, origin)
+        if frit == TERMINUS:
+            found, faults = judge_terminus(img, cell, v["size"], glyphs, origin,
+                                           v.get("color_emoji", False))
         else:
             _, reference, serial = draw(vm, work, "font-probe-alone", img, log)
             with open(vm.events, errors="replace") as f:
