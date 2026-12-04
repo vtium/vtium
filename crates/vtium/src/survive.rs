@@ -18,6 +18,7 @@
 
 pub mod hold;
 pub mod notify;
+pub mod supervisor;
 
 use std::ffi::OsString;
 use std::io;

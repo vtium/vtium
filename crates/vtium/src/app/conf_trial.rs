@@ -21,7 +21,13 @@
 //!
 //! A candidate that closes an open policy cannot go back while vtium
 //! runs, since a closed policy stays closed for the rest of the run; that
-//! trial goes back by a restart.
+//! trial goes back by a restart. vtium then leaves as it leaves at a stop,
+//! with each session its keeper holds left running for the next vtium,
+//! and exits with the status 100, which asks its supervisor to start it
+//! again. The next vtium reads the installed vtium.conf afresh, which the
+//! trial never changed. Where vtium found no supervisor at its start,
+//! nothing would start it again, so it refuses such a trial before
+//! anything applies.
 //!
 //! The control socket serves the trial. `trial` and `preview`, which only
 //! root may send, read the candidate root staged in the VT's `trial/`
@@ -69,7 +75,8 @@
 //!
 //! References:
 //! - ADR-1401 D12, "A candidate is tried before it is kept": the candidate applies live through the reload, as a reload applies it, and the configuration that ran stays in memory.
-//! - ADR-1401 D12, "A closed candidate tried under an open policy goes back by a restart".
+//! - ADR-1401 D12, "A closed candidate tried under an open policy goes back by a restart": the restart, its exit status 100, and `no-supervisor` before anything applies.
+//! - ADR-1401 D13: how vtium leaves with the sessions kept.
 //! - ADR-1406 D2, D7: during a trial a reload answers `trial-running` and changes nothing.
 //! - ADR-1401 D12, the control socket's table: `trial`, `preview` and `revert`, their answers, and the trial's connection.
 //! - ADR-1401 D12, "The countdown starts when the person can see it": the notice on every lit display, the first `ok` once it is drawn, vtium going back by itself 30 s after it, and the displays woken with the blank held off.
@@ -84,9 +91,10 @@ use vtium_settings::Outcome;
 use vtium_settings::control::Answer;
 
 use super::reload::{Refused, Waits};
-use super::{App, Reread, words};
+use super::{App, Exit, Reread, words};
 use crate::config::{Config, File, Loaded, keys};
 use crate::control::{Asked, Heard, Held, Request};
+use crate::survive::supervisor::Supervisor;
 
 /// How long a trial runs at most once its notice is drawn, before vtium
 /// goes back by itself: the font trial's recovery limit.
@@ -218,6 +226,10 @@ pub enum NotTried {
     Running,
     /// The candidate would not apply as a reload, for this reason.
     Refused(Refused),
+    /// The candidate closes the open policy that runs, so only a restart
+    /// could go back from it, and vtium found no supervisor to start it
+    /// again.
+    NoSupervisor,
 }
 
 /// How a trial went back.
@@ -226,8 +238,16 @@ pub enum Back {
     /// The configuration that ran before runs again.
     Went,
     /// The candidate closed the policy that was open, so only a restart
-    /// goes back. The candidate still runs, and so does the trial.
+    /// goes back: vtium has asked to exit with the status 100. The
+    /// candidate runs until vtium has left, and the trial stays, so no
+    /// reload or other trial begins meanwhile.
     Restart,
+}
+
+/// Whether going from `ran` to `tried` closes an open policy, which no
+/// reload opens again while vtium runs.
+fn closes(ran: Outcome, tried: Outcome) -> bool {
+    ran.policy == vtium_settings::Policy::Open && tried.policy == vtium_settings::Policy::Closed
 }
 
 /// A copy of `loaded`, which the trial's reader gives at each session's
@@ -261,6 +281,12 @@ impl App {
         self.read_at.as_mut().map(|read| read(dir))
     }
 
+    /// What starts vtium again after it exits, which `main` finds at the
+    /// start. Until it is given, vtium knows of none.
+    pub fn set_supervisor(&mut self, supervisor: Supervisor) {
+        self.supervisor = supervisor;
+    }
+
     /// Whether a trial of a candidate runs.
     pub fn trial_runs(&self) -> bool {
         self.ran.is_some()
@@ -269,8 +295,11 @@ impl App {
     /// Tries `loaded`, a candidate vtium.conf, with the batch in the file
     /// `batch`, or the running batch where `batch` is `None`. The
     /// candidate applies as a reload applies a file, and what ran is
-    /// saved for [`App::go_back`]. Returns each changed key that waits,
-    /// or why vtium did not try the candidate, which changes nothing.
+    /// saved for [`App::go_back`]. A candidate that closes the open
+    /// policy that runs is tried only where a supervisor starts vtium
+    /// again, since only a restart goes back from it. Returns each changed
+    /// key that waits, or why vtium did not try the candidate, which
+    /// changes nothing.
     pub fn try_candidate(
         &mut self,
         loaded: Loaded,
@@ -287,6 +316,11 @@ impl App {
                 return Err(NotTried::Refused(why));
             }
         };
+        let outcome = self.outcome.reload(&start.read());
+        if closes(self.outcome, outcome) && !self.supervisor.restarts() {
+            log::warn!("{}", words::no_supervisor(&loaded.path));
+            return Err(NotTried::NoSupervisor);
+        }
         log::info!("{}", words::trying(&loaded.path));
         let given = copy(&loaded);
         let ran = Ran {
@@ -301,21 +335,21 @@ impl App {
         if let Some(batch) = batch {
             self.batch_places.0.file = batch;
         }
-        let outcome = self.outcome.reload(&start.read());
         let bytes = super::reload::bytes_of(&loaded.file);
         Ok(self.put(loaded.config, bytes, start, outcome, now))
     }
 
     /// Goes back from the trial that runs to the configuration that ran
     /// before it: its vtium.conf, its policy, its head rules and its
-    /// batch, with every session kept. Returns how it went back, or
-    /// `None` when no trial runs.
+    /// batch, with every session kept. Where the candidate closed the open
+    /// policy, only a restart goes back, so vtium asks to exit with the
+    /// status 100, and its supervisor starts it again. Returns how it went
+    /// back, or `None` when no trial runs.
     pub fn go_back(&mut self) -> Option<Back> {
         let ran = self.ran.as_ref()?;
-        if ran.outcome.policy == vtium_settings::Policy::Open
-            && self.outcome.policy == vtium_settings::Policy::Closed
-        {
-            log::warn!("{}", words::BACK_NEEDS_RESTART);
+        if closes(ran.outcome, self.outcome) {
+            log::warn!("{}", words::back_by_restart(self.supervisor.name()));
+            self.request_exit(Exit::Restart);
             return Some(Back::Restart);
         }
         let ran = self.ran.take()?;
@@ -517,6 +551,7 @@ impl App {
                 return;
             }
             Err(NotTried::Running) => Answer::TrialRunning,
+            Err(NotTried::NoSupervisor) => Answer::NoSupervisor,
             Err(NotTried::Refused(Refused::Missing | Refused::Untrusted)) => Answer::NoCandidate,
             Err(NotTried::Refused(Refused::Invalid | Refused::ClosedPolicy)) => {
                 Answer::CandidateInvalid

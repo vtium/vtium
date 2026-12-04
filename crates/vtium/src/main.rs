@@ -640,7 +640,7 @@ fn run(
     // process.
     #[cfg(feature = "split")]
     let mut courier = None;
-    let (vt, kept, console, control) = match role {
+    let (vt, kept, console, control, supervisor) = match role {
         Role::One {
             keeper,
             kept,
@@ -652,16 +652,18 @@ fn run(
             // systemd starts the display manager only once vtium holds its
             // VT (ADR-1500 D7, "Ready before the display manager").
             let vt = vtium::survive::notify::opened(&env, || open(&mut lp))?;
-            (vt, (keeper, kept), console, control)
+            let supervisor = supervisor_of(&env);
+            (vt, (keeper, kept), console, control, Some(supervisor))
         }
         // The root process sends `vtium blank`, the kernel's messages and
         // its font as orders, so the drawing process listens for none of
-        // them itself.
+        // them itself. Its parent is the root process, which a supervisor
+        // watches in its place.
         #[cfg(feature = "split")]
         Role::Drawer { link, vt, mode } => {
             let (to_root, vt) = drawer_vt(&mut lp, link, vt, mode)?;
             courier = Some(to_root);
-            (vt, Kept::default(), None, None)
+            (vt, Kept::default(), None, None, None)
         }
     };
     #[cfg(feature = "split")]
@@ -703,6 +705,9 @@ fn run(
     }
     if let Some(socket) = control {
         app.listen_control(socket);
+    }
+    if let Some(supervisor) = supervisor {
+        app.set_supervisor(supervisor);
     }
     app.set_config_reader(readers.reread);
     app.set_candidate_reader(readers.at);
@@ -780,6 +785,22 @@ fn run(
     drop(app);
     drop(lp);
     Ok(exit.status())
+}
+
+/// What starts this vtium again after it exits, found from `env`, its
+/// environment, and its parent in `/proc`, and logged. A trial that only a
+/// restart can end needs one.
+///
+/// References:
+/// - ADR-1401 D12, "A closed candidate tried under an open policy goes back by a restart": vtium finds its supervisor at start.
+fn supervisor_of(env: &[(OsString, OsString)]) -> vtium::survive::supervisor::Supervisor {
+    let supervisor =
+        vtium::survive::supervisor::Supervisor::find(env, Path::new("/proc"), std::process::id());
+    log::info!(
+        "vtium's supervisor, which starts it again after it exits: {}",
+        supervisor.name()
+    );
+    supervisor
 }
 
 /// Reads the kernel's messages from `/dev/kmsg` through the loop, for the
@@ -873,6 +894,36 @@ mod tests {
         );
         let app = body.find("App::new(").unwrap();
         assert!(opened < app, "READY=1 comes before the app opens the cards");
+    }
+
+    /// `run` finds the supervisor of vtium in one process and gives it to
+    /// the app before the loop starts, so a trial that only a restart can
+    /// end is refused where nothing would start vtium again. The drawing
+    /// process finds none, since its parent is the root process. `run` is
+    /// the binary's wiring, which no test drives, so this reads its text;
+    /// `survive::supervisor`'s tests drive the search.
+    #[test]
+    fn run_gives_the_app_the_supervisor_it_finds_in_one_process() {
+        let source = include_str!("main.rs");
+        let body = source
+            .split_once("\nfn run(")
+            .and_then(|(_, rest)| rest.split_once("\nfn "))
+            .map(|(body, _)| body)
+            .unwrap();
+        let (one, drawer) = body
+            .split_once("Role::Drawer { link, vt, mode } =>")
+            .unwrap();
+        assert!(one.contains("let supervisor = supervisor_of(&env);"));
+        assert!(
+            !drawer
+                .split_once("};")
+                .unwrap()
+                .0
+                .contains("supervisor_of(")
+        );
+        let given = body.find("app.set_supervisor(supervisor)").unwrap();
+        let looped = body.find("let exit = loop {").unwrap();
+        assert!(given < looped, "the supervisor is set before the loop");
     }
 
     /// The drawing process runs the seat on the VT its root process holds:

@@ -64,7 +64,7 @@ So a closed machine disables that getty (`systemctl disable getty@ttyN.service`)
 
 The unit has `Restart=on-failure` with systemd's defaults, and no `RestartSec=` or `StartLimit*` of its own. So systemd starts vtium again 100 ms after each failure. It allows 5 starts in a 10 s window, which opens at the first start it counts. These limits are `DefaultStartLimitIntervalSec=` and `DefaultStartLimitBurst=` in systemd-system.conf(5), and a host may change them.
 
-A SIGKILL, a panic, and an exit with status 1 are failures. Two kinds of end start nothing. One is an exit with status 0, which vtium makes on SIGTERM and SIGINT. The other is an end by SIGINT, SIGTERM or SIGPIPE, which systemd counts as clean. SIGHUP does not end vtium: it reloads vtium.conf, as [Reloading vtium.conf](#reloading-vtiumconf) describes.
+A SIGKILL, a panic, and an exit with status 1 are failures. Two kinds of end start nothing. One is an exit with status 0, which vtium makes on SIGTERM and SIGINT. The other is an end by SIGINT, SIGTERM or SIGPIPE, which systemd counts as clean. An exit with status 100 is no failure either, and it starts vtium again, as [Going back from a trial by a restart](#going-back-from-a-trial-by-a-restart) describes. SIGHUP does not end vtium: it reloads vtium.conf, as [Reloading vtium.conf](#reloading-vtiumconf) describes.
 
 Under a closed policy, a one-off failure therefore brings vtium back on its VT, while the marker keeps the getty away. A fault that recurs faster than 5 starts in 10 s trips the limit. The unit is left failed, with the result `start-limit-hit`. The fallback skips the getty, and the VT has no login. The operator then runs `systemctl reset-failed vtium@ttyN` and starts the unit, over ssh or a serial getty, or restarts the machine. Where logind starts vtium as `autovt@ttyN`, switching away from its VT and back also starts vtium again, once the 10 s have passed. A fault that recurs more slowly never trips the limit. vtium keeps restarting, and hangs up every session each time.
 
@@ -273,6 +273,31 @@ A vtium built with `split` keeps the masters in the store the same way, from its
 **Without systemd:** vtium runs as root on a VT. It starts its holder, `vtium hold`, before it blocks any signal. The holder leads a session of its own. It listens on `/run/vtium/ttyN/hold`, which only root may open. It keeps a copy of each master that vtium sends it, until vtium says the session ended. The vtium that starts next on that VT takes copies of them back, as above.
 
 The holder exits once no vtium is connected and it holds no master. An init may stop a vtium and never start it again. That vtium leaves its sessions running in the holder, until someone ends `vtium hold`. A vtium run as an ordinary user keeps nothing, and its sessions end with it.
+
+**Under elogind:** As without systemd.
+
+**Build feature:** none.
+
+### Going back from a trial by a restart
+
+vtium-config's Save and `vtium config install` try a new vtium.conf on the running console before they install it. vtium runs the new file, and goes back to the file it ran unless you press k before the countdown ends. See [the trial issue](https://github.com/vtium/vtium/issues/331).
+
+A new file that sets `policy = closed` while the open policy runs cannot go back that way, because vtium keeps a closed policy until it exits. So vtium goes back by a restart. It leaves each session running, as [Sessions that survive a vtium restart](#sessions-that-survive-a-vtium-restart) describes, and exits with status 100. The service manager that supervises vtium starts it again, and the new vtium reads the installed vtium.conf, which the trial never changed. vtium exits with no other status than 0, 1 and 100.
+
+vtium looks for its supervisor when it starts, and logs what it found. Where it finds none, it refuses such a trial with `error no-supervisor` before it changes anything, and vtium-config says why. vtium finds systemd by the variable `INVOCATION_ID`, which systemd sets for each service it starts. Otherwise it finds `runsv`, `s6-supervise` or `supervise-daemon` by the name of its parent process, and init when its parent is process 1. Any other parent, such as a shell, is no supervisor.
+
+This search has two limits. A supervisor that vtium does not know by name counts as none, so vtium refuses a trial that would have worked under it. Under init, vtium cannot tell whether the inittab line says `respawn` or `once`, so it allows the trial there. Where nothing starts vtium again after such a trial, the sessions wait in the holder, and the installed vtium.conf stays as it was, until someone starts vtium.
+
+**Where:** `crates/vtium/src/survive/supervisor.rs` finds the supervisor. `crates/vtium/src/app/conf_trial.rs` refuses the trial or goes back by the restart, and `Exit::Restart` in `crates/vtium/src/app.rs` exits with status 100. The unit's `RestartForceExitStatus=100` and `SuccessExitStatus=100`.
+
+**With systemd:** `RestartForceExitStatus=100` starts vtium again 100 ms after the exit, whatever `Restart=` says. `SuccessExitStatus=100` counts the exit as a success, so `OnFailure=` starts no getty. A getty would stop vtium's unit through its `Conflicts=`, and the stopped unit would close the file-descriptor store and hang up the sessions. Each restart counts against the unit's start limit of 5 starts in 10 s, as every start does.
+
+**Without systemd:** The supervisor must start vtium again after any exit, and vtium must be the supervisor's own child. These lines do both:
+
+- sysvinit or busybox init: the `respawn` action in `/etc/inittab`, as in `2:23:respawn:/usr/bin/vtium --vt=tty2 --no-switchvt`. A line with `once` starts nothing after the exit.
+- OpenRC: `supervisor=supervise-daemon` in vtium's service script, as in [Giving vtium a VT without systemd](#giving-vtium-a-vt-without-systemd). Where the script sets `respawn_max`, each restart counts against it.
+- runit: `exec /usr/bin/vtium --vt=tty2 --no-switchvt` as the last line of the service's `run` script. Without `exec`, a shell stays between `runsv` and vtium, and vtium finds no supervisor.
+- s6: the same `exec` line in the service's `run` script. A `finish` script that exits 125 tells `s6-supervise` not to start the service again, so leave that out.
 
 **Under elogind:** As without systemd.
 
@@ -577,6 +602,8 @@ These are still untested: runit and s6, and elogind. See [the issue about distri
 Tier 3's `heads-survive` restarts vtium's unit, and then kills vtium, under a closed policy. After each, the same logged-in shell leads its session on the same pty, at the same size. The shell answers a line typed on the console's keyboard.
 
 The tests in `crates/vtium/src/survive/tests.rs` test the store's datagrams, `READY=1` and the watchdog's `WATCHDOG=1` against a stand-in for the notification socket. The stand-in checks what systemd 262 checks. The tests in `crates/vtium/src/app/tests.rs` test the loop's word to the watchdog at half its interval, and the release that lets the VT go at its bound. The broker's tests in `crates/vtium/src/broker/tests.rs` test that each word from the drawer reaches the watchdog, and that a hung drawer that misses the release's bound is ended. Tier 3 runs vtium under the unit's `WatchdogSec=`, so a vtium that stopped telling the watchdog would be ended in each variant's run; no tier hangs vtium on purpose yet. Only unit tests test the holder, because no tier runs it on a host without systemd yet.
+
+The tests in `crates/vtium/src/survive/supervisor.rs` find the supervisor in a stand-in for `/proc`. The trial's tests in `crates/vtium/src/app/conf_trial_tests.rs` prove that vtium refuses a closed file under the open policy where it found no supervisor. They also prove that such a trial goes back by an exit with status 100, which leaves the sessions with the holder. The tests in `crates/vtium/src/console/tests.rs` check the unit's two lines for status 100. No tier runs a trial yet.
 
 The unit tests stand in for PID 1, logind and the kernel (`crates/vtium/src/power.rs`, `crates/vtium/tests/power_keys.rs`).
 

@@ -2485,6 +2485,36 @@ fn the_shipped_fallback_unit_runs_vtium_console_fallback() {
     assert!(unit.contains("ConditionPathExists=!/run/vtium/%i.closed"));
 }
 
+// A trial that goes back by a restart exits 100: the unit starts vtium
+// again whatever Restart= says, and counts the exit as no failure, so no
+// getty starts. The drop-ins keep both lines.
+#[test]
+fn the_shipped_unit_starts_vtium_again_after_exit_status_100_as_no_failure() {
+    let restart: Vec<&str> = KMSCON_UNIT
+        .lines()
+        .filter(|l| l.starts_with("RestartForceExitStatus=") || l.starts_with("SuccessExitStatus="))
+        .collect();
+    assert_eq!(
+        restart,
+        ["RestartForceExitStatus=100", "SuccessExitStatus=100"]
+    );
+    assert_eq!(crate::app::Exit::Restart.status(), 100);
+    for drop_in in [
+        include_str!("../../install/vtium-split.conf"),
+        include_str!("../../install/vtium-seat-split.conf"),
+        include_str!("../../install/vtium-libseat.conf"),
+    ] {
+        assert!(
+            !drop_in
+                .lines()
+                .any(|l| l.starts_with("RestartForceExitStatus=")
+                    || l.starts_with("SuccessExitStatus=")
+                    || l.starts_with("Restart=")),
+            "{drop_in}"
+        );
+    }
+}
+
 #[test]
 fn the_shipped_unit_answers_systemctl_reload_with_sighup() {
     // ADR-1406: systemctl reload reaches vtium only through
