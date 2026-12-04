@@ -1036,6 +1036,9 @@ class BatchTest(unittest.TestCase):
         "cullet-mono-16": ["/usr/share/fonts/noto/NotoColorEmoji.ttf"],
         "cullet-mono-24": ["/usr/share/fonts/noto/NotoColorEmoji.ttf"],
         "cullet-mono-40": ["/usr/share/fonts/noto/NotoColorEmoji.ttf"],
+        # the built-in look reads no catalog frit, so the guest without
+        # cullet-mono.vtfrit draws, and activates, the same fonts
+        "cullet-mono-removed-16": ["/usr/share/fonts/noto/NotoColorEmoji.ttf"],
         "2d-1366x768-potato": ["/usr/share/fonts/TTF/DejaVuSansMono.ttf",
                                "/usr/share/fonts/TTF/DejaVuSansMono-Bold.ttf",
                                "/usr/share/fonts/TTF/DejaVuSansMono-Oblique.ttf",
@@ -1049,7 +1052,7 @@ class BatchTest(unittest.TestCase):
     # Variants that draw only fonts of the fresh-install list: the default
     # set, the built-in font, or Cullet Mono's reference set.
     NONE = ["2d-potato-min", "default-font-16", "default-font-40", "builtin-font", "power-off",
-            "seat-seatd", "boot-claim", "heads-open-nodisplay", "cullet-mono-removed-16"]
+            "seat-seatd", "boot-claim", "heads-open-nodisplay"]
 
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -1110,20 +1113,21 @@ class BatchTest(unittest.TestCase):
         for font in ("JetBrainsMono-Regular.ttf", "ter-v32n.psf.gz"):
             self.assertIn("/usr/local/share/fonts/vtium-showcase/" + font, lines)
         self.assertIn("cullet-alone.vtfrit",
-                      t3_scenario.VARIANTS["cullet-mono-16"]["deferred_frits"])
+                      t3_scenario.VARIANTS["cullet-mono-24"]["deferred_frits"])
 
     def test_the_default_sets_follow_the_console_that_runs(self):
-        # With no font named, the minspec console draws terminus, and a
-        # console built with any feature cullet-mono, then terminus: the
-        # variant's own console ("features") decides, else the tree's. A
-        # set the guest removes is left out.
+        # With no font named, the minspec console draws terminus's fonts,
+        # and a console built with any feature cullet-mono's, then
+        # terminus's: the variant's own console ("features") decides, else
+        # the tree's. A set the guest removes stays, since the built-in
+        # look reads no font set file (ADR-1204 D16).
         sets = t3_batch.default_sets
         self.assertEqual(sets({}), ["terminus"])
         self.assertEqual(sets({}, ["libseat", "logind"]), ["cullet-mono", "terminus"])
         self.assertEqual(sets({"features": ""}, ["libseat"]), ["terminus"])
         self.assertEqual(sets({"features": "logind"}), ["cullet-mono", "terminus"])
         self.assertEqual(sets({"features": "gpu", "removed_frits": ["cullet-mono"]}),
-                         ["terminus"])
+                         ["cullet-mono", "terminus"])
         # on a tree built with features, a variant that names no font draws
         # Cullet Mono's layers too, so its batch lists Noto Color Emoji
         v = t3_scenario.VARIANTS["2d-potato-min"]
@@ -1133,19 +1137,24 @@ class BatchTest(unittest.TestCase):
 
     def test_the_disc_names_the_frits_the_guest_removes(self):
         # guest/setup removes each frit removed-frits names before vtium
-        # starts, and the fallback variant's guest needs no batch file.
+        # starts, and the variant's guest gets cullet-mono-16's batch file,
+        # since the built-in look draws the same fonts without the frit.
         impl = dict(self.impl, features={"bidi,gpu,images": None})
         with mock.patch.object(t3_scenario, "make_iso"):
             t3_scenario.build_disc(t3_fonts.REMOVED, self.dir.name, impl)
         with open(os.path.join(self.disc, "removed-frits")) as f:
             self.assertEqual(f.read(), "cullet-mono\n")
-        self.assertFalse(os.path.exists(os.path.join(self.disc, "batch.conf")))
+        with open(os.path.join(self.disc, "batch.conf")) as f:
+            removed = f.read()
+        self.assertIn("/usr/share/fonts/noto/NotoColorEmoji.ttf\n", removed)
         with open(os.path.join(t3_common.GUEST, "setup")) as f:
             setup = f.read()
         self.assertIn('find /etc/vtium/fonts -name "$name.vtfrit" -delete', setup)
         with mock.patch.object(t3_scenario, "make_iso"):
             t3_scenario.build_disc("cullet-mono-16", self.dir.name, impl)
         self.assertFalse(os.path.exists(os.path.join(self.disc, "removed-frits")))
+        with open(os.path.join(self.disc, "batch.conf")) as f:
+            self.assertEqual(f.read(), removed)
 
     def test_the_vconsole_guest_writes_the_font_before_vtium_starts(self):
         # The disc names the font, the guest's setup writes it to
@@ -10617,24 +10626,27 @@ class ScrollTimingTest(unittest.TestCase):
 
 
 class FontSourcesTest(unittest.TestCase):
-    """The case of the two font sets every build installs (t3_fonts,
-    ADR-1204 D2): its variants, the sources' glyphs it reads, and its
-    verdict on which font drew each probe."""
+    """The case of the built-in look default (t3_fonts, ADR-1204 D16): its
+    variants, the sources' glyphs it reads, and its verdict on which font
+    drew each probe."""
 
     def test_the_variants(self):
-        # One variant for each set and height, and the fallback variant, on
-        # the minspec machine, each with no font named, logging in and
-        # running the check alone, which no golden judges, in make
-        # tier3-minimal. The minspec console draws terminus; vtium built
-        # with features draws cullet-mono, and terminus once the guest lacks
-        # the cullet-mono set.
+        # One variant for each console and height, and the variant without
+        # the catalog's cullet-mono set, on the minspec machine, each with
+        # no font named, logging in and running the check alone, which no
+        # golden judges, in make tier3-minimal. The minspec console draws
+        # Terminus; vtium built with features chooses Cullet Mono, draws it
+        # from 24 pixels, and at 16 misses its min-cell and draws Terminus,
+        # with or without the catalog's set.
         potato = t3_scenario.VARIANTS["2d-potato-min"]
         with open(os.path.join(t3_common.ROOT, "Makefile")) as f:
             minimal = re.search(r"^tier3-minimal:.*\n\t(.*)", f.read(), re.M).group(1)
-        named = [("default-font-%d" % size, "terminus", size) for size in t3_fonts.SIZES]
-        named += [("cullet-mono-%d" % size, "cullet-mono", size) for size in t3_fonts.SIZES]
-        named += [(t3_fonts.REMOVED, "terminus", 16)]
-        for name, font_set, size in named:
+        terminus, cullet = t3_fonts.TERMINUS, t3_fonts.CULLET_MONO
+        named = [("default-font-%d" % size, terminus, terminus, size) for size in t3_fonts.SIZES]
+        named += [("cullet-mono-16", cullet, terminus, 16), ("cullet-mono-24", cullet, cullet, 24),
+                  ("cullet-mono-40", cullet, cullet, 40), (t3_fonts.REMOVED, cullet, terminus, 16)]
+        self.assertEqual(sorted(n for n, *_ in named), sorted(t3_fonts.variants()))
+        for name, chose, frit, size in named:
             with self.subTest(name):
                 v = t3_scenario.VARIANTS[name]
                 for key in ("device", "cpus", "memory_mb", "renderer", "images"):
@@ -10647,26 +10659,31 @@ class FontSourcesTest(unittest.TestCase):
                 self.assertIn("font-size=%d" % size, conf)
                 self.assertEqual([line for line in conf if line.startswith("font-name")], [])
                 self.assertNotIn("conf_extra", v)
-                self.assertEqual((v["font_set"], v["size"]), (font_set, size))
+                self.assertEqual((v["chose"], v["frit"], v["size"]), (chose, frit, size))
+                # the full console misses Cullet Mono's min-cell at 16
+                self.assertEqual(v.get("min_cell_miss", False),
+                                 name in ("cullet-mono-16", t3_fonts.REMOVED))
                 # one guest names a kbd font in vconsole.conf, which vtium
                 # does not read
                 self.assertEqual(v.get("vconsole_font"),
                                  t3_fonts.VCONSOLE_FONT if name == t3_fonts.VCONSOLE else None)
                 if name.startswith("default-font-"):
                     self.assertNotIn("features", v)
+                    self.assertFalse(v.get("color_emoji", False))
                     self.assertEqual(t3_batch.default_sets(v), ["terminus"])
                     continue
                 self.assertEqual(v["features"], "bidi,gpu,images")
-                if name == t3_fonts.REMOVED:
-                    self.assertEqual(v["removed_frits"], ["cullet-mono"])
-                    self.assertNotIn("deferred_frits", v)
-                    self.assertEqual(t3_batch.default_sets(v), ["terminus"])
-                else:
-                    self.assertNotIn("removed_frits", v)
-                    self.assertEqual(t3_batch.default_sets(v), ["cullet-mono", "terminus"])
+                self.assertTrue(v["color_emoji"])
+                self.assertEqual(t3_batch.default_sets(v), ["cullet-mono", "terminus"])
+                self.assertEqual(v.get("removed_frits"),
+                                 ["cullet-mono"] if name == t3_fonts.REMOVED else None)
+                # the reference set only where Cullet Mono draws the text
+                if frit == cullet:
                     self.assertEqual(v["deferred_frits"], ["cullet-alone.vtfrit"])
                     self.assertTrue(os.path.isfile(os.path.join(
                         t3_common.GUEST, "frits", "cullet-alone.vtfrit")))
+                else:
+                    self.assertNotIn("deferred_frits", v)
         self.assertIn(t3_fonts.CASE, t3_evaluate.NO_GOLDEN)
         self.assertEqual(t3_evaluate.describe(t3_fonts.CASE),
                          (t3_fonts.CHECKS[t3_fonts.CASE], None))
@@ -10743,18 +10760,34 @@ class FontSourcesTest(unittest.TestCase):
                     p = ((y0 + at[1] + y * k + j) * img.width + x0 + at[0] + x * k + i) * 3
                     img.data[p:p + 3] = color
 
-    def terminus_screen(self, size, cell, glyphs, strike=None, grid=(0, 0)):
-        """The probes as terminus draws them, in a grid that starts `grid`
-        pixels right of and below the display's top left corner."""
+    def terminus_screen(self, size, cell, glyphs, strike=None, grid=(0, 0),
+                        color_emoji=False):
+        """The probes as the look default draws them with Terminus, in a
+        grid that starts `grid` pixels right of and below the display's top
+        left corner: the emoji in color where `color_emoji` holds, else
+        from Unifont, the Nerd Fonts icon from Cullet Mono in 1 bit, and the
+        Font Logos icon as a hollow box."""
         img = self.screen(cell)
         strike = strike or max(s for s in t3_fonts.TERMINUS_STRIKES if s <= size)
         for char in (t3_fonts.LETTER, t3_fonts.POWERLINE):
             self.paint(img, char, cell, glyphs[ord(char)]["Terminus %d px" % strike][2],
                        at=(grid[0], grid[1] + (size - strike) // 2))
         for char in (t3_fonts.HAN, t3_fonts.PLANE2, t3_fonts.EMOJI):
+            if char == t3_fonts.EMOJI and color_emoji:
+                self.paint(img, char, cell, {(x, 3) for x in range(10)}, color=b"\xf0\xc0\x10",
+                           at=grid)
+                continue
             self.paint(img, char, cell, glyphs[ord(char)]["Unifont"][2], k=size // 16, at=grid)
-        self.paint(img, t3_fonts.ICON, cell, self.box(cell), at=grid)
+        self.paint(img, t3_fonts.ICON, cell, self.icon(cell), at=grid)
+        self.paint(img, t3_fonts.LOGO, cell, self.box(cell), at=grid)
         return img
+
+    @staticmethod
+    def icon(cell):
+        """An icon of Cullet Mono's in a cell of `cell`, as the helper draws
+        it in 1 bit: a shape no bitmap source of `sources` has."""
+        return {(x, y) for x in range(1, cell[0] - 1) for y in range(2, cell[1] - 2)
+                if (x + 2 * y) % 3 == 0}
 
     @staticmethod
     def box(cell):
@@ -10773,7 +10806,8 @@ class FontSourcesTest(unittest.TestCase):
             unifont = "Unifont x2" if size == 40 else "Unifont"
             self.assertEqual(found, {t3_fonts.LETTER: [strike], t3_fonts.POWERLINE: [strike],
                                      t3_fonts.HAN: [unifont], t3_fonts.PLANE2: [unifont],
-                                     t3_fonts.EMOJI: [unifont], t3_fonts.ICON: ["a hollow box"]})
+                                     t3_fonts.EMOJI: [unifont], t3_fonts.ICON: ["Cullet Mono"],
+                                     t3_fonts.LOGO: ["a hollow box"]})
         # a grid that vtium centres on the display, as 1366 pixels hold 170
         # cells of 8 with 6 left over, and 768 pixels 19 rows of 40 with 8
         for size, cell, grid in ((16, (8, 16), (3, 0)), (40, (20, 40), (3, 4))):
@@ -10800,15 +10834,67 @@ class FontSourcesTest(unittest.TestCase):
         _, faults = t3_fonts.judge_terminus(img, (20, 40), 40, glyphs)
         self.assertEqual(faults, ["the Han character U+4E2D matches Unifont, not Unifont x2 "
                                   "alone"])
-        # an emoji in two colors is not drawn in 1 bit, and an icon drawn
-        # from a font is no hollow box
+        # an emoji in two colors is not drawn in 1 bit, and a Font Logos
+        # icon drawn from a font is no hollow box
         img = self.terminus_screen(16, (8, 16), glyphs)
         on = sorted(glyphs[ord(t3_fonts.EMOJI)]["Unifont"][2])
         self.paint(img, t3_fonts.EMOJI, (8, 16), on[:1], color=b"\xff\x00\x00")
-        self.paint(img, t3_fonts.ICON, (8, 16), {(4, 8)})
+        self.paint(img, t3_fonts.LOGO, (8, 16), {(4, 8)})
         _, faults = t3_fonts.judge_terminus(img, (8, 16), 16, glyphs)
         self.assertEqual(faults, ["the emoji U+1F600 is drawn in 2 colors, not in 1 bit",
-                                  "the Nerd Fonts icon U+F121 is not a hollow box"])
+                                  "the Font Logos icon U+F303 is not a hollow box"])
+
+    def icon_screen(self, glyphs, shape, color=b"\xe8\xe8\xe8"):
+        """terminus_screen at 16 pixels with the Nerd Fonts icon drawn as
+        `shape` in `color` in place of Cullet Mono's."""
+        img = self.terminus_screen(16, (8, 16), glyphs)
+        self.paint(img, t3_fonts.ICON, (8, 16), {(x, y) for x in range(8) for y in range(16)},
+                   color=b"\x10\x10\x10")
+        self.paint(img, t3_fonts.ICON, (8, 16), shape, color=color)
+        return img
+
+    def test_the_nerd_fonts_icon_behind_terminus_is_cullet_mono_s_in_one_bit(self):
+        # Where Terminus draws the text, the look's Cullet Mono icons draw
+        # the Nerd Fonts icon in 1 bit (ADR-1204 D16).
+        glyphs = self.sources()
+        cell = (8, 16)
+        judge = t3_fonts.judge_terminus
+        # the old expectation, the set terminus with no icon source, drew a
+        # hollow box, which now fails
+        img = self.icon_screen(glyphs, self.box(cell))
+        found, faults = judge(img, cell, 16, glyphs)
+        self.assertEqual(found[t3_fonts.ICON], [])
+        self.assertEqual(faults, ["the Nerd Fonts icon U+F121 is a hollow box, not Cullet "
+                                  "Mono's icon"])
+        img = self.icon_screen(glyphs, set())
+        self.assertEqual(judge(img, cell, 16, glyphs)[1],
+                         ["the Nerd Fonts icon U+F121 is blank, not Cullet Mono's icon"])
+        # a bitmap source's glyph is not Cullet Mono's
+        img = self.icon_screen(glyphs, glyphs[ord(t3_fonts.ICON)]["Unifont"][2])
+        self.assertEqual(judge(img, cell, 16, glyphs)[1],
+                         ["the Nerd Fonts icon U+F121 matches Unifont, not Cullet Mono's icon"])
+        # an icon drawn with shades of its color, as an outline font is
+        # drawn behind an outline text font, is not in 1 bit
+        img = self.icon_screen(glyphs, self.icon(cell))
+        self.paint(img, t3_fonts.ICON, cell, {(1, 2)}, color=b"\x80\x80\x80")
+        self.assertEqual(judge(img, cell, 16, glyphs)[1],
+                         ["the Nerd Fonts icon U+F121 is drawn in 2 colors, not in 1 bit"])
+
+    def test_the_emoji_behind_terminus_is_in_color_where_noto_is_active(self):
+        # The full console's guests list Noto Color Emoji in their batch,
+        # so the look's emoji layer draws it in color behind Terminus.
+        glyphs = self.sources()
+        cell = (8, 16)
+        img = self.terminus_screen(16, cell, glyphs, color_emoji=True)
+        found, faults = t3_fonts.judge_terminus(img, cell, 16, glyphs, color_emoji=True)
+        self.assertEqual(faults, [])
+        self.assertEqual(found[t3_fonts.EMOJI], ["Noto Color Emoji"])
+        # Unifont's emoji in 1 bit, as the set terminus drew it, fails there
+        img = self.terminus_screen(16, cell, glyphs)
+        found, faults = t3_fonts.judge_terminus(img, cell, 16, glyphs, color_emoji=True)
+        self.assertEqual(found[t3_fonts.EMOJI], ["Unifont"])
+        self.assertEqual(faults, ["the emoji U+1F600 holds no color, so Noto Color Emoji did "
+                                  "not draw it"])
 
     def test_the_probes_are_judged_from_the_grid_s_origin(self):
         glyphs = self.sources()
@@ -10890,10 +10976,11 @@ class FontSourcesTest(unittest.TestCase):
                                   "not draw it",
                                   "the Font Logos icon U+F303 is not a hollow box"])
 
-    def test_cullet_mono_draws_cjk_as_a_box_where_unifont_does_not_fit(self):
-        # Cullet Mono's cell at 16 pixels is 7x16, narrower than Unifont's
-        # 8-pixel glyphs, so the Han character draws as a hollow box
-        # (ADR-1204 D2, amended 2026-11-18).
+    def test_cullet_mono_in_a_cell_under_its_min_cell_fails(self):
+        # The look draws Cullet Mono only in a cell of at least 8x16, where
+        # Unifont's 8-pixel glyphs fit (ADR-1204 D16). The old expectation,
+        # Cullet Mono in its 7x16 cell at 16 pixels with Han as a hollow
+        # box, fails now.
         glyphs = self.sources()
         cell = (7, 16)
         img, reference = self.cullet_screens(cell, glyphs)
@@ -10906,14 +10993,10 @@ class FontSourcesTest(unittest.TestCase):
             img.data[(y * img.width + x0) * 3:(y * img.width + x0 + w) * 3] = b"\x10" * 3 * w
         self.paint(img, t3_fonts.HAN, cell, self.box(wide))
         found, faults = t3_fonts.judge_cullet(img, reference, cell, 16, glyphs)
-        self.assertEqual(faults, [])
-        self.assertEqual(found[t3_fonts.HAN], ["a hollow box"])
-        # a blank cell is not the hollow box
-        for y in range(y0, y0 + h):
-            img.data[(y * img.width + x0) * 3:(y * img.width + x0 + w) * 3] = b"\x10" * 3 * w
-        _, faults = t3_fonts.judge_cullet(img, reference, cell, 16, glyphs)
-        self.assertEqual(faults, ["the Han character U+4E2D is not a hollow box, though "
-                                  "Unifont's 8-pixel glyphs do not fit a 7-pixel cell"])
+        self.assertEqual(found[t3_fonts.HAN], [])
+        self.assertEqual(faults, ["Cullet Mono draws in a 7x16 cell, under its min-cell 8x16",
+                                  "the Han character U+4E2D matches no source's glyph, not "
+                                  "Unifont alone"])
 
     class FakeVm:
         """The parts of a VM the check reads: the console log, the event
@@ -10962,86 +11045,135 @@ class FontSourcesTest(unittest.TestCase):
         and of a vtium that chose `font`."""
         return self.REPORT % t3_fonts.VCONSOLE_FONT + self.CHOSE % font
 
+    # vtium's line when the look default's Cullet Mono misses its min-cell
+    # at 16 pixels, as the serial log holds it.
+    MISS = "[   10.15] vtium[765]: %s\n" % t3_fonts.MIN_CELL_MISS
+
     def test_the_check_keeps_its_capture_only_when_it_passes(self):
         # A check without a golden passes whenever its capture is kept, so
         # a fault must leave the capture out.
         glyphs = self.sources()
         cell = (8, 16)
+        terminus, cullet = t3_fonts.TERMINUS, t3_fonts.CULLET_MONO
         # the variants' 1366 pixels hold 170 cells of 8, and vtium centres
         # them, so the grid starts 3 pixels right of the display's edge
         good = self.terminus_screen(16, cell, glyphs, grid=(3, 0))
         caps, errors, typed = self.check("default-font-16", [self.screen(cell), good], cell,
-                                         logged=self.ignored("terminus"))
+                                         logged=self.ignored(terminus))
         self.assertEqual((list(caps), errors, typed), ([t3_fonts.CASE], {}, ["t3 font-probe\n"]))
         wrong = self.terminus_screen(16, cell, glyphs, strike=14, grid=(3, 0))
         caps, errors, _ = self.check("default-font-16", [self.screen(cell), wrong], cell,
-                                     logged=self.ignored("terminus"))
+                                     logged=self.ignored(terminus))
         self.assertEqual(caps, {})
         self.assertRegex(errors[t3_fonts.CASE], r"^in a 8x16 cell, the letter g matches "
                                                 r"Terminus 14 px, not Terminus 16 px alone; ")
-        # the fallback variant draws terminus once vtium logs the fallback
-        fallback = "vtium[7]: %s\n" % t3_fonts.FALLBACK
-        caps, errors, _ = self.check(t3_fonts.REMOVED, [self.screen(cell), good], cell,
-                                     logged=fallback)
-        self.assertEqual((list(caps), errors), ([t3_fonts.CASE], {}))
-        caps, errors, _ = self.check(t3_fonts.REMOVED, [self.screen(cell), good], cell)
-        self.assertEqual((caps, errors), ({}, {t3_fonts.CASE: "RuntimeError: vtium did not log "
-                                                              "that it falls back from cullet-mono "
-                                                              "to terminus: " + t3_fonts.FALLBACK}))
+        # the full console at 16 pixels chooses Cullet Mono, logs its miss
+        # of min-cell, and draws Terminus, the emoji in color; so does the
+        # guest without the catalog's cullet-mono set
+        full = self.terminus_screen(16, cell, glyphs, grid=(3, 0), color_emoji=True)
+        for variant in ("cullet-mono-16", t3_fonts.REMOVED):
+            with self.subTest(variant):
+                caps, errors, typed = self.check(variant, [self.screen(cell), full], cell,
+                                                 logged=self.CHOSE % cullet + self.MISS)
+                self.assertEqual((list(caps), errors, typed),
+                                 ([t3_fonts.CASE], {}, ["t3 font-probe\n"]))
+                caps, errors, _ = self.check(variant, [self.screen(cell), full], cell,
+                                             logged=self.CHOSE % cullet)
+                self.assertEqual((caps, errors), ({}, {
+                    t3_fonts.CASE: "RuntimeError: vtium did not log that Cullet Mono's cell "
+                                   "misses its min-cell: " + t3_fonts.MIN_CELL_MISS}))
+        # the old expectation of the guest without the set: vtium fell back
+        # to the catalog's set terminus, with no icon and Unifont's emoji
+        old = self.terminus_screen(16, cell, glyphs, grid=(3, 0))
+        self.paint(old, t3_fonts.ICON, cell, {(x, y) for x in range(8) for y in range(16)},
+                   color=b"\x10\x10\x10", at=(3, 0))
+        self.paint(old, t3_fonts.ICON, cell, self.box(cell), at=(3, 0))
+        fallback = ("vtium[7]: No font is named, and the default font set cullet-mono is not "
+                    "installed. vtium uses the font set terminus instead.\n")
+        caps, errors, _ = self.check(t3_fonts.REMOVED, [self.screen(cell), old], cell,
+                                     logged=fallback + self.CHOSE % "terminus")
+        self.assertEqual((caps, errors), ({}, {
+            t3_fonts.CASE: "RuntimeError: vtium chose terminus, not the built-in look "
+                           "default's default.cullet-mono"}))
+        caps, errors, _ = self.check(t3_fonts.REMOVED, [self.screen(cell), old], cell,
+                                     logged=self.CHOSE % cullet + self.MISS)
+        self.assertEqual(caps, {})
+        self.assertRegex(errors[t3_fonts.CASE],
+                         "the emoji U\\+1F600 holds no color, so Noto Color Emoji did not draw "
+                         "it; the Nerd Fonts icon U\\+F121 is a hollow box, not Cullet Mono's "
+                         "icon; ")
         # a cell of another height than the variant's
         caps, errors, _ = self.check("default-font-24", [self.screen(cell), good], cell)
         self.assertEqual((caps, errors), ({}, {t3_fonts.CASE: "RuntimeError: the console's cell "
                                                               "is 8x16, not 24 pixels high"}))
-        # cullet-mono, with and without the switch to the reference set
+        # Cullet Mono from 24 pixels, with and without the switch to the
+        # reference set
+        cell = (11, 24)
         img, reference = self.cullet_screens(cell, glyphs)
         shots = [self.screen(cell), img, reference]
-        caps, errors, typed = self.check("cullet-mono-16", shots, cell,
-                                         ["T3-USE-FRIT set\tcullet-alone "])
+        caps, errors, typed = self.check("cullet-mono-24", shots, cell,
+                                         ["T3-USE-FRIT set\tcullet-alone "],
+                                         logged=self.CHOSE % cullet)
         self.assertEqual((list(caps), errors), ([t3_fonts.CASE], {}))
         self.assertEqual(typed, ["t3 font-probe\n", "t3 font-probe-alone\n"])
-        caps, errors, _ = self.check("cullet-mono-16", shots, cell,
-                                     ["T3-USE-FRIT vtium-config: no font set cullet-alone "])
+        caps, errors, _ = self.check("cullet-mono-24", shots, cell,
+                                     ["T3-USE-FRIT vtium-config: no font set cullet-alone "],
+                                     logged=self.CHOSE % cullet)
         self.assertEqual(caps, {})
         self.assertEqual(errors, {t3_fonts.CASE: "RuntimeError: vtium-config use-frit "
                                                  "cullet-alone did not switch the console: "
                                                  "T3-USE-FRIT vtium-config: no font set "
                                                  "cullet-alone "})
+        # a console that read the catalog's set cullet-mono, as before the
+        # built-in looks, names that set
+        caps, errors, _ = self.check("cullet-mono-24", shots, cell,
+                                     ["T3-USE-FRIT set\tcullet-alone "],
+                                     logged=self.CHOSE % "cullet-mono")
+        self.assertEqual(errors, {t3_fonts.CASE: "RuntimeError: vtium chose cullet-mono, not "
+                                                 "the built-in look default's "
+                                                 "default.cullet-mono"})
 
-    def test_a_guest_naming_a_console_font_still_draws_the_default_set(self):
+    def test_a_guest_naming_a_console_font_still_draws_the_default_look(self):
         # The guest of default-font-16 names a kbd font in vconsole.conf.
         # vtium does not read it (ADR-1204 D2, amended 2026-12-02), so the
         # case passes only when the guest reported the font and vtium chose
-        # terminus and named the kbd font nowhere.
+        # the look default's Terminus and named the kbd font nowhere.
         ignored = t3_fonts.vconsole_ignored
         kbd = t3_fonts.VCONSOLE_FONT
-        ignored(self.ignored("terminus"), "terminus", kbd)
+        terminus = t3_fonts.TERMINUS
+        ignored(self.ignored(terminus), terminus, kbd)
         for log, why in (
-                (self.CHOSE % "terminus", "the guest's setup did not report vconsole.conf "
-                                          "naming FONT=lat2-16: no report"),
-                (self.REPORT % "none" + self.CHOSE % "terminus",
+                (self.CHOSE % terminus, "the guest's setup did not report vconsole.conf "
+                                        "naming FONT=lat2-16: no report"),
+                (self.REPORT % "none" + self.CHOSE % terminus,
                  "the guest's setup did not report vconsole.conf naming FONT=lat2-16: "
                  "vconsole: none"),
                 (self.REPORT % kbd, "with vconsole.conf naming FONT=lat2-16, vtium chose no "
-                                    "font it logged, not the default set terminus"),
+                                    "font it logged, not the built-in look default's "
+                                    "default.terminus"),
                 # vtium before 2026-12-02 drew vconsole's font as a set made
                 # on the fly, named as vconsole.conf names it
                 (self.ignored(kbd), "with vconsole.conf naming FONT=lat2-16, vtium chose "
-                                    "lat2-16, not the default set terminus"),
-                (self.ignored("terminus") + self.CHOSE % kbd,
-                 "with vconsole.conf naming FONT=lat2-16, vtium chose terminus and lat2-16, "
-                 "not the default set terminus"),
-                (self.ignored("terminus") + "[    9.70] vtium[760]: the console font lat2-16 "
-                                            "is read\n",
+                                    "lat2-16, not the built-in look default's default.terminus"),
+                (self.ignored(terminus) + self.CHOSE % kbd,
+                 "with vconsole.conf naming FONT=lat2-16, vtium chose default.terminus and "
+                 "lat2-16, not the built-in look default's default.terminus"),
+                # vtium before the built-in looks named the catalog's set
+                (self.ignored("terminus"), "with vconsole.conf naming FONT=lat2-16, vtium "
+                                           "chose terminus, not the built-in look default's "
+                                           "default.terminus"),
+                (self.ignored(terminus) + "[    9.70] vtium[760]: the console font lat2-16 "
+                                          "is read\n",
                  "vtium's log names the console font lat2-16 that vconsole.conf names: "
                  "[    9.70] vtium[760]: the console font lat2-16 is read")):
             with self.subTest(why):
                 with self.assertRaises(RuntimeError) as e:
-                    ignored(log, "terminus", kbd)
+                    ignored(log, terminus, kbd)
                 self.assertEqual(str(e.exception), why)
         # The report itself names the font, and is no line of vtium's.
         self.assertIn(kbd, self.REPORT % kbd)
         # The check runs on the variant's capture: a console that draws
-        # terminus fails it when vtium logged the kbd font as its choice.
+        # Terminus fails it when vtium logged the kbd font as its choice.
         glyphs = self.sources()
         cell = (8, 16)
         good = self.terminus_screen(16, cell, glyphs, grid=(3, 0))
@@ -11049,45 +11181,64 @@ class FontSourcesTest(unittest.TestCase):
                                      logged=self.ignored(kbd))
         self.assertEqual((caps, errors), ({}, {t3_fonts.CASE: "RuntimeError: with vconsole.conf "
                                                               "naming FONT=lat2-16, vtium chose "
-                                                              "lat2-16, not the default set "
-                                                              "terminus"}))
+                                                              "lat2-16, not the built-in look "
+                                                              "default's default.terminus"}))
 
     # vtium's log lines about the cell, as the serial log holds them
-    # (crates/vtium/src/app/drawing.rs, fonts.rs and glyph_asks.rs).
+    # (crates/vtium/src/app/drawing.rs, fonts.rs, words.rs and
+    # glyph_asks.rs). vtium names a frit a font set where it warns that
+    # the cell is not known.
     DISPLAY = ("[    7.81] vtium[769]: Display Virtual-1 with backend [drm2d] text renderer "
                "[cpu], cell size %dx%d\n")
     OUTLINE = ("[    7.80] vtium[769]: the frit %s draws in its outline font's %dx%d cell "
                "at %d pixels\n")
-    WAITED = ("[    7.79] vtium[769]: the frit %s's cell at %d pixels is not known (the helper "
-              "gave no answer in 100 ms): it draws as wide as the built-in font\n")
+    WAITED = ("[    7.79] vtium[769]: the font set %s's cell at %d pixels is not known (the font "
+              "helper gave no answer in 100 ms): it draws as wide as the built-in font\n")
     LATE = ("[    8.20] vtium[769]: the frit %s's %dx%d cell at %d pixels came after the "
             "wait: it draws in it from the next frame\n")
 
     def test_the_cell_is_the_one_the_console_draws_in_at_the_capture(self):
         cell = t3_fonts.console_cell
+        cullet = t3_fonts.CULLET_MONO
         # an answer in time names the cell, as the display line does
-        log = self.OUTLINE % ("cullet-mono", 18, 40, 40) + self.DISPLAY % (18, 40)
-        self.assertEqual(cell(log, "cullet-mono", "font-probe"), (18, 40))
+        log = self.OUTLINE % (cullet, 18, 40, 40) + self.DISPLAY % (18, 40)
+        self.assertEqual(cell(log, cullet, "font-probe"), (18, 40))
         # a late answer moves the console from the fallback cell to the
-        # set's own, and logs no display line
-        log = (self.WAITED % ("cullet-mono", 40) + self.DISPLAY % (16, 40)
-               + self.LATE % ("cullet-mono", 18, 40, 40))
-        self.assertEqual(cell(log, "cullet-mono", "font-probe"), (18, 40))
-        # until the late answer comes, the capture shows the fallback cell
-        log = self.WAITED % ("cullet-mono", 40) + self.DISPLAY % (16, 40)
+        # frit's own, and logs no display line
+        log = (self.WAITED % (cullet, 40) + self.DISPLAY % (16, 40)
+               + self.LATE % (cullet, 18, 40, 40))
+        self.assertEqual(cell(log, cullet, "font-probe"), (18, 40))
+        # until the late answer comes, the capture shows the fallback cell,
+        # whether vtium calls the frit a font set or a frit
+        log = self.WAITED % (cullet, 40) + self.DISPLAY % (16, 40)
         with self.assertRaisesRegex(RuntimeError, "^the console drew font-probe before vtium "
-                                    "knew the font set cullet-mono's cell, so the capture shows "
-                                    "a fallback cell. vtium logged: \\[    7.79\\] vtium\\[769\\]: "
-                                    "the frit cullet-mono's cell at 40 pixels is not known"):
-            cell(log, "cullet-mono", "font-probe")
-        # another set's warning and cell lines are not the set's
-        log = (self.OUTLINE % ("cullet-mono", 18, 40, 40) + self.DISPLAY % (18, 40)
+                                    "knew the frit default.cullet-mono's cell, so the capture "
+                                    "shows a fallback cell. vtium logged: \\[    7.79\\] "
+                                    "vtium\\[769\\]: the font set default.cullet-mono's cell "
+                                    "at 40 pixels is not known"):
+            cell(log, cullet, "font-probe")
+        log = log.replace("the font set", "the frit")
+        with self.assertRaisesRegex(RuntimeError, "^the console drew font-probe before vtium "
+                                    "knew the frit default.cullet-mono's cell"):
+            cell(log, cullet, "font-probe")
+        # another frit's warning and cell lines are not the frit's
+        log = (self.OUTLINE % (cullet, 18, 40, 40) + self.DISPLAY % (18, 40)
                + self.WAITED % ("cullet-alone", 40) + self.LATE % ("cullet-alone", 20, 40, 40))
-        self.assertEqual(cell(log, "cullet-mono", "font-probe"), (18, 40))
+        self.assertEqual(cell(log, cullet, "font-probe"), (18, 40))
         self.assertEqual(cell(log, "cullet-alone", "font-probe-alone"), (20, 40))
         # the reference set's cell comes from its own line after the switch
         log = self.DISPLAY % (18, 40) + self.OUTLINE % ("cullet-alone", 17, 40, 40)
         self.assertEqual(cell(log, "cullet-alone", "font-probe-alone"), (17, 40))
+        # the look's chain moves on from Cullet Mono's cell at 16 pixels to
+        # Terminus's, as the full console logs it: Cullet Mono's lines do
+        # not name Terminus's cell
+        terminus = t3_fonts.TERMINUS
+        own_late = ("vtium[7]: the frit default.terminus's own 8x16 cell came after the wait: "
+                    "it draws in it from the next frame\n")
+        log = (self.WAITED % (cullet, 16) + self.LATE % (cullet, 7, 16, 16) + self.MISS
+               + self.WAITED % (terminus, 16) + self.DISPLAY % (8, 16) + own_late
+               + self.DISPLAY % (8, 16))
+        self.assertEqual(cell(log, terminus, "font-probe"), (8, 16))
         # a late strike names the strike, not the cell: Terminus's 16x32
         # strike draws in the 16x40 cell at 40 pixels, which the display
         # line after it names, as after a strike that came in time
@@ -11095,18 +11246,18 @@ class FontSourcesTest(unittest.TestCase):
                        "the wait: it draws it from the next frame\n")
         log = self.WAITED % ("terminus", 40) + self.DISPLAY % (8, 40) + late_strike
         self.assertEqual(cell(log + self.DISPLAY % (16, 40), "terminus", "font-probe"), (16, 40))
-        with self.assertRaisesRegex(RuntimeError, "^the console drew font-probe after the font "
-                                    "set terminus's cell changed, and no line names the cell it "
+        with self.assertRaisesRegex(RuntimeError, "^the console drew font-probe after the frit "
+                                    "terminus's cell changed, and no line names the cell it "
                                     "draws in now. vtium logged: vtium\\[7\\]: the font set "
                                     "terminus's 16x32 strike at 40 pixels came after the wait"):
             cell(log, "terminus", "font-probe")
-        # a bitmap set's own cell that comes late names no display cell
+        # a bitmap frit's own cell that comes late names no display cell
         # either, until a display line does
         late_own = ("vtium[7]: the frit cp437's own 8x16 cell came after the wait: it draws in "
                     "it from the next frame\n")
         log = self.WAITED % ("cp437", 16) + self.DISPLAY % (8, 8) + late_own
-        with self.assertRaisesRegex(RuntimeError, "^the console drew font-probe after the font "
-                                    "set cp437's cell changed, and no line names the cell it "
+        with self.assertRaisesRegex(RuntimeError, "^the console drew font-probe after the frit "
+                                    "cp437's cell changed, and no line names the cell it "
                                     "draws in now. vtium logged: vtium\\[7\\]: the frit cp437's "
                                     "own 8x16 cell came after the wait"):
             cell(log, "cp437", "font-probe")
@@ -11119,15 +11270,17 @@ class FontSourcesTest(unittest.TestCase):
 
     def late_check(self, variant, cell, captures, events=()):
         """(caps, errors) of the check on a console whose serial log starts
-        with vtium's warning that the set's cell is not known and a display
-        line in the fallback cell `cell`. `captures` is each screen the
-        check captures, the screen before the probes first, with the lines
-        vtium logs before that capture."""
+        with vtium's choice of the variant's frit, its warning that the
+        frit's cell is not known and a display line in the fallback cell
+        `cell`. `captures` is each screen the check captures, the screen
+        before the probes first, with the lines vtium logs before that
+        capture."""
         glyphs = self.sources()
+        v = t3_scenario.VARIANTS[variant]
         with tempfile.TemporaryDirectory() as d:
             vm = self.FakeVm(d, cell, events)
             with open(vm.serial, "w") as f:
-                f.write(self.WAITED % (t3_scenario.VARIANTS[variant]["font_set"], cell[1])
+                f.write(self.CHOSE % v["chose"] + self.WAITED % (v["frit"], cell[1])
                         + self.DISPLAY % cell)
             shots = iter(captures)
 
@@ -11139,18 +11292,18 @@ class FontSourcesTest(unittest.TestCase):
             caps, errors = {}, {}
             with mock.patch.object(t3_fonts, "wait_stable", side_effect=capture), \
                     mock.patch.object(t3_fonts, "source_glyphs", return_value=glyphs):
-                t3_fonts.run(t3_scenario.VARIANTS[variant], vm, d, caps, errors, LOG)
+                t3_fonts.run(v, vm, d, caps, errors, LOG)
             return caps, errors
 
     def test_a_late_cell_is_the_cell_the_capture_is_judged_in(self):
         # The font helper's answer came after vtium stopped waiting: the
         # console opened the display in the built-in font's 12x24 cell and
-        # moved to cullet-mono's 13x24 cell before the capture.
+        # moved to Cullet Mono's 13x24 cell before the capture.
         glyphs = self.sources()
         fallback, own = (12, 24), (13, 24)
         img, reference = self.cullet_screens(own, glyphs)
         switch = ["T3-USE-FRIT set\tcullet-alone "]
-        late = self.LATE % ("cullet-mono", 13, 24, 24)
+        late = self.LATE % (t3_fonts.CULLET_MONO, 13, 24, 24)
         alone = self.OUTLINE % ("cullet-alone", 13, 24, 24)
         caps, errors = self.late_check("cullet-mono-24", fallback, [
             (self.screen(fallback), ""), (img, late), (reference, alone)], switch)
@@ -11163,16 +11316,16 @@ class FontSourcesTest(unittest.TestCase):
         glyphs = self.sources()
         fallback, own = (12, 24), (13, 24)
         switch = ["T3-USE-FRIT set\tcullet-alone "]
-        late = self.LATE % ("cullet-mono", 13, 24, 24)
+        late = self.LATE % (t3_fonts.CULLET_MONO, 13, 24, 24)
         alone = self.OUTLINE % ("cullet-alone", 13, 24, 24)
         img, reference = self.cullet_screens(fallback, glyphs)
         caps, errors = self.late_check("cullet-mono-24", fallback, [
             (self.screen(fallback), ""), (img, ""), (reference, late + alone)], switch)
         self.assertEqual(caps, {})
         self.assertEqual(errors, {t3_fonts.CASE: "RuntimeError: the console drew font-probe "
-                                  "before vtium knew the font set cullet-mono's cell, so the "
+                                  "before vtium knew the frit default.cullet-mono's cell, so the "
                                   "capture shows a fallback cell. vtium logged: "
-                                  + (self.WAITED % ("cullet-mono", 24)).strip()})
+                                  + (self.WAITED % (t3_fonts.CULLET_MONO, 24)).strip()})
         # the reference set's cell must be the probes' cell
         img, reference = self.cullet_screens(own, glyphs)
         caps, errors = self.late_check("cullet-mono-24", fallback, [
@@ -11180,7 +11333,7 @@ class FontSourcesTest(unittest.TestCase):
             (reference, self.WAITED % ("cullet-alone", 24))], switch)
         self.assertEqual(caps, {})
         self.assertRegex(errors[t3_fonts.CASE], "^RuntimeError: the console drew "
-                         "font-probe-alone before vtium knew the font set cullet-alone's cell")
+                         "font-probe-alone before vtium knew the frit cullet-alone's cell")
         caps, errors = self.late_check("cullet-mono-24", fallback, [
             (self.screen(fallback), ""), (img, late),
             (reference, self.OUTLINE % ("cullet-alone", 14, 24, 24))], switch)
@@ -11196,7 +11349,8 @@ class FontSourcesTest(unittest.TestCase):
                         "cell size 18x4")
             with mock.patch.object(t3_fonts, "wait_stable", return_value=self.screen((8, 16))):
                 _, _, text = t3_fonts.draw(vm, d, "font-probe", self.screen((8, 8)), LOG)
-            self.assertEqual(t3_fonts.console_cell(text, "cullet-mono", "font-probe"), (18, 40))
+            self.assertEqual(t3_fonts.console_cell(text, t3_fonts.CULLET_MONO, "font-probe"),
+                             (18, 40))
 
     def test_the_sources_are_read_from_the_install_tree(self):
         glyph = "0067:" + "80" + "00" * 15 + "\n"

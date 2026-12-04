@@ -48,11 +48,13 @@ POINTERS = "usr/share/vtium/pointers.svg"
 BATCH_RS = os.path.join(ROOT, "crates", "vtium-settings", "src", "batch.rs")
 # The frits and layers vtium ships, which a configuration names by name.
 SHIPPED_FRITS = os.path.join(ROOT, "crates", "vtium-config", "frits")
-# The sets vtium tries in turn when the configuration names no font: in a
-# console built with any feature, cullet-mono and then terminus where it
-# cannot use cullet-mono, and in the minspec console terminus alone
-# (ADR-1204 D2, DEFAULT_SETS in crates/vtium/src/font.rs). A tree built with
-# DEFAULT_FONT exported takes another default, which tier 3 does not judge.
+# The sets whose fonts vtium draws when the configuration names no font,
+# from the built-in look default: in a console built with any feature,
+# cullet-mono and then terminus, and in the minspec console terminus alone,
+# whose catalog frits name the same files and the same emoji layer as the
+# look's compiled texts where tier 3 needs them (ADR-1204 D16, DEFAULT_SETS
+# in crates/vtium/src/font.rs). A tree built with DEFAULT_FONT exported
+# takes another default, which tier 3 does not judge.
 DEFAULT_SETS = ["cullet-mono", "terminus"]
 MINSPEC_DEFAULT_SETS = ["terminus"]
 # The font files of each family that a shipped layer names with `font:`, as
@@ -173,14 +175,14 @@ def named_fonts(name, engine, seen):
 
 
 def default_sets(variant, tree_features=()):
-    """The sets `variant`'s console tries when no font is named: its own
-    console's features ("features") decide, else those of the tree's,
-    `tree_features`. A set the variant removes from the guest
-    ("removed_frits") is left out, since vtium moves past it."""
+    """The sets whose fonts `variant`'s console draws when no font is
+    named: its own console's features ("features") decide, else those of
+    the tree's, `tree_features`. A set the variant removes from the guest
+    ("removed_frits") stays, since the built-in look reads no font set file
+    and draws the same fonts without it (ADR-1204 D16)."""
     features = (variant["features"].replace(",", " ").split() if "features" in variant
                 else list(tree_features))
-    sets = DEFAULT_SETS if features else MINSPEC_DEFAULT_SETS
-    return [name for name in sets if name not in variant.get("removed_frits", ())]
+    return list(DEFAULT_SETS if features else MINSPEC_DEFAULT_SETS)
 
 
 def variant_fonts(variant, conf_text, tree_features=()):

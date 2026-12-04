@@ -475,13 +475,14 @@ VARIANTS["builtin-font"] = dict(POWER, conf="vtium-minimal.conf", builtin=True, 
 VARIANTS["apply-root"] = dict(POWER, conf="vtium-minimal.conf", login=False, agent=True,
                               checks=[t3_apply.REVERT_CASE, t3_apply.CASE])
 
-# The font sets every build installs (ADR-1204 D2, t3_fonts), each with no
-# font named at a cell N pixels high on the minspec machine: default-font-N
-# runs the minspec console and draws terminus, cullet-mono-N runs a console
-# built with features and draws cullet-mono, and cullet-mono-removed-16 runs
-# that console without the cullet-mono set and draws terminus. Each logs in
-# and runs the check font-sources, which draws a row of probe characters and
-# works out from the pixels which font drew each one.
+# The built-in look default (ADR-1204 D16, t3_fonts), with no font named at
+# a cell N pixels high on the minspec machine: default-font-N runs the
+# minspec console and draws Terminus, cullet-mono-N runs a console built
+# with features and draws Cullet Mono from 24 pixels and Terminus at 16, and
+# cullet-mono-removed-16 runs that console without the catalog's cullet-mono
+# set and draws what cullet-mono-16 draws. Each logs in and runs the check
+# font-sources, which draws a row of probe characters and works out from the
+# pixels which font drew each one.
 VARIANTS.update(t3_fonts.variants())
 
 # boot-claim checks that vtium console enable --direct --all starts vtium at
