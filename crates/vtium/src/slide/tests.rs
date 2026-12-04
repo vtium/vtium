@@ -59,7 +59,7 @@ fn stream(s: &mut Slide, t0: Instant, per_second: u64, frames: u64) -> Vec<Seen>
         let rows = lines as isize - printed;
         printed = lines as isize;
         let before = s.lag + rows as i64 * i64::from(ROW) * SUB;
-        s.moved(rows, Source::Output, at(t0, now));
+        s.moved(rows, at(t0, now));
         let step = s.frame(at(t0, now));
         s.flipped();
         let behind = s.unshown.front().map_or(Duration::ZERO, |&(since, _)| {
@@ -93,7 +93,7 @@ fn one_new_line_slides_over_three_frames_also_after_a_pause() {
     // a frame with nothing to slide, then a second of nothing
     assert_eq!(s.frame(at(t0, 0)), Step { rule: None, lag: 0 });
     let start = SECOND;
-    s.moved(1, Source::Output, at(t0, start));
+    s.moved(1, at(t0, start));
     let lags: Vec<Step> = (0..4)
         .map(|k| {
             let step = s.frame(at(t0, start + k * HZ60));
@@ -133,7 +133,7 @@ fn one_new_line_slides_over_three_frames_also_after_a_pause() {
 fn a_burst_of_three_lines_slides() {
     let t0 = Instant::now();
     let mut s = slide(Pacing::default());
-    s.moved(3, Source::Output, t0);
+    s.moved(3, t0);
     let mut frames = 0;
     while s.sliding() {
         let step = s.frame(at(t0, frames * HZ60));
@@ -259,7 +259,7 @@ fn a_lag_past_the_overscan_jumps_at_once() {
     let t0 = Instant::now();
     let refresh = Duration::from_nanos(SECOND / 144);
     let mut s = Slide::new(Pacing::default(), ROW, 48, 4, Some(refresh));
-    s.moved(5, Source::Output, t0);
+    s.moved(5, t0);
     let step = s.frame(t0);
     assert_eq!(
         step,
@@ -269,7 +269,7 @@ fn a_lag_past_the_overscan_jumps_at_once() {
         }
     );
     // four rows are within the overscan, and slide
-    s.moved(4, Source::Output, at(t0, SECOND));
+    s.moved(4, at(t0, SECOND));
     let step = s.frame(at(t0, SECOND));
     assert_eq!(step.rule, Some(Rule::Speed));
     assert!(step.lag > 3 * i64::from(ROW), "{step:?}");
@@ -291,7 +291,7 @@ fn a_lag_older_than_the_maximum_delay_jumps_in_the_next_frame() {
         max_delay: Duration::from_millis(200),
     };
     let mut s = slide(pacing);
-    s.moved(3, Source::Output, t0);
+    s.moved(3, t0);
     let mut k = 0;
     loop {
         let now = k * HZ60;
@@ -338,7 +338,7 @@ fn a_fraction_left_by_the_maximum_delay_slides_to_its_end() {
         ..Pacing::default()
     };
     let mut s = slide(pacing);
-    s.moved(4, Source::Output, t0);
+    s.moved(4, t0);
     let mut rules = Vec::new();
     let mut k = 0;
     while s.sliding() {
@@ -362,13 +362,13 @@ fn a_fraction_left_by_the_maximum_delay_slides_to_its_end() {
 fn more_than_a_screen_of_output_skips_the_slide() {
     let t0 = Instant::now();
     let mut s = slide(Pacing::default());
-    s.moved(2, Source::Output, t0);
-    s.moved(49, Source::Output, t0);
+    s.moved(2, t0);
+    s.moved(49, t0);
     assert!(!s.sliding());
     assert_eq!(s.frame(t0), Step { rule: None, lag: 0 });
     // a screen's worth exactly does not skip, and moves by whole rows at
     // once
-    s.moved(48, Source::Output, t0);
+    s.moved(48, t0);
     assert!(s.sliding());
     assert_eq!(
         s.frame(t0),
@@ -389,12 +389,12 @@ fn more_than_a_screen_of_output_skips_the_slide() {
 fn a_jump_ends_the_slide() {
     let t0 = Instant::now();
     let mut s = slide(Pacing::default());
-    s.moved(3, Source::Output, t0);
+    s.moved(3, t0);
     assert!(s.frame(t0).lag > 0);
     s.jump();
     assert_eq!(s.frame(at(t0, HZ60)), Step { rule: None, lag: 0 });
     // the next slide's first frame takes a refresh interval, a second on
-    s.moved(1, Source::Output, at(t0, SECOND));
+    s.moved(1, at(t0, SECOND));
     assert_eq!(s.frame(at(t0, SECOND)).lag, 13);
 }
 
@@ -410,57 +410,16 @@ fn a_jump_ends_the_slide() {
 fn a_scroll_back_during_an_output_slide_drops_the_output_s_lag() {
     let t0 = Instant::now();
     let mut s = slide(Pacing::default());
-    s.moved(2, Source::Output, t0);
+    s.moved(2, t0);
     assert_eq!(s.frame(t0).lag, 32);
-    s.moved(-3, Source::View, at(t0, HZ60));
+    s.moved(-3, at(t0, HZ60));
     assert_eq!(s.lag(), -60);
     // a second wheel step the same way adds to it
-    s.moved(-1, Source::View, at(t0, HZ60));
+    s.moved(-1, at(t0, HZ60));
     assert_eq!(s.lag(), -80);
     let step = s.frame(at(t0, HZ60));
     assert_eq!(step.rule, Some(Rule::Speed));
     assert!(step.lag < 0 && step.lag > -80, "{step:?}");
-}
-
-// While a program holds updates, a slide in progress goes on toward the
-// frame the hold kept and stops there, output during the hold starts no
-// slide until the hold ends, and the person's scroll through the
-// scrollback slides during the hold.
-//
-// References:
-// - ADR-1310 D3, "Synchronized output (DEC mode 2026)".
-// - ADR-1310, Verification, "The hold".
-#[test]
-fn a_hold_keeps_output_from_sliding_until_it_ends() {
-    let t0 = Instant::now();
-    let mut s = slide(Pacing::default());
-    s.moved(1, Source::Output, t0);
-    s.frame(t0);
-    s.flipped();
-    s.hold(true, at(t0, HZ60));
-    s.moved(2, Source::Output, at(t0, HZ60));
-    let mut k = 1;
-    while s.sliding() {
-        s.frame(at(t0, k * HZ60));
-        s.flipped();
-        k += 1;
-    }
-    assert_eq!(k, 3, "the line's slide ends as without the hold");
-    assert_eq!(s.frame(at(t0, k * HZ60)), Step { rule: None, lag: 0 });
-    // the person's scroll slides during the hold
-    s.moved(-1, Source::View, at(t0, 10 * HZ60));
-    assert_eq!(s.frame(at(t0, 10 * HZ60)).lag, -13);
-    s.jump();
-    s.hold(true, at(t0, 11 * HZ60));
-    // the hold's end starts the output's slide
-    s.hold(false, at(t0, 12 * HZ60));
-    assert!(!s.sliding(), "a jump during the hold drops its output");
-    s.hold(true, at(t0, 13 * HZ60));
-    s.moved(2, Source::Output, at(t0, 13 * HZ60));
-    assert!(!s.sliding());
-    s.hold(false, at(t0, 14 * HZ60));
-    assert_eq!(s.lag(), 40);
-    assert_eq!(s.frame(at(t0, 14 * HZ60)).rule, Some(Rule::Speed));
 }
 
 // A display that slides asks for its next frame once its last frame's
@@ -477,7 +436,7 @@ fn a_slide_asks_for_a_frame_once_the_flip_completes() {
     let mut s = slide(Pacing::default());
     assert!(!s.asks(t0));
     assert_eq!(s.due(t0), None);
-    s.moved(1, Source::Output, t0);
+    s.moved(1, t0);
     assert!(s.asks(t0));
     s.frame(t0);
     assert!(!s.asks(at(t0, 1)));
@@ -500,7 +459,7 @@ fn the_records_of_added_lag_stay_bounded() {
     let t0 = Instant::now();
     let mut s = Slide::new(Pacing::default(), ROW, 10_000, 10_000, None);
     for k in 0..1_000 {
-        s.moved(1, Source::Output, at(t0, k));
+        s.moved(1, at(t0, k));
     }
     assert!(s.unshown.len() <= RECORD && s.added.len() <= RECORD);
     let sum: i64 = s.unshown.iter().map(|&(_, px)| px).sum();
