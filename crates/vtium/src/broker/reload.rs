@@ -1177,10 +1177,7 @@ mod tests {
             !scratch.marker().exists(),
             "a refused user's file marked the VT"
         );
-        assert_eq!(
-            answer_on(&conn).as_deref(),
-            Some(vtium::control::words::ERROR_ALLOWED)
-        );
+        assert_eq!(answer_on(&conn).as_deref(), Some("error not-allowed"));
     }
 
     // The answer a reload's outcome gives, as the log carries it: `ok`

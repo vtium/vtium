@@ -56,21 +56,21 @@ use std::collections::VecDeque;
 use std::os::fd::BorrowedFd;
 #[cfg(feature = "scroll-pan")]
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use std::process::ExitStatus;
 
 use vtium_platform::pty::{Pty, Remote as Starter};
-use vtium_term::{Age, Attrs, Frame, GridRequest, KeyEvent, LinkHint, MouseTracking};
+use vtium_term::{Attrs, Frame, GridRequest, KeyEvent, LinkHint, MouseTracking};
 
 use crate::blink::{Arm, Blink, TEXT_PERIOD, Timer};
+use crate::head::mirror::Mirror;
 use crate::head::remote::{Read, Remote};
 use crate::sync::Coalesce;
 use crate::term::requests::{self, Kind, Request};
 use crate::term::{
-    Answer, Clock, Copy, EchoFigures, Hints, Input, Local, Phases, Recolor, Select, Settings,
-    Snapshot, Term, Tick,
+    Answer, Clock, Copy, EchoFigures, Hints, Input, Local, Phases, Recolor, Select, Settings, Term,
+    Tick,
 };
 
 mod overlay;
@@ -102,9 +102,10 @@ pub struct Session {
     copies: VecDeque<(u32, Copying)>,
     /// The answers that came, for the head to take.
     copied: Vec<(Copying, String)>,
-    /// The newest screen the mirror holds, taken once each read that
-    /// brought a frame.
-    shown: Option<(Arc<Snapshot>, Age)>,
+    /// The mirror holds a frame of the session process's: the reads
+    /// below take the screen from the mirror, and from the local
+    /// terminal until then.
+    framed: bool,
     /// Link hints started, and no frame has shown their labels yet.
     hints_asked: bool,
     /// A frame after the start of link hints labelled no link.
@@ -264,7 +265,7 @@ impl Session {
             kept: Kept::default(),
             copies: VecDeque::new(),
             copied: Vec::new(),
-            shown: None,
+            framed: false,
             hints_asked: false,
             no_links: false,
             overlay: Overlay::default(),
@@ -332,7 +333,7 @@ impl Session {
         self.remote = Some(remote);
         self.generation = self.generation.wrapping_add(1);
         self.copies.clear();
-        self.shown = None;
+        self.framed = false;
         self.overlay.forget();
         self.send_kept();
     }
@@ -344,7 +345,7 @@ impl Session {
             restart(remote);
             self.generation = self.generation.wrapping_add(1);
             self.copies.clear();
-            self.shown = None;
+            self.framed = false;
             self.overlay.forget();
         }
     }
@@ -424,7 +425,7 @@ impl Session {
             own.changed |= overlaid || read.frames > 0;
             if read.frames > 0 {
                 own.answered = remote.answered();
-                self.shown = Some(remote.mirror().snapshot());
+                self.framed = true;
                 if std::mem::take(&mut self.hints_asked) {
                     self.no_links = remote.screen().link_hints().is_empty();
                 }
@@ -453,9 +454,17 @@ impl Session {
         std::mem::take(&mut self.no_links)
     }
 
+    /// The mirror, once it holds a frame of the session process's.
+    fn framed_mirror(&self) -> Option<&Mirror> {
+        self.remote
+            .as_ref()
+            .filter(|_| self.framed)
+            .map(Remote::screen)
+    }
+
     /// The cursor of the newest frame blinks.
     fn remote_cursor_blinks(&self) -> bool {
-        self.shown.as_ref().is_some_and(|(s, _)| s.cursor.blink)
+        self.framed_mirror().is_some_and(|m| m.cursor().blink)
     }
 
     /// How long each phase of the cursor's blink lasts in a session
@@ -595,9 +604,7 @@ impl Session {
     /// drawing.
     pub fn present(&mut self) -> Pass<'_> {
         match (&mut self.remote, &mut self.own) {
-            (Some(remote), Some(own)) => {
-                Pass::Remote(RemotePass::new(own, remote, &mut self.shown))
-            }
+            (Some(remote), Some(own)) => Pass::Remote(RemotePass::new(own, remote)),
             _ => Pass::Local(self.local.present()),
         }
     }
@@ -611,9 +618,10 @@ impl Session {
         };
         if own.changed || redraw {
             let rapid = self
-                .shown
+                .remote
                 .as_ref()
-                .is_some_and(|(s, _)| rapid_in(&s.frame(Age::NEVER)));
+                .filter(|_| self.framed)
+                .is_some_and(|r| rapid_in(&r.screen().frame()));
             own.blink.rapid_seen(rapid);
         }
         Tick {
@@ -736,15 +744,15 @@ impl Session {
 
     /// The phases the displays draw the screen in now.
     pub fn phases(&self) -> Phases {
-        let (Some(own), Some((shown, _))) = (&self.own, &self.shown) else {
+        let (Some(own), Some(mirror)) = (&self.own, self.framed_mirror()) else {
             return self.local.phases();
         };
         let blink = &own.blink;
         Phases {
-            cursor_on: !shown.cursor.blink || blink.cursor_shown(),
+            cursor_on: !mirror.cursor().blink || blink.cursor_shown(),
             blink_hidden: !blink.text_shown(),
             rapid_hidden: !blink.rapid_shown(),
-            background: shown.palette.bg(),
+            background: mirror.palette().bg(),
         }
     }
 
@@ -760,8 +768,8 @@ impl Session {
     /// The frame of the screen that the displays show, which the head
     /// reads to ask the font helper for the glyphs its displays draw.
     pub fn frame_shown(&self) -> Frame<'_> {
-        match self.remote.as_ref().and(self.shown.as_ref()) {
-            Some((shown, _)) => shown.frame(Age::NEVER),
+        match self.framed_mirror() {
+            Some(mirror) => mirror.frame(),
             None => self.local.frame_shown(),
         }
     }
@@ -803,7 +811,7 @@ impl Session {
         self.remote = None;
         self.own = None;
         self.copies.clear();
-        self.shown = None;
+        self.framed = false;
         self.hints_asked = false;
         self.overlay.forget();
         self.local.end_session(restart);
@@ -846,7 +854,11 @@ impl crate::head::Head {
     /// Takes what each console's session process answered since the last
     /// turn: the notices of what the compositor refused, the copies,
     /// which go to the seat's `selection` buffer, and whether link hints
-    /// found a link to label.
+    /// found a link to label. A link's copy clears the selection of the
+    /// console it was asked on. A link hint's copy notes the address on
+    /// the overlay row while that console shows; vtium's note belongs to
+    /// the console shown and a switch ends it, so a console switched away
+    /// from before the answer came gets no note.
     pub(crate) fn session_answers(&mut self, selection: &mut Option<Vec<u8>>) {
         let mut notices = Vec::new();
         for console in self.consoles_mut() {
@@ -855,17 +867,36 @@ impl crate::head::Head {
         for text in notices {
             self.add_notice(text);
         }
-        let mut copied = self.console.session.take_copied();
-        for console in &mut self.hidden {
-            copied.extend(console.session.take_copied());
+        // each answer with the console it came from: none for the shown
+        // one, else its place among the hidden
+        let mut copied: Vec<_> = self
+            .console
+            .session
+            .take_copied()
+            .into_iter()
+            .map(|(copying, text)| (None, copying, text))
+            .collect();
+        for (k, console) in self.hidden.iter_mut().enumerate() {
+            let answers = console.session.take_copied().into_iter();
+            copied.extend(answers.map(|(copying, text)| (Some(k), copying, text)));
         }
-        for (copying, text) in copied {
+        for (from, copying, text) in copied {
             if let Copying::Link { picked } = copying {
-                let session = &mut self.console.session;
-                session.input(Input::Select(Select::Clear));
-                if picked {
-                    session.input(Input::Note(Some(crate::notice::words::link_copied(&text))));
-                    self.note_shows = true;
+                match from {
+                    None => {
+                        let session = &mut self.console.session;
+                        session.input(Input::Select(Select::Clear));
+                        if picked {
+                            let note = crate::notice::words::link_copied(&text);
+                            session.input(Input::Note(Some(note)));
+                            self.note_shows = true;
+                        }
+                    }
+                    Some(k) => {
+                        if let Some(console) = self.hidden.get_mut(k) {
+                            console.session.input(Input::Select(Select::Clear));
+                        }
+                    }
                 }
             }
             *selection = Some(text.into_bytes());

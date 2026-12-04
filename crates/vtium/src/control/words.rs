@@ -175,9 +175,3 @@ pub fn not_listening(path: &str, why: &std::io::Error) -> String {
 
 /// An error that `bind_at` gives.
 pub const ANSWERS_THERE_ALREADY: &str = "a vtium answers there already";
-
-/// Text that `Listener::requests` shows or passes on.
-pub const ERROR_ALLOWED: &str = "error not-allowed";
-
-/// Text that `Listener::requests` shows or passes on.
-pub const ERROR_UNKNOWN_REQUEST: &str = "error unknown-request";

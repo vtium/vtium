@@ -44,9 +44,8 @@
 //! display that has its picture, so a slide in progress pauses until the
 //! hold ends, and the rows the hold kept arrive at the first frame after
 //! it as one move, which slides as any other or skips the slide past a
-//! screen. [`Slide::hold`] keeps output from starting a slide during a
-//! hold, for a caller that takes frames during one; the loop takes none,
-//! so the rows it would keep back are already counted at the hold's end.
+//! screen. The person's scroll through the scrollback waits for the hold's
+//! end too, which `sync-timeout` bounds.
 //!
 //! A display that slides asks for its next frame once its last frame's
 //! flip completes, and never has two frames on their way. A display whose
@@ -107,15 +106,6 @@ impl Default for Pacing {
     }
 }
 
-/// What moved the rows that a frame of the terminal counts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Source {
-    /// The program's output scrolled the whole screen.
-    Output,
-    /// The person moved the view through the scrollback.
-    View,
-}
-
 /// Which rule moved the picture at a frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rule {
@@ -166,11 +156,6 @@ pub struct Slide {
     last: Option<Instant>,
     /// The slide in progress has taken a frame since it started.
     started: bool,
-    /// A program holds updates.
-    held: bool,
-    /// The rows of output that arrived during the hold, which slide once
-    /// it ends.
-    deferred: isize,
     /// The display's last frame of a slide is on its way, and when it was
     /// taken.
     on_its_way: Option<Instant>,
@@ -198,8 +183,6 @@ impl Slide {
             unshown: VecDeque::new(),
             last: None,
             started: false,
-            held: false,
-            deferred: 0,
             on_its_way: None,
         }
     }
@@ -240,15 +223,12 @@ impl Slide {
     }
 
     /// `rows` rows of the terminal moved, up counting positive and down
-    /// negative, moved by `source`, at `now`. A move against the lag in
+    /// negative, at `now`, by the program's output or the person's move of
+    /// the view, which slide alike. A move against the lag in
     /// progress drops it, and more rows than the screen holds skip the
-    /// slide. Output during a hold waits for the hold's end.
-    pub fn moved(&mut self, rows: isize, source: Source, now: Instant) {
+    /// slide.
+    pub fn moved(&mut self, rows: isize, now: Instant) {
         if rows == 0 {
-            return;
-        }
-        if source == Source::Output && self.held {
-            self.deferred = self.deferred.saturating_add(rows);
             return;
         }
         if rows.unsigned_abs() > self.screen {
@@ -272,25 +252,10 @@ impl Slide {
 
     /// A change that is not a move of the whole screen, as a clear, a
     /// resize or a switch of screens: the display shows the newest frame
-    /// at once, with the lag at zero, and the output a hold kept back is
-    /// shown with it.
+    /// at once, with the lag at zero.
     pub fn jump(&mut self) {
         self.drop_lag();
         self.added.clear();
-        self.deferred = 0;
-    }
-
-    /// A program starts or stops holding updates, at `now`. At the hold's
-    /// end, the output that arrived during it starts its slide.
-    pub fn hold(&mut self, held: bool, now: Instant) {
-        if self.held == held {
-            return;
-        }
-        self.held = held;
-        if !held {
-            let rows = std::mem::take(&mut self.deferred);
-            self.moved(rows, Source::Output, now);
-        }
     }
 
     /// The display takes a frame at `now`, the turn's time: the picture

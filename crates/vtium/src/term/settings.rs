@@ -85,8 +85,11 @@ pub(crate) struct Settings {
     /// `TERM`, whose table answers XTGETTCAP where vtium has one.
     pub(crate) term: String,
     /// `smooth-scroll`: the state DECSCLM starts in, set for smooth
-    /// scroll, which DECSTR and RIS return to. A program changes it
-    /// afterwards.
+    /// scroll, which only RIS returns to; DECSTR keeps the state the
+    /// program set. A program changes it afterwards.
+    ///
+    /// References:
+    /// - ADR-1310 D8, its note of 2026-12-03: DECSTR keeps DECSCLM, and RIS returns it to the key.
     #[cfg(feature = "smooth-scroll")]
     pub(crate) smooth_scroll: bool,
     /// `sync-timeout`: how long mode 2026 holds an update; 0 offers no

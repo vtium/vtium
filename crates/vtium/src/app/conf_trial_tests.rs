@@ -335,7 +335,7 @@ fn installed_after_kept_keeps_the_candidate() {
     say(&trial, "installed");
     assert_eq!(
         heard(&mut lp, &mut app, &trial, Instant::now()),
-        crate::control::words::ERROR_UNKNOWN_REQUEST
+        "error unknown-request"
     );
     assert!(app.trial_answered(true), "k");
     assert_eq!(heard(&mut lp, &mut app, &trial, Instant::now()), "kept");
@@ -533,7 +533,7 @@ fn a_trial_from_a_user_other_than_root_is_not_allowed() {
         let conn = ask(&path, request);
         assert_eq!(
             heard(&mut lp, &mut app, &conn, Instant::now()),
-            crate::control::words::ERROR_ALLOWED,
+            "error not-allowed",
             "{request}"
         );
     }

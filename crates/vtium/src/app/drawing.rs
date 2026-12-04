@@ -524,10 +524,7 @@ fn draw_head(
         // a display that slides asks for its next frame once its last
         // frame's flip completes
         #[cfg(feature = "smooth-scroll")]
-        let asked = {
-            view.slide_hold(holding, now);
-            asked || view.slide_asks(now)
-        };
+        let asked = asked || view.slide_asks(now);
         let draws = view.draws(&present, video.as_ref(), asked, frame_end, holding, now);
         // A frame the display kept from a busy swap goes out once its flip
         // ends, unless this pass composes a newer frame, which is drawn

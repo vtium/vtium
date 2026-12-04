@@ -123,7 +123,7 @@ pub fn reads_frame_before(filter: &str) -> String {
 /// `vtium check-config --help`: the subcommand's usage and what it
 /// checks, one line of the screen to each item, an empty item between
 /// paragraphs. `vtium --help check-config` shows it too.
-pub const HELP: [&str; 64] = [
+pub const HELP: [&str; 65] = [
     "Usage: vtium check-config [OPTION]... [--no-devices]",
     "       [--with-frit FILE]... [--without-frit NAME]...",
     "       [--with-palette FILE]... [--without-palette NAME]...",
@@ -183,11 +183,12 @@ pub const HELP: [&str; 64] = [
     "what vtium would do with the file at start, and the file's policy.",
     "",
     "It only reads: vtium.conf, the font set font-name names, the font",
-    "helper's owner and mode, the devices from /sys and /run/udev/data, and",
-    "systemd's unit links under /etc/systemd. It starts the font helper to",
-    "ask which of the language's letters a look's font set covers, and the",
-    "font helper reads the installed fonts. It opens nothing under /dev and",
-    "changes nothing.",
+    "helper's owner and mode, the vtium and vtium-session accounts, the",
+    "kernel's landlock version, the devices from /sys and /run/udev/data,",
+    "and systemd's unit links under /etc/systemd. It starts the font",
+    "helper to ask which of the language's letters a look's font set",
+    "covers, and the font helper reads the installed fonts. It opens",
+    "nothing under /dev and changes nothing.",
 ];
 
 /// The frit `font-name` names, at `path`, that vtium does not read,

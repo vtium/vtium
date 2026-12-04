@@ -3000,3 +3000,80 @@ fn the_cursor_alone_changes_the_screen() {
         );
     }
 }
+
+/// Takes the view's next frame at `now` and its slide's step, and returns
+/// the frame's job with the lag it shows.
+#[cfg(feature = "smooth-scroll")]
+fn slide_job(
+    term: &mut Term,
+    view: &mut View,
+    video: &mut Screen,
+    now: Instant,
+) -> (Box<Job>, i64) {
+    let key = (PathBuf::new(), ID);
+    let mut present = term.present();
+    let Prepared::Job(mut job) = view.prepare(
+        &key,
+        &mut present,
+        video,
+        &DrawState::default(),
+        None,
+        &Instant::now,
+    ) else {
+        panic!("the view draws a frame");
+    };
+    let input = super::slide::SlideInput {
+        pacing: crate::slide::Pacing::default(),
+        moves: super::slide::ViewMoves::default(),
+        keys: 0,
+    };
+    view.slide_frame(&mut job, input, now);
+    let lag = view.slide_lag();
+    (job, lag)
+}
+
+/// A view whose terminal slides, which drew `a` and `b` on its two rows
+/// at `start` and then took a line feed.
+#[cfg(feature = "smooth-scroll")]
+fn sliding(start: Instant) -> (Term, View, Screen) {
+    let (mut term, mut view) = view();
+    view.draw_row_slot();
+    let mut video = Screen::new();
+    term.terminal.input(b"\x1b[?4ha\r\nb");
+    let (job, _) = slide_job(&mut term, &mut view, &mut video, start);
+    let composed = job.compose(None);
+    view.present(
+        composed,
+        &mut term.present(),
+        &mut video,
+        true,
+        &Instant::now,
+    );
+    term.terminal.input(b"\r\nc");
+    (term, view, video)
+}
+
+// A frame the render thread refuses gives the slide back the state it had
+// before the frame took its step, as the view gives back the age it drew
+// from: the next frame counts the line that scrolled once, and shows the
+// lag of a view that never took the refused frame.
+//
+// References:
+// - ADR-1310 D3: the pacing, which counts each scrolled row once.
+#[cfg(feature = "smooth-scroll")]
+#[test]
+fn a_refused_frame_s_scroll_is_counted_once() {
+    let start = Instant::now();
+    let (later, last) = (
+        start + Duration::from_millis(16),
+        start + Duration::from_millis(33),
+    );
+    let (mut term, mut view, mut video) = sliding(start);
+    let (job, lag) = slide_job(&mut term, &mut view, &mut video, later);
+    assert!(lag > 0, "the line slides");
+    view.refused(*job, &mut video);
+    let (_, again) = slide_job(&mut term, &mut view, &mut video, last);
+    let (mut twin_term, mut twin, mut twin_video) = sliding(start);
+    let (_, want) = slide_job(&mut twin_term, &mut twin, &mut twin_video, last);
+    assert_eq!(again, want, "the line counted once");
+}

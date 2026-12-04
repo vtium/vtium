@@ -42,24 +42,9 @@ pub fn can_longer_keep_sessions<R>(
     ))
 }
 
-/// Text that `serve_one` shows or passes on.
-pub fn kept_name(name: impl fmt::Display) -> String {
-    format!("kept {name}")
-}
-
 /// An error that `Client::connect_for` gives.
 pub fn set_up_another_user(path: impl fmt::Display) -> String {
     format!("{path} was set up by another user")
-}
-
-/// Text that `Client::keep` shows or passes on.
-pub fn keep_name(name: impl fmt::Display) -> String {
-    format!("keep {name}")
-}
-
-/// Text that `Client::forget` shows or passes on.
-pub fn forget_name(name: impl fmt::Display) -> String {
-    format!("forget {name}")
 }
 
 /// An error that `run_dir` gives.

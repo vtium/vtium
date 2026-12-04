@@ -38,7 +38,7 @@
 
 use std::time::Instant;
 
-use crate::slide::{Pacing, Slide, Source};
+use crate::slide::{Pacing, Slide};
 
 use super::{Job, View};
 
@@ -104,6 +104,7 @@ impl View {
     /// the frame shows differs from the last frame's, so that the head
     /// maps the pointer again.
     pub fn slide_frame(&mut self, job: &mut Job, input: SlideInput, now: Instant) -> bool {
+        job.slid_from = Some((self.slide.clone(), self.seen));
         let before = self.slide_lag();
         let pacing = input.pacing;
         if !(job.snapshot.smooth && (self.row_slot || cpu_slot(job))) {
@@ -143,11 +144,7 @@ impl View {
                 if moves.jumps != seen.moves.jumps || returned {
                     slide.jump();
                 } else {
-                    let source = match moves.scrolls != seen.moves.scrolls || back != seen.back {
-                        true => Source::View,
-                        false => Source::Output,
-                    };
-                    slide.moved(rows, source, now);
+                    slide.moved(rows, now);
                 }
             }
         }
@@ -173,13 +170,6 @@ impl View {
     /// completed, after `now`.
     pub fn slide_due(&self, now: Instant) -> Option<Instant> {
         self.slide.as_ref().and_then(|s| s.due(now))
-    }
-
-    /// A program holds updates, or the hold ended, at `now`.
-    pub fn slide_hold(&mut self, held: bool, now: Instant) {
-        if let Some(slide) = &mut self.slide {
-            slide.hold(held, now);
-        }
     }
 
     /// Notes whether the display draws on the GPU path, `gpu`, whose row

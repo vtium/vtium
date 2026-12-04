@@ -167,6 +167,9 @@ pub struct Mirror {
     /// How many rows the mirror built a line from, for the tests.
     #[cfg(test)]
     pub(crate) built: usize,
+    /// How many times the mirror copied its screen, for the tests.
+    #[cfg(test)]
+    pub(crate) snapshots: usize,
 }
 
 impl Mirror {
@@ -204,6 +207,8 @@ impl Mirror {
             next_line: 0,
             #[cfg(test)]
             built: 0,
+            #[cfg(test)]
+            snapshots: 0,
         };
         mirror.lines = (0..rows).map(|_| mirror.blank()).collect();
         mirror
@@ -261,6 +266,52 @@ impl Mirror {
             self.damage.mark_rows(*row..row.saturating_add(1));
         }
         self.overlay = overlay;
+    }
+
+    /// The newest frame's cursor.
+    pub fn cursor(&self) -> Cursor {
+        self.cursor
+    }
+
+    /// The newest frame's palette.
+    pub fn palette(&self) -> &Palette {
+        &self.palette
+    }
+
+    /// The screen as a display that draws all of it reads it, read in
+    /// place, as [`Snapshot::frame`] reads a copy.
+    pub fn frame(&self) -> vtium_term::Frame<'_> {
+        let frame = vtium_term::Frame::new(
+            self.lines.iter().collect(),
+            &self.damage,
+            &self.palette,
+            Age::NEVER,
+            self.cursor,
+            self.reverse,
+        )
+        .with_selection(self.selection.clone())
+        .with_hover(
+            self.hovered,
+            self.overlay.as_ref().map(|(row, uri)| (*row, uri.as_str())),
+        )
+        .with_link_hints(&self.link_hints, &self.labelled);
+        #[cfg(feature = "images")]
+        let frame = frame.with_placements(self.placements.clone());
+        #[cfg(feature = "bidi")]
+        let frame = frame.with_order(self.order.clone());
+        #[cfg(feature = "scroll-pan")]
+        let frame = {
+            let above = &self.above;
+            let frame = frame
+                .with_rows_beyond(above.lines.iter().collect(), Vec::new())
+                .with_selection_beyond(above.selection.clone(), Vec::new());
+            #[cfg(feature = "images")]
+            let frame = frame.with_placements_beyond(above.placements.clone());
+            #[cfg(feature = "bidi")]
+            let frame = frame.with_order_beyond(above.order.clone(), vtium_term::Order::default());
+            frame
+        };
+        frame
     }
 
     /// A line of no cells, which draws the default style.
@@ -614,6 +665,10 @@ impl Mirror {
     /// The screen as the displays draw it now, with the mirror's
     /// checkpoint after it, the age a display that draws it keeps.
     pub fn snapshot(&mut self) -> (Arc<Snapshot>, Age) {
+        #[cfg(test)]
+        {
+            self.snapshots = self.snapshots.saturating_add(1);
+        }
         let snapshot = Snapshot {
             lines: self.lines.clone(),
             damage: self.damage.clone(),

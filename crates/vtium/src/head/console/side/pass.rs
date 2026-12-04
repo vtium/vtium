@@ -30,24 +30,18 @@ pub enum Pass<'a> {
 pub struct RemotePass<'a> {
     own: &'a mut Own,
     remote: &'a mut Remote,
-    /// The session's newest screen, which the pass's frame replaces.
-    shown: &'a mut Option<(Arc<Snapshot>, Age)>,
-    /// The screen this pass draws, once the first display took it.
+    /// The screen this pass draws, once the first display took it: the
+    /// one copy of the mirror's screen the pass takes.
     frame: Option<(Arc<Snapshot>, Age)>,
 }
 
 impl<'a> RemotePass<'a> {
     /// A pass over `remote`'s mirror, with what the compositor keeps of
-    /// the console in `own`; the pass's screen replaces `shown`.
-    pub(super) fn new(
-        own: &'a mut Own,
-        remote: &'a mut Remote,
-        shown: &'a mut Option<(Arc<Snapshot>, Age)>,
-    ) -> RemotePass<'a> {
+    /// the console in `own`.
+    pub(super) fn new(own: &'a mut Own, remote: &'a mut Remote) -> RemotePass<'a> {
         RemotePass {
             own,
             remote,
-            shown,
             frame: None,
         }
     }
@@ -139,12 +133,8 @@ impl Pass<'_> {
         match self {
             Pass::Local(p) => p.frame(),
             Pass::Remote(r) => {
-                let (remote, shown) = (&mut *r.remote, &mut *r.shown);
-                let (snapshot, age) = r.frame.get_or_insert_with(|| {
-                    let taken = remote.mirror().snapshot();
-                    *shown = Some((Arc::clone(&taken.0), taken.1));
-                    taken
-                });
+                let remote = &mut *r.remote;
+                let (snapshot, age) = r.frame.get_or_insert_with(|| remote.mirror().snapshot());
                 (Arc::clone(snapshot), *age)
             }
         }
