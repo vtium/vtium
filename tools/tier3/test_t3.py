@@ -719,7 +719,10 @@ class ImplementationTest(unittest.TestCase):
 
     def test_power_disc(self):
         # The hard reboot's disc carries its sysctl settings, which
-        # guest/setup applies; the other power variants' carry none.
+        # guest/setup applies; the other power variants' carry none. Each
+        # power variant's disc carries no-serial-getty, so its guest starts
+        # no getty on the serial console and systemd's own lines about the
+        # power cases reach that console whenever the key comes.
         impl = t3_impl.tree(self.tree, self.tar)
         disc = os.path.join(self.dir.name, "disc")
         built = os.path.join(self.dir.name, "vtium-logind")
@@ -756,9 +759,21 @@ class ImplementationTest(unittest.TestCase):
                         self.assertEqual(f.read(), binary)
                 with open(os.path.join(disc, "vtium.conf")) as f:
                     self.assertIn("key-reboot=", f.read())
+                self.assertTrue(os.path.exists(os.path.join(disc, "no-serial-getty")))
+        with mock.patch.object(t3_scenario, "make_iso"):
+            t3_scenario.build_disc("2d-potato-min", self.dir.name, impl)
+        self.assertFalse(os.path.exists(os.path.join(disc, "no-serial-getty")))
         with open(os.path.join(t3_common.GUEST, "setup")) as f:
             text = f.read()
         self.assertIn('sysctl -q -p "$disc"/sysctl.conf', text)
+        # The setup reads the file before its daemon-reload, which takes in
+        # the condition before the boot's queued start of the getty runs.
+        block = text[text.index('if [ -f "$disc"/no-serial-getty ]; then'):]
+        block = block[:block.index("\nfi\n")]
+        self.assertIn("/etc/systemd/system/serial-getty@ttyS0.service.d", block)
+        self.assertIn("ConditionPathExists=", block)
+        self.assertLess(text.index('if [ -f "$disc"/no-serial-getty ]; then'),
+                        text.index("systemctl daemon-reload"))
         self.assertIn('install -m755 "$disc"/vtium /usr/bin/vtium', text)
 
     def test_setup_keeps_directory_links(self):
@@ -2814,6 +2829,8 @@ class BusyboxTest(unittest.TestCase):
             t3_scenario.build_disc("sysvinit-power-off", self.dir.name, impl)
             self.assertNotIn("grub.cfg", os.listdir(disc))
             self.assertNotIn("trace-pid1-signals", os.listdir(disc))
+            # Only systemd's guest mutes its status lines for a serial getty.
+            self.assertNotIn("no-serial-getty", os.listdir(disc))
 
     def test_grub_picks_the_busybox_entry(self):
         # The disc's grub.cfg names the entry provisioning writes to

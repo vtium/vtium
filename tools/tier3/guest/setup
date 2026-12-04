@@ -195,6 +195,22 @@ fi
 if [ -f "$disc"/sysctl.conf ]; then
     sysctl -q -p "$disc"/sysctl.conf
 fi
+# A power variant's cases read systemd's own lines on the serial console,
+# such as "Reached target Sleep" and "Finished System Suspend" (t3_power).
+# systemd stops writing those lines once a Type=idle unit, such as a getty,
+# has waited 5 s for the boot to end, if a unit then uses the console. The
+# getty on ttyS0 uses the console, and the boot here never ends, as
+# systemd-time-wait-sync waits for a network the guest lacks. So with that
+# getty, the console showed the lines only for a key pressed within about
+# 5 s of the getty's start. Nothing logs in on ttyS0, so these guests start
+# no getty there: the condition names a file that nothing creates. The
+# daemon-reload below takes the drop-in in before the boot's queued start of
+# the getty runs.
+if [ -f "$disc"/no-serial-getty ]; then
+    mkdir -p /etc/systemd/system/serial-getty@ttyS0.service.d
+    printf '[Unit]\nConditionPathExists=/run/tier3-serial-getty\n' \
+        > /etc/systemd/system/serial-getty@ttyS0.service.d/tier3.conf
+fi
 # A variant whose console may give no login runs the agent (t3-agent), which
 # answers the driver's requests on the event port as root.
 if [ -f "$disc"/t3-agent ]; then
