@@ -59,7 +59,7 @@ pub use batch::{
 };
 #[cfg(any(test, feature = "test-hooks"))]
 pub use chain::put_package_fonts;
-pub use chain::{Chain, Drawing, Link, LinkFont, chain, package_fonts};
+pub use chain::{Chain, Drawing, Link, LinkFont, chain, chain_with_helper, package_fonts};
 pub use chosen::{Chosen, Rung, ZOOM_IN_MAX, zoom};
 pub use frits::{
     CATEGORIES, FRITS, GENERATED, frit, frit_cell, frit_in_other_case, frit_line_spacing,

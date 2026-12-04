@@ -251,3 +251,9 @@ pub fn font_active_because_does(batch_file: impl fmt::Display) -> String {
 pub fn folder_fails_trust_rule(dir: impl fmt::Display, check: impl fmt::Display) -> String {
     format!("the folder {dir} fails the trust rule, because {check}")
 }
+
+/// Why no font of a look's chain that the font helper reads can draw: the
+/// console cannot start the helper, for `why`.
+pub fn no_font_helper(why: impl fmt::Display) -> String {
+    format!("vtium cannot start the font helper, which reads every font file: {why}.")
+}
