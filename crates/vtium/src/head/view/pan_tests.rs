@@ -1235,3 +1235,187 @@ fn a_view_moved_through_the_scrollback_rests_on_whole_rows() {
         }
     }
 }
+
+/// Draws the view's next frame with the slide's lag at `lag`, as the loop
+/// sets it on the frame's job.
+#[cfg(feature = "smooth-scroll")]
+fn draw_lag(term: &mut Term, view: &mut View, video: &mut Panning, lag: i64) {
+    let key = (PathBuf::new(), ID);
+    let mut present = term.present();
+    let state = DrawState::default();
+    let Prepared::Job(mut job) =
+        view.prepare(&key, &mut present, video, &state, None, &Instant::now)
+    else {
+        panic!("the view draws a frame");
+    };
+    job.slide = Some(lag);
+    let composed = job.compose(None);
+    view.present(composed, &mut present, video, true, &Instant::now);
+}
+
+// A slide over the pan moves the window the display shows by the lag, and
+// draws no row again: a line feed on the bottom row with a lag of a row
+// shows the screen as it was, then each frame moves the window toward the
+// new line, presented even where the frame drew nothing, until it rests
+// where a view that never slides puts it. In the middle of the slide the
+// screen shows the frame at rest moved down by the lag, with the line that
+// left the top above it. On a display that refuses the pan, the copy
+// moves the window it copies instead, and shows the same.
+//
+// References:
+// - ADR-1310 D6: the row slot on the CPU path, by the pan, and by the copy where the driver refuses the pan.
+#[cfg(feature = "smooth-scroll")]
+#[test]
+fn a_slide_moves_the_window_by_the_lag_and_rests_where_it_rests_without_one() {
+    let screen = (160, 96);
+    let line = screen.0 as usize * 4;
+    for refuses in [false, true] {
+        let (mut term, mut view) = view(screen, ScrollDraw::Auto, Orientation::Normal);
+        let mut video = Panning::new(screen, 2);
+        video.refuses = refuses;
+        let (mut other, mut still) = self::view(screen, ScrollDraw::Auto, Orientation::Normal);
+        let mut video_still = Panning::new(screen, 2);
+        video_still.refuses = refuses;
+        fill(&mut term, 6);
+        feed(&mut term, b"\x1b[?25l");
+        for _ in 0..2 {
+            feed(&mut term, b"\x1b[1;1HL\x1b[6;20H");
+            draw_lag(&mut term, &mut view, &mut video, 0);
+        }
+        let before = video.shown();
+        feed(&mut term, b"\r\nnext");
+        let mut shown = Vec::new();
+        let from = video.written.len();
+        for lag in [16, 9, 2, 0] {
+            draw_lag(&mut term, &mut view, &mut video, lag);
+            shown.push((video.shown(), video.shown));
+        }
+        // a character written in place after the slide, into each buffer
+        for _ in 0..2 {
+            feed(&mut term, b"x");
+            draw_lag(&mut term, &mut view, &mut video, 0);
+        }
+        // over the pan, a frame that only moves the window counts as a
+        // frame, so each buffer keeps its record and draws no more than the
+        // row it lacks, in its two copies, also after the slide; the copy
+        // copies the whole window at each frame that moves it
+        let row = (screen.0 * CELL.1) as usize;
+        let written: Vec<usize> = video.written[from..].iter().map(|w| w.0).collect();
+        let most = if refuses {
+            screen.0 as usize * screen.1 as usize
+        } else {
+            2 * row
+        };
+        assert!(
+            written.iter().all(|&px| px <= most),
+            "refuses {refuses}: the slide's frames wrote {written:?}"
+        );
+        // the same frames drawn by a view that never slides
+        fill(&mut other, 6);
+        feed(&mut other, b"\x1b[?25l");
+        for _ in 0..2 {
+            feed(&mut other, b"\x1b[1;1HL\x1b[6;20H");
+            draw(&mut other, &mut still, &mut video_still);
+        }
+        feed(&mut other, b"\r\nnext");
+        draw(&mut other, &mut still, &mut video_still);
+        let rest = video_still.shown();
+        let at = format!("refuses {refuses}");
+        assert_eq!(
+            way(&view),
+            Some(if refuses { Way::Copy } else { Way::Pan }),
+            "{at}"
+        );
+        assert_eq!(
+            shown[3].0, rest,
+            "{at}: at rest, the frame of a view that never slides"
+        );
+        assert_eq!(
+            shown[0].0, before,
+            "{at}: a lag of a row shows the screen as it was"
+        );
+        if !refuses {
+            let at_rest = shown[3].1;
+            for (k, lag) in [16u32, 9, 2].into_iter().enumerate() {
+                assert_eq!(
+                    shown[k].1 + lag,
+                    at_rest,
+                    "{at}: the window at a lag of {lag}"
+                );
+            }
+        }
+        let (slid, lag) = (&shown[1].0, 9);
+        assert!(
+            slid[lag * line..] == rest[..rest.len() - lag * line],
+            "{at}: the screen moved down by the lag"
+        );
+        assert!(
+            slid[..lag * line] == before[(16 - lag) * line..16 * line],
+            "{at}: the line that left the screen"
+        );
+    }
+}
+
+// While the window shown slides, the cells under a notice lie where the
+// window at rest shows them, so those are the cells drawn again at the
+// next frame: a view moved back a row slides under a notice at the top,
+// and once it rests, with the notice and after the notice goes, it shows
+// what a view that never slides shows.
+//
+// References:
+// - ADR-1310 D4: the notices stay at their places while the grid slides.
+// - ADR-1310 D6: the row slot on the CPU path, by the pan, and by the copy where the driver refuses the pan.
+#[cfg(feature = "smooth-scroll")]
+#[test]
+fn a_notice_over_a_slide_leaves_nothing_behind() {
+    let screen = (160, 96);
+    let notice = || {
+        Overlay::new(
+            Some("a notice over the slide"),
+            &[],
+            None,
+            OverlayColors::default(),
+        )
+    };
+    for refuses in [false, true] {
+        let at = format!("refuses {refuses}");
+        let mut shown = Vec::new();
+        for slides in [true, false] {
+            let (mut term, mut view) = view(screen, ScrollDraw::Auto, Orientation::Normal);
+            let mut video = Panning::new(screen, 2);
+            video.refuses = refuses;
+            term.terminal.screen_mut().set_scrollback_max(100);
+            for n in 0..20 {
+                feed(&mut term, format!("\r\nline {n}").as_bytes());
+            }
+            feed(&mut term, b"\x1b[?25l");
+            view.overlay = notice();
+            let frame =
+                |term: &mut Term, view: &mut View, video: &mut Panning, lag: i64| match slides {
+                    true => draw_lag(term, view, video, lag),
+                    false => draw(term, view, video),
+                };
+            for _ in 0..2 {
+                frame(&mut term, &mut view, &mut video, 0);
+            }
+            term.terminal.screen_mut().scroll_view_up(1);
+            for lag in [-16, -11, -6, 0, 0] {
+                frame(&mut term, &mut view, &mut video, lag);
+            }
+            let with = video.shown();
+            view.overlay = Overlay::default();
+            for _ in 0..2 {
+                frame(&mut term, &mut view, &mut video, 0);
+            }
+            shown.push((with, video.shown()));
+        }
+        assert!(
+            shown[0].0 == shown[1].0,
+            "{at}: at rest with the notice, the frame of a view that never slides"
+        );
+        assert!(
+            shown[0].1 == shown[1].1,
+            "{at}: after the notice, the frame of a view that never slides"
+        );
+    }
+}

@@ -295,7 +295,7 @@ const OVERHANG_ITALIC_SCREEN: Screen = Screen {
 };
 
 /// Every ink screen: four cases each, from [`ink_cases`].
-pub(super) const INK_CASES: [[Case; 4]; 9] = [
+pub(super) static INK_CASES: [[Case; 4]; 9] = [
     ink_cases(
         [
             "overflow-accents-1bit",

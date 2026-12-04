@@ -209,10 +209,11 @@ pub struct Job {
     /// the view asks for it until an answer comes back.
     #[cfg(all(feature = "gpu", feature = "filters"))]
     floor: Option<crate::gpu::head::FloorRun>,
-    /// The slide's lag the frame shows on the GPU path, in the display's
-    /// pixels along the rows, while the display slides; `None` while it
-    /// does not ([`View::slide_frame`]).
-    #[cfg(all(feature = "gpu", feature = "smooth-scroll"))]
+    /// The slide's lag the frame shows, in the display's pixels along the
+    /// rows, while the display slides; `None` while it does not
+    /// ([`View::slide_frame`]). The GPU path's row slot draws it, and on the
+    /// CPU path the pan and the copy move their window by it.
+    #[cfg(feature = "smooth-scroll")]
     slide: Option<i64>,
 }
 
@@ -266,6 +267,10 @@ impl Job {
         if drawing.way.is_some_and(|w| w != way) {
             drawing.renderer.forget_history();
         }
+        // the pan and the copy draw the rows at rest and move the window
+        // shown by the slide's lag
+        #[cfg(all(feature = "scroll-pan", feature = "smooth-scroll"))]
+        drawing.renderer.set_ring_lag(self.slide);
         drawing.way = Some(way);
         // the GPU path draws only into a buffer the screen's size, the
         // `redraw` way
@@ -407,9 +412,13 @@ impl Job {
                         );
                         // the overlay's pixels lie on lines that a scroll
                         // moves, so the cells under it are drawn again at
-                        // the next frame, wherever their lines went
+                        // the next frame, wherever their lines went; while
+                        // the window shown slides, those cells lie where the
+                        // window at rest shows them
                         for r in &overlaid {
-                            drawing.renderer.redraw_area(render_rect(r));
+                            if let Some(under) = drawing.renderer.pan_rows_under(render_rect(r)) {
+                                drawing.renderer.redraw_area(under);
+                            }
                         }
                         overlaid
                     }
@@ -830,10 +839,10 @@ pub struct View {
     /// what moved the rows the next frame counts.
     #[cfg(feature = "smooth-scroll")]
     seen: Option<slide::Seen>,
-    /// The display's path draws the row slot, the step of the composition
-    /// that moves the grid's rows by the slide's offset: the GPU path does,
-    /// and the CPU path does not yet, so only a display on the GPU path
-    /// slides ([`View::set_row_slot`]).
+    /// The display's path is the GPU path, whose composition draws the row
+    /// slot, the step that moves the grid's rows by the slide's offset
+    /// ([`View::set_row_slot`]). On the CPU path, a frame drawn by the pan
+    /// or the copy draws the row slot too, by moving its window.
     #[cfg(feature = "smooth-scroll")]
     row_slot: bool,
     /// A test lets the display slide as a path that draws the row slot
@@ -1659,7 +1668,7 @@ impl View {
             tick: None,
             #[cfg(all(feature = "gpu", feature = "filters"))]
             floor: self.floor.as_ref().map(|(run, _)| *run),
-            #[cfg(all(feature = "gpu", feature = "smooth-scroll"))]
+            #[cfg(feature = "smooth-scroll")]
             slide: None,
         }))
     }

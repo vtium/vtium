@@ -75,6 +75,8 @@ use std::time::Instant;
 use vtium_font::Face;
 use vtium_term::{Frame, LineSize, Move};
 
+#[cfg(feature = "smooth-scroll")]
+use super::pass::Plan;
 use super::{DrawState, Drawn, Grid, Layout, PartialRow, Placement, Renderer};
 use crate::bounds::{COPY_FRAMES, OVERSCAN_ROWS, TWIN_BUFFERS};
 use crate::compose::{Area, int};
@@ -132,7 +134,8 @@ impl Geometry {
             ch: u32::try_from(l.ch).unwrap_or(1).max(1),
             slots: u32::try_from(l.max_rows)
                 .unwrap_or(u32::MAX)
-                .saturating_add(1),
+                .saturating_add(1)
+                .saturating_add(slide_slots(l)),
             screen,
             across,
             off,
@@ -167,18 +170,36 @@ impl Geometry {
     /// Where the window starts in the pan's buffer, along the axis: the
     /// plane's `SRC_Y`, or `SRC_X` on a turned display.
     fn src(&self, base: u32) -> u32 {
+        self.src_at(self.window(base))
+    }
+
+    /// Where a window that starts `w` lines from the ring's start, counted
+    /// in the rows' direction, starts in the pan's buffer.
+    fn src_at(&self, w: u32) -> u32 {
         match self.forward {
-            true => self.window(base),
-            false => self.period().saturating_sub(self.window(base)),
+            true => w,
+            false => self.period().saturating_sub(w),
         }
     }
 
-    /// How many lines from the ring's start the window shows as twins:
-    /// the part of the window that passes the ring's end.
-    fn twins_shown(&self, base: u32) -> u32 {
-        self.window(base)
-            .saturating_add(self.screen)
-            .saturating_sub(self.period())
+    /// How many lines from the ring's start a window that starts `w`
+    /// lines from it shows as twins: the part of the window that passes
+    /// the ring's end.
+    fn twins_shown_at(&self, w: u32) -> u32 {
+        w.saturating_add(self.screen).saturating_sub(self.period())
+    }
+
+    /// Where the window starts, counted in the rows' direction from the
+    /// ring's start, when grid row 0 lies in slot `base` and the picture
+    /// shows the text `shown` lines further down the screen than the
+    /// terminal puts it: the window starts `shown` lines earlier in the
+    /// ring, or later where `shown` is negative.
+    fn window_shown(&self, base: u32, shown: i64) -> u32 {
+        let p = i64::from(self.period().max(1));
+        let w = i64::from(self.window(base))
+            .saturating_sub(shown)
+            .rem_euclid(p);
+        u32::try_from(w).unwrap_or(0)
     }
 
     /// The slot that line `l` of the ring belongs to, `l` counted in the
@@ -265,11 +286,13 @@ impl Geometry {
     }
 
     /// Where display coordinate `d` along the axis lies in the copy's
-    /// ring, which holds each line once, when grid row 0 lies in slot
-    /// `base`.
-    fn copy_at(&self, base: u32, d: u32) -> u32 {
+    /// ring, which holds each line once, when the window starts `w` lines
+    /// from the ring's start, counted in the rows' direction:
+    /// [`Geometry::window`] of the slot grid row 0 lies in, or
+    /// [`Geometry::window_shown`] while the picture slides.
+    fn copy_at(&self, w: u32, d: u32) -> u32 {
         let p = self.period();
-        let w = rem(self.window(base), p);
+        let w = rem(w, p);
         let c = match self.forward {
             true => w,
             // the ring is laid out in the buffer's direction, so the
@@ -341,6 +364,35 @@ pub(crate) struct Ring {
     /// How many of the rows the spare lines show existed in the frame
     /// planned last.
     existed: Option<usize>,
+    /// The slide's lag the next frame asks to show, in lines along the
+    /// rows, positive while the picture shows the text further down than
+    /// the terminal puts it ([`Renderer::set_ring_lag`]).
+    #[cfg(feature = "smooth-scroll")]
+    lag: i64,
+    /// The display slides, so its frames write both copies of each line
+    /// the pan draws: a window moved by a lag can show either.
+    #[cfg(feature = "smooth-scroll")]
+    slides: bool,
+    /// The part of the lag the frame drawn last shows.
+    #[cfg(feature = "smooth-scroll")]
+    shown: i64,
+    /// How far the window moved since the renderer began, in lines along
+    /// the rows, toward the ring's end.
+    #[cfg(feature = "smooth-scroll")]
+    travel: i64,
+    /// For each buffer the pan remembers, keyed as `twins` is, the lines
+    /// beside its window that hold what an earlier window showed.
+    #[cfg(feature = "smooth-scroll")]
+    helds: Vec<(u64, Held)>,
+    /// The same, for the copy's ring in system memory.
+    #[cfg(feature = "smooth-scroll")]
+    copy_held: Held,
+    /// The window the copy showed last, and the part of the lag it showed.
+    #[cfg(feature = "smooth-scroll")]
+    copy_shown: Option<(u32, i64)>,
+    /// Where the window the pan showed last starts in its buffer.
+    #[cfg(feature = "smooth-scroll")]
+    src_shown: Option<u32>,
 }
 
 impl Ring {
@@ -359,6 +411,14 @@ impl Ring {
         self.after_moves = false;
         self.steps.clear();
         self.twins.clear();
+        #[cfg(feature = "smooth-scroll")]
+        {
+            self.helds.clear();
+            self.copy_held = Held {
+                at: self.travel,
+                ..Held::default()
+            };
+        }
     }
 
     /// Whether the frame being drawn reads which cells changed in place.
@@ -405,6 +465,32 @@ impl Ring {
         {
             self.twins.swap_remove(i);
         }
+        #[cfg(feature = "smooth-scroll")]
+        {
+            let twins = &self.twins;
+            self.helds
+                .retain(|(k, _)| twins.iter().any(|(t, _)| t == k));
+        }
+    }
+
+    /// The lines beside the window of the buffer being drawn, which holds
+    /// the frame with serial `held`, once the window moved on to where the
+    /// frame shows it: none in a new buffer or one the ring does not
+    /// remember, since only what a window showed in that buffer is there.
+    #[cfg(feature = "smooth-scroll")]
+    fn take_held(&mut self, held: Option<u64>, beyond: u32) -> Held {
+        let travel = self.travel;
+        let fresh = Held {
+            at: travel,
+            ..Held::default()
+        };
+        let Some(h) = held else {
+            return fresh;
+        };
+        match self.helds.iter().position(|&(k, _)| k == h) {
+            Some(i) => self.helds.swap_remove(i).1.moved(travel, beyond),
+            None => fresh,
+        }
     }
 }
 
@@ -422,6 +508,88 @@ fn range_before_scroll(frame: &Frame<'_>) -> bool {
         range |= !m.counted;
     }
     false
+}
+
+/// The slots the ring keeps beyond the screen's rows and the slot above
+/// them, so that a slide shows the rows that left the screen: the K rows
+/// of the overscan, which a slide's lag never passes.
+///
+/// References:
+/// - ADR-1310 D2: K rows beyond the screen, the bound `OVERSCAN_ROWS`.
+/// - ADR-1310 D3, rule 3: the lag never passes K rows.
+#[cfg(feature = "smooth-scroll")]
+fn slide_slots(_: &Layout) -> u32 {
+    u32::try_from(OVERSCAN_ROWS).unwrap_or(0)
+}
+
+/// A build without `smooth-scroll` keeps no slot for a slide.
+#[cfg(not(feature = "smooth-scroll"))]
+fn slide_slots(_: &Layout) -> u32 {
+    0
+}
+
+/// How many of a ring's lines next to the window hold what an earlier
+/// window showed, on each side, in the rows' direction: the lines a slide
+/// can show beyond the screen. Lines leave the window on one side as a
+/// scroll moves it, and keep their pixels until the ring draws over them.
+///
+/// A line that left the window under the arrow or a notice keeps their
+/// pixels, which are drawn into the picture as the rows are, so it is held
+/// as any other line is: the slide moves it with the rows.
+#[cfg(feature = "smooth-scroll")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Held {
+    /// The lines before the window's start.
+    pub(super) before: u32,
+    /// The lines after the window's end.
+    pub(super) after: u32,
+    /// The renderer's travel ([`Ring::travel`]) when the lines were
+    /// counted.
+    pub(super) at: i64,
+}
+
+#[cfg(feature = "smooth-scroll")]
+impl Held {
+    /// The lines held once the window moved on to `travel`, in a ring whose
+    /// lines beyond the window number `beyond`. The lines the window leaves
+    /// behind join one side, the lines it moves over leave the other, and
+    /// the lines it draws at its far end come off the far end of the first.
+    pub(super) fn moved(self, travel: i64, beyond: u32) -> Held {
+        let by = travel.saturating_sub(self.at);
+        let n = u32::try_from(by.unsigned_abs()).unwrap_or(u32::MAX);
+        let (before, after) = match by >= 0 {
+            true => {
+                let after = self.after.saturating_sub(n);
+                let before = self
+                    .before
+                    .saturating_add(n)
+                    .min(beyond.saturating_sub(after));
+                (before, after)
+            }
+            false => {
+                let before = self.before.saturating_sub(n);
+                let after = self
+                    .after
+                    .saturating_add(n)
+                    .min(beyond.saturating_sub(before));
+                (before, after)
+            }
+        };
+        Held {
+            before,
+            after,
+            at: travel,
+        }
+    }
+
+    /// The part of a lag of `lag` lines that these lines can show: all of
+    /// it while they reach that far, and else as far as they reach.
+    fn shows(&self, lag: i64) -> i64 {
+        lag.clamp(
+            i64::from(self.after).saturating_neg(),
+            i64::from(self.before),
+        )
+    }
 }
 
 /// `a` modulo `b`, and 0 for a `b` of 0.
@@ -462,6 +630,10 @@ pub(crate) struct Pan<'a, T: Target + ?Sized> {
     /// A bit for each slot whose twin is stale in this buffer, then a bit
     /// for each slot whose first copy is.
     stale: &'a mut [u64],
+    /// Every write lands in both copies of its line, as the border's do:
+    /// while a slide shows a window other than the one the rows are drawn
+    /// for, which can show the other copy.
+    both: bool,
 }
 
 impl<T: Target + ?Sized> Pan<'_, T> {
@@ -481,7 +653,7 @@ impl<T: Target + ?Sized> Pan<'_, T> {
         self.put(b0, at, pixels);
         if self.g.in_twins(b0) {
             let first = self.g.first_of(b0);
-            if self.border.get() || self.moved > 0 {
+            if self.border.get() || self.both || self.moved > 0 {
                 // a scroll up moves the window toward the ring's end, past
                 // which it shows every first copy again at once, so the
                 // first copy is written with the twin rather than all in
@@ -500,7 +672,7 @@ impl<T: Target + ?Sized> Pan<'_, T> {
         let Some(twin) = self.g.twin_of(b0) else {
             return;
         };
-        if self.border.get() || self.moved < 0 {
+        if self.border.get() || self.both || self.moved < 0 {
             // a scroll down moves the window toward the ring's start, past
             // which it shows every twin at once, so the twin is written
             // with the first copy rather than all in the one frame that
@@ -567,6 +739,12 @@ impl<T: Target + ?Sized> Target for Pan<'_, T> {
 /// the line's other copy where it has one, as the border's writes do. A
 /// line's twin that is not stale then always holds what its first copy
 /// holds, whichever copy a later window shows.
+///
+/// While a slide shows a window other than the one the rows are drawn for,
+/// the notices are drawn over the lines beyond the window at rest too, so
+/// that they stand whole at their places. Those lines hold rows that left
+/// the screen, and keep the notices' pixels as they slide on, as the lines
+/// that left the screen under a notice do.
 struct Over<'a, T: Target + ?Sized> {
     inner: &'a mut T,
     g: Geometry,
@@ -583,6 +761,7 @@ impl<T: Target + ?Sized> Target for Over<'_, T> {
             border: &both,
             moved: 0,
             stale: &mut [],
+            both: true,
         };
         pan.write(x, y, pixels);
     }
@@ -610,7 +789,7 @@ impl Target for CopyRing<'_> {
             let row = to_usize(y).saturating_mul(to_usize(p));
             let mut done = 0u32;
             while done < len {
-                let b = g.copy_at(self.base, x.saturating_add(done));
+                let b = g.copy_at(g.window(self.base), x.saturating_add(done));
                 let n = len.saturating_sub(done).min(p.saturating_sub(b)).max(1);
                 let at = row.saturating_add(to_usize(b));
                 let src = pixels.get(to_usize(done)..to_usize(done.saturating_add(n)));
@@ -627,7 +806,7 @@ impl Target for CopyRing<'_> {
             if y >= g.screen || x >= g.across {
                 return;
             }
-            let b = g.copy_at(self.base, y);
+            let b = g.copy_at(g.window(self.base), y);
             let n = to_usize(g.across.saturating_sub(x)).min(pixels.len());
             let at = to_usize(b)
                 .saturating_mul(to_usize(g.across))
@@ -646,9 +825,9 @@ fn to_usize(v: u32) -> usize {
     usize::try_from(v).unwrap_or(usize::MAX)
 }
 
-/// Copies the display area `r` of the window over the copy's ring
-/// `pixels` into `target`.
-fn copy_out(pixels: &[u32], g: Geometry, base: u32, r: Rect, target: &mut impl Target) {
+/// Copies the display area `r` of the window that starts `w` lines into
+/// the copy's ring `pixels` into `target`.
+fn copy_out(pixels: &[u32], g: Geometry, w: u32, r: Rect, target: &mut impl Target) {
     let p = g.period();
     let (x1, y1) = (r.x.saturating_add(r.width), r.y.saturating_add(r.height));
     for y in r.y..y1 {
@@ -656,7 +835,7 @@ fn copy_out(pixels: &[u32], g: Geometry, base: u32, r: Rect, target: &mut impl T
             let row = to_usize(y).saturating_mul(to_usize(p));
             let mut x = r.x;
             while x < x1.min(g.screen) {
-                let b = g.copy_at(base, x);
+                let b = g.copy_at(w, x);
                 let n = x1
                     .min(g.screen)
                     .saturating_sub(x)
@@ -669,12 +848,12 @@ fn copy_out(pixels: &[u32], g: Geometry, base: u32, r: Rect, target: &mut impl T
                 x = x.saturating_add(n);
             }
         } else if y < g.screen {
-            let b = g.copy_at(base, y);
-            let w = to_usize(r.width.min(g.across.saturating_sub(r.x)));
+            let b = g.copy_at(w, y);
+            let n = to_usize(r.width.min(g.across.saturating_sub(r.x)));
             let at = to_usize(b)
                 .saturating_mul(to_usize(g.across))
                 .saturating_add(to_usize(r.x));
-            if let Some(src) = pixels.get(at..at.saturating_add(w)) {
+            if let Some(src) = pixels.get(at..at.saturating_add(n)) {
                 target.write(r.x, y, src);
             }
         }
@@ -753,8 +932,8 @@ fn shift_band(pixels: &mut [u32], g: Geometry, base: u32, band: Rect, by: i64) {
         let end = d1.saturating_sub(distance);
         let mut at = d0;
         while at < end {
-            let to = g.copy_at(base, at);
-            let from = g.copy_at(base, at.saturating_add(distance));
+            let to = g.copy_at(g.window(base), at);
+            let from = g.copy_at(g.window(base), at.saturating_add(distance));
             let k = end
                 .saturating_sub(at)
                 .min(p.saturating_sub(to))
@@ -769,8 +948,8 @@ fn shift_band(pixels: &mut [u32], g: Geometry, base: u32, band: Rect, by: i64) {
         let mut end = d1;
         while end > start {
             let last = end.saturating_sub(1);
-            let to = g.copy_at(base, last);
-            let from = g.copy_at(base, last.saturating_sub(distance));
+            let to = g.copy_at(g.window(base), last);
+            let from = g.copy_at(g.window(base), last.saturating_sub(distance));
             let k = end
                 .saturating_sub(start)
                 .min(to.saturating_add(1))
@@ -787,6 +966,124 @@ fn shift_band(pixels: &mut [u32], g: Geometry, base: u32, band: Rect, by: i64) {
 }
 
 impl<F: Face> Renderer<F> {
+    /// Sets the slide's lag that the frames [`Renderer::draw_pan`] and
+    /// [`Renderer::draw_copy`] draw next show, `None` on a display that
+    /// does not slide. The lag is in the display's pixels along the rows:
+    /// positive while new output slides the text up, so
+    /// the picture shows the text further down than the terminal puts it,
+    /// and negative while the view slides back through the scrollback. The
+    /// rows are drawn where they lie at rest, and the window shown moves
+    /// by the lag: the pan shows another part of its buffer, and the copy
+    /// copies another part of its ring. The lines the lag brings into
+    /// sight beyond the screen are those that left it, which the ring
+    /// keeps until it draws over them. A frame shows as much of the lag as
+    /// those lines reach, and none of it where the pan's buffer holds a
+    /// stale copy of one of them. A lag of 0 shows the window at rest. On a
+    /// display that slides, the pan writes both copies of each line it
+    /// draws, at rest too, so that a later window moved by a lag finds
+    /// every line it shows in the copy it shows. `None`, the default,
+    /// draws as a renderer that never slides.
+    ///
+    /// References:
+    /// - ADR-1310 D6: the row slot on the CPU path, by the pan over a tall buffer, and the copy where the driver refuses the pan.
+    /// - ADR-1310 D2, "The offset is the renderer's": the lag is the display's state, read in the turn that takes the snapshot.
+    /// - ADR-1310 D4: the grid's rows slide, and the notices and the arrow stay.
+    #[cfg(feature = "smooth-scroll")]
+    pub fn set_ring_lag(&mut self, lag: Option<i64>) {
+        self.ring.slides = lag.is_some();
+        self.ring.lag = lag.unwrap_or(0);
+    }
+
+    /// The frame that ends a slide draws the spare lines again: the rows
+    /// that left the screen slid through them, where the border's color or
+    /// the rows of history stand at rest.
+    ///
+    /// References:
+    /// - ADR-1310 D10 and D12: the rows slide through the spare lines, which show the border's color or the rows of history again at rest.
+    #[cfg(feature = "smooth-scroll")]
+    fn rest_after_slide(&mut self) {
+        if self.ring.lag != 0 || self.ring.shown == 0 {
+            return;
+        }
+        let Some(g) = self.grid else {
+            return;
+        };
+        let g = self.layout.screen_of(&g);
+        for r in self.layout.bars(&g).into_iter().flatten() {
+            self.touched.push(r);
+        }
+    }
+
+    /// `state` for a frame drawn for the window at rest while a slide shows
+    /// the window moved by `lag` lines, on a screen of `rows` rows: the
+    /// arrow drawn in software goes where that window shows its place, so
+    /// it stays still while the rows slide. An arrow whose place lies
+    /// beyond the screen's rows in that window, over the lines that left
+    /// the screen, hides for the frame, since its cells are not drawn.
+    ///
+    /// References:
+    /// - ADR-1310 D4: the mouse arrow stays where it is while the text slides.
+    #[cfg(feature = "smooth-scroll")]
+    fn slid_state(&self, state: &DrawState, lag: i64, rows: usize) -> DrawState {
+        if lag == 0 {
+            return *state;
+        }
+        let end = int(rows).saturating_mul(self.layout.ch);
+        let pointer = state.pointer.and_then(|(x, y)| {
+            let y = i64::from(y).checked_sub(lag).filter(|&y| y < end)?;
+            Some((x, u32::try_from(y).ok()?))
+        });
+        DrawState { pointer, ..*state }
+    }
+
+    /// The lag a frame asks to show before it knows how much the lines
+    /// beside its window can show: none in a frame drawn `whole`, beside
+    /// whose window no line holds a row.
+    #[cfg(feature = "smooth-scroll")]
+    fn asked_lag(&self, whole: bool) -> i64 {
+        if whole { 0 } else { self.ring.lag }
+    }
+
+    /// Moves the arrow that `plan` placed for the lag asked to where the
+    /// window shows its place once the frame shows `shown` lines of the
+    /// lag, as after a frame drawn whole or a count the scroll record does
+    /// not state, where the lines beside the window show less of it than
+    /// asked. The cells under both places are drawn again, and the border
+    /// where the arrow reaches into it. Gives `given`, the frame's state,
+    /// for the window shown.
+    ///
+    /// References:
+    /// - ADR-1310 D4: the mouse arrow stays where it is while the text slides.
+    #[cfg(feature = "smooth-scroll")]
+    fn arrow_at_shown(&mut self, plan: &mut Plan, given: &DrawState, shown: i64) -> DrawState {
+        let rows = self.layout.screen_of(&plan.grid).rows;
+        let state = self.slid_state(given, shown, rows);
+        let pointer = state
+            .pointer
+            .and_then(|p| self.place_pointer(&plan.grid, p));
+        if pointer != plan.pointer {
+            for p in [plan.pointer, pointer].into_iter().flatten() {
+                self.stamp_pointer(&p);
+            }
+            self.pointer = pointer;
+            plan.pointer = pointer;
+            plan.full = self.cells.border_stale();
+            plan.border = match plan.full {
+                true => Vec::new(),
+                false => self.cells.stale_border_areas().collect(),
+            };
+        }
+        state
+    }
+
+    /// The part of the slide's lag that the frame [`Renderer::draw_pan`]
+    /// or [`Renderer::draw_copy`] drew last shows, in the display's pixels
+    /// along the rows.
+    #[cfg(feature = "smooth-scroll")]
+    pub fn ring_lag_shown(&self) -> i64 {
+        self.ring.shown
+    }
+
     /// The size of the display buffer that [`Renderer::draw_pan`] draws
     /// into, as width and height: the ring of rows, one more than the
     /// screen holds, and one screen more for the twins, along the axis
@@ -846,12 +1143,48 @@ impl<F: Face> Renderer<F> {
         self.ring.pending = Some((scrolled, whole));
         self.ring.uncounted = None;
         self.ring.draw_above();
-        let plan = self.plan(frame, age, state);
+        #[cfg(feature = "smooth-scroll")]
+        self.rest_after_slide();
+        // the arrow goes where the window the slide asks for shows its
+        // place, and moves once the frame knows how much of the lag it shows
+        #[cfg(feature = "smooth-scroll")]
+        let asked = self.slid_state(state, self.asked_lag(whole), frame.rows());
+        #[cfg(feature = "smooth-scroll")]
+        let (state, given) = (&asked, state);
+        #[cfg_attr(
+            not(feature = "smooth-scroll"),
+            expect(unused_mut, reason = "no slide moves the arrow")
+        )]
+        let mut plan = self.plan(frame, age, state);
         let g = Geometry::new(&self.layout, &plan.grid);
         let base = self.ring.base;
         let held = self.cells.held();
         let mut stale = self.ring.take_twins(held, g.slots);
-        self.draw_stale_twins(&g, &plan.grid, &mut stale);
+        // the part of the slide's lag that the lines beside this buffer's
+        // window can show, where none of them is a stale copy
+        #[cfg(feature = "smooth-scroll")]
+        let (lines, shown) = {
+            let beyond = g.period().saturating_sub(g.screen);
+            let lines = self.ring.take_held(held, beyond);
+            let shown = lines.shows(self.ring.lag);
+            let w = g.window_shown(base, shown);
+            match shown != 0 && self.beyond_stale(&g, &plan.grid, &stale, w) {
+                true => (lines, 0),
+                false => (lines, shown),
+            }
+        };
+        #[cfg(not(feature = "smooth-scroll"))]
+        let shown = 0i64;
+        #[cfg(feature = "smooth-scroll")]
+        let placed = self.arrow_at_shown(&mut plan, given, shown);
+        #[cfg(feature = "smooth-scroll")]
+        let state = &placed;
+        let w = g.window_shown(base, shown);
+        #[cfg(feature = "smooth-scroll")]
+        let both = self.ring.slides || shown != 0;
+        #[cfg(not(feature = "smooth-scroll"))]
+        let both = false;
+        self.draw_stale_twins(&g, &plan.grid, &mut stale, (w, both));
         let flag = Cell::new(false);
         let painted = {
             let mut pan = Pan {
@@ -861,25 +1194,45 @@ impl<F: Face> Renderer<F> {
                 border: &flag,
                 moved: self.ring.moved,
                 stale: &mut stale,
+                both,
             };
             self.paint_through(&plan, frame, state, &mut pan, Some(&flag))
         };
         let ((cells, rows), missing) = painted;
         let stats = self.finish(&plan, (cells, rows), missing, start).stats;
-        let src = g.src(base);
+        let drawn_at = g.src(base);
         self.ring.damage.clear();
         for &r in self.cells.damage() {
-            buffer_rects(&g, src, r, &mut self.ring.damage);
+            buffer_rects(&g, drawn_at, r, &mut self.ring.damage);
         }
+        let src = g.src_at(w);
+        // a window the display did not show last is presented even where
+        // the frame drew nothing, so the frame counts
+        #[cfg(feature = "smooth-scroll")]
+        let moves = self.ring.src_shown.replace(src).is_some_and(|s| s != src);
+        #[cfg(not(feature = "smooth-scroll"))]
+        let moves = false;
         // a frame that drew nothing does not count, and the buffer still
         // holds the frame it held, unless the display presents it anyway
-        let key = match self.cells.damage().is_empty() {
-            true => {
+        let key = match (self.cells.damage().is_empty(), moves) {
+            (true, false) => {
                 self.ring.uncounted = held;
                 held
             }
-            false => Some(self.cells.serial()),
+            (true, true) => {
+                self.cells.count_presented();
+                Some(self.cells.serial())
+            }
+            (false, _) => Some(self.cells.serial()),
         };
+        #[cfg(feature = "smooth-scroll")]
+        {
+            self.ring.shown = shown;
+            if let Some(key) = key {
+                self.ring.helds.retain(|&(k, _)| k != key);
+                self.ring.helds.push((key, lines));
+            }
+        }
         if let Some(key) = key {
             self.ring.keep_twins(key, stale);
         }
@@ -899,7 +1252,8 @@ impl<F: Face> Renderer<F> {
     /// other copy too, so whichever copy a later window shows holds it.
     ///
     /// The pixels stay on their lines in the ring, and a scroll moves them
-    /// with the lines. So pass each area drawn through this target to
+    /// with the lines. So pass the cells under each area drawn through this
+    /// target, which [`Renderer::pan_rows_under`] gives, to
     /// [`Renderer::redraw_area`] after every frame it is drawn over, not
     /// only when the overlay changes or goes: the renderer then stamps the
     /// cells under it, moves those stamps with the lines on a scroll, and
@@ -919,8 +1273,69 @@ impl<F: Face> Renderer<F> {
         Over {
             inner: target,
             g,
-            src: g.src(self.ring.base),
+            src: self.shown_src(&g),
         }
+    }
+
+    /// Where the window the frame drawn last shows starts in the pan's
+    /// buffer: the window its rows were drawn for, moved by the part of
+    /// the slide's lag it shows.
+    fn shown_src(&self, g: &Geometry) -> u32 {
+        g.src_at(g.window_shown(self.ring.base, self.shown_lag()))
+    }
+
+    /// The part of the slide's lag the frame drawn last shows, in lines
+    /// along the rows: 0 in a build without `smooth-scroll`.
+    fn shown_lag(&self) -> i64 {
+        #[cfg(feature = "smooth-scroll")]
+        return self.ring.shown;
+        #[cfg(not(feature = "smooth-scroll"))]
+        0
+    }
+
+    /// How far a place on the display lies, along the axis, from the place
+    /// whose line the window drawn at rest shows there: positive where the
+    /// window shown lies further along the buffer.
+    fn shown_shift(&self, g: &Geometry) -> i64 {
+        match g.forward {
+            true => self.shown_lag().saturating_neg(),
+            false => self.shown_lag(),
+        }
+    }
+
+    /// The display's places along the axis whose lines lie in the window
+    /// the rows are drawn for, in the window the frame drawn last shows.
+    fn kept(&self, g: &Geometry) -> (u32, u32) {
+        let screen = i64::from(g.screen);
+        let d = self.shown_shift(g);
+        let cut = |v: i64| u32::try_from(v.clamp(0, screen)).unwrap_or(0);
+        (cut(d.saturating_neg()), cut(screen.saturating_sub(d)))
+    }
+
+    /// The part of the display area `area`, as the window the pan showed
+    /// last shows it, whose lines lie in the window the rows are drawn
+    /// for, at its place in that window: where the cells under an overlay
+    /// drawn through [`Renderer::pan_overlay`] lie. While no slide moves
+    /// the window shown, that is `area` itself. `None` where no part of it
+    /// does.
+    ///
+    /// References:
+    /// - ADR-1310 D4: the notices and the arrow stay at their places while the grid slides.
+    pub fn pan_rows_under(&self, area: Rect) -> Option<Rect> {
+        let g = Geometry::new(&self.layout, &self.grid.unwrap_or_default());
+        let area = cut_along(&g, area, self.kept(&g))?;
+        let d = self.shown_shift(&g);
+        let shift = |v: u32| u32::try_from(i64::from(v).saturating_add(d)).unwrap_or(0);
+        Some(match g.turned {
+            true => Rect {
+                x: shift(area.x),
+                ..area
+            },
+            false => Rect {
+                y: shift(area.y),
+                ..area
+            },
+        })
     }
 
     /// The areas of the pan's buffer that drawing over the display area
@@ -947,7 +1362,7 @@ impl<F: Face> Renderer<F> {
         };
         let mut out = Vec::new();
         if area.area() > 0 {
-            buffer_rects(&g, g.src(self.ring.base), area, &mut out);
+            buffer_rects(&g, self.shown_src(&g), area, &mut out);
         }
         if !out.is_empty()
             && let Some(held) = self.ring.uncounted.take()
@@ -961,6 +1376,10 @@ impl<F: Face> Renderer<F> {
             self.cells.count_presented();
             let serial = self.cells.serial();
             if let Some(entry) = self.ring.twins.iter_mut().find(|(k, _)| *k == held) {
+                entry.0 = serial;
+            }
+            #[cfg(feature = "smooth-scroll")]
+            if let Some(entry) = self.ring.helds.iter_mut().find(|(k, _)| *k == held) {
                 entry.0 = serial;
             }
         }
@@ -1006,13 +1425,66 @@ impl<F: Face> Renderer<F> {
                 0
             }
         };
+        #[cfg_attr(
+            not(feature = "smooth-scroll"),
+            expect(unused_variables, reason = "no slide")
+        )]
+        let fresh = ring_age == 0;
         self.ring.pending = Some((scrolled, whole));
         self.ring.copying = true;
         let before = self.ring.base;
         self.ring.draw_above();
-        let plan = self.plan(frame, ring_age, state);
+        #[cfg(feature = "smooth-scroll")]
+        self.rest_after_slide();
+        #[cfg(feature = "smooth-scroll")]
+        let asked = self.slid_state(state, self.asked_lag(whole), frame.rows());
+        #[cfg(feature = "smooth-scroll")]
+        let (state, given) = (&asked, state);
+        #[cfg_attr(
+            not(feature = "smooth-scroll"),
+            expect(unused_mut, reason = "no slide moves the arrow")
+        )]
+        let mut plan = self.plan(frame, ring_age, state);
         let g = Geometry::new(&self.layout, &plan.grid);
         let base = self.ring.base;
+        // the part of the slide's lag that the lines beside the window can
+        // show; a new ring holds nothing beside it
+        #[cfg(feature = "smooth-scroll")]
+        let shown = {
+            let beyond = g.period().saturating_sub(g.screen);
+            let lines = match fresh {
+                true => Held {
+                    at: self.ring.travel,
+                    ..Held::default()
+                },
+                false => core::mem::take(&mut self.ring.copy_held).moved(self.ring.travel, beyond),
+            };
+            let shown = lines.shows(self.ring.lag);
+            self.ring.copy_held = lines;
+            shown
+        };
+        #[cfg(not(feature = "smooth-scroll"))]
+        let shown = 0i64;
+        #[cfg(feature = "smooth-scroll")]
+        let placed = self.arrow_at_shown(&mut plan, given, shown);
+        #[cfg(feature = "smooth-scroll")]
+        let state = &placed;
+        let w = g.window_shown(base, shown);
+        // the window shown moved when the rows did, or when the part of the
+        // lag it shows changed
+        #[cfg(feature = "smooth-scroll")]
+        let slid = self
+            .ring
+            .copy_shown
+            .replace((base, shown))
+            .map_or(0, |(_, s)| s)
+            != shown;
+        #[cfg(feature = "smooth-scroll")]
+        {
+            self.ring.shown = shown;
+        }
+        #[cfg(not(feature = "smooth-scroll"))]
+        let slid = false;
         let mut pixels = core::mem::take(&mut self.ring.pixels);
         let painted = {
             let mut ring = CopyRing {
@@ -1037,7 +1509,7 @@ impl<F: Face> Renderer<F> {
         // The rows a move of a range of rows shifted inside the ring show
         // other lines too, so their area joins the entry
         self.ring.copied.clear();
-        let entry = match self.ring.base == before {
+        let entry = match self.ring.base == before && !slid {
             true => {
                 let mut e = self.cells.damage().to_vec();
                 e.extend_from_slice(&self.ring.bands);
@@ -1064,7 +1536,7 @@ impl<F: Face> Renderer<F> {
             self.ring.log.pop();
         }
         for &r in &self.ring.copied {
-            copy_out(&pixels, g, base, r, target);
+            copy_out(&pixels, g, w, r, target);
         }
         self.ring.pixels = pixels;
         Drawn {
@@ -1387,6 +1859,11 @@ impl<F: Face> Renderer<F> {
             .rem_euclid(slots);
         self.ring.base = u32::try_from(base).unwrap_or(0);
         self.ring.moved = n;
+        #[cfg(feature = "smooth-scroll")]
+        {
+            let lines = n.saturating_mul(self.layout.ch);
+            self.ring.travel = self.ring.travel.saturating_add(lines);
+        }
     }
 
     /// The border after the grid's lines moved `n` rows up, or down when
@@ -1454,13 +1931,23 @@ impl<F: Face> Renderer<F> {
             true => [(before.saturating_sub(k).max(1), now), (0, 0)],
             false => [(1, k.min(now)), (before.saturating_add(k).max(1), now)],
         };
-        let empty = bands.map(|rows| self.strip_band(g, rows));
+        // while the picture slides, the rows that leave the screen slide
+        // through the spare lines, so the border goes over them only once
+        // the slide ends ([`Renderer::rest_after_slide`])
+        #[cfg(feature = "smooth-scroll")]
+        let sliding = self.ring.lag != 0;
+        #[cfg(not(feature = "smooth-scroll"))]
+        let sliding = false;
+        let empty = match sliding {
+            true => [None, None],
+            false => bands.map(|rows| self.strip_band(g, rows)),
+        };
         // a centred grid's bars show the border's color in every window,
         // but a scroll moves the lines of the rows that leave the screen
         // into them, so both are drawn as border again
-        let bars = match self.layout.placement {
-            Placement::Centred => self.layout.bars(g),
-            Placement::Bottom(_) => [None, None],
+        let bars = match (sliding, self.layout.placement) {
+            (false, Placement::Centred) => self.layout.bars(g),
+            _ => [None, None],
         };
         for r in [Some(band)].into_iter().chain(empty).chain(bars).flatten() {
             if r.area() > 0 {
@@ -1611,52 +2098,28 @@ impl<F: Face> Renderer<F> {
     }
 
     /// Readies the copies of the buffer being drawn, whose stale copies
-    /// `stale` marks, for the window this frame shows. A row this frame
-    /// draws whole anyway writes the copy the window shows afresh, and
-    /// marks the other copy stale as it does, so its marks are cleared. A
-    /// row whose stale copy the window shows, its twin or its first copy,
-    /// is drawn whole into this buffer, and only this buffer: the other
-    /// buffers keep their history.
-    fn draw_stale_twins(&mut self, g: &Geometry, grid: &Grid, stale: &mut [u64]) {
-        let (rows, above) = (grid.rows, grid.above);
-        let base = self.ring.base;
-        let shown = g.twins_shown(base);
-        // the first copies the window shows, counted in the rows'
-        // direction from the ring's start
-        let w = g.window(base);
-        let firsts = (w, w.saturating_add(g.screen).min(g.period()));
+    /// `stale` marks, for the window this frame shows, which starts `w`
+    /// lines into the ring. A row this frame draws whole anyway writes the
+    /// copy the window shows afresh, and marks the other copy stale as it
+    /// does, so its marks are cleared. A row whose stale copy the window
+    /// shows, its twin or its first copy, is drawn whole into this buffer,
+    /// and only this buffer: the other buffers keep their history. With
+    /// `both`, the frame writes both copies of each line it draws, so a row
+    /// drawn whole clears both marks.
+    fn draw_stale_twins(
+        &mut self,
+        g: &Geometry,
+        grid: &Grid,
+        stale: &mut [u64],
+        (w, both): (u32, bool),
+    ) {
         for s in 0..g.slots {
-            // the screen's row in the slot, counted from the screen's first
-            // row, and the slots the screen's rows leave above them
-            let y = rem(
-                s.saturating_add(g.slots).saturating_sub(rem(base, g.slots)),
-                g.slots,
-            );
-            let y = usize::try_from(y).unwrap_or(usize::MAX);
-            let screen = rows.saturating_sub(above);
-            let row = match y < screen {
-                true => Some(y.saturating_add(above)),
-                // a row of history above the screen, which the spare lines
-                // show; the hidden row above them is never drawn into it
-                false => usize::try_from(g.slots)
-                    .ok()
-                    .and_then(|slots| slots.checked_sub(y))
-                    .and_then(|up| above.checked_sub(up))
-                    .filter(|&r| r >= 1),
-            };
-            let Some(row) = row else {
+            let Some(row) = self.slot_row(g, grid, s) else {
                 // a slot no grid row lies in, whose twin is drawn with the
                 // border
                 continue;
             };
-            let copies = [
-                (s, shown > 0 && g.slot_meets(s, 0, shown)),
-                (
-                    g.slots.saturating_add(s),
-                    g.slot_meets(s, firsts.0, firsts.1),
-                ),
-            ];
-            for (b, shows) in copies {
+            for (b, shows) in shown_copies(g, s, w) {
                 if !bit(stale, b) {
                     continue;
                 }
@@ -1665,10 +2128,97 @@ impl<F: Face> Renderer<F> {
                 } else if shows {
                     self.cells.force_row(row);
                     set_bit(stale, b, false);
+                } else {
+                    continue;
+                }
+                if both {
+                    for (other, _) in shown_copies(g, s, w) {
+                        set_bit(stale, other, false);
+                    }
                 }
             }
         }
     }
+
+    /// Whether the window that starts `w` lines into the ring shows a
+    /// stale copy of a slot that no grid row of `grid` lies in: a line that
+    /// left the screen, which the ring cannot draw again.
+    #[cfg(feature = "smooth-scroll")]
+    fn beyond_stale(&self, g: &Geometry, grid: &Grid, stale: &[u64], w: u32) -> bool {
+        (0..g.slots).any(|s| {
+            self.slot_row(g, grid, s).is_none()
+                && shown_copies(g, s, w)
+                    .iter()
+                    .any(|&(b, shows)| shows && bit(stale, b))
+        })
+    }
+
+    /// The grid row of `grid` that slot `s` holds: a row of the screen, or
+    /// a row of history above it that the spare lines show. `None` for a
+    /// slot that holds neither, such as the hidden row above the spare
+    /// lines, which is never drawn into it, or a row that left the screen.
+    fn slot_row(&self, g: &Geometry, grid: &Grid, s: u32) -> Option<usize> {
+        let (rows, above) = (grid.rows, grid.above);
+        let base = self.ring.base;
+        // the screen's row in the slot, counted from the screen's first
+        // row, and the slots the screen's rows leave above them
+        let y = rem(
+            s.saturating_add(g.slots).saturating_sub(rem(base, g.slots)),
+            g.slots,
+        );
+        let y = usize::try_from(y).unwrap_or(usize::MAX);
+        let screen = rows.saturating_sub(above);
+        match y < screen {
+            true => Some(y.saturating_add(above)),
+            // a row of history above the screen, which the spare lines
+            // show; the hidden row above them is never drawn into it
+            false => usize::try_from(g.slots)
+                .ok()
+                .and_then(|slots| slots.checked_sub(y))
+                .and_then(|up| above.checked_sub(up))
+                .filter(|&r| r >= 1),
+        }
+    }
+}
+
+/// The two copies of slot `s` in the pan's buffer, as their bits in the
+/// record of stale copies, the twin's first, each with whether the window
+/// that starts `w` lines into the ring shows it.
+fn shown_copies(g: &Geometry, s: u32, w: u32) -> [(u32, bool); 2] {
+    let shown = g.twins_shown_at(w);
+    // the first copies the window shows, counted in the rows' direction
+    // from the ring's start
+    let firsts = (w, w.saturating_add(g.screen).min(g.period()));
+    [
+        (s, shown > 0 && g.slot_meets(s, 0, shown)),
+        (
+            g.slots.saturating_add(s),
+            g.slot_meets(s, firsts.0, firsts.1),
+        ),
+    ]
+}
+
+/// The part of the display area `r` whose places along the axis lie from
+/// `k0` up to `k1`; `None` where no part does.
+fn cut_along(g: &Geometry, r: Rect, (k0, k1): (u32, u32)) -> Option<Rect> {
+    let (a, n) = match g.turned {
+        true => (r.x, r.width),
+        false => (r.y, r.height),
+    };
+    let (a0, a1) = (a.max(k0), a.saturating_add(n).min(k1));
+    let out = match g.turned {
+        true => Rect {
+            x: a0,
+            width: a1.saturating_sub(a0),
+            ..r
+        },
+        false => Rect {
+            y: a0,
+            height: a1.saturating_sub(a0),
+            ..r
+        },
+    };
+    (out.area() > 0).then_some(out)
 }
 
 /// Adds to `out` the pan buffer's areas that the display area `r` was

@@ -137,7 +137,10 @@ impl Still {
     }
 
     /// The display's pixels, as its buffer holds them.
-    #[cfg(all(feature = "gpu", feature = "smooth-scroll"))]
+    #[cfg(all(
+        feature = "smooth-scroll",
+        any(feature = "gpu", feature = "scroll-pan")
+    ))]
     pub(super) fn held(&self) -> Vec<u8> {
         self.pixels.lock().unwrap().clone()
     }
