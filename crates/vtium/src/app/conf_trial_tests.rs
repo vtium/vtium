@@ -266,7 +266,12 @@ fn a_trial_over_the_socket_applies_and_its_connections_close_goes_back() {
     );
     assert_eq!(drawn(&app), nord.color(1), "the candidate still runs");
     drop(trial);
-    turns(&mut lp, &mut app, Instant::now());
+    // The close reaches the loop as a hangup on the connection; under load
+    // it can take more than one round of turns, so wait for it, bounded.
+    let bound = Instant::now() + Duration::from_secs(5);
+    while app.trial_runs() && Instant::now() < bound {
+        turns(&mut lp, &mut app, Instant::now());
+    }
     assert!(!app.trial_runs(), "the trial ended with its connection");
     assert_eq!(drawn(&app), legacy.color(1), "the color scheme that ran");
     assert_eq!((ids(&app, "a"), ids(&app, "b")), (vec![1], vec![2]));
