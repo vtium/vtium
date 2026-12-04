@@ -16,12 +16,12 @@
 <text x="44" y="76" font-size="13" fill="#1f2933">No /etc/vtium/vtium.conf, no batch.conf</text>
 <text x="44" y="92" font-size="12" fill="#1f2933">vtium starts with its built-in configuration:</text>
 <text x="44" y="108" font-size="12" fill="#3e4c59">"all displays show the console, and every input</text>
-<text x="44" y="124" font-size="12" fill="#3e4c59">types into it." Its font is the one vconsole.conf</text>
-<text x="44" y="140" font-size="12" fill="#1f2933">names, or else the font set terminus. It draws</text>
-<text x="44" y="156" font-size="12" fill="#1f2933">from the list of a fresh install, which activates</text>
-<text x="44" y="172" font-size="12" fill="#1f2933">vtium's fonts in /usr/share/vtium/fonts, the</text>
-<text x="44" y="188" font-size="12" fill="#1f2933">console font vconsole.conf names, the color</text>
-<text x="44" y="204" font-size="12" fill="#1f2933">schemes vtium ships, and its pointer file.</text>
+<text x="44" y="124" font-size="12" xml:space="preserve" fill="#3e4c59">types into it."<tspan fill="#1f2933"> It renders the built-in look</tspan></text>
+<text x="44" y="140" font-size="12" fill="#1f2933">default: Cullet Mono in cells from 8×16, else</text>
+<text x="44" y="156" font-size="12" fill="#1f2933">bitmap Terminus. It uses the list of a fresh</text>
+<text x="44" y="172" font-size="12" fill="#1f2933">install, which activates vtium's fonts in</text>
+<text x="44" y="188" font-size="12" fill="#1f2933">/usr/share/vtium/fonts, vconsole.conf's console</text>
+<text x="44" y="204" font-size="12" fill="#1f2933">font, vtium's color schemes, and its pointer file.</text>
 <rect x="32" y="238" width="416" height="80" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="258" font-size="13" fill="#2f6fb0">vtium-config tui</text>
 <text x="44" y="274" font-size="12" fill="#1f2933">opens a draft named for the machine's hostname,</text>

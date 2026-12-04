@@ -313,7 +313,7 @@ The view is one document with three sections. From the top, they are CONFIGURATI
 
 - **CONFIGURATION** shows the paths the draft holds, one row each, under the column titles DISPLAYS, TERMINALS and INPUTS. Each row reads displays → terminal ← inputs. A terminal's box shows the terminal's name. Under the name, it shows the look and the VTs the terminal runs on, such as `look big · VT 3` or `default look · every VT`.
 - **NEW PATH** shows the path you are building. The parts in it have dashed borders. An empty place has a double border and reads `Choose… [Enter]`. The line beside the section's title says what the path still needs.
-- **PARTS** holds the parts you can pick, in four groups: DISPLAYS, TERMINALS, INPUTS and LOOKS. vtium-config makes a part for each display, keyboard and pointer that is connected. It also makes a part for each device that the draft's rules name, and for each special part the draft uses. LOOKS holds the default look and each look the draft holds. Picking a look into NEW PATH gives the path's terminal that look.
+- **PARTS** holds the parts you can pick, in four groups: DISPLAYS, TERMINALS, INPUTS and LOOKS. vtium-config makes a part for each display, keyboard and pointer that is connected. It also makes a part for each device that the draft's rules name, and for each special part the draft uses. LOOKS holds the default look and each look the draft holds. It also holds the built-in look `vt-console` or `builtin` once a terminal uses it or you add it with the look maker. Picking a look into NEW PATH gives the path's terminal that look.
 
 Two special terminals stand for something other than a head: `Active terminal` and `Nowhere`.
 
@@ -358,6 +358,7 @@ Each group in PARTS starts with its template. A template is a box with a double 
 | | `udev property` | Devices with a given udev property (advanced) |
 | `ADD A LOOK`: `Which look should the terminal use?` | `default look` | What vtium.conf sets |
 | | each look the draft holds | look |
+| | `vt-console` and `builtin` | built-in look |
 
 The input maker lists the choices from `USB port` on under the heading `OR CHOOSE BY`. Each of these choices opens a picker. So does each display choice after `All displays`. The picker lists each value that the connected devices give, with the devices that each value matches now. Its last line is `Other…`, where you type a value yourself. vtium-config checks a typed value the way vtium reads a rule. When it cannot use the value, it says so in one sentence, such as `This USB port is not a port path: one looks like pci-0000:00:14.0-usb-0:3.4.`
 
@@ -379,7 +380,7 @@ A display or an input can be in one path for each VT. So two paths can share a d
 
 #### A terminal's card
 
-Enter on a terminal's box opens its card. The card lists the terminal's settings: `Name`, `Look`, `Consoles`, `Login`, `When its screen is unplugged` and `Switch on Enter`. The `Look` line picks one of the draft's looks, which brings its font set and size. Up and Down move between the lines. Left and Right move between a line's choices. Enter sets the choice. On `Name`, Enter lets you type a new name.
+Enter on a terminal's box opens its card. The card lists the terminal's settings: `Name`, `Look`, `Consoles`, `Login`, `When its screen is unplugged` and `Switch on Enter`. The `Look` line picks the default look, one of the draft's looks, or the built-in look `vt-console` or `builtin`. The look brings its font set and size. Up and Down move between the lines. Left and Right move between a line's choices. Enter sets the choice. On `Name`, Enter lets you type a new name.
 
 The `Login` line sets the program that each console of the terminal starts. It has two choices:
 
