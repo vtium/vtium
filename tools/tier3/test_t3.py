@@ -10047,6 +10047,13 @@ class SessionsTest(unittest.TestCase):
         late = [line.replace("kill 1: pid 784 1 ms", "kill 1: pid 784 9000 ms")
                 for line in self.RESTART]
         self.assertIsNone(t3_sessions.judge_restart(late, self.JOURNAL))
+        # after the last death the console's session ends and its login
+        # starts again on a new pty, which is no restart of the old one
+        login = [line.replace("replacement 7: none within 5 s",
+                              "replacement 7: pid 1222 pty 2 after 15 ms")
+                 for line in self.RESTART]
+        self.assertNotEqual(login, self.RESTART)
+        self.assertIsNone(t3_sessions.judge_restart(login, self.JOURNAL))
         one_less = self.JOURNAL.replace(t3_sessions.RESTARTED, "x", 1)
         self.assertIn("logged 5 restarts", t3_sessions.judge_restart(self.RESTART, one_less))
         other_root = self.JOURNAL.replace("vtium[776]", "vtium[852]")

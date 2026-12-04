@@ -418,7 +418,8 @@ def judge_restart(answer, journal):
     again on the same pty after each of its first KILLS - 1 deaths, that was
     started again after the last, or another console's session process that
     did not run on; None when they show the restarts ADR-1401 D1's count
-    allows."""
+    allows. After the last death a new session process on another pty is the
+    console's login started again, which passes."""
     got = dict(probe_lines(answer, RESTART))
     start = re.fullmatch(r"pid (\d+) pty (\d+)", got.get("start", ""))
     if not start:
@@ -445,8 +446,14 @@ def judge_restart(answer, journal):
                 return "the session process started after kill %d holds pty %s, not %s" % (
                     n, m.group(2), pty)
         elif not replaced.startswith("none"):
-            return ("the session process killed by kill %d, after %d quick deaths running, was "
-                    "started again: %s" % (n, QUICK_RESTARTS + 1, replaced))
+            # Once the root process gives up, the console's session ends and
+            # its login starts again on a new pty with a new session process
+            # (ADR-1400, open question 5). Only a process on the same pty is
+            # the old session started again.
+            m = re.fullmatch(r"pid (\d+) pty (\S+) after (\d+) ms", replaced)
+            if not m or m.group(2) == pty:
+                return ("the session process killed by kill %d, after %d quick deaths running, "
+                        "was started again: %s" % (n, QUICK_RESTARTS + 1, replaced))
         if got.get("other after kill %d" % n) != other:
             return "the session process of vtium on tty3 after kill %d: %s, not %s" % (
                 n, got.get("other after kill %d" % n), other)
