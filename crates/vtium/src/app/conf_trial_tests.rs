@@ -26,10 +26,11 @@ use std::time::{Duration, Instant};
 
 use rustix::net::{RecvFlags, SendFlags, SocketAddrUnix};
 use vtium_platform::event_loop::Loop;
+use vtium_platform::input::{InputEvent, KeyEvent, Mods};
 use vtium_term::Palette;
 
 use super::App;
-use super::conf_trial::Back;
+use super::conf_trial::{Back, TRIAL_LIMIT};
 use super::reload_tests::{TWO, ask_over_socket, both, color, conf, ids, seat_on};
 use crate::config;
 use crate::config::keys;
@@ -164,13 +165,26 @@ fn a_reload_during_a_trial_answers_trial_running_and_changes_nothing() {
 /// test's user as root where `root`, and otherwise only as a user logged
 /// in on one of its consoles.
 fn served(dir: &Path, root: bool) -> (Loop<App>, App, PathBuf) {
-    let (lp, mut app) = seat_on(dir, &running(), &[(1, "A"), (2, "B")]);
+    let (lp, app, path) = serve(dir, root, &running(), &candidate());
+    (lp, app, path)
+}
+
+/// [`served`] by root, with `running` as the seat's vtium.conf and
+/// `candidate` staged.
+fn served_with(dir: &Path, running: &str, candidate: &str) -> (Loop<App>, App, PathBuf) {
+    serve(dir, true, running, candidate)
+}
+
+/// [`served`], with `running` as the seat's vtium.conf and `candidate`
+/// staged.
+fn serve(dir: &Path, root: bool, running: &str, candidate: &str) -> (Loop<App>, App, PathBuf) {
+    let (lp, mut app) = seat_on(dir, running, &[(1, "A"), (2, "B")]);
     let me = rustix::process::geteuid().as_raw();
     let who = Who::with(me.wrapping_add(1), Path::new("/proc"));
     let who = if root { who.root_is(me) } else { who };
     let path = dir.join("control");
     app.listen_control_for(crate::control::bind_at(&path).unwrap(), who);
-    stage(&mut app, dir, &candidate());
+    stage(&mut app, dir, candidate);
     app.set_grants(dir.to_path_buf(), me);
     (lp, app, path)
 }
@@ -346,17 +360,35 @@ fn a_trial_nothing_ends_goes_back_after_thirty_seconds() {
 }
 
 // A preview answers once, at its end, and always goes back: after 10 s
-// with `error reverted`, and on `k` with `ok`.
+// with `error reverted`, and on `k` with `ok`. It shows the preview's
+// countdown and takes the keyboards' keys as a trial does.
 #[test]
 fn a_preview_always_goes_back_and_k_answers_ok() {
+    // the seat runs on past its 10 s with no display drawn anew, so it
+    // waits for a display for ever
+    const WAITS: &str = "display-wait = forever\n";
     let dir = Scratch::new("conf-trial-preview");
-    let (mut lp, mut app, path) = served(&dir, true);
+    let (mut lp, mut app, path) = served_with(
+        &dir,
+        &format!("{WAITS}{}", running()),
+        &format!("{WAITS}{}", candidate()),
+    );
+    let node = keyboard(&mut app);
     let nord = Palette::named("nord").unwrap();
     let start = Instant::now();
     let preview = ask(&path, "preview");
     turns(&mut lp, &mut app, start);
     assert!(app.trial_runs());
+    assert!(app.trial_counts(), "its count runs from the drawn notice");
     assert_eq!(drawn(&app), nord.color(1), "the previewed color scheme");
+    let shown = crate::notice::preview(10);
+    assert!(
+        app.heads
+            .iter()
+            .filter(|h| !h.views.is_empty())
+            .all(|h| h.notice() == Some(shown.as_str())),
+        "the preview's countdown"
+    );
     assert_eq!(
         heard(&mut lp, &mut app, &preview, start + Duration::from_secs(10)),
         "error reverted"
@@ -364,7 +396,7 @@ fn a_preview_always_goes_back_and_k_answers_ok() {
     assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
     let preview = ask(&path, "preview");
     turns(&mut lp, &mut app, start);
-    assert!(app.trial_answered(true), "k");
+    app.device_input(node, press(0x6b, Mods::empty()), start);
     assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
     assert!(!app.trial_runs());
     assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
@@ -449,4 +481,299 @@ fn a_trial_from_a_user_other_than_root_is_not_allowed() {
     assert!(!app.trial_runs());
     let reload = ask(&path, "reload");
     assert_eq!(heard(&mut lp, &mut app, &reload, Instant::now()), "ok");
+}
+
+/// A press of the key whose keysym is `sym`, with `mods` held, as a
+/// keyboard sends it.
+fn press(sym: u32, mods: Mods) -> InputEvent {
+    InputEvent::Key(KeyEvent {
+        keycode: 30,
+        ascii: 0,
+        unshifted: 0,
+        shifted: 0,
+        base: None,
+        mods,
+        keysyms: vec![sym],
+        codepoints: vec![char::from_u32(sym).filter(|_| sym < 0x100)],
+        repeat: false,
+    })
+}
+
+/// The keyboard every test below types on, which roams under the open
+/// policy, so its keys reach the active head.
+fn keyboard(app: &mut App) -> &'static Path {
+    let node = Path::new("/dev/input/event7");
+    let identity = vtium_settings::Identity::input().with_class(vtium_settings::Class::Keyboard);
+    app.add_input(node, identity);
+    node
+}
+
+/// The keys every console's program has been sent, and whether the line
+/// discipline of a console's pty echoed `ch` onto its screen after a few
+/// turns: a byte that reached a pty comes back as its echo.
+fn reached(lp: &mut Loop<App>, app: &mut App, ch: char, now: Instant) -> (u64, bool) {
+    turns(lp, app, now);
+    let keys = app
+        .heads
+        .iter()
+        .flat_map(crate::head::Head::consoles)
+        .map(|c| c.session.keys())
+        .sum();
+    let echoed = (0..app.heads.len()).any(|h| {
+        super::reload_tests::kept_of(app, h)
+            .1
+            .iter()
+            .any(|line| line.contains(ch))
+    });
+    (keys, echoed)
+}
+
+/// A trial over the socket whose notice the seat's displays have drawn:
+/// its connection, which heard the first `ok`, at `start`.
+fn counting(lp: &mut Loop<App>, app: &mut App, path: &Path, start: Instant) -> OwnedFd {
+    let trial = ask(path, "trial");
+    assert_eq!(heard(lp, app, &trial, start), "ok");
+    assert!(app.trial_counts(), "the count runs");
+    trial
+}
+
+// During a trial's countdown, `k` on a keyboard keeps the trial: vtium
+// answers `kept` on the trial's connection, and the key reaches no
+// session, so no byte goes to a pty. Once kept, the keys reach the
+// sessions again.
+#[test]
+fn k_on_a_keyboard_answers_kept_and_reaches_no_session() {
+    let dir = Scratch::new("conf-trial-k");
+    let (mut lp, mut app, path) = served(&dir, true);
+    let node = keyboard(&mut app);
+    let start = Instant::now();
+    let (before, _) = reached(&mut lp, &mut app, 'k', start);
+    let trial = counting(&mut lp, &mut app, &path, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "kept");
+    assert_eq!(
+        reached(&mut lp, &mut app, 'k', start),
+        (before, false),
+        "k reached no session"
+    );
+    assert!(app.trial_runs(), "the candidate runs until installed");
+    app.device_input(node, press(0x71, Mods::empty()), start);
+    assert_eq!(
+        reached(&mut lp, &mut app, 'q', start),
+        (before + 1, true),
+        "after k, a key reaches the session"
+    );
+}
+
+// During a trial's countdown, any other key than `k` goes back: vtium
+// answers `error reverted` on the trial's connection, the color scheme
+// that ran before the trial draws again, and the key reaches no session.
+#[test]
+fn another_key_answers_reverted_and_restores_the_palette() {
+    let dir = Scratch::new("conf-trial-x");
+    let (mut lp, mut app, path) = served(&dir, true);
+    let node = keyboard(&mut app);
+    let start = Instant::now();
+    let (before, _) = reached(&mut lp, &mut app, 'x', start);
+    let trial = counting(&mut lp, &mut app, &path, start);
+    assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
+    app.device_input(node, press(0x78, Mods::empty()), start);
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "error reverted");
+    assert!(!app.trial_runs());
+    assert_eq!(drawn(&app), Palette::named("legacy").unwrap().color(1));
+    assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
+    assert_eq!(
+        reached(&mut lp, &mut app, 'x', start),
+        (before, false),
+        "x reached no session"
+    );
+}
+
+// Shift pressed alone answers nothing, and the trial goes on, so Shift+k,
+// which reads as `K` in the candidate's layout, keeps the trial.
+#[test]
+fn shift_alone_answers_nothing_and_shift_k_keeps_the_trial() {
+    const SHIFT_L: u32 = 0xffe1;
+    let dir = Scratch::new("conf-trial-shift");
+    let (mut lp, mut app, path) = served(&dir, true);
+    let node = keyboard(&mut app);
+    let start = Instant::now();
+    let trial = counting(&mut lp, &mut app, &path, start);
+    app.device_input(node, press(SHIFT_L, Mods::SHIFT), start);
+    turns(&mut lp, &mut app, start);
+    let mut bytes = [0_u8; 64];
+    assert!(
+        rustix::net::recv(&trial, &mut bytes, RecvFlags::DONTWAIT).is_err(),
+        "Shift alone sent no answer"
+    );
+    assert!(app.trial_counts(), "the count goes on");
+    app.device_input(node, press(0x4b, Mods::SHIFT), start);
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "kept");
+}
+
+// The countdown's notice shows on every lit display while the count
+// runs, the first `ok` waits until the displays draw it, and the notice
+// goes once `k` keeps the trial.
+#[test]
+fn the_notice_shows_on_every_display_until_k() {
+    let dir = Scratch::new("conf-trial-notice");
+    let (mut lp, mut app, path) = served(&dir, true);
+    let start = Instant::now();
+    let trial = counting(&mut lp, &mut app, &path, start);
+    let lit: Vec<_> = app.heads.iter().filter(|h| !h.views.is_empty()).collect();
+    assert!(!lit.is_empty());
+    let shown = crate::notice::trial(10);
+    for head in &lit {
+        assert_eq!(head.notice(), Some(shown.as_str()), "{}", head.name());
+    }
+    turns(&mut lp, &mut app, start + Duration::from_millis(1500));
+    let later = crate::notice::trial(9);
+    assert!(
+        app.heads
+            .iter()
+            .filter(|h| !h.views.is_empty())
+            .all(|h| h.notice() == Some(later.as_str())),
+        "the count goes down"
+    );
+    assert!(app.trial_answered(true));
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "kept");
+    assert!(app.heads.iter().all(|h| h.notice().is_none()), "k ends it");
+}
+
+// The first `ok` waits for vtium's VT: while another VT is shown, the
+// trial applies and draws nothing, so it answers nothing, and the count
+// starts once the VT is shown again and the notice drawn. During the
+// count, the VT's own key switches the VT and answers nothing, and so
+// does a key pressed while another VT is shown.
+#[test]
+fn the_first_ok_waits_until_the_vt_is_shown() {
+    let dir = Scratch::new("conf-trial-vt");
+    let (mut lp, mut app, path) = served(&dir, true);
+    let start = Instant::now();
+    // the fake VT's own switch key, Ctrl+Super+F12, gives the VT up
+    const F12: u32 = 0xffc9;
+    app.input_event(press(F12, Mods::CTRL.union(Mods::LOGO)), start);
+    turns(&mut lp, &mut app, start);
+    // past the bound by which the displays let go of the VT
+    turns(&mut lp, &mut app, start + Duration::from_secs(10));
+    assert!(!app.vt.is_active());
+    let trial = ask(&path, "trial");
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "the candidate applies");
+    assert!(!app.trial_counts(), "the count waits");
+    let mut bytes = [0_u8; 64];
+    assert!(
+        rustix::net::recv(&trial, &mut bytes, RecvFlags::DONTWAIT).is_err(),
+        "no answer yet"
+    );
+    let back = start + Duration::from_secs(60);
+    super::tests::shown_at(&mut app, back);
+    assert_eq!(heard(&mut lp, &mut app, &trial, back), "ok");
+    // during the count the VT's own key switches the VT as always and
+    // answers nothing, and a key while another VT is shown answers nothing
+    app.input_event(press(F12, Mods::CTRL.union(Mods::LOGO)), back);
+    turns(&mut lp, &mut app, back + Duration::from_secs(5));
+    assert!(!app.vt.is_active(), "the VT key switched");
+    app.input_event(press(0x78, Mods::empty()), back + Duration::from_secs(5));
+    turns(&mut lp, &mut app, back + Duration::from_secs(5));
+    assert!(
+        rustix::net::recv(&trial, &mut bytes, RecvFlags::DONTWAIT).is_err(),
+        "neither key answered"
+    );
+    assert!(app.trial_runs());
+    super::tests::shown_at(&mut app, back + Duration::from_secs(6));
+    turns(&mut lp, &mut app, back + Duration::from_secs(29));
+    assert!(app.trial_runs(), "its 30 s count from the notice");
+}
+
+// The loop wakes by itself for the trial: on a seat where nothing else is
+// due, no blink, a steady cursor, the built-in font and no blank, the loop
+// wakes as the notice's seconds change, and at the bound, 30 s after the
+// notice was drawn, when the trial goes back.
+#[test]
+fn the_loop_wakes_for_the_trials_bound() {
+    const QUIET: &str =
+        "no-blink\ndisplay-wait = forever\ndpms-timeout = 0\nfont-name = vtium-builtin\n";
+    let dir = Scratch::new("conf-trial-wake");
+    let (mut lp, mut app, path) = served_with(
+        &dir,
+        &format!("{QUIET}{}", running()),
+        &format!("{QUIET}{}", candidate()),
+    );
+    for head in &mut app.heads {
+        head.console
+            .session
+            .term_mut()
+            .parse(b"\x1b[2 q", &mut |_| {});
+    }
+    // past the start's own timers, such as the notice that no keyboard
+    // is connected
+    let t = Instant::now() + Duration::from_secs(60);
+    turns(&mut lp, &mut app, t);
+    let quiet = app.next_wake(t);
+    assert!(
+        quiet.is_none_or(|w| w > Duration::from_secs(31)),
+        "nothing else is due: {quiet:?}"
+    );
+    let _trial = counting(&mut lp, &mut app, &path, t);
+    let late = t + TRIAL_LIMIT - Duration::from_millis(300);
+    turns(&mut lp, &mut app, late);
+    assert!(app.trial_runs());
+    assert_eq!(
+        app.next_wake(late),
+        Some(Duration::from_millis(300)),
+        "the loop wakes at the trial's bound"
+    );
+}
+
+// A trial wakes every display and holds off the blank until it ends: a
+// trial asked for while the displays are blanked wakes them and draws
+// its notice, the blank's timeout passes with no blank, and a blank asked
+// for from outside is dropped. Once the trial has ended, the blank comes
+// again after its timeout.
+#[test]
+fn a_trial_wakes_the_displays_and_holds_off_the_blank() {
+    // the displays blank after 5 s, and vtium waits for a display for
+    // ever, since a blanked display presents nothing; the candidate
+    // changes the color scheme alone, so every display stays where it is
+    const BLANKS: &str = "dpms-timeout = 5\ndisplay-wait = forever\n";
+    let dir = Scratch::new("conf-trial-blank");
+    let (mut lp, mut app, path) = served_with(
+        &dir,
+        &format!("{BLANKS}{}", running()),
+        &format!("{BLANKS}palette = nord\n{TWO}"),
+    );
+    let t = Instant::now() + Duration::from_secs(60);
+    turns(&mut lp, &mut app, t);
+    assert!(app.blank.blanked(), "the displays blanked");
+    assert!(!app.awake);
+    let trial = ask(&path, "trial");
+    assert_eq!(
+        heard(&mut lp, &mut app, &trial, t),
+        "ok",
+        "the notice drawn"
+    );
+    assert!(
+        !app.blank.blanked() && app.awake,
+        "the trial woke the displays"
+    );
+    turns(&mut lp, &mut app, t + Duration::from_secs(20));
+    assert!(!app.blank.blanked(), "no blank after its timeout");
+    let powered_down = |app: &mut App| {
+        let video = app.videos.get_mut(Path::new("/dev/mem0")).unwrap();
+        let still = video.as_any().downcast_mut::<super::tests::Still>();
+        still.unwrap().powered_down
+    };
+    let before = powered_down(&mut app);
+    app.order = Some(crate::blank::Order::Blank);
+    turns(&mut lp, &mut app, t + Duration::from_secs(21));
+    assert!(!app.blank.blanked(), "no blank from outside");
+    assert_eq!(powered_down(&mut app), before, "no display went off");
+    say(&trial, "revert");
+    assert_eq!(
+        heard(&mut lp, &mut app, &trial, t + Duration::from_secs(22)),
+        "ok"
+    );
+    turns(&mut lp, &mut app, t + Duration::from_secs(28));
+    assert!(app.blank.blanked(), "the blank after the trial");
 }

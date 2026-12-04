@@ -1,10 +1,11 @@
 //! What a head shows of its own over its consoles: the notice screen
-//! that the display guard lights, vtium's notices, the notice of an
-//! output that waits for the font helper, the on-screen display and its
-//! brief line, and the kernel's messages with their countdown, each for
-//! as long as it shows.
+//! that the display guard lights, the countdown of a trial of a new
+//! configuration, vtium's notices, the notice of an output that waits for
+//! the font helper, the on-screen display and its brief line, and the
+//! kernel's messages with their countdown, each for as long as it shows.
 //!
 //! References:
+//! - ADR-1401 D12, "The countdown starts when the person can see it": the trial's notice on every lit display.
 //! - ADR-1401 D5: the on-screen display, its brief line, and the notices each `osd` level shows.
 //! - ADR-1401 D7: vtium's notices and the notice screen.
 //! - ADR-1401 D15: the kernel's messages and how long they show.
@@ -57,6 +58,26 @@ impl Head {
         (!self.shown.is_empty()).then_some(self.shown.as_str())
     }
 
+    /// Shows `text` as the countdown's notice of a trial of a new
+    /// configuration, above everything else the head shows, or ends it at
+    /// `None`. It shows whatever `osd` says, since the trial waits for a
+    /// key from the person who reads it, and a key does not end it.
+    ///
+    /// References:
+    /// - ADR-1401 D12, "The countdown starts when the person can see it".
+    pub(crate) fn set_trial_notice(&mut self, text: Option<&str>) {
+        if self.trial_notice.as_deref() != text {
+            self.trial_notice = text.map(str::to_owned);
+            self.compose_notices();
+        }
+    }
+
+    /// Whether a display of the head shows the countdown's notice of a
+    /// trial from its next frame.
+    pub(crate) fn shows_trial_notice(&self) -> bool {
+        self.trial_notice.is_some() && !self.views.is_empty()
+    }
+
     /// Writes what the head shows of its own again, after its notices,
     /// its shown console or a console's session changed.
     pub(crate) fn compose_notices(&mut self) {
@@ -74,8 +95,10 @@ impl Head {
             )
         });
         let paused = (self.paused && !self.silent).then(|| crate::words::OUTPUT_PAUSED.to_owned());
-        let text = ended
-            .into_iter()
+        let text = self
+            .trial_notice
+            .iter()
+            .chain(ended)
             .chain(&paused)
             .chain(&self.notices)
             .map(String::as_str)

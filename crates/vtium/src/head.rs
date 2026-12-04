@@ -137,6 +137,10 @@ pub struct Head {
     /// [`NOTICES_MAX`], the oldest going first, until a key reaches the
     /// head or [`NOTICE_SHOWN`] after they are first drawn, when they end.
     notices: Vec<String>,
+    /// The countdown's notice of a trial of a new configuration (ADR-1401
+    /// D12), above everything else the head shows, while the countdown
+    /// runs. A key does not end it, and `osd = silent` does not hide it.
+    trial_notice: Option<String>,
     /// When the shown console's program's output began to wait for the
     /// font helper's answer about a character cell, while it waits.
     held_since: Option<Instant>,
@@ -672,6 +676,7 @@ impl Head {
             ended_notice_console: crate::notice::session_ended_console(&bindings),
             silent: crate::osd::silent(config),
             notices: Vec::new(),
+            trial_notice: None,
             held_since: None,
             paused: false,
             kernel: Vec::new(),

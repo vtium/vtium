@@ -3,7 +3,8 @@
 //! compile, a word to systemd that did not go out, and a control socket
 //! the loop cannot watch. Words it logs for a trial of a new
 //! configuration: the trial's start, a candidate not tried or not found,
-//! the person's `k`, going back and why, and keeping.
+//! its countdown shown, a blank it holds off, the person's `k`, going back
+//! and why, and keeping.
 
 /// The log line of a reload that changed nothing because vtium.conf has
 /// an error that drops something. The lines before it name the error.
@@ -46,6 +47,15 @@ pub fn not_tried(path: &std::path::Path) -> String {
         "vtium did not try the configuration in {path}, because it would not apply as a reload of vtium.conf. vtium check-config {path} says why."
     )
 }
+
+/// The log line of a trial or a preview whose countdown's notice the
+/// displays show, from which its count runs.
+pub const TRIAL_SHOWN: &str = "The countdown of the new configuration's trial is on screen: k keeps the configuration, and any other key goes back.";
+
+/// The log line of a blank asked for from outside while a trial runs,
+/// which vtium drops, since the person has to see the countdown.
+pub const BLANK_IN_TRIAL: &str =
+    "The displays were not blanked, because vtium is trying a new configuration.";
 
 /// The log line of a trial that ended by going back.
 pub const WENT_BACK: &str = "vtium went back to the configuration it ran before the trial.";
