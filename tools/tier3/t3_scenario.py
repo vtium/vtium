@@ -458,16 +458,21 @@ VARIANTS["builtin-font"] = dict(POWER, conf="vtium-minimal.conf", builtin=True, 
 # the minspec machine with the minimal configuration, in make
 # tier3-minimal. Once vtium shows its login prompt, the agent installs a
 # bundle with a new font set and a vtium.conf that names it through
-# /usr/bin/vtium-config apply. It then tries a second bundle into a frits'
-# directory at mode 0777, which apply must refuse, and starts vtium again.
-# Its one case is a check without a golden: the new vtium's screen, kept
-# when the check passes.
+# /usr/bin/vtium-config apply, and presses k on the trial from a keyboard
+# of its own, so the install is kept. It then tries a second bundle into a
+# frits' directory at mode 0777, which apply must refuse, and starts vtium
+# again. Before that, the case apply-revert runs a trial that no key
+# answers, which must go back and leave /etc/vtium as it was. Each case is
+# a check without a golden: the login prompt after the trial went back,
+# and the new vtium's screen, each kept when its check passes.
 #
 # References:
 # - ADR-1403 D8: apply's check reads root's copies of the font sets under
 #   /run, and apply checks the frits' directory with the console's walk.
+# - ADR-1401 D12: apply tries vtium.conf on the running vtium first, and
+#   writes /etc/vtium only once k is pressed.
 VARIANTS["apply-root"] = dict(POWER, conf="vtium-minimal.conf", login=False, agent=True,
-                              checks=[t3_apply.CASE])
+                              checks=[t3_apply.REVERT_CASE, t3_apply.CASE])
 
 # The font sets every build installs (ADR-1204 D2, t3_fonts), each with no
 # font named at a cell N pixels high on the minspec machine: default-font-N
