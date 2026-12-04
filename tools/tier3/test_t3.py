@@ -36,6 +36,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import types
 import unittest
 import zipfile
 import zlib
@@ -5138,14 +5139,15 @@ esac
         # is the older spelling of StartLimitIntervalSec=, which systemd
         # still reads), and every *ExitStatus=, as SuccessExitStatus= turns a
         # failure into a success that starts nothing. The one exception is
-        # exit status 100 (ADR-1401 D12): a trial of a closed vtium.conf
-        # under an open policy goes back by a restart, so the unit restarts
-        # on 100 and does not count it as a failure, and nothing else.
-        self.assertEqual([v for k, v in settings if k == "RestartForceExitStatus"], ["100"])
-        self.assertEqual([v for k, v in settings if k == "SuccessExitStatus"], ["100"])
-        for key in (k for k, _ in settings
-                    if k not in ("RestartForceExitStatus", "SuccessExitStatus")):
+        # vtium's restart exit status, 100, with which a trial of a closed
+        # vtium.conf under an open policy goes back (ADR-1401 D12): systemd
+        # starts vtium again at once after it, and counts it no failure.
+        restart = {"RestartForceExitStatus": "100", "SuccessExitStatus": "100"}
+        self.assertEqual({k: v for k, v in settings if k in restart}, restart)
+        for key, value in settings:
             with self.subTest(key):
+                if restart.get(key) == value:
+                    continue
                 self.assertFalse(key.startswith("Restart") and key != "Restart", key)
                 self.assertFalse(key.startswith("StartLimit"), key)
                 self.assertFalse(key.endswith("ExitStatus"), key)
@@ -8257,17 +8259,21 @@ class ApplyRootTest(unittest.TestCase):
     its answer, and the driver's path through the check."""
 
     def test_the_variant(self):
-        # The minspec machine of 2d-potato-min with the agent; its one case
-        # is a check without a golden.
+        # The minspec machine of 2d-potato-min with the agent; its two
+        # cases are checks without a golden, the trial no key answers
+        # first, while /etc/vtium is as the guest set it up.
         v = t3_scenario.VARIANTS["apply-root"]
         potato = t3_scenario.VARIANTS["2d-potato-min"]
         for key in ("device", "cpus", "memory_mb", "renderer", "images", "conf"):
             self.assertEqual(v[key], potato[key], key)
         self.assertTrue(v["agent"])
-        self.assertEqual(t3_scenario.variant_cases("apply-root"), [t3_apply.CASE])
-        self.assertIn(t3_apply.CASE, t3_evaluate.NO_GOLDEN)
-        self.assertEqual(t3_evaluate.golden_for("apply-root", t3_apply.CASE), (None, None))
+        self.assertEqual(t3_scenario.variant_cases("apply-root"),
+                         [t3_apply.REVERT_CASE, t3_apply.CASE])
+        for case in (t3_apply.REVERT_CASE, t3_apply.CASE):
+            self.assertIn(case, t3_evaluate.NO_GOLDEN)
+            self.assertEqual(t3_evaluate.golden_for("apply-root", case), (None, None))
         self.assertIs(t3_scenario.CHECK_RUNS[t3_apply.CASE], t3_apply.check_apply_root)
+        self.assertIs(t3_scenario.CHECK_RUNS[t3_apply.REVERT_CASE], t3_apply.check_apply_revert)
         # tier3-minimal runs it, so a card that touches the install tree and
         # runs tier3-minimal at V1 reaches the root path.
         with open(os.path.join(t3_common.ROOT, "Makefile")) as f:
@@ -8277,7 +8283,14 @@ class ApplyRootTest(unittest.TestCase):
         self.assertIn("apply-root", names)
         self.assertIn("vtium-config apply as root", minimal.group(1))
 
-    GOOD = ["apply said wrote\t/etc/vtium/fonts/t3-apply.vtfrit",
+    # The answer of a guest whose apply kept its trial, in the order the
+    # agent writes it: the keyboard's lines, then apply's output.
+    GOOD = ["apply keyboard made",
+            "apply keyboard pressed k",
+            "apply said wrote\t/etc/vtium/fonts/t3-apply.vtfrit",
+            "apply said trial wait 2",
+            "apply said trial shown 2",
+            "apply said trial kept 2",
             "apply said wrote\t/etc/vtium/vtium.conf",
             "apply checked /run/vtium-config-apply-0123abcd/t3-apply.vtfrit root 700",
             "apply status 0", "apply frit root 644", "apply left 0", "apply conf 1",
@@ -8293,7 +8306,11 @@ class ApplyRootTest(unittest.TestCase):
     def test_the_answer_is_judged_both_ways(self):
         self.assertIsNone(t3_apply.apply_verdict(t3_apply.parse_apply(self.GOOD)))
         for change, why in (
-                (("apply status 0", "apply status 1"), "apply as root exited 1: "),
+                (("apply status 0", "apply status 1"),
+                 "apply as root exited 1, the agent having pressed k 1 times (its keyboard "
+                 "said made; pressed k): "),
+                (("apply said trial kept 2", "apply said trial older 2"),
+                 "apply as root did not say that the trial was kept: "),
                 (("apply said wrote\t/etc/vtium/vtium.conf", "apply said failed"),
                  "apply as root did not write /etc/vtium/vtium.conf: "),
                 (("apply frit root 644", "apply frit root 600"),
@@ -8358,9 +8375,13 @@ class ApplyRootTest(unittest.TestCase):
     # refuses a bundle whose MANIFEST does not give the installed vtium.conf's
     # hash, or whose frits' directory others can write, in the walk's words;
     # otherwise it runs the console below T3_AGENT_ROOT as the check, on a
-    # copy of the bundle's font set in a private folder in /run, and installs
-    # the font set and vtium.conf. The folder is there while the fake works,
-    # and it removes the folder.
+    # copy of the bundle's font set in a private folder in /run. Then the
+    # trial: it puts the font set in place, says the trial shows, and waits
+    # up to 3 s for a k on the agent's keyboard, which the fake keyboard
+    # writes to dev/uinput below T3_AGENT_ROOT. With a k it installs
+    # vtium.conf; without one it takes the font set back and installs
+    # nothing. The folder is there while the fake works, and it removes the
+    # folder.
     FAKE_APPLY = r"""#!/bin/bash
 r=$T3_AGENT_ROOT
 vtium=$r/usr/bin/vtium
@@ -8380,18 +8401,48 @@ fi
 cp "$d/fonts/$frit" "$run/$frit"
 "$vtium" check-config --configdir "$r/etc/vtium" --with-frit "$run/$frit" "$d/vtium.conf" \
     || exit 1
+: > "$r/dev/uinput"
 install -m644 "$d/fonts/$frit" "$r/etc/vtium/fonts/$frit"
+printf 'wrote\t/etc/vtium/fonts/%s\n' "$frit"
+echo "trial wait 2"
+echo "trial shown 2"
+for _ in $(seq 30); do
+    [ -s "$r/dev/uinput" ] && break
+    sleep 0.1
+done
+if ! grep -qx k "$r/dev/uinput"; then
+    rm "$r/etc/vtium/fonts/$frit"
+    printf 'trial reverted 2\nremoved\t/etc/vtium/fonts/%s\nNothing was installed.\n' "$frit"
+    exit 1
+fi
+echo "trial kept 2"
 install -m644 "$d/vtium.conf" "$r/etc/vtium/vtium.conf"
-printf 'wrote\t/etc/vtium/fonts/%s\nwrote\t/etc/vtium/vtium.conf\n' "$frit"
+printf 'wrote\t/etc/vtium/vtium.conf\n'
 """
 
-    def test_the_agent_installs_one_bundle_and_has_the_other_refused(self):
+    # The agent's keyboard, as a fake python3 on PATH: run as
+    # python3 -I -c PROGRAM DEVICE with the agent's keyboard program, it
+    # says "made", and for each line it reads writes a k to DEVICE and says
+    # "pressed k".
+    FAKE_KEYBOARD = r"""#!/bin/bash
+[ "$1 $2" = "-I -c" ] && [[ $3 == *UI_DEV_CREATE* ]] || exit 2
+echo made
+while read -r _; do
+    echo k >> "$4"
+    echo "pressed k"
+done
+"""
+
+    def apply_guest(self):
+        """A guest below a T3_AGENT_ROOT for apply-root and apply-revert: the
+        fakes of vtium-config, the console, systemctl and the keyboard, and
+        vtium.conf with one line. Returns (ask, root, unit, fake console)."""
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         bin_dir, unit, root = (os.path.join(d.name, n) for n in ("bin", "unit", "root"))
         for path in (bin_dir, unit, os.path.join(root, "etc/vtium/fonts"),
                      os.path.join(root, "usr/bin"), os.path.join(root, "run"),
-                     os.path.join(root, "root")):
+                     os.path.join(root, "root"), os.path.join(root, "dev")):
             os.makedirs(path)
         os.chmod(os.path.join(root, "etc/vtium/fonts"), 0o755)
         with open(os.path.join(root, "etc/vtium/vtium.conf"), "w") as f:
@@ -8399,6 +8450,7 @@ printf 'wrote\t/etc/vtium/fonts/%s\nwrote\t/etc/vtium/vtium.conf\n' "$frit"
         # the console's check passes when it reads the copy it is given
         fake_console = "#!/bin/bash\n[ \"$1\" = check-config ] && [ -f \"$5\" ]\n"
         for path, text in ((os.path.join(bin_dir, "systemctl"), BuiltinFontTest.FAKE_SYSTEMCTL),
+                           (os.path.join(bin_dir, "python3"), self.FAKE_KEYBOARD),
                            (os.path.join(root, "usr/bin/vtium-config"), self.FAKE_APPLY),
                            (os.path.join(root, "usr/bin/vtium"), fake_console)):
             with open(path, "w") as f:
@@ -8410,17 +8462,27 @@ printf 'wrote\t/etc/vtium/fonts/%s\nwrote\t/etc/vtium/vtium.conf\n' "$frit"
             "PATH": bin_dir + os.pathsep + os.environ["PATH"], "T3_FAKE_UNIT": unit,
             "T3_AGENT_ROOT": root, "T3_AGENT_TEMPLATE": os.path.join(d.name, "none"),
             "T3_FAKE_PID": str(os.getpid())})
+        return ask, root, unit, fake_console
+
+    def test_the_agent_installs_one_bundle_and_has_the_other_refused(self):
+        ask, root, unit, fake_console = self.apply_guest()
         answer = ask(1, "apply-root")
         got = t3_apply.parse_apply(answer)
         user = pwd.getpwuid(os.getuid()).pw_name
         # the check read the copy in the private folder, which the agent's
-        # program saw there with its owner and mode 700
+        # program saw there with its owner and mode 700; the agent's
+        # keyboard pressed k once the trial showed, and once only, since
+        # the trial was kept
         self.assertEqual(got["apply"], {
-            "said": ["wrote\t/etc/vtium/fonts/t3-apply.vtfrit", "wrote\t/etc/vtium/vtium.conf"],
+            "said": ["wrote\t/etc/vtium/fonts/t3-apply.vtfrit", "trial wait 2", "trial shown 2",
+                     "trial kept 2", "wrote\t/etc/vtium/vtium.conf"],
             "checked": ["%s/run/vtium-config-apply-fake/t3-apply.vtfrit %s 700" % (root, user)],
+            "keyboard": ["made", "pressed k"],
             "console": "kept", "status": 0, "frit": "%s 644" % user, "left": 0, "conf": 1},
             answer)
-        self.assertEqual((got["open"]["checked"], got["open"]["console"]), ([], None), answer)
+        # the refused install never reached a trial, and no key was pressed
+        self.assertEqual((got["open"]["checked"], got["open"]["console"],
+                          got["open"]["keyboard"]), ([], None, []), answer)
         # the console is back in its place, as it was, and the open run's
         # check, had it run, would have run the console itself
         with open(os.path.join(root, "usr/bin/vtium")) as f:
@@ -8446,6 +8508,188 @@ printf 'wrote\t/etc/vtium/fonts/%s\nwrote\t/etc/vtium/vtium.conf\n' "$frit"
             calls = [c.split(" etc-vtium")[0] for c in f.read().splitlines()
                      if not c.startswith("show")]
         self.assertEqual(calls, ["stop vtium@tty2.service", "start vtium@tty2.service"])
+
+    def test_the_agent_presses_no_key_on_the_trial_of_apply_revert(self):
+        # the same guest, asked apply-revert first, as the variant does: no
+        # key reaches the trial, which goes back, and /etc/vtium is as it
+        # was, file for file; the same vtium runs before and after
+        ask, root, unit, _ = self.apply_guest()
+        answer = ask(1, "apply-revert")
+        got = t3_apply.parse_revert(answer)
+        self.assertEqual(got, {
+            "said": ["wrote\t/etc/vtium/fonts/t3-revert.vtfrit", "trial wait 2", "trial shown 2",
+                     "trial reverted 2", "removed\t/etc/vtium/fonts/t3-revert.vtfrit",
+                     "Nothing was installed."],
+            "status": 1, "frit": "none", "left": 0, "conf": 0, "etc": "same",
+            "before": 765, "after": 765}, answer)
+        self.assertIsNone(t3_apply.revert_verdict(got), answer)
+        with open(os.path.join(root, "dev/uinput")) as f:
+            self.assertEqual(f.read(), "")
+        self.assertEqual(os.listdir(os.path.join(root, "root")), [])
+        with open(os.path.join(root, "etc/vtium/vtium.conf")) as f:
+            self.assertEqual(f.read(), "no-blink\n")
+        # vtium.conf changed behind the trial's back is a change etc names
+        ask2, root2, _, _ = self.apply_guest()
+        fake = os.path.join(root2, "usr/bin/vtium-config")
+        with open(fake) as f:
+            text = f.read()
+        with open(fake, "w") as f:
+            f.write(text.replace('echo "trial wait 2"',
+                                 'echo changed >> "$r/etc/vtium/vtium.conf"; echo "trial wait 2"'))
+        got = t3_apply.parse_revert(ask2(1, "apply-revert"))
+        self.assertIsInstance(got["etc"], list)
+        self.assertTrue(any(line.startswith("<") and "vtium.conf" in line for line in got["etc"])
+                        and any(line.startswith(">") and "vtium.conf" in line
+                                for line in got["etc"]), got["etc"])
+        self.assertTrue(t3_apply.revert_verdict(got).startswith(
+            "the trial that went back changed /etc/vtium: "))
+
+    REVERTED = ["revert before 765",
+                "revert said wrote\t/etc/vtium/fonts/t3-revert.vtfrit",
+                "revert said trial wait 2", "revert said trial shown 2",
+                "revert said VT 2 runs the new configuration. Press k there within 10 s to "
+                "keep it. Any other key, or none, goes back to the configuration it ran before.",
+                "revert said 1 s left to press k.",
+                "revert said trial reverted 2",
+                "revert said removed\t/etc/vtium/fonts/t3-revert.vtfrit",
+                "revert said vtium-config: The vtium on VT 2 went back to the configuration it "
+                "ran before, because a key other than k was pressed or none was pressed in time.",
+                "revert said Nothing was installed.",
+                "revert status 1", "revert frit none", "revert left 0", "revert conf 0",
+                "revert etc same", "revert after 765"]
+
+    def test_the_trial_no_key_answers_is_judged_both_ways(self):
+        self.assertIsNone(t3_apply.revert_verdict(t3_apply.parse_revert(self.REVERTED)))
+        for change, why in (
+                (("revert status 1", "revert status 0"),
+                 "apply installed with no key pressed on the trial (exit 0): "),
+                (("revert status 1", "none"),
+                 "apply installed with no key pressed on the trial (exit None): "),
+                (("revert said trial reverted 2", "revert said trial kept 2"),
+                 "apply did not say that the trial no key answered went back: "),
+                (("revert said trial reverted 2", "revert said trial closed 2"),
+                 "apply did not say that the trial no key answered went back: "),
+                (("revert said Nothing was installed.", "revert said Something was installed."),
+                 "the trial that went back does not say that nothing was installed: "),
+                (("revert etc same", "revert etc changed > f 644 root ./fonts/t3-revert.vtfrit"),
+                 "the trial that went back changed /etc/vtium: > f 644 root "
+                 "./fonts/t3-revert.vtfrit"),
+                (("revert etc same", "none"),
+                 "the trial that went back changed /etc/vtium: no answer"),
+                (("revert frit none", "revert frit root 644"),
+                 "the trial that went back left the font set t3-revert, root 644"),
+                (("revert conf 0", "revert conf 1"),
+                 "the trial that went back left vtium.conf naming t3-revert"),
+                (("revert left 0", "revert left 1"),
+                 "the trial that went back left 1 private folders in /run"),
+                (("revert before 765", "revert before 0"),
+                 "vtium's unit ran no process before the trial"),
+                (("revert after 765", "revert after 832"),
+                 "vtium's PID was 765 before the trial and is 832 after"),
+                (("revert after 765", "revert after 0"),
+                 "vtium's PID was 765 before the trial and is None after")):
+            with self.subTest(change):
+                lines = [change[1] if line == change[0] else line for line in self.REVERTED]
+                got = t3_apply.revert_verdict(t3_apply.parse_revert(lines))
+                self.assertIsNotNone(got)
+                self.assertTrue(got.startswith(why), got)
+        # the apply-root run's lines are not apply-revert's
+        self.assertEqual(t3_apply.parse_revert(self.GOOD)["said"], [])
+
+    class TypingVm:
+        """A guest for check_apply_revert whose agent answers `answer`, whose
+        console logs `logged` while the agent works, and whose screen shows
+        what was typed on the login prompt since the trial: `echo` False
+        keeps the screen as it was, as a prompt the keys no longer reach."""
+
+        def __init__(self, serial, answer, logged, echo=True):
+            self.serial, self.answer, self.logged, self.echo = serial, answer, logged, echo
+            self.asked, self.waited, self.pressed, self.typed = [], [], [], ""
+
+        def ask(self, request, timeout=30):
+            self.asked.append(request)
+            with open(self.serial, "ab") as f:
+                f.write(self.logged)
+            return self.answer
+
+        def wait_serial(self, marker, timeout, since=0, fail=None):
+            self.waited.append((marker, since))
+            # as the driver's does, escape sequences left out
+            with open(self.serial, "rb") as f:
+                f.seek(since)
+                if marker not in t3_apply.ESCAPES.sub("", f.read().decode()):
+                    raise RuntimeError("no %r within %d s" % (marker, timeout))
+            return marker
+
+        def type(self, text):
+            self.pressed.append(text)
+            if self.echo:
+                self.typed += text
+
+        def keys(self, *qcodes):
+            self.pressed.append(qcodes)
+            if self.echo and qcodes == ("backspace",):
+                self.typed = self.typed[:-1]
+
+    # A line the console logged before the request: an earlier trial's.
+    EARLIER = (b"[    7.0] vtium[765]: vtium went back to the configuration it ran "
+               b"before the trial.\n")
+
+    def drive_revert(self, answer=None, logged=None, echo=True):
+        """check_apply_revert on a TypingVm, each screen capture the login
+        prompt with what was typed: (caps, errors, the vm, the work folder)."""
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        serial = os.path.join(d.name, "serial.log")
+        with open(serial, "wb") as f:
+            f.write(self.EARLIER)
+        if logged is None:
+            logged = ("[   20.1] vtium[765]: \x1b[0mvtium went back to the configuration it "
+                      "ran before the trial.\n")
+        vm = self.TypingVm(serial, answer or self.REVERTED, logged.encode(), echo)
+
+        def stable(vm_, path, settle=1.0, timeout=60, want=None, output=None):
+            img = types.SimpleNamespace(data=b"login: " + vm_.typed.encode())
+            if want is not None and not want(img):
+                raise RuntimeError("screen settled but not in the expected state")
+            return img
+        caps, errors = {}, {}
+        with mock.patch.object(t3_apply, "wait_stable", side_effect=stable):
+            t3_apply.check_apply_revert({}, vm, d.name, caps, errors, LOG)
+        return caps, errors, vm, d.name
+
+    def test_the_driver_types_on_the_prompt_once_the_trial_went_back(self):
+        caps, errors, vm, work = self.drive_revert()
+        self.assertEqual(errors, {})
+        self.assertEqual(vm.asked, [t3_apply.REVERT_CASE])
+        # the line counts from the vtium that ran before the trial, logged
+        # after the request
+        self.assertEqual(vm.waited, [("vtium[765]: " + t3_apply.WENT_BACK, len(self.EARLIER))])
+        self.assertEqual(vm.pressed, [t3_apply.TYPED, ("backspace",)])
+        self.assertEqual(caps, {t3_apply.REVERT_CASE: os.path.join(work, "apply-revert.ppm")})
+
+    def test_a_trial_that_did_not_go_back_or_a_deaf_prompt_fails_apply_revert(self):
+        # an answer that fails: nothing is typed and nothing is captured
+        lines = ["revert status 0" if l == "revert status 1" else l for l in self.REVERTED]
+        caps, errors, vm, _ = self.drive_revert(lines)
+        self.assertEqual((caps, vm.waited, vm.pressed), ({}, [], []))
+        self.assertTrue(errors[t3_apply.REVERT_CASE].startswith("apply installed with no key"))
+        # a vtium that never logged that it went back, or logged it before
+        # the request only
+        caps, errors, vm, _ = self.drive_revert(logged="")
+        self.assertEqual((caps, vm.pressed), ({}, []))
+        self.assertIn(t3_apply.WENT_BACK, errors[t3_apply.REVERT_CASE])
+        # another vtium's line does not count
+        caps, errors, vm, _ = self.drive_revert(
+            logged="[   20.1] vtium[832]: %s\n" % t3_apply.WENT_BACK)
+        self.assertEqual(caps, {})
+        self.assertIn("vtium[765]", errors[t3_apply.REVERT_CASE])
+        # a prompt the keys do not reach
+        caps, errors, vm, _ = self.drive_revert(echo=False)
+        self.assertEqual(caps, {})
+        self.assertTrue(errors[t3_apply.REVERT_CASE].startswith(
+            "the login prompt did not show 't' typed after the trial went back"),
+            errors)
 
     class FakeVm:
         """A guest whose agent answers `apply-root` with `answer`, and whose
