@@ -1290,6 +1290,32 @@ class Pages(Case):
                 self.assertIn(b"vtium was built without pictures", seen)
                 self.assertNotIn(b"\x1bPq", seen.replace(b"\x1bP0;1;0q", b"\x1bPq"))
 
+    def test_a_review_run_of_a_build_with_pictures_is_a_regression_when_no_picture_is_shown(self):
+        # run-vt.sh names the build's features in ACCEPT_FEATURES. A build
+        # with images answers the kitty query and puts 4 in its DA1 answer,
+        # so in a review run of one a page whose query goes unanswered is a
+        # regression (78), not a skip; a build without images stays a skip
+        # (77), as it does away from a review run.
+        conf = {"ACCEPT_VTIUM_CONF": "/run/vtium-vt/config/vtium.conf"}
+        for f in self.picture_pages() + ["94-ink-move.sh"]:
+            for env, want, says in (({**conf, "ACCEPT_FEATURES": "images"}, 78, b"recorded as no: a regression"),
+                                    ({**conf, "ACCEPT_FEATURES": "bidi,images gpu"}, 78, b"recorded as no: a regression"),
+                                    ({**conf, "ACCEPT_FEATURES": "none"}, 77, b"vtium was built without pictures"),
+                                    ({**conf, "ACCEPT_FEATURES": "images-extra"}, 77, b"vtium was built without pictures"),
+                                    ({"ACCEPT_FEATURES": "images"}, 77, b"This build cannot show this page.")):
+                with self.subTest(page=f, env=env):
+                    status, seen = responder_run(os.path.join(SECTIONS, f), [(KITTY_QUERY, DA1_TEXT),
+                                                                             (b"\x1b[c", DA1_TEXT)], env=env)
+                    self.assertEqual(status, want, seen[-500:])
+                    self.assertIn(says, seen)
+        # A terminal that answers nothing at all, as the review found.
+        for features, want, says in (("images", 78, b"regression"), ("none", 77, b"recorded as skip")):
+            with self.subTest(page="96-kitty.sh", answers=None, features=features):
+                status, seen = responder_run(os.path.join(SECTIONS, "96-kitty.sh"), [],
+                                             env={**conf, "ACCEPT_FEATURES": features})
+                self.assertEqual(status, want, seen[-500:])
+                self.assertIn(says, seen)
+
     def test_the_helper_pages_are_regressions_when_the_helper_does_not_decode(self):
         # A build with pictures whose image helper does not decode: a
         # review run gives vtium the helper built with it, so there the page

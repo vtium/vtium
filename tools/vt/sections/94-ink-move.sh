@@ -19,8 +19,8 @@
 # as UTF-8 bytes so the output does not depend on the locale.
 # shellcheck source=tools/vt/sections/common.inc
 . "$(dirname "$(readlink -f "$0")")/common.inc"
-pictures_shown || cannot_show "vtium was built without pictures: its DA1 answer has no 4."
-kitty_shown || cannot_show "vtium was built without pictures: it does not answer a kitty query."
+pictures_shown || no_pictures "its DA1 answer has no 4."
+kitty_shown || no_pictures "it does not answer a kitty query."
 top_row
 reset=$'\033[0m'
 caps=$'\xc3\x81\xc3\x89\xc3\x8e\xc3\x95\xc3\x9c \xe1\xba\xaa\xe1\xba\xb6\xe1\xbb\x82' # ÁÉÎÕÜ ẪẶỂ

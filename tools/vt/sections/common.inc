@@ -48,6 +48,23 @@ kitty_shown() {
 	[[ $(ask "${esc}_Gi=31,s=1,v=1,a=q,f=24;AAAA${esc}\\${esc}[c" c) == *"_Gi=31;OK"* ]]
 }
 
+# Whether the build under review has pictures: ACCEPT_FEATURES, which
+# run-vt.sh sets from --features, names images among words that commas or
+# spaces separate, as make's FEATURES does.
+pictures_built() {
+	[[ " ${ACCEPT_FEATURES//,/ } " == *" images "* ]]
+}
+
+# For a page that needs pictures, once the terminal did not show them, which
+# REASON says ("it does not answer a kitty query."). A build with images
+# answers the kitty query and puts 4 in its DA1 answer, so in a review run of
+# one this is a regression; otherwise the build leaves pictures out, and the
+# page is a skip.
+no_pictures() {
+	pictures_built && regression "vtium was built with pictures, and $1"
+	cannot_show "vtium was built without pictures: $1"
+}
+
 # Whether the image helper decodes what this terminal is sent: a PNG of one
 # pixel sent inline with the kitty protocol's query (a=q), which the terminal
 # answers OK only once the helper has decoded it. The helper may take a
