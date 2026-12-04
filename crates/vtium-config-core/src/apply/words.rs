@@ -173,6 +173,12 @@ pub fn full_report(command: &str) -> String {
 /// `apply`'s usage error.
 pub const APPLY_TAKES: &str = "apply takes one draft directory";
 
+/// Why `apply` refuses a draft while another `apply` runs on this
+/// machine: the other may be trying its own install on a VT, and would
+/// write over this one once kept.
+pub const ANOTHER_APPLY: &str =
+    "another install runs on this machine. Wait until it ends, then install again.";
+
 /// The line after `apply`'s failure.
 pub const NOTHING_INSTALLED: &str = "Nothing was installed.";
 
@@ -422,6 +428,18 @@ pub fn trial_not_staged(path: impl Display, e: impl Display) -> String {
     format!("{path}: the configuration to try was not staged: {e}")
 }
 
+/// What `apply` says when the installed file at `path`, which the draft
+/// does not write, is one vtium does not read: the trial's candidate
+/// leaves it out, as vtium leaves it out, for `why`, said in vtium's own
+/// words with the command that mends the file.
+pub fn trial_without(path: impl Display, why: impl Display) -> String {
+    format!("The trial leaves out the installed {path}, which vtium does not read: {why}")
+}
+
+/// Why vtium does not read an installed vtium.conf that is not a regular
+/// file it can read, which [`trial_without`] says.
+pub const NOT_READABLE: &str = "it is not a regular file that vtium can read.";
+
 /// What `apply` says once it has asked the vtium on VT `vt` to try the
 /// new configuration, while that VT is not on screen: the trial's
 /// countdown starts once the VT is shown.
@@ -453,6 +471,16 @@ pub fn trial_older(vt: u16) -> String {
     )
 }
 
+/// What `apply` says when the vtium on VT `vt` answered `installed` with
+/// `error reverted`: it went back before the install ended, as the
+/// trial's time ran out, and the reload that follows has it run the
+/// installed configuration.
+pub fn trial_back_before_installed(vt: u16) -> String {
+    format!(
+        "The vtium on VT {vt} went back to the configuration it ran before the trial, before the install ended. It reloads the installed configuration now."
+    )
+}
+
 /// What `apply` says when no vtium with a control socket runs: the
 /// install goes on without a trial.
 pub const TRIAL_NO_CONSOLE: &str =
@@ -480,6 +508,16 @@ pub fn trial_stopped(vt: u16) -> String {
 pub fn trial_not_installed(vt: u16) -> String {
     format!(
         "A file of the new configuration could not be written, so the vtium on VT {vt} went back to the configuration it ran before."
+    )
+}
+
+/// What `apply` says when a file it removes after k kept the trial on VT
+/// `vt` could not be removed, once the new vtium.conf and batch file were
+/// written: the trial stays kept, since `/etc/vtium` holds the new
+/// configuration, and the line before it names the file.
+pub fn trial_kept_not_all_removed(vt: u16) -> String {
+    format!(
+        "The vtium on VT {vt} keeps the new configuration, which /etc/vtium holds, but a file that the install removes is still there, as the line above says."
     )
 }
 

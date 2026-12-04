@@ -611,11 +611,6 @@ pub fn nothing_to_install(name: &str) -> String {
     format!("Nothing to install: draft {name} is the same as the installed vtium.conf.")
 }
 
-/// Why an install as root fails: the file at `path` was not written.
-pub fn not_written(path: impl Display) -> String {
-    format!("{path} could not be written")
-}
-
 /// Why `install` cannot run the privileged step through sudo: `shown` is
 /// the command.
 pub fn cannot_run_sudo(shown: &str, e: impl Display) -> String {
@@ -682,6 +677,13 @@ pub fn trial_went_back(vt: u16) -> String {
     format!(
         "the trial on VT {vt} went back, so nothing was installed; the draft keeps your changes"
     )
+}
+
+/// Why `vtium config install` installed nothing when the vtium the trial
+/// ran on refused it, as Save's last screen says it: `why`, the answer in
+/// words ([`trial_said`]).
+pub fn trial_refused(why: &str) -> String {
+    format!("nothing was installed, and the draft keeps your changes. {why}")
 }
 
 /// Why an install installs nothing: the privileged step refused the draft.

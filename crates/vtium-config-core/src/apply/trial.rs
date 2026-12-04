@@ -13,8 +13,13 @@
 //! VT to switch to; from that answer it counts down 10 s and says the
 //! seconds left ([`Trial::run`]).
 //!
-//! On `kept`, `apply` writes `/etc/vtium` and sends `installed`, or sends
-//! `revert` when a write fails. When the countdown ends, it sends
+//! On `kept`, `apply` writes `/etc/vtium` and sends `installed`, then
+//! asks that vtium to reload, so it reads the files written after `k`; or
+//! it sends `revert` when a write fails before the new vtium.conf and
+//! batch file are in place. A removal that fails after them leaves the
+//! trial kept, since vtium then runs what `/etc/vtium` holds. From `kept` to its own end, `apply` holds
+//! Ctrl-C and the signals that would end it, so that none stops it half
+//! way through the writes or the step on the VTs ([`Listen`]). When the countdown ends, it sends
 //! `revert`. When vtium answers `error reverted` or closes the
 //! connection, or Ctrl-C stops `apply`, the trial ended without `k`:
 //! `apply` writes nothing to `/etc/vtium`, removes what it staged and the
@@ -44,9 +49,10 @@
 
 use std::io::{self, Write};
 use std::os::fd::OwnedFd;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use nix::sys::signal::SigSet;
 use rustix::fs::{AtFlags, Mode, OFlags};
 use vtium_platform::calloop::generic::Generic;
 use vtium_platform::calloop::signals::{Signal, Signals};
@@ -300,13 +306,34 @@ struct Seen {
 /// The trial's connection, watched with the signals that end `apply`:
 /// SIGINT, SIGTERM and SIGHUP are held while it lives, so one that comes
 /// during the trial ends the trial in order instead of ending `apply`.
+/// When it is dropped, it takes each of these signals that came and was
+/// not heard, which nothing then acts on, and puts back the thread's mask
+/// as it was before: so a signal that comes after `k`, while `apply`
+/// writes the files and takes the step on the VTs, ends neither, and a
+/// thread that held these signals before, as the TUI's does, still holds
+/// them after.
 struct Listen {
     conn: OwnedFd,
-    events: EventLoop<'static, Seen>,
+    /// `None` only while the listen is dropped.
+    events: Option<EventLoop<'static, Seen>>,
+    /// The thread's signal mask before the listen held its signals.
+    before: SigSet,
+}
+
+impl Drop for Listen {
+    fn drop(&mut self) {
+        if let Some(mut events) = self.events.take() {
+            let _ = events.dispatch(Some(Duration::ZERO), &mut Seen::default());
+            // calloop takes the signals out of the mask as it drops them
+            drop(events);
+        }
+        let _ = self.before.thread_set_mask();
+    }
 }
 
 impl Listen {
     fn new(conn: OwnedFd) -> Result<Listen, String> {
+        let before = SigSet::thread_get_mask().map_err(|e| e.to_string())?;
         let events: EventLoop<'static, Seen> = EventLoop::try_new().map_err(|e| e.to_string())?;
         let handle = events.handle();
         let watched = rustix::io::dup(&conn).map_err(|e| e.to_string())?;
@@ -324,7 +351,11 @@ impl Listen {
         handle
             .insert_source(signals, |_, _, seen: &mut Seen| seen.stopped = true)
             .map_err(|e| e.error.to_string())?;
-        Ok(Listen { conn, events })
+        Ok(Listen {
+            conn,
+            events: Some(events),
+            before,
+        })
     }
 
     /// Sends `request` on the connection; whether it went.
@@ -371,7 +402,10 @@ impl Listen {
                 l.min(Duration::from_millis(250))
             });
             let mut seen = Seen::default();
-            if self.events.dispatch(Some(wait), &mut seen).is_err() {
+            let Some(events) = &mut self.events else {
+                return Heard::Closed;
+            };
+            if events.dispatch(Some(wait), &mut seen).is_err() {
                 return Heard::Closed;
             }
             if seen.stopped {
@@ -385,7 +419,7 @@ impl Listen {
 pub(super) enum Ran {
     /// A person pressed `k`: `apply` writes `/etc/vtium`, then ends the
     /// trial with [`Trial::installed`], or with [`Trial::revert`] when a
-    /// write fails.
+    /// write fails before the new vtium.conf and batch file are in place.
     Kept,
     /// The vtium is older than the trial: `apply` installs as it did
     /// before the trial.
@@ -395,11 +429,16 @@ pub(super) enum Ran {
     Ended(String),
 }
 
-/// A trial on one VT, from the candidate staged to its end.
+/// A trial on one VT, from the candidate staged to its end. Once `k`
+/// kept it, `apply` holds it until `apply` ends, so the signals it holds
+/// stay held while the files are written and the VTs reload ([`Listen`]).
 pub(super) struct Trial {
     pub(super) vt: u16,
+    /// The control socket of the vtium the trial runs on.
+    socket: PathBuf,
     listen: Listen,
-    staged: Staged,
+    /// The candidate, until the trial ends and it is removed.
+    staged: Option<Staged>,
     /// vtium's first `ok`, which names each change that waits, as a
     /// reload's does.
     pub(super) first: Option<Answer>,
@@ -419,8 +458,9 @@ impl Trial {
         let staged = Staged::stage(&vt_dir, files)?;
         Ok(Trial {
             vt: console.vt,
+            socket: vtium_settings::control::socket_path(run, console.vt),
             listen,
-            staged,
+            staged: Some(staged),
             first: None,
         })
     }
@@ -512,19 +552,52 @@ impl Trial {
     }
 
     /// Ends a kept trial once `/etc/vtium` holds the candidate: sends
-    /// `installed`, and removes what was staged.
-    pub(super) fn installed(self) {
-        let _ = self.listen.send(Request::Installed);
-        self.staged.remove();
+    /// `installed`, waits a moment for vtium to close the connection, as it
+    /// does once it keeps the candidate, removes what was staged, and asks
+    /// that vtium to reload, so it reads the font sets and color schemes
+    /// written after `k`, which it tried as they were before. A vtium that
+    /// answered `error reverted` instead, having gone back as the trial's
+    /// time ran out, then runs what `/etc/vtium` holds too, and `apply`
+    /// says so on `out`. What became of the trial's VT, for the step on
+    /// the VTs ([`record`]); `None` where no vtium answers there any more.
+    ///
+    /// References:
+    /// - ADR-1401 D12, its note of 2026-12-03: `installed` ends the trial, and vtium never runs a configuration that `/etc/vtium` does not hold.
+    pub(super) fn installed(&mut self, out: &mut dyn Write) -> Option<crate::vts::Reload> {
+        let ended = if self.listen.send(Request::Installed) {
+            let until = now().checked_add(REVERT_WAIT);
+            loop {
+                match self.listen.hear(until, &mut |_| {}) {
+                    // a signal after k ends nothing
+                    Heard::Stopped => {}
+                    heard => break heard,
+                }
+            }
+        } else {
+            Heard::Closed
+        };
+        self.unstage();
+        let kept = ended == Heard::Closed;
+        if ended == Heard::Said(Answer::Reverted) {
+            line(out, &words::trial_back_before_installed(self.vt));
+        }
+        record(kept, self.first.as_ref(), crate::vts::reload(&self.socket))
     }
 
     /// Ends a kept trial whose candidate could not all be written: sends
     /// `revert`, says so on `out`, and removes what was staged.
-    pub(super) fn revert(mut self, out: &mut dyn Write) {
+    pub(super) fn revert(&mut self, out: &mut dyn Write) {
         self.go_back();
         line(out, &format!("{LINE} reverted {}", self.vt)); // not on screen: a line of apply's output that the TUI reads back
         line(out, &words::trial_not_installed(self.vt));
-        self.staged.remove();
+        self.unstage();
+    }
+
+    /// Removes what was staged, once.
+    fn unstage(&mut self) {
+        if let Some(staged) = self.staged.take() {
+            staged.remove();
+        }
     }
 
     /// Runs a preview of the staged candidate, saying on `out` what
@@ -580,8 +653,28 @@ impl Trial {
 
     /// Ends a trial that `apply` does not go on with, and removes what was
     /// staged. Closing the connection reverts what vtium tried.
-    pub(super) fn end(self) {
-        self.staged.remove();
+    pub(super) fn end(mut self) {
+        self.unstage();
+    }
+}
+
+/// What the step on the VTs records of the trial's VT once `installed`
+/// ended the trial, as [`crate::vts::reload_all`] records the others:
+/// where vtium `kept` the candidate and its reload applied what it already
+/// runs, the trial's `first` answer, which names each change that waits
+/// as a reload of the candidate would have; otherwise, as where vtium went
+/// back before `installed` came, the answer of its `reload`.
+pub(super) fn record(
+    kept: bool,
+    first: Option<&Answer>,
+    reload: Option<crate::vts::Reload>,
+) -> Option<crate::vts::Reload> {
+    use crate::vts::Reload;
+    match reload {
+        Some(Reload::Answered(Answer::Ok(_))) if kept => Some(Reload::Answered(
+            first.cloned().unwrap_or_else(|| Answer::Ok(Vec::new())),
+        )),
+        reload => reload,
     }
 }
 
@@ -624,6 +717,61 @@ mod tests {
         assert_eq!(vt_of("tty12"), Some(12));
         assert_eq!(vt_of("tty0"), None);
         assert_eq!(vt_of("pts"), None);
+    }
+
+    /// Whether SIGTERM is in this thread's signal mask.
+    fn term_held() -> bool {
+        SigSet::thread_get_mask()
+            .unwrap()
+            .contains(nix::sys::signal::Signal::SIGTERM)
+    }
+
+    /// The trial's connection held open, with the signals that end
+    /// `apply` held while it lives.
+    fn listen() -> (Listen, OwnedFd) {
+        let (a, b) = rustix::net::socketpair(
+            rustix::net::AddressFamily::UNIX,
+            rustix::net::SocketType::SEQPACKET,
+            rustix::net::SocketFlags::CLOEXEC,
+            None,
+        )
+        .unwrap();
+        (Listen::new(a).unwrap(), b)
+    }
+
+    /// SIGTERM sent to this thread alone, as a signal that comes while
+    /// the trial's signals are held.
+    fn term_here() {
+        use nix::sys::pthread::{pthread_kill, pthread_self};
+        pthread_kill(pthread_self(), nix::sys::signal::Signal::SIGTERM).unwrap();
+    }
+
+    // A signal that ends apply, which comes after k while apply writes the
+    // files, is taken when the trial's listen ends, so it ends nothing; and
+    // the thread's mask is as it was before the listen: SIGTERM not held
+    // where it was not, held where it was, as the TUI's thread holds it.
+    //
+    // References:
+    // - ADR-1401 D12, its note of 2026-12-03: Ctrl-C ends the trial, and after `kept`, apply writes `/etc/vtium` and sends `installed`.
+    #[test]
+    fn a_signal_after_k_ends_nothing_and_the_mask_is_put_back() {
+        for held_before in [false, true] {
+            let mut mask = SigSet::empty();
+            mask.add(nix::sys::signal::Signal::SIGTERM);
+            if held_before {
+                mask.thread_block().unwrap();
+            } else {
+                mask.thread_unblock().unwrap();
+            }
+            let (listen, _peer) = listen();
+            assert!(term_held());
+            term_here();
+            drop(listen);
+            assert_eq!(term_held(), held_before);
+        }
+        let mut mask = SigSet::empty();
+        mask.add(nix::sys::signal::Signal::SIGTERM);
+        mask.thread_unblock().unwrap();
     }
 
     // The candidate goes into a folder of its own in the VT's run

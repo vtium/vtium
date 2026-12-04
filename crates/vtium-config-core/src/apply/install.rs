@@ -10,11 +10,11 @@
 //! - ADR-1406 D9: root asks each running vtium to reload once the files are written.
 
 use std::io::{self, Write};
+use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use rustix::fs::{Mode, OFlags};
-use vtium_settings::control::Answer;
 
 use crate::draft::Accepts;
 use crate::frit::{FRIT_BYTES_MAX, Frit};
@@ -40,6 +40,28 @@ fn installed(path: &Path) -> Result<Option<String>, String> {
         Ok(bytes) => Ok(Some(hash(&bytes))),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+/// Holds the configuration directory of `targets` for this `apply`
+/// alone, with an exclusive lock on the folder itself that ends when the
+/// descriptor returned is dropped, or when `apply` ends however it ends.
+/// `Err` where another `apply` holds it. `None` where there is no
+/// configuration directory, so no file in it can be written over, and a
+/// folder whose file system takes no lock is used without one.
+fn alone(targets: &Targets) -> Result<Option<OwnedFd>, String> {
+    use rustix::fs::{FlockOperation, flock};
+    let Ok(dir) = rustix::fs::open(
+        &targets.configdir,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+    ) else {
+        return Ok(None);
+    };
+    match flock(&dir, FlockOperation::NonBlockingLockExclusive) {
+        Ok(()) => Ok(Some(dir)),
+        Err(rustix::io::Errno::WOULDBLOCK) => Err(words::ANOTHER_APPLY.to_owned()),
+        Err(_) => Ok(None),
     }
 }
 
@@ -134,6 +156,10 @@ pub(super) fn apply(
         super::grant::apply(&grant, targets, out)?;
         return Ok(true);
     }
+    // from step 2's look at the installed files to the end of step 6, no
+    // other apply runs: its install would be written over once a trial is
+    // kept, and its trial would stage over this one's candidate
+    let _alone = alone(targets)?;
     let mut frits = Vec::new();
     let mut batch = None;
     let mut conf = None;
@@ -463,6 +489,14 @@ pub(super) fn apply(
     for frit in &early_frits {
         write_one(frit, frits_dir.as_ref(), &mut failed, out);
     }
+    // the files the draft added go when the trial ends without k, when
+    // one of them could not be written, since then nothing is tried, and
+    // after a preview
+    let added = Added {
+        fonts: &early_fonts,
+        schemes: &early_schemes,
+        frits: &early_frits,
+    };
     // a preview writes nothing more: vtium always goes back, and the files
     // the draft added are taken back, whatever key was pressed
     if preview && let Some(mut running) = trial.take() {
@@ -472,28 +506,19 @@ pub(super) fn apply(
             running.preview(out).map(|()| true)
         };
         running.end();
-        let added = Added {
-            fonts: &early_fonts,
-            schemes: &early_schemes,
-            frits: &early_frits,
-        };
         added.take_back(schemes_dir.as_ref(), frits_dir.as_ref(), out);
         return kept;
     }
     if let Some(mut running) = trial.take() {
         if failed {
             running.end();
+            added.take_back(schemes_dir.as_ref(), frits_dir.as_ref(), out);
         } else {
             match running.run(super::trial::COUNT, out) {
                 Ran::Kept => trial = Some(running),
                 Ran::Older => running.end(),
                 Ran::Ended(why) => {
                     running.end();
-                    let added = Added {
-                        fonts: &early_fonts,
-                        schemes: &early_schemes,
-                        frits: &early_frits,
-                    };
                     added.take_back(schemes_dir.as_ref(), frits_dir.as_ref(), out);
                     return Err(why);
                 }
@@ -503,15 +528,14 @@ pub(super) fn apply(
     // the rest of step 4, once k kept the trial or where none ran: system
     // fonts, color schemes, frits, the batch file, vtium.conf, then the
     // frits' removals and the schemes' removals
-    let order: Vec<Staged> = late_frits
+    let candidate: Vec<Staged> = late_frits.into_iter().chain(batch).chain(conf).collect();
+    let removals: Vec<Staged> = removals
         .into_iter()
-        .chain(batch)
-        .chain(conf)
-        .chain(removals.into_iter().map(|target| Staged {
+        .map(|target| Staged {
             target,
             bytes: None,
             frit: true,
-        }))
+        })
         .collect();
     for font in &late_fonts {
         install_system_font(font, &mut failed, out);
@@ -519,7 +543,13 @@ pub(super) fn apply(
     if let Some(held) = &mut schemes_dir {
         held.write_each(&late_schemes, &mut failed, out);
     }
-    for staged in &order {
+    for staged in &candidate {
+        write_one(staged, frits_dir.as_ref(), &mut failed, out);
+    }
+    // from here /etc/vtium holds the configuration the trial kept, the
+    // batch file and vtium.conf included, whatever the removals do
+    let in_place = !failed;
+    for staged in &removals {
         write_one(staged, frits_dir.as_ref(), &mut failed, out);
     }
     if let Some(held) = &schemes_dir {
@@ -532,30 +562,36 @@ pub(super) fn apply(
             out,
         );
     }
-    // a kept trial ends once /etc/vtium holds the candidate, or goes back
-    // when it could not all be written
-    let tried = trial.as_ref().map(|t| (t.vt, t.first.clone()));
-    if let Some(kept) = trial {
-        if failed {
-            kept.revert(out);
+    // a kept trial ends once /etc/vtium holds the candidate, and its vtium
+    // reloads what was written after k; or it goes back when the
+    // candidate could not all be written. A removal that fails after the
+    // candidate is written leaves the trial kept, since vtium then runs
+    // what /etc/vtium holds
+    let tried = trial.as_mut().map(|kept| {
+        let reload = if in_place {
+            if failed {
+                let _ = writeln!(out, "{}", words::trial_kept_not_all_removed(kept.vt));
+            }
+            kept.installed(out)
         } else {
-            kept.installed();
-        }
-    }
+            kept.revert(out);
+            None
+        };
+        (kept.vt, reload)
+    });
     // step 6: only the system's files are read by vtium on the VTs. Each
-    // running vtium reloads them, whatever the person answered, since a
-    // reload ends no session, but the one that ran the trial already runs
-    // them; the answer decides only the start and the restart, and with no
-    // answer recorded the caller takes that step
+    // other running vtium reloads them, whatever the person answered,
+    // since a reload ends no session, as the trial's did as it ended; the
+    // answer decides only the start and the restart, and with no answer
+    // recorded the caller takes that step
     if !failed && reloads && targets.is_system() {
         let conf =
             std::fs::read_to_string(targets.configdir.join("vtium.conf")).unwrap_or_default();
         let mut reloaded = crate::places::run_dir()
             .map(|run| crate::vts::reload_all(&run, tried.as_ref().map(|(vt, _)| *vt)))
             .unwrap_or_default();
-        if let Some((vt, first)) = tried {
-            let first = first.unwrap_or_else(|| Answer::Ok(Vec::new()));
-            reloaded.insert(vt, crate::vts::Reload::Answered(first));
+        if let Some((vt, Some(reload))) = tried {
+            reloaded.insert(vt, reload);
         }
         // the person runs the commands it prints for later as a user,
         // through the tool that ran apply
@@ -573,6 +609,9 @@ pub(super) fn apply(
             out,
         );
     }
+    // a kept trial holds the signals that end apply until here, so none
+    // ends it while it writes or takes the step on the VTs
+    drop(trial);
     Ok(!failed)
 }
 
@@ -622,7 +661,10 @@ fn write_one(
 /// build never takes from the host; other targets have theirs in their
 /// configuration directory, and a test may name a short one, as the fake
 /// console's test does. Each of the two files the draft does not
-/// write is staged as installed, so the candidate is whole. `None`, said
+/// write is staged as installed, so the candidate is whole, but only where
+/// vtium reads the installed file ([`read_conf`], [`read_batch`]): one it
+/// refuses is left out, as vtium leaves it out, and `apply` says so on
+/// `out`. `None`, said
 /// on `out` for the system's directories and for a `preview`, where no
 /// vtium with a control socket runs. `Err` says why nothing was staged.
 fn stage_trial(
@@ -649,12 +691,15 @@ fn stage_trial(
         }
         return Ok(None);
     };
-    let staged_or_installed = |staged: Option<&Staged>, installed: PathBuf| match staged {
-        Some(s) => s.bytes.clone(),
-        None => std::fs::read(installed).ok(),
+    let euid = rustix::process::geteuid().as_raw();
+    let conf = match conf {
+        Some(staged) => staged.bytes.clone(),
+        None => read_conf(&targets.configdir.join("vtium.conf"), euid, out),
     };
-    let conf = staged_or_installed(conf, targets.configdir.join("vtium.conf"));
-    let batch = staged_or_installed(batch, crate::batch::batch_file(targets));
+    let batch = match batch {
+        Some(staged) => staged.bytes.clone(),
+        None => read_batch(&crate::batch::batch_file(targets), euid, out),
+    };
     let files: Vec<(&str, &[u8])> = [
         (super::trial::CONF, conf.as_deref()),
         (super::trial::BATCH, batch.as_deref()),
@@ -663,6 +708,45 @@ fn stage_trial(
     .filter_map(|(name, bytes)| Some((name, bytes?)))
     .collect();
     Trial::stage(console, run, &files).map(Some)
+}
+
+/// The installed vtium.conf at `path` as vtium reads it when it runs as
+/// `euid`, for the trial's candidate: its bytes where vtium reads it,
+/// `None` where none is installed or vtium refuses it, which `apply` then
+/// says on `out`. A copy that `apply` stages is root's, so the candidate
+/// never carries a file that vtium would not read itself.
+///
+/// References:
+/// - ADR-1403 D3: vtium reads vtium.conf only where nobody but root, or the user it runs as, could have written it.
+fn read_conf(path: &Path, euid: u32, out: &mut dyn Write) -> Option<Vec<u8>> {
+    let trust = vtium_settings::Trust::running_as(euid);
+    let refused = match vtium_settings::inspect(path, &trust) {
+        Ok(None) => return None,
+        Ok(Some(inspected)) => match inspected.trusted {
+            Ok(()) => return Some(inspected.bytes),
+            Err(why) => words::trial_without(path.display(), why.reason()),
+        },
+        Err(_) => words::trial_without(path.display(), words::NOT_READABLE),
+    };
+    let _ = writeln!(out, "{refused}");
+    None
+}
+
+/// The installed batch file at `path` as vtium reads it when it runs as
+/// `euid`, for the trial's candidate, as [`read_conf`] reads vtium.conf.
+///
+/// References:
+/// - ADR-1205 D4, its note of 2026-11-19: vtium uses the list of a fresh install in place of a batch file it cannot use.
+fn read_batch(path: &Path, euid: u32, out: &mut dyn Write) -> Option<Vec<u8>> {
+    use crate::batch::Installed;
+    match Installed::read(path, euid) {
+        Installed::Read(bytes) => Some(bytes),
+        Installed::Missing => None,
+        Installed::Refused(why) => {
+            let _ = writeln!(out, "{}", words::trial_without(path.display(), why));
+            None
+        }
+    }
 }
 
 /// The files a draft added before its trial, which nothing running named.
