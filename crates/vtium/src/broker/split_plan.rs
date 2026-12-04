@@ -294,7 +294,7 @@ pub fn split(args: &[OsString]) -> Option<u8> {
     Some(match broker(args, &account, mode, session) {
         Ok(status) => status,
         Err(e) => {
-            log::error!(target: "broker", "vtium cannot start its drawing process: {e}");
+            words::cannot_start_drawing_process(&e, vtium::log_to::error("broker"));
             FAILURE
         }
     })

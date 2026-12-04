@@ -437,7 +437,7 @@ impl App {
             if let Some(video) = self.videos.get_mut(node)
                 && let Err(e) = video.hotplug()
             {
-                log::warn!("{}: hotplug: {e}", node.display());
+                words::hotplug_e(node.display(), &e, crate::log_to::warn(module_path!()));
             }
         }
     }

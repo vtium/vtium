@@ -16,6 +16,7 @@ use crate::respawn;
 use crate::term::requests::{Kind, Request};
 
 use super::devices::depth;
+use super::words;
 use super::{App, Exit, in_scope, no_scope};
 
 impl App {
@@ -123,7 +124,7 @@ impl App {
             .unwrap_or(&self.config);
         let spec = child::child(config, &self.place(h, id), self.inherited.clone());
         let truecolor = spec.truecolor();
-        let command = spec.command().ok_or("no command to run")?;
+        let command = spec.command().ok_or(words::COMMAND_RUN)?;
         let erase = if self.config.switch(&keys::BACKSPACE_DELETE) {
             Erase::Delete
         } else {
@@ -187,7 +188,7 @@ impl App {
         } else {
             Pty::spawn(command, size, erase)
         };
-        let mut pty = spawned.map_err(|e| format!("cannot start the session: {e}"))?;
+        let mut pty = spawned.map_err(|e| words::cannot_start_session(&e))?;
         // Once the console's session process runs, it reads the pty, and
         // this process only holds it for the session's end.
         #[cfg(feature = "session-processes")]
@@ -198,7 +199,7 @@ impl App {
         let remote: Option<()> = None;
         if remote.is_none() {
             self.watch(h, id, &mut pty)
-                .map_err(|e| format!("cannot watch the session's pty: {e}"))?;
+                .map_err(|e| words::cannot_watch_sessions_pty(&e))?;
         }
         let pty_id = self.next_pty_id();
         if let Some(console) = self.heads.get_mut(h).and_then(|head| head.console_mut(id)) {
@@ -244,7 +245,7 @@ impl App {
     ) -> Result<(), String> {
         let Some(remote) = self.session_process_of(h, id) else {
             starter.hang_up();
-            return Err("cannot start the session: vtium's root process started no session process to read it".to_owned());
+            return Err(words::CANNOT_START_SESSION_ROOT.to_owned());
         };
         let pty_id = self.next_pty_id();
         if let Some(console) = self.heads.get_mut(h).and_then(|head| head.console_mut(id)) {
@@ -289,7 +290,7 @@ impl App {
         let socket = match session.remote_socket().map(|s| s.try_clone_to_owned()) {
             Some(Ok(socket)) => socket,
             Some(Err(e)) => {
-                log::warn!(target: "session", "vtium cannot watch a console's session process: {e}");
+                words::cannot_watch_consoles_session(&e, crate::log_to::warn("session"));
                 return;
             }
             None => return,
@@ -310,7 +311,7 @@ impl App {
             },
         );
         if let Err(e) = watched {
-            log::warn!(target: "session", "vtium cannot watch a console's session process: {}", e.error);
+            words::cannot_watch_consoles_session_2(&e.error, crate::log_to::warn("session"));
         }
     }
 
@@ -343,17 +344,15 @@ impl App {
         };
         let n = head.console_count();
         let full = if n >= caps.head {
-            log::warn!(
-                "head {}: no console opens: the head has {n}, head-consoles-max",
-                head.name()
-            );
-            Some(crate::notice::no_more_consoles(head.name(), n))
+            words::head_console_opens_head(head.name(), n, crate::log_to::warn(module_path!()));
+            Some(crate::notice::words::no_more_consoles(head.name(), n))
         } else if total >= caps.total {
-            log::warn!(
-                "head {}: no console opens: every head together has {total}, consoles-max",
-                head.name()
+            words::head_console_opens_every(
+                head.name(),
+                total,
+                crate::log_to::warn(module_path!()),
             );
-            Some(crate::notice::no_more_consoles_together(total))
+            Some(crate::notice::words::no_more_consoles_together(total))
         } else {
             None
         };
@@ -378,9 +377,14 @@ impl App {
         // - ADR-1401 D5: the notice of a console that did not open.
         if let Err(why) = self.start_session(h, id) {
             if let Some(head) = self.heads.get_mut(h) {
-                log::warn!("head {}: console {id} does not open: {why}", head.name());
+                words::head_console_does_open(
+                    head.name(),
+                    id,
+                    &why,
+                    crate::log_to::warn(module_path!()),
+                );
                 head.drop_hidden(id);
-                head.add_notice(crate::notice::NO_CONSOLE_OPENED);
+                head.add_notice(crate::notice::words::NO_CONSOLE_OPENED);
             }
             return false;
         }
@@ -461,15 +465,11 @@ impl App {
     /// notice alone, which stays as long as vtium runs.
     fn gave_up(&mut self) {
         if self.rules.policy == Policy::Open {
-            log::error!(
-                "a session kept ending as soon as it started, so vtium exits. Check the login command in vtium.conf."
-            );
+            log::error!("{}", words::SESSION_KEPT_ENDING_SOON);
             self.request_exit(Exit::TooQuick);
             return;
         }
-        log::error!(
-            "a session kept ending as soon as it started, so vtium stops every head; with the closed policy it keeps the VT"
-        );
+        log::error!("{}", words::SESSION_KEPT_ENDING_SOON_2);
         self.stopped = true;
         self.focus = None;
         for head in &mut self.heads {

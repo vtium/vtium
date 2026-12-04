@@ -15,6 +15,7 @@ use vtium_platform::event_loop::Loop;
 use super::protocol::Order;
 use super::serve::Processes;
 use super::watch::Seen;
+use super::words;
 use super::{helpers, kmsg, power, protocol, reload, sessions, store};
 
 /// What the root process reads and sets up for its process jobs before
@@ -65,7 +66,7 @@ impl Begun {
         if let Some(vt) = vt
             && let Err(e) = vtium::survive::hold::run_dir(&dir.join(format!("tty{vt}")))
         {
-            log::warn!(target: "broker", "vtium cannot make its run directory for tty{vt}: {e}");
+            words::cannot_make_run_directory(vt, &e, vtium::log_to::warn("broker"));
         }
         let mut kernel = Vec::new();
         let mut relay = None;
@@ -134,7 +135,7 @@ impl Begun {
         let images = match helpers::Images::configured(config, &self.env) {
             Ok(images) => Some(images),
             Err(why) => {
-                log::warn!(target: "broker", "{why}; vtium's root process starts no image helper");
+                words::root_process_starts_image(&why, vtium::log_to::warn("broker"));
                 None
             }
         };

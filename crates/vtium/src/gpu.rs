@@ -18,6 +18,7 @@ pub mod head;
 mod shader_file_tests;
 #[cfg(all(test, feature = "filters"))]
 mod spatial_tests;
+mod words;
 
 pub use vtium_gpu::PlatformGl;
 #[cfg(test)]
@@ -781,7 +782,7 @@ mod tests {
             let bytes =
                 format!("{HIDE}\x1b[1;1H\x1b[48;2;32;64;160mxxxx\x1b[0m\x1b[2;1H\x1b[7mAQA\x1b[0m");
             for o in TURNS {
-                run("reverse video", (4, 3), o, 1, &[step(&bytes)]);
+                run("in reverse video", (4, 3), o, 1, &[step(&bytes)]);
             }
         }
 

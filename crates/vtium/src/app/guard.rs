@@ -12,6 +12,7 @@ use crate::head::session::{self, AfterExit};
 use crate::head::{Attached, Head};
 use crate::osd;
 
+use super::words;
 use super::{App, after};
 
 impl App {
@@ -110,9 +111,10 @@ impl App {
                         (Some(_), Some(line)) => line.text(),
                         _ => text.as_str(),
                     };
-                    log::warn!(
-                        "the display guard lights display {} for the notice alone: {logged}",
-                        key.0.display()
+                    words::display_guard_lights_display(
+                        key.0.display(),
+                        logged,
+                        crate::log_to::warn(module_path!()),
                     );
                     if let Some(head) = self.heads.get_mut(h) {
                         match report {
@@ -121,10 +123,10 @@ impl App {
                         }
                     }
                 } else {
-                    log::warn!(
-                        "the display guard lights display {} in head {}",
+                    words::display_guard_lights_display_2(
                         key.0.display(),
-                        self.heads.get(h).map_or("?", Head::name)
+                        self.heads.get(h).map_or("?", Head::name),
+                        crate::log_to::warn(module_path!()),
                     );
                 }
                 self.dark.remove(&key);
@@ -132,7 +134,11 @@ impl App {
                 if let Some(video) = self.videos.get_mut(&key.0)
                     && let Err(e) = video.set_dpms(key.1, Dpms::On)
                 {
-                    log::warn!("cannot set display {} on: {e}", video.name(key.1));
+                    words::cannot_set_display(
+                        video.name(key.1),
+                        &e,
+                        crate::log_to::warn(module_path!()),
+                    );
                 }
                 self.add_display(&key.0, key.1);
             }
@@ -152,12 +158,13 @@ impl App {
             if let Some(video) = self.videos.get_mut(node)
                 && video.release_dark(connector)
             {
-                log::warn!(
-                    "the display guard asks {} for display {connector} again",
-                    node.display()
+                words::display_guard_asks_display(
+                    node.display(),
+                    connector,
+                    crate::log_to::warn(module_path!()),
                 );
                 if let Err(e) = video.hotplug() {
-                    log::warn!("{}: hotplug: {e}", node.display());
+                    words::hotplug_e(node.display(), &e, crate::log_to::warn(module_path!()));
                 }
             }
         }
@@ -179,8 +186,8 @@ impl App {
                     .focus
                     .and_then(|h| self.heads.get(h))
                     .map_or("", Head::name);
-                let line = crate::notice::anti_lockout(to);
-                log::warn!("anti-lockout: {line}");
+                let line = crate::notice::words::anti_lockout(to);
+                words::anti_lockout(&line, crate::log_to::warn(module_path!()));
                 if let Some(head) = self.focus.and_then(|h| self.heads.get_mut(h)) {
                     head.add_notice(&line);
                 }
@@ -213,7 +220,7 @@ impl App {
     /// line, else that no head has a display, each with its next step.
     fn screen_notice(&self) -> String {
         if self.stopped {
-            return crate::notice::stopped();
+            return crate::notice::words::stopped();
         }
         self.report
             .as_ref()
@@ -262,7 +269,7 @@ impl App {
             };
             let (cols, rows) = head.grid;
             let of = if several {
-                format!(" of head {}", head.name())
+                words::of_head(head.name())
             } else {
                 String::new()
             };
@@ -284,13 +291,18 @@ impl App {
                     head.hangup_due =
                         hangup.map(|secs| after(now, Duration::from_secs(secs.into())));
                     match hangup {
-                        None => log::warn!(
-                            "the last display{of} is gone: the session runs on at {cols}x{rows} until the next comes"
+                        None => words::last_display_gone_session(
+                            &of,
+                            cols,
+                            rows,
+                            crate::log_to::warn(module_path!()),
                         ),
                         // The hang-up logs its own line.
                         Some(0) => {}
-                        Some(secs) => log::warn!(
-                            "the last display{of} is gone: the session hangs up in {secs} s unless one comes"
+                        Some(secs) => words::last_display_gone_session_2(
+                            &of,
+                            secs,
+                            crate::log_to::warn(module_path!()),
                         ),
                     }
                     changed = true;

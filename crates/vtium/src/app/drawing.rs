@@ -17,6 +17,7 @@ use crate::osd::{self, Osd};
 use crate::painter::{Note, Painter};
 use crate::video::Video;
 
+use super::words;
 use super::{App, BRIEF_NEVER, after, scale};
 
 /// How a head draws on its displays, as [`App::layout_of`] records it for
@@ -195,7 +196,7 @@ impl App {
             });
             let full = (shown && mode == osd::Mode::Full).then(|| {
                 let at = head.shown_console().saturating_add(1);
-                crate::notice::osd_line(active, head.name(), at, head.console_count())
+                crate::notice::words::osd_line(active, head.name(), at, head.console_count())
             });
             // The brief line answers one press at a cap: for `osd-timeout`,
             // or 3 s under `never`, from its first frame, in place of the
@@ -241,11 +242,11 @@ impl App {
             return;
         };
         let started = vtium_platform::calloop::ping::make_ping()
-            .map_err(|e| format!("cannot make its wake-up: {e}"))
+            .map_err(|e| words::cannot_make_wake_up(&e))
             .and_then(|(ping, source)| {
                 self.handle
                     .insert_source(source, |(), (), _: &mut App| {})
-                    .map_err(|e| format!("cannot watch its wake-up: {e}"))?;
+                    .map_err(|e| words::cannot_watch_wake_up(&e))?;
                 Painter::start(head.name(), gpu, move || ping.ping()).map_err(|e| e.to_string())
             });
         let Some(head) = self.heads.get_mut(h) else {
@@ -254,9 +255,10 @@ impl App {
         match started {
             Ok(painter) => head.painter = Some(painter),
             Err(why) => {
-                log::warn!(
-                    "head {}: the render thread cannot start ({why}): the loop draws its frames",
-                    head.name()
+                words::head_render_thread_cannot(
+                    head.name(),
+                    &why,
+                    crate::log_to::warn(module_path!()),
                 );
                 head.painter_refused = true;
                 // The head draws on the CPU path, which a vtlook that
@@ -294,11 +296,7 @@ impl App {
         #[cfg(feature = "gpu")]
         return match vtium_platform::gpu::render_node(node) {
             Ok(render) => Ok(Some(crate::painter::GpuSource::RenderNode(render))),
-            Err(e) => Err(format!(
-                "head {}: {} has no render node ({e}): it draws on the CPU path",
-                head.name(),
-                node.display()
-            )),
+            Err(e) => Err(words::head_has_render_node(head.name(), node.display(), &e)),
         };
         #[cfg(not(feature = "gpu"))]
         {
@@ -633,10 +631,7 @@ fn draw_head(
 /// CPU path until vtium restarts, which the log says once, with each of its
 /// displays' lines again naming the path (ADR-1303 D9, D10).
 fn left_gpu(head: &mut Head, videos: &BTreeMap<PathBuf, Box<dyn Video>>, why: &str) {
-    log::warn!(
-        "head {}: the GPU path failed ({why}): it draws on the CPU path until vtium restarts",
-        head.name()
-    );
+    words::head_gpu_path_failed(head.name(), why, crate::log_to::warn(module_path!()));
     let Some(painter) = &mut head.painter else {
         return;
     };
@@ -662,10 +657,7 @@ fn failed_gpu_frame(view: &mut View, video: &dyn Video, id: DisplayId, why: &str
     }
     #[cfg(not(feature = "gpu"))]
     let _ = dropped;
-    log::warn!(
-        "display {}: a frame failed on the GPU path ({why}): the CPU path draws it, and later failures of this display's frames are not logged",
-        video.name(id)
-    );
+    words::display_frame_failed_gpu(video.name(id), why, crate::log_to::warn(module_path!()));
 }
 
 /// Asks the display `id` of `video`, which `view` draws, for the buffers
@@ -745,7 +737,12 @@ fn gpu_notes(head: &Head, videos: &BTreeMap<PathBuf, Box<dyn Video>>, notes: Vec
     for note in notes {
         let (node, id) = &note.display;
         let name = videos.get(node).map(|v| v.name(*id)).unwrap_or_default();
-        log::warn!("head {}, display {name}: {}", head.name(), note.text);
+        words::head_display(
+            head.name(),
+            &name,
+            &note.text,
+            crate::log_to::warn(module_path!()),
+        );
     }
 }
 
@@ -765,9 +762,13 @@ fn refused_gpu_display(
         .map(|v| v.name(key.1))
         .unwrap_or_default();
     let (w, h) = head.views.get(key).map(|v| v.size).unwrap_or_default();
-    log::warn!(
-        "display {name}: the GPU path cannot set it up at {w}x{h} ({why}): head {} draws on the CPU path until the display's size changes or it leaves the head",
-        head.name()
+    words::display_gpu_path_cannot(
+        &name,
+        w,
+        h,
+        why,
+        head.name(),
+        crate::log_to::warn(module_path!()),
     );
     if let Some(painter) = &mut head.painter {
         painter.hold_on_cpu(true);
@@ -839,7 +840,7 @@ fn display_line_fit(
 pub(super) fn power_down(video: &mut dyn Video) {
     for id in video.displays() {
         if let Err(e) = video.set_dpms(id, Dpms::Off) {
-            log::warn!("cannot blank a display: {e}");
+            words::cannot_blank_display(&e, crate::log_to::warn(module_path!()));
         }
     }
 }
@@ -848,7 +849,7 @@ pub(super) fn power_down(video: &mut dyn Video) {
 /// target: the figures, then `display=NODE[ID]` (tier 3's `t3_bench.py`
 /// reads each `key=value`).
 pub fn render_timer_line(report: &vtium_render::Report, node: &Path, id: DisplayId) -> String {
-    format!("{report} display={}[{}]", node.display(), id.0)
+    words::display_report(report, node.display(), id.0)
 }
 
 #[cfg(test)]

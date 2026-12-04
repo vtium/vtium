@@ -219,7 +219,7 @@ fn a_clear_a_switch_of_screens_a_reset_a_resize_or_a_scroll_in_margins_ends_the_
         ("clear", |t| {
             t.input(b"\x1b[2J");
         }),
-        ("alternate screen", |t| {
+        ("the alternate screen", |t| {
             t.input(b"\x1b[?1049h");
         }),
         ("reset", |t| {

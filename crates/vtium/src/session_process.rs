@@ -42,6 +42,7 @@ use vtium_session_protocol::{Got, Link, ToSession};
 use crate::broker::session_processes::SESSION;
 
 mod serve;
+mod words;
 
 /// When this process runs as a session process, which [`SESSION`] first
 /// on its command line says, runs it and gives its exit status. Any other
@@ -53,7 +54,7 @@ pub fn role(args: &[OsString]) -> Option<u8> {
     Some(match run() {
         Ok(()) => 0,
         Err(e) => {
-            log::error!(target: "session", "vtium's session process stops: {e}");
+            words::session_process_stops(&e, vtium::log_to::error("session"));
             1
         }
     })
@@ -62,14 +63,13 @@ pub fn role(args: &[OsString]) -> Option<u8> {
 /// The session process, from its start to its end.
 pub fn run() -> Result<(), String> {
     rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)
-        .map_err(|e| format!("it cannot make itself not dumpable: {e}"))?;
-    let passed =
-        vtium_platform::take_passed(1).map_err(|e| format!("it cannot take its socket: {e}"))?;
+        .map_err(words::cannot_make_itself_dumpable)?;
+    let passed = vtium_platform::take_passed(1).map_err(|e| words::cannot_take_socket(&e))?;
     let link = passed
         .into_iter()
         .next()
-        .ok_or("the root process passed no socket on descriptor 3")
-        .and_then(|fd| Link::passed(fd).map_err(|_| "descriptor 3 is not its socket"))?;
+        .ok_or(words::ROOT_PROCESS_PASSED_SOCKET)
+        .and_then(|fd| Link::passed(fd).map_err(|_| words::DESCRIPTOR_SOCKET))?;
     confine()?;
     let master = first_pty(&link)?;
     serve::serve(link, master, crate::clock())
@@ -89,19 +89,19 @@ pub fn confine() -> Result<(), String> {
 pub fn domain() -> Result<(), String> {
     let abi = vtium_platform::landlock::abi();
     if !vtium_platform::landlock::at_floor(&abi) {
-        return Err(format!(
-            "the kernel reports {}, below landlock ABI {}, whose scopes a session process needs",
-            match &abi {
-                Ok(v) => format!("landlock ABI {v}"),
-                Err(e) => format!("no landlock ABI ({e})"),
-            },
-            vtium_platform::landlock::FLOOR_ABI
+        let found = match &abi {
+            Ok(v) => words::landlock_abi(v),
+            Err(e) => words::no_landlock_abi(e),
+        };
+        return Err(words::kernel_reports_below_landlock(
+            &found,
+            vtium_platform::landlock::FLOOR_ABI,
         ));
     }
     match vtium_sandbox::enter(vtium_sandbox::Handled::All) {
         Ok(None) => Ok(()),
-        Ok(Some(_)) => Err("the kernel did not enforce its landlock domain".to_owned()),
-        Err(e) => Err(format!("it cannot enter its landlock domain: {e}")),
+        Ok(Some(_)) => Err(words::KERNEL_DID_ENFORCE_LANDLOCK.to_owned()),
+        Err(e) => Err(words::cannot_enter_landlock_domain(&e)),
     }
 }
 
@@ -113,10 +113,9 @@ pub fn domain() -> Result<(), String> {
     target_arch = "riscv64"
 ))]
 pub fn filter() -> Result<(), String> {
-    let program =
-        seccomp::program().map_err(|e| format!("it cannot build its seccomp filter: {e}"))?;
+    let program = seccomp::program().map_err(|e| words::cannot_build_seccomp_filter(&e))?;
     seccompiler::apply_filter_all_threads(&program)
-        .map_err(|e| format!("it cannot install its seccomp filter: {e}"))
+        .map_err(|e| words::cannot_install_seccomp_filter(&e))
 }
 
 /// Where seccompiler builds no filter, as on 32-bit ARM, a session
@@ -127,7 +126,7 @@ pub fn filter() -> Result<(), String> {
     target_arch = "riscv64"
 )))]
 pub fn filter() -> Result<(), String> {
-    Err("vtium builds no seccomp filter for a session process on this architecture".to_owned())
+    Err(words::BUILDS_SECCOMP_FILTER_SESSION.to_owned())
 }
 
 /// The session process's seccomp filter.
@@ -266,11 +265,11 @@ fn first_pty(link: &Link) -> Result<OwnedFd, String> {
         match link.next_to_session() {
             Ok(Got::Message(Ok((ToSession::Pty, Some(master))))) => return Ok(master),
             Ok(Got::Nothing) => {}
-            Ok(Got::Closed) => return Err("its socket closed before its pty came".to_owned()),
+            Ok(Got::Closed) => return Err(words::SOCKET_CLOSED_BEFORE_PTY.to_owned()),
             Ok(Got::Message(other)) => {
-                return Err(format!("its first message is not its pty: {other:?}"));
+                return Err(words::first_message_pty(&other));
             }
-            Err(e) => return Err(format!("it cannot read its socket: {e}")),
+            Err(e) => return Err(words::cannot_read_socket(&e)),
         }
     }
 }
@@ -283,7 +282,7 @@ fn wait(link: &Link) -> Result<(), String> {
     )];
     match rustix::event::poll(&mut fds, None) {
         Ok(_) | Err(rustix::io::Errno::INTR) => Ok(()),
-        Err(e) => Err(format!("it cannot wait on its socket: {e}")),
+        Err(e) => Err(words::cannot_wait_socket(e)),
     }
 }
 

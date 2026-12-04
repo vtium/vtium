@@ -157,16 +157,15 @@ fn drawers_vt(args: &mut Vec<OsString>) -> Option<io::Result<(u16, Mode)>> {
         .and_then(|n| n.to_str().and_then(|n| n.parse::<u16>().ok()))
         .filter(|&n| (1..=u16::from(protocol::VT_MAX)).contains(&n));
     let Some(vt) = vt else {
-        return Some(Err(io::Error::other(
-            "vtium's root process gave its drawing process no VT number",
-        )));
+        return Some(Err(io::Error::other(words::ROOT_PROCESS_GAVE_DRAWING)));
     };
     let mode = (!args.is_empty())
         .then(|| args.remove(0))
         .and_then(|w| Mode::from_word(&w));
-    Some(mode.map(|mode| (vt, mode)).ok_or_else(|| {
-        io::Error::other("vtium's root process gave its drawing process no mode it knows")
-    }))
+    Some(
+        mode.map(|mode| (vt, mode))
+            .ok_or_else(|| io::Error::other(words::ROOT_PROCESS_GAVE_DRAWING_2)),
+    )
 }
 
 #[expect(
@@ -222,7 +221,7 @@ fn broker(
     // drawer starts, and puts the VT back after any end of the drawer.
     let path = devices::vt_path(args)?;
     let vt = vtium::getty::vt_number(&path)
-        .ok_or_else(|| io::Error::other(format!("{} is not a VT", path.display())))?;
+        .ok_or_else(|| io::Error::other(words::is_not_a_vt(path.display())))?;
     // systemd's watchdog watches this process, the unit's main one. The
     // drawer's loop says at half the watchdog's interval that it turns,
     // and the broker passes each word on, so a hung drawer, or a hung
@@ -231,7 +230,7 @@ fn broker(
     let watchdog = match interval.and_then(|_| vtium::survive::notify::Notifier::from_env(&env)) {
         Some(Ok(notifier)) => Some(notifier),
         Some(Err(e)) => {
-            log::warn!(target: "broker", "vtium cannot reach systemd's notification socket, so systemd's watchdog may stop it: {e}");
+            words::cannot_reach_systemds_notification(&e, vtium::log_to::warn("broker"));
             None
         }
         None => None,
@@ -256,7 +255,7 @@ fn broker(
     // the broker says it is ready once it holds the VT open, and before
     // the drawer starts.
     if let Err(e) = vtium::survive::notify::ready(&env) {
-        log::warn!(target: "broker", "vtium cannot tell systemd that it is ready: {e}");
+        words::cannot_tell_systemd_ready(&e, vtium::log_to::warn("broker"));
     }
     // Under logind the drawer takes its seat from a greeter session of its
     // account, which a worker opens and leads, so the broker stays in its
@@ -280,10 +279,10 @@ fn broker(
     let cache = start::cache_root(&env);
     let gpu = start::gpu_cache(&cache, 0, account);
     if let Err(e) = &gpu {
-        log::warn!(
-            target: "broker",
-            "vtium cannot make the folder {} for the GPU driver's shader cache: {e}. The drawing process runs with the driver's disk cache off, so the driver compiles its shaders again at each start.",
-            cache.join("gpu").display()
+        words::cannot_make_folder_gpu(
+            cache.join("gpu").display(),
+            e,
+            vtium::log_to::warn("broker"),
         );
     }
     let home = start::home(ACCOUNT).unwrap_or_else(|| std::path::PathBuf::from("/"));
@@ -302,7 +301,7 @@ fn broker(
     // The socket is empty, so these first orders fit in it.
     for (order, fd) in &kernel {
         if let Err(e) = link.order(order, Some(fd.as_fd())) {
-            log::warn!(target: "broker", "vtium cannot pass its drawing process {order:?}: {e}");
+            words::cannot_pass_drawing_process(order, &e, vtium::log_to::warn("broker"));
         }
     }
     log::info!(

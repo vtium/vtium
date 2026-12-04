@@ -235,7 +235,8 @@ pub enum Refusal {
     Truncated,
     /// The message's kind is not one this direction carries.
     Kind(u16),
-    /// The named field is outside the values it allows.
+    /// The named field is outside the values it allows. The name is one
+    /// of the field names in [`words`], such as [`words::ROWS_ORDER`].
     Field(&'static str),
     /// A byte past the fields is not zero.
     Padding,
@@ -279,4 +280,4 @@ impl fmt::Display for Refusal {
     reason = "a test fails by panicking"
 )]
 mod tests;
-mod words;
+pub mod words;

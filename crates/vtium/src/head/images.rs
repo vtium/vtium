@@ -108,6 +108,7 @@ pub use built::*;
 
 #[cfg(feature = "images")]
 mod login;
+pub(crate) mod words;
 #[cfg(feature = "images")]
 pub use login::LOGIN_IMAGE_PIXELS_MAX;
 #[cfg(feature = "images")]
@@ -132,13 +133,14 @@ pub(crate) fn login_unsupported(config: &Config) {
     if config.text(&keys::LOGIN_IMAGE).is_some() {
         log::warn!(
             target: "image",
-            "This build of vtium cannot show pictures, so it ignores login-image."
+            "{}", words::BUILD_CANNOT_SHOW_PICTURES
         );
     }
 }
 
 #[cfg(feature = "images")]
 mod built {
+    use super::words;
     use std::ffi::OsString;
     use std::os::fd::OwnedFd;
     use std::path::PathBuf;
@@ -211,9 +213,7 @@ mod built {
         let program = match opened(config) {
             Ok(program) => Some(program),
             Err(why) => {
-                log::warn!(
-                    "{why}; files, shared memory, PNG and zlib pictures are answered as with no helper"
-                );
+                words::files_shared_memory_png(&why, crate::log_to::warn(module_path!()));
                 None
             }
         };
@@ -296,9 +296,9 @@ mod built {
                     token,
                 }),
                 Err(e) => {
-                    log::warn!(
-                        "cannot watch the image helper's socket ({}); its reply waits for the loop's next wake",
-                        e.error
+                    words::cannot_watch_image_helpers(
+                        &e.error,
+                        crate::log_to::warn(module_path!()),
                     );
                     None
                 }

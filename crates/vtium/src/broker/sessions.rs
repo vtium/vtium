@@ -72,6 +72,7 @@ use super::protocol::{
 };
 use super::store::Keep;
 use super::watch::Seen;
+use super::words;
 
 /// The most consoles one head and every head together may have open, as
 /// vtium.conf's `head-consoles-max` and `consoles-max` set them.
@@ -313,10 +314,7 @@ pub fn wake_at_exit(handle: &LoopHandle<'static, Seen>, pidfd: BorrowedFd<'_>) {
             .map_err(|e| io::Error::other(e.error))
     });
     if let Err(e) = watched {
-        log::warn!(
-            target: "broker",
-            "vtium's root process cannot watch a process it started, so it learns of the exit only at its next event: {e}"
-        );
+        words::root_process_cannot_watch(&e, vtium::log_to::warn("broker"));
     }
 }
 
@@ -452,11 +450,7 @@ impl Sessions {
             None => self.start(console, size, display, truecolor),
         }
         .map_err(|e| {
-            log::warn!(
-                target: "broker",
-                "head {head}: console {}: vtium's root process cannot start the session: {e}",
-                console.console
-            );
+            words::head_console_root_process(head, console.console, &e, vtium::log_to::warn("broker"));
             io_errno(&e)
         })?;
         let theirs = running.master.try_clone().map_err(|e| io_errno(&e))?;
@@ -492,7 +486,7 @@ impl Sessions {
         let spec = child::child(config, &place, self.conf.env.clone());
         let command = spec
             .command()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no command to run"))?;
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, words::COMMAND_RUN))?;
         let erase = if self.conf.top.switch(&keys::BACKSPACE_DELETE) {
             Erase::Delete
         } else {
@@ -685,10 +679,11 @@ impl Sessions {
 fn adopt(master: OwnedFd, size: Size, console: &ConsoleRef) -> Option<Running> {
     let pidfd = pty::leader(master.as_fd())?;
     if let Err(e) = pty::set_size(master.as_fd(), size) {
-        log::warn!(
-            "head {}: console {}: cannot size the recovered session: {e}",
+        words::head_console_cannot_size(
             console.head.as_str(),
-            console.console
+            console.console,
+            &e,
+            vtium::log_to::warn(module_path!()),
         );
     }
     Some(Running {
@@ -963,7 +958,7 @@ pub(super) mod tests {
     ///   login's scope.
     #[test]
     fn on_logind_seat_each_session_gets_a_scope_and_no_seat() {
-        for answer in [Ok(()), Err("systemd is not the init process")] {
+        for answer in [Ok(()), Err("systemd does not run here")] {
             let asked = Asked::default();
             let (mut s, watched) = sessions(with_session_vars(conf(SAYS, "exit 0", WIDE)));
             s.on_logind_seat(scope(&asked, answer));

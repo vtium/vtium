@@ -591,9 +591,12 @@ fn login_commands() {
         )
     );
     for (text, why) in [
-        ("login='/bin/sh\n", "a quote is not closed"),
-        ("login=/bin/sh \\\n", "the command ends with a backslash"),
-        ("login=\"\"\n", "no command"),
+        ("login='/bin/sh\n", crate::config::words::QUOTE_CLOSED),
+        (
+            "login=/bin/sh \\\n",
+            crate::config::words::COMMAND_ENDS_BACKSLASH,
+        ),
+        ("login=\"\"\n", crate::config::words::NO_COMMAND),
     ] {
         let l = main_file(text);
         assert_eq!(
@@ -857,10 +860,10 @@ fn colors() {
     assert_eq!(
         whys,
         [
-            "each value must be 255 or less",
-            "a color is three values, r,g,b",
-            "each value must be a whole number",
-            "a color is three values, r,g,b"
+            crate::config::words::EACH_VALUE_MUST_LESS,
+            crate::config::words::COLOR_THREE_VALUES_R,
+            crate::config::words::EACH_VALUE_MUST_WHOLE,
+            crate::config::words::COLOR_THREE_VALUES_R
         ]
     );
 }
@@ -909,20 +912,20 @@ fn mode_lines_add_up_and_the_command_line_replaces_them() {
 #[test]
 fn a_mode_that_does_not_read_is_reported() {
     for (text, why) in [
-        ("mode=0x768\n", "a resolution is WxH, each from 1 to 65535"),
-        ("mode=1366\n", "a resolution is WxH, each from 1 to 65535"),
-        ("mode=[HDMI-A-1 1366x768\n", "a '[' has no ']'"),
+        ("mode=0x768\n", crate::config::words::RESOLUTION_WXH_EACH),
+        ("mode=1366\n", crate::config::words::RESOLUTION_WXH_EACH),
+        ("mode=[HDMI-A-1 1366x768\n", crate::config::words::A_HAS_NO),
         (
             "mode=[]1366x768\n",
-            "the connector name in brackets is empty",
+            crate::config::words::CONNECTOR_NAME_BRACKETS_EMPTY,
         ),
         (
             "mode=1366x768@x\n",
-            "a refresh rate is a whole number of Hz",
+            crate::config::words::REFRESH_RATE_WHOLE_NUMBER,
         ),
         (
             "mode=70000x768\n",
-            "a resolution is WxH, each from 1 to 65535",
+            crate::config::words::RESOLUTION_WXH_EACH,
         ),
     ] {
         let l = main_file(text);
@@ -1030,7 +1033,7 @@ fn a_chord_that_does_not_read_is_reported_and_leaves_the_value_below() {
         [&Problem::BadValue {
             key: "key-reboot",
             value: "<Ctrl><Alt>delete".into(),
-            why: "a key name in the wrong case; key names are case-sensitive",
+            why: crate::words::KEY_NAME_WRONG_CASE,
         }]
     );
     assert_eq!(
@@ -1508,7 +1511,7 @@ fn decoration_colors_read_fg_an_index_or_rgb() {
             [&Problem::BadValue {
                 key: "underline-color",
                 value: bad.into(),
-                why: "use fg, a palette number from 0 to 255, or #rrggbb",
+                why: crate::config::words::USE_FG_PALETTE_NUMBER,
             }],
             "{bad:?}"
         );
@@ -1529,7 +1532,7 @@ fn pointer_char_takes_one_character() {
             [&Problem::BadValue {
                 key: "pointer-char",
                 value: bad.into(),
-                why: "give one character that is not a control character or a space",
+                why: crate::config::words::GIVE_ONE_CHARACTER_CONTROL,
             }],
             "{bad:?}"
         );
@@ -2019,7 +2022,7 @@ fn a_vtlook_name_that_could_hold_a_path_is_reported_at_its_line() {
                 problem: Problem::BadValue {
                     key: "vtlook",
                     value: value.into(),
-                    why: "a vtlook's name is 1 to 64 of the characters A-Z a-z 0-9 . _ + -, with no path",
+                    why: crate::config::words::VTLOOKS_NAME_CHARACTERS_Z,
                 },
             }],
             "{text:?}"

@@ -1366,10 +1366,10 @@ impl View {
         }
         drawing.renderer.set_spatial_cpu(&self.spatial_cpu);
         if let Err(e) = drawing.renderer.set_color_table(self.colors.as_deref()) {
-            log::warn!(
-                target: "look",
-                "display {} keeps its previous colors: vtium has no memory for the vtlook's color table: {e}",
-                video.name(self.id)
+            words::display_keeps_previous_colors(
+                video.name(self.id),
+                &e,
+                crate::log_to::warn("look"),
             );
         }
     }
@@ -1701,9 +1701,9 @@ impl View {
             (ScrollDraw::Pan, _) => log::info!(
                 "Display {name} scrolls by panning: its buffers are taller than the screen, and a scroll moves the part that the screen shows."
             ),
-            (_, ScrollDraw::Pan) => log::warn!(
-                "Display {name} cannot pan, because its driver does not allow it. The display scrolls by copying instead."
-            ),
+            (_, ScrollDraw::Pan) => {
+                words::display_cannot_pan_because(&name, crate::log_to::warn(module_path!()))
+            }
             _ => log::info!(
                 "Display {name} scrolls by copying: vtium keeps the drawn lines in memory and copies the part that the screen shows."
             ),
@@ -1736,9 +1736,10 @@ impl View {
         }
         self.asked = Some(wanted);
         if let Err(e) = video.set_tall(self.id, wanted) {
-            log::warn!(
-                "cannot set up the buffers of display {} for scrolling: {e}",
-                video.name(self.id)
+            words::cannot_set_up_buffers(
+                video.name(self.id),
+                &e,
+                crate::log_to::warn(module_path!()),
             );
         }
     }
@@ -1882,7 +1883,11 @@ impl View {
             }
             Err(SwapError::Off) => false,
             Err(SwapError::Failed(e)) => {
-                log::warn!("cannot swap display {}: {e}", video.name(self.id));
+                words::cannot_swap_display(
+                    video.name(self.id),
+                    &e,
+                    crate::log_to::warn(module_path!()),
+                );
                 false
             }
         };
@@ -1943,7 +1948,11 @@ impl View {
             Err(SwapError::Busy) => return Presented::default(),
             Ok(Swapped::Nothing) | Err(SwapError::Off | SwapError::Dropped) => false,
             Err(SwapError::Failed(e)) => {
-                log::warn!("cannot swap display {}: {e}", video.name(self.id));
+                words::cannot_swap_display(
+                    video.name(self.id),
+                    &e,
+                    crate::log_to::warn(module_path!()),
+                );
                 false
             }
         };
@@ -2014,3 +2023,4 @@ mod pan_tests;
     reason = "a test's sizes are small, its clock is the host's, and a test fails by panicking"
 )]
 mod tests;
+mod words;

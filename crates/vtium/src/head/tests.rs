@@ -47,7 +47,7 @@ fn the_start_runs_vtium_conf_s_sections_else_the_shipped_rules() {
     assert_eq!(ran.outcome.runs, vtium_settings::Runs::Survivors);
     assert_eq!(
         ran.line(),
-        Some("vtium.conf has errors: running the parts without errors.")
+        Some(vtium_settings::messages::words::LINE_PARTLY)
     );
     // the rule keeps its line in the whole file
     assert_eq!(
@@ -69,7 +69,7 @@ fn the_start_runs_vtium_conf_s_sections_else_the_shipped_rules() {
     let ran = rules(path, &File::Inaccessible);
     assert_eq!(
         ran.line(),
-        Some("vtium.conf not used: running the built-in configuration.")
+        Some(vtium_settings::messages::words::LINE_SKIPPED)
     );
 }
 
@@ -407,7 +407,7 @@ fn the_notice_screen_draws_its_notice_as_a_report() {
     let config = crate::config::load(&[], &mut |_: &std::path::Path| Ok(None)).config;
     let clock: Clock = std::rc::Rc::new(Instant::now);
     let term = || terminal(&config, (0, 0), 0, std::rc::Rc::clone(&clock));
-    let report = crate::notice::panic(
+    let report = crate::notice::words::panic(
         std::path::Path::new("vtium.conf"),
         vec!["vtium.conf:4: an error".to_owned()],
         0,
@@ -584,7 +584,7 @@ fn the_kernel_messages_end_with_the_line_esc_dismisses_them() {
         head.notice(),
         Some("k0\nPress Esc to dismiss this message (15)")
     );
-    head.add_notice("No keyboard found. Connect one to type.");
+    head.add_notice(crate::notice::words::NO_KEYBOARD);
     for n in 1..=KERNEL_MAX {
         head.add_kernel(&format!("k{n}"));
     }
@@ -619,7 +619,7 @@ fn a_head_keeps_each_notice_once_and_the_newest_few() {
     assert_eq!(head.notice(), Some("n2\nn3\nn4\nn5"));
     head.console.ended = true;
     head.compose_notices();
-    let ended = crate::notice::session_ended(&crate::grab::Bindings::default());
+    let ended = crate::notice::words::session_ended(&crate::grab::Bindings::default());
     assert_eq!(
         head.notice(),
         Some(format!("{ended}\nn2\nn3\nn4\nn5").as_str()),
@@ -630,7 +630,7 @@ fn a_head_keeps_each_notice_once_and_the_newest_few() {
     assert_eq!(
         (head.notice(), head.notice_due),
         (
-            Some(crate::notice::session_ended(&crate::grab::Bindings::default()).as_str()),
+            Some(crate::notice::words::session_ended(&crate::grab::Bindings::default()).as_str()),
             None
         )
     );
@@ -1114,7 +1114,7 @@ fn typing_a_label_copies_its_links_address() {
     assert_eq!(labels(&head), [("a".into(), true), ("s".into(), true)]);
     assert_eq!(
         head.link_overlay().as_deref(),
-        Some(crate::notice::LINK_HINTS)
+        Some(crate::notice::words::LINK_HINTS)
     );
     assert!(
         head.hint_key(&sym('m'), false, &mut selection),
@@ -1146,7 +1146,7 @@ fn a_screen_with_no_links_starts_no_hints() {
     assert!(head.hints.is_none());
     assert_eq!(
         head.link_overlay().as_deref(),
-        Some(crate::notice::NO_LINKS)
+        Some(crate::notice::words::NO_LINKS)
     );
     head.pointer_event(
         PointerEvent::Moved {

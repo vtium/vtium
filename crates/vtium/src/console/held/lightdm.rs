@@ -11,7 +11,7 @@
 use std::path::Path;
 
 use super::{Setting, files, read, vt};
-use crate::console::text::lightdm as text;
+use crate::console::words::lightdm as words;
 
 /// The last `[LightDM] minimum-vt` LightDM's files set, with its file.
 fn minimum_vt(root: &Path) -> Option<(String, String)> {
@@ -51,16 +51,16 @@ fn minimum_vt(root: &Path) -> Option<(String, String)> {
 /// The VT LightDM's files under `root` add: its first greeter's.
 pub fn config(root: &Path) -> Option<Setting> {
     let (n, source) = match minimum_vt(root) {
-        None => (7, text::DEFAULT.to_owned()),
+        None => (7, words::DEFAULT.to_owned()),
         Some((value, file)) => match value.parse::<i64>() {
-            Ok(n) => (n.max(1), format!("minimum-vt={value} in {file}")),
-            Err(_) => (1, text::not_a_number(&value, &file)),
+            Ok(n) => (n.max(1), words::setting(&value, &file)),
+            Err(_) => (1, words::not_a_number(&value, &file)),
         },
     };
     let vt = vt(n)?;
     Some(Setting {
         source,
-        effect: text::effect(vt),
+        effect: words::effect(vt),
         vt,
     })
 }

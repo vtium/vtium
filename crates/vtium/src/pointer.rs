@@ -27,6 +27,7 @@ use vtium_render::Renderer;
 use vtium_term::PointerShape;
 
 use crate::config::{Config, keys};
+use crate::words;
 
 /// Before a draw: shows `shape`, the shape the terminal on the display
 /// names, with `renderer`.
@@ -68,12 +69,7 @@ pub(crate) fn tell_soft_cursor(config: &Config, told: bool) -> bool {
     if told || !config.switch(&keys::SOFT_CURSOR) {
         return told;
     }
-    say(
-        log::Level::Info,
-        format_args!(
-            "soft-cursor has no effect: vtium always draws the mouse pointer into the picture"
-        ),
-    );
+    words::soft_cursor_no_effect(|line| say(log::Level::Info, line));
     true
 }
 

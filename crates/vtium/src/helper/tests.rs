@@ -1663,10 +1663,7 @@ fn the_sandbox_line_names_each_missing_part_and_its_reason() {
     let whole = SANDBOX_DOMAIN | SANDBOX_SOCKETS;
     assert_eq!(sandbox_notice(report(whole, 0, 0)), None);
     let off = sandbox_notice(report(0, 1, 1)).unwrap();
-    assert_eq!(
-        off,
-        "The font helper runs without its seccomp filters and its landlock domain, because the setting helper-sandbox=off turns them off. A font that took over the font helper could open network connections and change any file that the font helper's account may change."
-    );
+    assert_eq!(off, crate::helper::words::FONT_HELPER_RUNS_WITHOUT);
     let seccomp = |why: u32| sandbox_notice(report(SANDBOX_DOMAIN, why, 0)).unwrap();
     assert_eq!(
         seccomp(2),
@@ -1795,7 +1792,10 @@ fn a_sandbox_report_of_another_length_gives_the_helper_up() {
     let mut fixture = frame_bytes(FRAME_SANDBOX, &[1, 0]);
     fixture.extend(frame_bytes(FRAME_DONE, &[]));
     let (why, _) = given_up("sandbox-short", ANSWERS, &fixture, false);
-    assert!(why.contains("a sandbox report without its parts"), "{why}");
+    assert!(
+        why.contains(crate::helper::words::SANDBOX_REPORT_WITHOUT_PARTS),
+        "{why}"
+    );
     let mut fixture = frame_bytes(FRAME_SANDBOX, &[1, 0, 0, 0, 0]);
     fixture.extend(frame_bytes(FRAME_DONE, &[]));
     let (why, _) = given_up("sandbox-long", ANSWERS, &fixture, false);
@@ -3068,7 +3068,7 @@ if [ $k -ge 6 ]; then cat \"$1.after\"; exec cat >/dev/null; fi";
 // different builds and that reinstalling vtium mends it.
 #[test]
 fn a_helper_of_another_build_is_given_up_saying_to_reinstall_vtium() {
-    let refused = raw_frame(FRAME_FAILED, b"not a serve request");
+    let refused = raw_frame(FRAME_FAILED, crate::helper::words::SERVE_REQUEST.as_bytes());
     let mut old_end = Vec::new();
     for w in [CELL.width, CELL.height] {
         old_end.extend(w.to_le_bytes());
@@ -4304,7 +4304,7 @@ fn a_frits_own_cell_is_asked_and_waited_for_a_bounded_time() {
         .own_cell(16, Duration::from_millis(50), &t0)
         .unwrap_err()
         .to_string();
-    assert_eq!(why, "the helper gave no answer in 50 ms");
+    assert_eq!(why, "the font helper gave no answer in 50 ms");
     std::fs::write(s.dir.join("answer.go"), b"").unwrap();
     s.until(t0(), |h| !h.kept.is_empty());
     assert_eq!(s.helper.failed(), None);
@@ -4397,7 +4397,7 @@ fn a_program_root_or_vtium_owns_and_alone_writes_is_taken() {
     ] {
         assert_eq!(
             refusal(kind, 0, 0o755, me).as_deref(),
-            Some("is not a regular file"),
+            Some(crate::helper::words::REGULAR_FILE),
             "{kind:?}"
         );
     }
@@ -4605,7 +4605,7 @@ fn a_helper_that_does_not_know_the_active_fonts_is_of_another_build() {
         failure("a malformed request: an unknown request kind\n"),
         OTHER_BUILD
     );
-    assert_eq!(failure("no glyph"), "the helper failed: no glyph");
+    assert_eq!(failure("no glyph"), "the font helper failed: no glyph");
 }
 
 // a start that fails names /proc/self/fd, which a start without /proc

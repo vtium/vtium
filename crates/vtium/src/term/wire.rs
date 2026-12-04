@@ -42,6 +42,7 @@ use vtium_term::{
     UnderlineStyle, Width,
 };
 
+use super::words;
 pub use protocol::{Frame, Layout};
 
 /// vtium-term's ten attribute flags, in the order of the bits of a
@@ -160,7 +161,7 @@ struct Held {
 fn unfit(what: &str) -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
-        format!("the frame's {what} does not fit the screen file"),
+        words::frames_does_fit_screen(what),
     )
 }
 
@@ -229,7 +230,7 @@ impl Encoder {
         if (cols, rows) != (usize::from(layout.cols), usize::from(layout.rows)) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "the terminal's grid is not the screen file's",
+                words::TERMINALS_GRID_SCREEN_FILES,
             ));
         }
         #[cfg(feature = "scroll-pan")]
@@ -336,7 +337,7 @@ impl Encoder {
                 row_to(row, &line.to_parts(), order, selected)?;
                 span.push(row)?;
             }
-            (n16(lines.len(), "rows above")?, span.finish()?)
+            (n16(lines.len(), words::ROWS_ABOVE)?, span.finish()?)
         };
         #[cfg(not(feature = "scroll-pan"))]
         let (above, above_bytes) = (0, 0);
@@ -391,7 +392,7 @@ impl Encoder {
                 .map(|l| {
                     n16(
                         usize::try_from(l.get()).unwrap_or(usize::MAX),
-                        "hovered link",
+                        words::HOVERED_LINK,
                     )
                 })
                 .transpose()?,
@@ -542,9 +543,9 @@ fn cell_to(c: vtium_term::Cell) -> protocol::Cell {
 
 fn run_to(r: vtium_term::SizedRun) -> io::Result<protocol::SizedRun> {
     let s = r.size();
-    let n8 = |n: usize| u8::try_from(n).map_err(|_| unfit("sized run"));
+    let n8 = |n: usize| u8::try_from(n).map_err(|_| unfit(words::SIZED_RUN));
     Ok(protocol::SizedRun {
-        col: n16(r.col(), "sized run")?,
+        col: n16(r.col(), words::SIZED_RUN)?,
         cols: n8(r.cols())?,
         row: n8(r.row())?,
         scale: s.scale,
@@ -666,7 +667,7 @@ fn hint_to(h: &vtium_term::LinkHint) -> io::Result<protocol::Hint> {
     Ok(protocol::Hint {
         link: n16(
             usize::try_from(h.link.get()).unwrap_or(usize::MAX),
-            "hint's link",
+            words::HINTS_LINK,
         )?,
         label: h.label.clone(),
         shown: h.shown,

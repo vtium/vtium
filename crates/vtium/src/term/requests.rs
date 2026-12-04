@@ -106,6 +106,7 @@ pub enum Answer<'a> {
 /// - ADR-1400 D4, the later notes of 2026-12-02 on the requests and on the compositor's messages: the message each request and each answer crosses in.
 #[cfg(feature = "session-processes")]
 mod fold {
+    use super::super::words;
     use vtium_session_protocol as protocol;
     use vtium_term::{
         BlankRequest, BlankTimeout, DisplayRequest, Extent, FontRequest, FontTrial, GridRequest,
@@ -300,7 +301,7 @@ mod fold {
             take: &mut dyn FnMut(Answer<'_>),
         ) -> Result<bool, &'static str> {
             use protocol::ToSession as M;
-            let name = || std::str::from_utf8(text).map_err(|_| "a font's name that is not UTF-8");
+            let name = || std::str::from_utf8(text).map_err(|_| words::FONTS_NAME_UTF);
             match *message {
                 M::HoldReplies(true) => take(Answer::HoldReplies),
                 M::HoldReplies(false) => take(Answer::SendHeldReplies),

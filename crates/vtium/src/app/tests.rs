@@ -2161,7 +2161,7 @@ fn a_struck_set_with_no_cell_logs_that_it_draws_as_wide_as_the_built_in_font() {
     assert_eq!(
         lines,
         [format!(
-            "the frit t's cell at {size} pixels is not known (the helper gave no answer in 100 ms): it draws as wide as the built-in font"
+            "the font set t's cell at {size} pixels is not known (the font helper gave no answer in 100 ms): it draws as wide as the built-in font"
         )]
     );
 }

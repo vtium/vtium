@@ -16,6 +16,7 @@ use vtium_platform::vt::font::ConsoleFont;
 use crate::deferred::Text;
 use crate::pointer_file::{FRAME_NO_POINTER, FRAME_POINTER};
 
+use super::words;
 use super::{FIRST_MAX, FRAME_BYTES_MAX, Helper, REASON_BYTES_MAX};
 
 pub(super) const REQUEST_MAGIC: &[u8; 8] = b"VTVSREQA";
@@ -24,7 +25,7 @@ pub(super) const REQUEST_MAGIC: &[u8; 8] = b"VTVSREQA";
 /// request as "not a serve request", and an answer of an older layout does
 /// not read. The console and the font helper are installed together, so
 /// reinstalling vtium mends it.
-pub(super) const OTHER_BUILD: &str = "the console and the font helper come from different builds of vtium, so they cannot read each other's messages; reinstall vtium so that both come from one build";
+pub(super) const OTHER_BUILD: &str = words::CONSOLE_FONT_HELPER_COME;
 
 /// An ask. A console built with right-to-left text asks with the kind that
 /// also takes the part of a cluster the font draws only without some of
@@ -138,7 +139,7 @@ impl FritText {
             .and_then(|n| n.to_str())
             .map(|n| n.strip_suffix(".vtfrit").unwrap_or(n))
             .filter(|n| !n.is_empty())
-            .ok_or_else(|| format!("there is no font set named {}", path.display()))?;
+            .ok_or_else(|| words::there_font_set_named(path.display()))?;
         let text = crate::font::frit_text(path, trust)
             .map_err(|why| crate::font::refusal(name, path, &why))?;
         let (text, notes) = crate::font::with_layers(name, frits, &text, trust);
@@ -297,12 +298,9 @@ pub(super) fn cell_answer(answer: Event, height: u32) -> Result<Result<OwnCell, 
     match answer {
         Event::OwnCell(cell) => Ok(Ok(OwnCell::Bitmap(cell))),
         Event::OutlineCell(cell) if cell.height == height => Ok(Ok(OwnCell::Outline(cell))),
-        Event::OutlineCell(cell) => Err(format!(
-            "an outline cell {} pixels high, where {height} was asked",
-            cell.height
-        )),
+        Event::OutlineCell(cell) => Err(words::outline_cell_pixels_high(cell.height, height)),
         Event::NoOwnCell(why) => Ok(Err(NoCell::answered(why.trim().to_owned()))),
-        _ => Err("a frame that answers no cell query".to_owned()),
+        _ => Err(words::FRAME_ANSWERS_CELL_QUERY.to_owned()),
     }
 }
 
@@ -385,7 +383,7 @@ fn head(r: &mut impl Read) -> Result<Option<(u32, u32)>, String> {
             Ok(n) => got = got.saturating_add(n),
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
             Err(e) if ended(&e) => return Ok(None),
-            Err(e) => return Err(format!("cannot read the helper's answer: {e}")),
+            Err(e) => return Err(words::cannot_read_helpers_answer(&e)),
         }
     }
     let [k0, k1, k2, k3, n0, n1, n2, n3] = b;
@@ -400,7 +398,7 @@ fn head(r: &mut impl Read) -> Result<Option<(u32, u32)>, String> {
 /// count is checked against the bytes, so a malformed set is an error,
 /// and the set's reader checks the rest.
 fn mapped_runs(bytes: &[u8]) -> Result<Vec<(u32, u32)>, String> {
-    let bad = || "glyphs whose map vtium cannot read".to_owned();
+    let bad = || words::GLYPHS_WHOSE_MAP_CANNOT.to_owned();
     let field = |at: usize, n: usize| bytes.get(at..at.checked_add(n)?);
     let u32_at = |at: usize| {
         field(at, 4)
@@ -476,21 +474,17 @@ pub(crate) fn frame(r: &mut impl Read) -> Option<Event> {
         FRAME_POINTER => crate::pointer_file::PICTURE_BYTES_MAX,
         FRAME_NO_POINTER => REASON_BYTES_MAX.saturating_add(8),
         FRAME_FAILED | FRAME_NO_OWN_CELL | FRAME_WARNING | FRAME_DRAWS_NOTHING => REASON_BYTES_MAX,
-        other => return Some(Event::Malformed(format!("a frame of unknown kind {other}"))),
+        other => return Some(Event::Malformed(words::frame_unknown_kind(other))),
     };
     if len > max {
-        return Some(Event::Malformed(format!(
-            "a frame of {len} bytes, past its kind's {max}"
-        )));
+        return Some(Event::Malformed(words::frame_bytes_past_kinds(len, max)));
     }
     let mut payload = vec![0u8; usize::try_from(len).unwrap_or(0)];
     match r.read_exact(&mut payload) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof || ended(&e) => return None,
         Err(e) => {
-            return Some(Event::Malformed(format!(
-                "cannot read the helper's answer: {e}"
-            )));
+            return Some(Event::Malformed(words::cannot_read_helpers_answer(&e)));
         }
     }
     let word = |b: &[u8], i: usize| -> Option<u32> {
@@ -503,7 +497,9 @@ pub(crate) fn frame(r: &mut impl Read) -> Option<Event> {
         FRAME_GLYPHS | FRAME_FILL => {
             // the rows line spacing adds to the set's cell, then the set
             let (Some(above), Some(below)) = (word(&payload, 0), word(&payload, 1)) else {
-                return Some(Event::Malformed("glyphs without their band".to_owned()));
+                return Some(Event::Malformed(
+                    words::GLYPHS_WITHOUT_THEIR_BAND.to_owned(),
+                ));
             };
             let band = Band { above, below };
             let payload = payload.split_off(8);
@@ -519,7 +515,7 @@ pub(crate) fn frame(r: &mut impl Read) -> Option<Event> {
                         runs,
                         bytes: len,
                     },
-                    Err(e) => Event::Malformed(format!("glyphs vtium cannot read: {e}")),
+                    Err(e) => Event::Malformed(words::glyphs_cannot_read(&e)),
                 },
             }
         }
@@ -544,7 +540,7 @@ pub(crate) fn frame(r: &mut impl Read) -> Option<Event> {
             }
             // a fill's end of the layout before the band
             _ if payload.len() == 8 => Event::Malformed(OTHER_BUILD.to_owned()),
-            _ => Event::Malformed("a fill's end without its cell".to_owned()),
+            _ => Event::Malformed(words::FILLS_END_WITHOUT_CELL.to_owned()),
         },
         FRAME_OWN_CELL | FRAME_OUTLINE_CELL => match *payload.as_slice() {
             [w0, w1, w2, w3, h0, h1, h2, h3] => {
@@ -554,24 +550,24 @@ pub(crate) fn frame(r: &mut impl Read) -> Option<Event> {
                 };
                 let side = 1..=vtium_font::CELL_SIDE_MAX;
                 if !(side.contains(&cell.width) && side.contains(&cell.height)) {
-                    Event::Malformed("an own cell past CELL_SIDE_MAX".to_owned())
+                    Event::Malformed(words::OWN_CELL_PAST_CELL.to_owned())
                 } else if kind == FRAME_OWN_CELL {
                     Event::OwnCell(cell)
                 } else {
                     Event::OutlineCell(cell)
                 }
             }
-            _ => Event::Malformed("an own cell without its size".to_owned()),
+            _ => Event::Malformed(words::OWN_CELL_WITHOUT_SIZE.to_owned()),
         },
         FRAME_NO_OWN_CELL => Event::NoOwnCell(String::from_utf8_lossy(&payload).into_owned()),
         FRAME_WARNING => Event::Warning(String::from_utf8_lossy(&payload).into_owned()),
         FRAME_SANDBOX => match word(&payload, 0) {
             Some(parts) => Event::Sandbox(parts),
-            _ => Event::Malformed("a sandbox report without its parts".to_owned()),
+            _ => Event::Malformed(words::SANDBOX_REPORT_WITHOUT_PARTS.to_owned()),
         },
         FRAME_READING => match word(&payload, 0) {
             Some(source) => Event::Reading(source),
-            _ => Event::Malformed("a source being read without its place".to_owned()),
+            _ => Event::Malformed(words::SOURCE_BEING_READ_WITHOUT.to_owned()),
         },
         FRAME_READ => Event::Read,
         FRAME_COVERAGE => coverage_answer(&payload),
@@ -593,7 +589,7 @@ fn coverage_answer(payload: &[u8]) -> Event {
         ))
     };
     let Some(n) = word(0).and_then(|n| usize::try_from(n).ok()) else {
-        return Event::Malformed("a coverage answer without its count".to_owned());
+        return Event::Malformed(words::COVERAGE_ANSWER_WITHOUT_COUNT.to_owned());
     };
     let covered: Option<Vec<u32>> = (1..=n)
         .map(|i| word(i).filter(|&c| char::from_u32(c).is_some()))
@@ -604,7 +600,7 @@ fn coverage_answer(payload: &[u8]) -> Event {
         .and_then(|at| payload.get(at..));
     match (covered, rest.map(std::str::from_utf8)) {
         (Some(covered), Some(Ok(font))) => Event::Coverage(covered, font.to_owned()),
-        _ => Event::Malformed("a coverage answer cut short or not UTF-8".to_owned()),
+        _ => Event::Malformed(words::COVERAGE_ANSWER_CUT_SHORT.to_owned()),
     }
 }
 

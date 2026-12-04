@@ -1137,7 +1137,7 @@ fn status_shows_what_each_vt_starts_and_runs() {
             })
             .unwrap()
     };
-    assert_eq!(row("VT"), ["VT", "at boot", "when switched to", "running"]);
+    assert_eq!(row("VT"), words::STATUS_HEADER);
     assert_eq!(row("2"), ["2", "getty@tty2", "getty@tty2", "getty@tty2"]);
     assert_eq!(
         row("3"),
@@ -3598,7 +3598,7 @@ fn the_vts_vtium_runs_on_are_those_of_its_running_units() {
 fn status_table(out: &str) -> Vec<Vec<String>> {
     let mut lines = out.lines().skip_while(|l| !l.starts_with("VT "));
     let header = lines.next().unwrap();
-    let starts: Vec<usize> = text::STATUS_HEADER
+    let starts: Vec<usize> = words::STATUS_HEADER
         .iter()
         .map(|title| header.find(title).unwrap())
         .collect();
@@ -3634,10 +3634,6 @@ fn status_table(out: &str) -> Vec<Vec<String>> {
 // unpadded, and "-" for an empty cell.
 #[test]
 fn the_status_tables_header_and_columns_are_fixed() {
-    assert_eq!(
-        text::STATUS_HEADER,
-        ["VT", "at boot", "when switched to", "running"]
-    );
     let mut m = Machine::gettys("status-layout");
     m.link("getty.target.wants/vtium@tty3.service", "vtium");
     m.fake.running = vec!["vtium@tty3.service".to_owned()];

@@ -6,6 +6,7 @@ use vtium_render::DecoColor;
 use vtium_term::Rgb;
 
 use super::keys::{self, Key, Kind, TEXT_MAX};
+use super::words;
 use super::{ModeSpec, Origin, Problem, Reports, Value};
 
 /// The key's default as a value; `None` when it has none.
@@ -38,8 +39,7 @@ pub(super) fn lookup(name: &str) -> Option<(&'static Key, bool)> {
 ///
 /// References:
 /// - ADR-1304 D5: a vtlook's name, and the top level's `vtlook`.
-const VTLOOK_NAME: &str =
-    "a vtlook's name is 1 to 64 of the characters A-Z a-z 0-9 . _ + -, with no path";
+const VTLOOK_NAME: &str = words::VTLOOKS_NAME_CHARACTERS_Z;
 
 /// Text holds at most [`TEXT_MAX`] bytes and no control character.
 fn text_ok(key: &'static Key, text: &str, origin: &Origin, reports: &mut Reports) -> bool {
@@ -274,8 +274,7 @@ pub(super) fn parse(
             Some((w, h)) => Some(Value::Size(w, h)),
             None => {
                 let value = text.to_owned();
-                let why =
-                    "a character cell is WIDTHxHEIGHT in pixels, as in a font set's cell= line";
+                let why = words::CHARACTER_CELL_WIDTHXHEIGHT_PIXELS;
                 reports.push(
                     origin.clone(),
                     Problem::BadValue {
@@ -315,7 +314,7 @@ pub(super) fn parse(
                         Problem::BadValue {
                             key: key.name,
                             value,
-                            why: "give one character that is not a control character or a space",
+                            why: words::GIVE_ONE_CHARACTER_CONTROL,
                         },
                     );
                     None
@@ -349,14 +348,14 @@ pub(super) fn parse_rgb(text: &str) -> Result<[u8; 3], &'static str> {
     let mut out = [0_u8; 3];
     let mut parts = text.split(',');
     for slot in &mut out {
-        let part = parts.next().ok_or("a color is three values, r,g,b")?.trim();
+        let part = parts.next().ok_or(words::COLOR_THREE_VALUES_R)?.trim();
         if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
-            return Err("each value must be a whole number");
+            return Err(words::EACH_VALUE_MUST_WHOLE);
         }
-        *slot = part.parse().map_err(|_| "each value must be 255 or less")?;
+        *slot = part.parse().map_err(|_| words::EACH_VALUE_MUST_LESS)?;
     }
     if parts.next().is_some() {
-        return Err("a color is three values, r,g,b");
+        return Err(words::COLOR_THREE_VALUES_R);
     }
     Ok(out)
 }
@@ -364,7 +363,7 @@ pub(super) fn parse_rgb(text: &str) -> Result<[u8; 3], &'static str> {
 /// A decoration color: `fg`, a palette index of one to three decimal
 /// digits from 0 to 255, a leading 0 not octal, or `#rrggbb`.
 pub(super) fn parse_deco_color(text: &str) -> Result<DecoColor, &'static str> {
-    const WHY: &str = "use fg, a palette number from 0 to 255, or #rrggbb";
+    const WHY: &str = words::USE_FG_PALETTE_NUMBER;
     if text == "fg" {
         return Ok(DecoColor::Foreground);
     }
@@ -394,23 +393,23 @@ fn parse_size(text: &str, max: u32) -> Result<(u32, u32), &'static str> {
     };
     text.split_once('x')
         .and_then(|(w, h)| Some((side(w)?, side(h)?)))
-        .ok_or("a size is WxH, each side a whole number from 1 up to the limit")
+        .ok_or(words::SIZE_WXH_EACH_SIDE)
 }
 
 /// A mode line, `[GPU][CONNECTOR]WxH[@RATE]`.
 pub(super) fn parse_mode(text: &str) -> Result<ModeSpec, &'static str> {
     let name = |s: &str| -> Result<Option<String>, &'static str> {
         if s.is_empty() {
-            Err("the connector name in brackets is empty")
+            Err(words::CONNECTOR_NAME_BRACKETS_EMPTY)
         } else if s.len() > MODE_NAME_MAX {
-            Err("the connector name is longer than 63 bytes")
+            Err(words::CONNECTOR_NAME_LONGER_THAN)
         } else {
             Ok(Some(s.to_owned()))
         }
     };
     let (gpu, connector, dims) = match text.split_once('[') {
         Some((gpu, rest)) => {
-            let (connector, dims) = rest.split_once(']').ok_or("a '[' has no ']'")?;
+            let (connector, dims) = rest.split_once(']').ok_or(words::A_HAS_NO)?;
             let gpu = if gpu.is_empty() { None } else { name(gpu)? };
             (gpu, name(connector)?, dims)
         }
@@ -419,7 +418,7 @@ pub(super) fn parse_mode(text: &str) -> Result<ModeSpec, &'static str> {
     let side = |s: &str| -> Result<u32, &'static str> {
         match s.parse::<u32>() {
             Ok(n) if (1..=65_535).contains(&n) && s.bytes().all(|b| b.is_ascii_digit()) => Ok(n),
-            _ => Err("a resolution is WxH, each from 1 to 65535"),
+            _ => Err(words::RESOLUTION_WXH_EACH),
         }
     };
     let (size, rate) = match dims.split_once('@') {
@@ -428,14 +427,12 @@ pub(super) fn parse_mode(text: &str) -> Result<ModeSpec, &'static str> {
                 .parse::<u32>()
                 .ok()
                 .filter(|_| rate.bytes().all(|b| b.is_ascii_digit()))
-                .ok_or("a refresh rate is a whole number of Hz")?;
+                .ok_or(words::REFRESH_RATE_WHOLE_NUMBER)?;
             (size, (rate > 0).then_some(rate))
         }
         None => (dims, None),
     };
-    let (w, h) = size
-        .split_once('x')
-        .ok_or("a resolution is WxH, each from 1 to 65535")?;
+    let (w, h) = size.split_once('x').ok_or(words::RESOLUTION_WXH_EACH)?;
     Ok(ModeSpec {
         gpu,
         connector,
@@ -474,7 +471,7 @@ pub(super) fn split_command(text: &str) -> Result<Vec<String>, &'static str> {
             (Quote::None, '\'') => quote = Quote::Single,
             (Quote::None, '"') => quote = Quote::Double,
             (Quote::None, '\\') => {
-                word.push(chars.next().ok_or("the command ends with a backslash")?);
+                word.push(chars.next().ok_or(words::COMMAND_ENDS_BACKSLASH)?);
                 in_word = true;
             }
             (Quote::Single, '\'') | (Quote::Double, '"') => quote = Quote::None,
@@ -496,13 +493,13 @@ pub(super) fn split_command(text: &str) -> Result<Vec<String>, &'static str> {
         }
     }
     if quote != Quote::None {
-        return Err("a quote is not closed");
+        return Err(words::QUOTE_CLOSED);
     }
     if in_word {
         words.push(word);
     }
     if words.is_empty() {
-        return Err("no command");
+        return Err(words::NO_COMMAND);
     }
     Ok(words)
 }

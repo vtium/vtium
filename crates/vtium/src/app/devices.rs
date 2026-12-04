@@ -19,6 +19,7 @@ use crate::head::place_display;
 use crate::video::Video;
 
 use super::drawing::power_down;
+use super::words;
 use super::{App, Exit};
 
 impl App {
@@ -40,7 +41,7 @@ impl App {
                 self.rehover();
                 for (node, video) in &mut self.videos {
                     if let Err(e) = video.wake_up() {
-                        log::warn!("cannot wake {}: {e}", node.display());
+                        words::cannot_wake(node.display(), &e, crate::log_to::warn(module_path!()));
                     }
                 }
                 self.darken();
@@ -101,7 +102,11 @@ impl App {
                     }
                     self.retaking.insert(node.clone());
                     if let Err(e) = video.wake_up() {
-                        log::warn!("cannot set up {} again: {e}", node.display());
+                        words::cannot_set_up_again(
+                            node.display(),
+                            &e,
+                            crate::log_to::warn(module_path!()),
+                        );
                     }
                 }
                 self.darken();
@@ -147,8 +152,8 @@ impl App {
                     .map(|video| video.name(id))
                     .filter(|name| !name.is_empty() && name != "?")
                     .map_or_else(
-                        || "an unnamed display".to_owned(),
-                        |name| format!("display {name}"),
+                        || words::UNNAMED_DISPLAY.to_owned(),
+                        |name| words::display_name(&name),
                     );
                 log::info!(
                     "{name} is dark but still connected, so its head keeps its sessions until the display lights"
@@ -208,11 +213,12 @@ impl App {
                         // size and its renderer, so it never draws at a
                         // size its renderer was not made for; it draws
                         // nothing until the next set-up.
-                        (Some((size, _)), Some(Err(e))) => log::warn!(
-                            "cannot draw display {} at its new size {}x{}: {e}",
+                        (Some((size, _)), Some(Err(e))) => words::cannot_draw_display_new(
                             name.as_deref().unwrap_or("?"),
                             size.0,
-                            size.1
+                            size.1,
+                            &e,
+                            crate::log_to::warn(module_path!()),
                         ),
                         _ => {}
                     }
@@ -280,14 +286,14 @@ impl App {
                     .get(node)
                     .is_some_and(|video| video.backend() == "drm2d");
                 if slowly {
-                    log::warn!(
-                        "{}: the displays did not wake. vtium tries again once a second while this VT is shown, and at once at the next key press",
-                        node.display()
+                    words::displays_did_wake_tries(
+                        node.display(),
+                        crate::log_to::warn(module_path!()),
                     );
                 } else {
-                    log::warn!(
-                        "{}: the displays did not wake. vtium tries again at the next key press",
-                        node.display()
+                    words::displays_did_wake_tries_2(
+                        node.display(),
+                        crate::log_to::warn(module_path!()),
                     );
                 }
             }
@@ -326,7 +332,7 @@ impl App {
             if let Some(video) = self.videos.get_mut(&node)
                 && let Err(e) = video.hotplug()
             {
-                log::warn!("{}: hotplug: {e}", node.display());
+                words::hotplug_e(node.display(), &e, crate::log_to::warn(module_path!()));
             }
         }
         self.release_now(now);
@@ -390,7 +396,7 @@ impl App {
                 if let Some(video) = self.videos.get_mut(&node)
                     && let Err(e) = video.hotplug()
                 {
-                    log::warn!("{}: hotplug: {e}", node.display());
+                    words::hotplug_e(node.display(), &e, crate::log_to::warn(module_path!()));
                 }
             }
         }
@@ -406,7 +412,7 @@ impl App {
                 log::debug!("{} waits for the seat manager", node.display());
                 self.waiting_videos.insert(node.to_owned(), (kind, card));
             }
-            Err(e) => log::warn!("cannot open {}: {e}", node.display()),
+            Err(e) => words::cannot_open(node.display(), &e, crate::log_to::warn(module_path!())),
         }
     }
 

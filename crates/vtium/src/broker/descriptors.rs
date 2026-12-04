@@ -27,6 +27,7 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::sync::mpsc::{self, Sender};
 
 use super::protocol::Link;
+use super::words;
 
 /// The socket between the root process and the drawer: the root process's
 /// end, on which the kernel refuses descriptors where it can, and the
@@ -76,10 +77,7 @@ impl Closer {
         if self.queue.is_none() {
             match start() {
                 Ok(queue) => self.queue = Some(queue),
-                Err(e) => log::warn!(
-                    target: "broker",
-                    "vtium's root process cannot start the thread that closes the descriptors its drawing process sends, so it leaves them open: {e}"
-                ),
+                Err(e) => words::root_process_cannot_start(&e, vtium::log_to::warn("broker")),
             }
         }
         let unsent = match &self.queue {

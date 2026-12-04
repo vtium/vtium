@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use super::words;
 use vtium_platform::display::{DPI_ASSUMED, DisplayId, Dpms};
 #[cfg(feature = "filters")]
 use vtium_render::Depth;
@@ -36,7 +37,7 @@ impl App {
         // (ADR-1401 D16).
         if self.awake && !self.hand_overs.given_up(&node) {
             if let Err(e) = video.wake_up() {
-                log::warn!("cannot wake {}: {e}", node.display());
+                words::cannot_wake(node.display(), &e, crate::log_to::warn(module_path!()));
             }
         } else {
             video.sleep();
@@ -153,7 +154,11 @@ impl App {
             if let Some(video) = self.videos.get_mut(node)
                 && let Err(e) = video.set_dpms(*id, Dpms::Off)
             {
-                log::warn!("cannot set display {} off: {e}", video.name(*id));
+                words::cannot_set_display_off(
+                    video.name(*id),
+                    &e,
+                    crate::log_to::warn(module_path!()),
+                );
             }
         }
     }
@@ -176,9 +181,7 @@ impl App {
             && self.head_config(h).number(&keys::DISPLAY_DPI).is_none()
             && self.assumed.insert((node.to_owned(), id))
         {
-            crate::warn::warn(format_args!(
-                "display {name} reports no physical size: vtium assumes {DPI_ASSUMED} DPI, which display-dpi can state"
-            ));
+            words::no_physical_size(&name, DPI_ASSUMED, |line| crate::warn::warn(line));
         }
         self.choose_font_adding(h, Some(size));
         // the display draws the pointer theme of its head's look
@@ -187,7 +190,7 @@ impl App {
             return;
         };
         let Ok(face) = head.face(head.font_size.max(1), &self.locale) else {
-            log::error!("cannot load the font for display {name}");
+            words::cannot_load_font_display(&name, crate::log_to::error(module_path!()));
             return;
         };
         let font = head.font_at(face, &self.config);
@@ -322,10 +325,9 @@ impl App {
             Ok((face, base)) => {
                 if !head.has_font {
                     for (range, n) in vtium_font::Coverage::new(|r| face.coverage(r)).partial() {
-                        crate::warn::warn(format_args!(
-                            "the font covers {} of {} characters of {range:?}; that range draws the sprites unless glyph-source says otherwise",
-                            n.covered, n.total
-                        ));
+                        words::font_covers_part(n.covered, n.total, range, |line| {
+                            crate::warn::warn(line)
+                        });
                     }
                 }
                 head.has_font = true;
@@ -333,7 +335,7 @@ impl App {
                 base
             }
             Err(e) => {
-                log::error!("cannot load the font: {e}");
+                words::cannot_load_font(&e, crate::log_to::error(module_path!()));
                 return false;
             }
         };

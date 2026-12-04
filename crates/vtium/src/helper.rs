@@ -846,7 +846,7 @@ impl Helper {
             // its answer comes late
             self.deferred.push(height);
             return Err(NoCell {
-                why: "the font helper is starting again after a failure".to_owned(),
+                why: words::FONT_HELPER_STARTING_AGAIN.to_owned(),
                 late: true,
                 from_frit: false,
             });
@@ -875,7 +875,7 @@ impl Helper {
             let event = self
                 .running
                 .as_ref()
-                .ok_or_else(|| NoCell::refused("the helper is not running".to_owned()))?
+                .ok_or_else(|| NoCell::refused(words::HELPER_RUNNING.to_owned()))?
                 .events
                 .recv_timeout(left);
             return match event {
@@ -941,7 +941,7 @@ impl Helper {
                     self.deferred.push(height);
                     self.early.push_back(closed);
                     Err(NoCell {
-                        why: "the font helper ended, and vtium starts it again".to_owned(),
+                        why: words::FONT_HELPER_ENDED_STARTS.to_owned(),
                         late: true,
                         from_frit: false,
                     })
@@ -949,8 +949,8 @@ impl Helper {
                 Ok(other) => {
                     let why = match &other {
                         Event::Failed(why) => failure(why),
-                        Event::Malformed(why) => format!("the helper's answer was refused: {why}"),
-                        _ => "the helper sent what answers no cell query".to_owned(),
+                        Event::Malformed(why) => words::helpers_answer_refused(why),
+                        _ => words::HELPER_SENT_WHAT_ANSWERS.to_owned(),
                     };
                     self.early.push_back(other);
                     Err(NoCell::refused(why))
@@ -961,7 +961,7 @@ impl Helper {
                     // that never gives it is ended as a hung helper is.
                     self.due.get_or_insert(after(clock(), self.answer_within()));
                     Err(NoCell {
-                        why: format!("the helper gave no answer in {} ms", wait.as_millis()),
+                        why: words::helper_gave_answer_ms(wait.as_millis()),
                         late: true,
                         from_frit: false,
                     })
@@ -990,7 +990,7 @@ impl Helper {
             height: 0,
         };
         if self.search.is_some() {
-            return Err("the font helper is starting again after a failure".to_owned());
+            return Err(words::FONT_HELPER_STARTING_AGAIN.to_owned());
         }
         if self.failed.is_none() {
             self.send(
@@ -1014,7 +1014,7 @@ impl Helper {
             let event = self
                 .running
                 .as_ref()
-                .ok_or_else(|| "the helper is not running".to_owned())?
+                .ok_or_else(|| words::HELPER_RUNNING.to_owned())?
                 .events
                 .recv_timeout(left);
             return match event {
@@ -1031,15 +1031,12 @@ impl Helper {
                     continue;
                 }
                 Ok(Event::Failed(why)) => Err(failure(&why)),
-                Ok(Event::Malformed(why)) => Err(format!("the helper's answer was refused: {why}")),
+                Ok(Event::Malformed(why)) => Err(words::helpers_answer_refused(&why)),
                 Ok(other) => {
                     self.early.push_back(other);
                     continue;
                 }
-                Err(_) => Err(format!(
-                    "the helper gave no answer in {} ms",
-                    wait.as_millis()
-                )),
+                Err(_) => Err(words::helper_gave_answer_ms(wait.as_millis())),
             };
         }
     }
@@ -1067,7 +1064,7 @@ impl Helper {
             height: 0,
         };
         if self.search.is_some() {
-            return Err("the font helper is starting again after a failure".to_owned());
+            return Err(words::FONT_HELPER_STARTING_AGAIN.to_owned());
         }
         if self.failed.is_none() {
             self.send(
@@ -1091,7 +1088,7 @@ impl Helper {
             let event = self
                 .running
                 .as_ref()
-                .ok_or_else(|| "the helper is not running".to_owned())?
+                .ok_or_else(|| words::HELPER_RUNNING.to_owned())?
                 .events
                 .recv_timeout(left);
             return match event {
@@ -1106,15 +1103,12 @@ impl Helper {
                     continue;
                 }
                 Ok(Event::Failed(why)) => Err(failure(&why)),
-                Ok(Event::Malformed(why)) => Err(format!("the helper's answer was refused: {why}")),
+                Ok(Event::Malformed(why)) => Err(words::helpers_answer_refused(&why)),
                 Ok(other) => {
                     self.early.push_back(other);
                     continue;
                 }
-                Err(_) => Err(format!(
-                    "the helper gave no answer in {} ms",
-                    wait.as_millis()
-                )),
+                Err(_) => Err(words::helper_gave_answer_ms(wait.as_millis())),
             };
         }
     }
@@ -1311,3 +1305,4 @@ const DIE_BY: &str = "VTIUM_TEST_DIE_BY";
     reason = "a test fails by panicking"
 )]
 mod tests;
+pub(crate) mod words;

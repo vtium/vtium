@@ -17,6 +17,7 @@ use crate::config::keys::FONT_HELPER;
 
 use super::sandbox::sandbox_args;
 use super::wire::{ACTIVE, ACTIVE_BYTES_MAX, ACTIVE_PATH_MAX, REQUEST_MAGIC, len32, put32};
+use super::words;
 
 /// The helper's program vtium is built with, `font-helper`'s default, set
 /// at build time with `VTIUM_FONT_HELPER`: the key table's.
@@ -50,13 +51,9 @@ impl Command {
     /// `nobody` in `/etc/passwd`, since the helper never runs as root.
     pub fn system(program: &Path) -> Result<Command, String> {
         let account = if rustix::process::geteuid().is_root() {
-            let passwd = std::fs::read_to_string("/etc/passwd").map_err(|e| {
-                format!("cannot read /etc/passwd to find the font helper's account: {e}")
-            })?;
-            Some(
-                nobody(&passwd)
-                    .ok_or("/etc/passwd has no user nobody to run the font helper as")?,
-            )
+            let passwd = std::fs::read_to_string("/etc/passwd")
+                .map_err(|e| words::cannot_read_etc_passwd(&e))?;
+            Some(nobody(&passwd).ok_or(words::ETC_PASSWD_HAS_USER)?)
         } else {
             None
         };
@@ -240,9 +237,8 @@ impl Launcher {
         let Some(account) = self.command.account else {
             return Ok(());
         };
-        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).map_err(|e| {
-            format!("vtium cannot read the font helper's ids from /proc/{pid}/status: {e}")
-        })?;
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status"))
+            .map_err(|e| words::cannot_read_font_helpers(pid, &e))?;
         holds_account(&status, account)
     }
 
@@ -251,10 +247,7 @@ impl Launcher {
     /// mounted: with `/proc` unmounted the start fails there, not at the
     /// program's path.
     pub fn failed(&self, e: &std::io::Error) -> String {
-        format!(
-            "vtium cannot start the font helper {}: {e}. vtium starts it through /proc/self/fd, so /proc must be mounted.",
-            self.command.program.display(),
-        )
+        words::cannot_start_font_helper(self.command.program.display(), e)
     }
 }
 
@@ -271,26 +264,16 @@ pub(super) fn status_ids(status: &str, key: &str) -> Option<Vec<u32>> {
 /// `(uid, gid)` alone: each of its four uids `uid`, each of its four gids
 /// `gid`, and no supplementary group. Says why not.
 pub(super) fn holds_account(status: &str, (uid, gid): (u32, u32)) -> Result<(), String> {
-    let ids = |key: &str| {
-        status_ids(status, key).ok_or_else(|| {
-            format!("the helper's ids do not read: its status has no {key} line vtium reads")
-        })
-    };
+    let ids = |key: &str| status_ids(status, key).ok_or_else(|| words::helpers_ids_do_read(key));
     let (uids, gids, groups) = (ids("Uid:")?, ids("Gid:")?, ids("Groups:")?);
     if uids.len() != 4 || uids.iter().any(|&u| u != uid) {
-        return Err(format!(
-            "the helper runs as uids {uids:?}, not as {uid} alone, the account vtium started it as"
-        ));
+        return Err(words::helper_runs_uids_alone(&uids, uid));
     }
     if gids.len() != 4 || gids.iter().any(|&g| g != gid) {
-        return Err(format!(
-            "the helper runs with gids {gids:?}, not with {gid} alone, the account vtium started it as"
-        ));
+        return Err(words::helper_runs_gids_alone(&gids, gid));
     }
     if !groups.is_empty() {
-        return Err(format!(
-            "the helper holds the supplementary groups {groups:?}, which vtium could not drop as it started it as uid {uid}"
-        ));
+        return Err(words::helper_holds_supplementary_groups(&groups, uid));
     }
     Ok(())
 }
@@ -323,7 +306,7 @@ pub fn program(config: &Config) -> PathBuf {
 /// owns, or that its group or others may write; and a setuid or setgid
 /// file, which would run with its owner's or group's rights.
 pub fn open_program(path: &Path, me: u32) -> Result<OwnedFd, String> {
-    open_trusted(path, me, "the font helper")
+    open_trusted(path, me, words::FONT_HELPER)
 }
 
 /// Opens and checks the program at `path` as [`open_program`] opens the
@@ -332,21 +315,19 @@ pub fn open_program(path: &Path, me: u32) -> Result<OwnedFd, String> {
 pub fn open_trusted(path: &Path, me: u32, what: &str) -> Result<OwnedFd, String> {
     let name = path.display();
     if !path.is_absolute() {
-        return Err(format!(
-            "vtium does not start {what} {name}: the path is not absolute"
-        ));
+        return Err(words::does_start_path_absolute(what, &name));
     }
     let opened = rustix::fs::open(path, OFlags::PATH | OFlags::CLOEXEC, Mode::empty())
-        .map_err(|e| format!("cannot open {what} {name}: {e}"))?;
+        .map_err(|e| words::cannot_open(what, &name, e))?;
     // A descriptor from 0 to 2 would be replaced by a child's stdio before
     // its exec. Rust's runtime opens /dev/null on each of them that vtium
     // starts with closed, so this keeps that from mattering to the helper
     // if it ever stops.
     let file = rustix::io::fcntl_dupfd_cloexec(&opened, 3)
-        .map_err(|e| format!("cannot prepare {what} {name}: {e}"))?;
+        .map_err(|e| words::cannot_prepare(what, &name, e))?;
     drop(opened);
     let stat = rustix::fs::fstat(&file)
-        .map_err(|e| format!("cannot read the owner and permissions of {what} {name}: {e}"))?;
+        .map_err(|e| words::cannot_read_owner_permissions(what, &name, e))?;
     match refusal(
         FileType::from_raw_mode(stat.st_mode),
         stat.st_uid,
@@ -354,7 +335,7 @@ pub fn open_trusted(path: &Path, me: u32, what: &str) -> Result<OwnedFd, String>
         me,
     ) {
         None => Ok(file),
-        Some(why) => Err(format!("vtium does not start {what} {name}: it {why}")),
+        Some(why) => Err(words::does_start(what, &name, &why)),
     }
 }
 
@@ -362,23 +343,18 @@ pub fn open_trusted(path: &Path, me: u32, what: &str) -> Result<OwnedFd, String>
 /// `mode`, when it runs as `me`; `None` when it does not.
 pub(super) fn refusal(kind: FileType, owner: u32, mode: u32, me: u32) -> Option<String> {
     if kind != FileType::RegularFile {
-        return Some("is not a regular file".to_owned());
+        return Some(words::REGULAR_FILE.to_owned());
     }
     if mode & 0o6000 != 0 {
         // vtium drops to nobody before the exec, and the helper sets
         // no_new_privs only after it, so a setuid root helper runs as root
-        return Some(format!("is setuid or setgid (mode {:o})", mode & 0o7777));
+        return Some(words::setuid_setgid_mode(&mode & 0o7777));
     }
     if owner != 0 && owner != me {
-        return Some(format!(
-            "belongs to uid {owner}, which is neither root nor vtium's own account"
-        ));
+        return Some(words::belongs_uid_which_neither(owner));
     }
     if mode & 0o022 != 0 {
-        return Some(format!(
-            "can be changed by its group or by other users (mode {:o})",
-            mode & 0o7777
-        ));
+        return Some(words::can_changed_group_other(&mode & 0o7777));
     }
     None
 }

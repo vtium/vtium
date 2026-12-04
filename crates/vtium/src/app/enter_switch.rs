@@ -19,6 +19,7 @@ use std::path::Path;
 use vtium_platform::input::{KeyEvent, Mods as InputMods};
 
 use super::App;
+use super::words;
 use crate::console::Mode;
 
 /// Which VTs vtium runs on now, and the mode the command that enables
@@ -134,7 +135,7 @@ impl App {
     /// The text of the notice of the display `connector` on VT `vt`, `None`
     /// without a VT number, which is configured for the head at `owner` of
     /// the file's heads, if any (ADR-1401 D3): what
-    /// [`crate::notice::unused_display`] says, and,
+    /// [`crate::notice::words::unused_display`] says, and,
     /// while a keyboard of a head that switches on Enter is present, the
     /// line that says where Enter takes it.
     pub(super) fn unused_text(
@@ -144,22 +145,26 @@ impl App {
         owner: Option<usize>,
         running: &mut Option<Result<VtiumVts, String>>,
     ) -> String {
-        let named = owner
-            .and_then(|h| self.rules.heads.get(h))
-            .map(|head| crate::notice::Owner {
-                head: &head.name,
-                vts: &head.vts,
-            });
-        let text = crate::notice::unused_display(vt, connector, named.as_ref());
+        let named =
+            owner
+                .and_then(|h| self.rules.heads.get(h))
+                .map(|head| crate::notice::words::Owner {
+                    head: &head.name,
+                    vts: &head.vts,
+                });
+        let text = crate::notice::words::unused_display(vt, connector, named.as_ref());
         let switches =
             owner.filter(|&h| self.rules.switch_on_enter(h) && self.routes.keyboard_elsewhere(h));
         let Some(h) = switches else {
             return text;
         };
         match self.reach(h, running) {
-            Reach::To(n) => format!("{text}\n{}", crate::notice::enter_switches(n)),
+            Reach::To(n) => format!("{text}\n{}", crate::notice::words::enter_switches(n)),
             Reach::Enable(vts, mode) => {
-                format!("{text}\n{}", crate::notice::enable_to_switch(&vts, mode))
+                format!(
+                    "{text}\n{}",
+                    crate::notice::words::enable_to_switch(&vts, mode)
+                )
             }
             Reach::Unknown => text,
         }
@@ -187,26 +192,33 @@ impl App {
             Reach::To(n) => {
                 log::info!("Enter on keyboard {keyboard} switches to VT {n}, where {name} runs.");
                 if !self.vt.key(&switch_key(n)) {
-                    log::warn!(
-                        "Enter on keyboard {keyboard} cannot switch to VT {n}: this VT is not shown."
+                    words::enter_keyboard_cannot_switch(
+                        &keyboard,
+                        n,
+                        crate::log_to::warn(module_path!()),
                     );
                 }
             }
             Reach::Enable(vts, mode) => {
-                log::warn!(
-                    "Enter on keyboard {keyboard} switches nowhere: {}",
-                    crate::notice::enable_to_switch(&vts, mode)
+                words::enter_keyboard_switches_nowhere(
+                    &keyboard,
+                    crate::notice::words::enable_to_switch(&vts, mode),
+                    crate::log_to::warn(module_path!()),
                 );
                 // The notices say which VT to enable at the guards' next
                 // run, which this answer settles.
                 self.guard_due = true;
             }
             Reach::Unknown => match running {
-                Some(Err(why)) => log::warn!(
-                    "Enter on keyboard {keyboard} switches nowhere: vtium cannot tell which VTs vtium runs on, because {why}"
+                Some(Err(why)) => words::enter_keyboard_switches_nowhere_2(
+                    &keyboard,
+                    &why,
+                    crate::log_to::warn(module_path!()),
                 ),
-                _ => log::warn!(
-                    "Enter on keyboard {keyboard} switches nowhere: no VT of {name} is one Ctrl-Alt and a function key can switch to."
+                _ => words::enter_keyboard_switches_nowhere_3(
+                    &keyboard,
+                    &name,
+                    crate::log_to::warn(module_path!()),
                 ),
             },
         }

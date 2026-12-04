@@ -108,10 +108,10 @@ pub(super) struct Serve {
 /// Runs the loop on `link`, the socket to the compositor, for the console
 /// whose pty master is `master`, until the socket closes.
 pub(super) fn serve(link: Link, master: OwnedFd, clock: Clock) -> Result<(), String> {
-    let size = vtium_platform::pty::size(master.as_fd())
-        .map_err(|e| format!("it cannot read its pty's size: {e}"))?;
+    let size =
+        vtium_platform::pty::size(master.as_fd()).map_err(|e| words::cannot_read_ptys_size(&e))?;
     let mut event_loop: EventLoop<'static, Serve> =
-        EventLoop::try_new().map_err(|e| format!("it cannot make its loop: {e}"))?;
+        EventLoop::try_new().map_err(|e| words::cannot_make_loop(&e))?;
     let link = Rc::new(link);
     let grid = Grid {
         cols: size.cols.clamp(1, COLUMNS_MAX),
@@ -150,12 +150,12 @@ pub(super) fn serve(link: Link, master: OwnedFd, clock: Clock) -> Result<(), Str
                 Ok(PostAction::Continue)
             },
         )
-        .map_err(|e| format!("it cannot watch its socket: {e}"))?;
+        .map_err(|e| words::cannot_watch_socket(&e))?;
     loop {
         let wait = serve.wait();
         event_loop
             .dispatch(wait, &mut serve)
-            .map_err(|e| format!("its loop failed: {e}"))?;
+            .map_err(|e| words::loop_failed(&e))?;
         serve.turn();
         if let Some(why) = serve.failed.take() {
             return Err(why);
@@ -172,10 +172,9 @@ fn new_screen(link: &Link, grid: &Grid) -> Result<Encoder, String> {
         cols: grid.cols,
         rows: grid.rows,
     };
-    let screen =
-        Encoder::new(layout).map_err(|e| format!("it cannot make its screen file: {e}"))?;
+    let screen = Encoder::new(layout).map_err(|e| words::cannot_make_screen_file(&e))?;
     link.send_from_session(&FromSession::Screen { layout }, Some(screen.as_fd()))
-        .map_err(|e| format!("it cannot send its screen file: {e}"))?;
+        .map_err(|e| words::cannot_send_screen_file(&e))?;
     Ok(screen)
 }
 
@@ -227,7 +226,7 @@ impl Serve {
             None => self.link.send_from_session(message, None),
         };
         if let Err(e) = sent {
-            self.fail(format!("it cannot send to the compositor: {e}"));
+            self.fail(words::cannot_send_compositor(&e));
         }
     }
 
@@ -245,7 +244,7 @@ impl Serve {
                     log::debug!(target: "session", "vtium's session process refuses a message: {}", refused.why);
                 }
                 Err(e) => {
-                    self.fail(format!("it cannot read its socket: {e}"));
+                    self.fail(words::cannot_read_socket(&e));
                     return;
                 }
             }
@@ -391,7 +390,7 @@ impl Serve {
             None => return,
         };
         if let Err(e) = started {
-            self.fail(format!("it cannot run its console's pty: {e}"));
+            self.fail(words::cannot_run_consoles_pty(&e));
         }
         self.dirty = true;
     }
@@ -410,7 +409,7 @@ impl Serve {
             if let Some(pty) = session.pty_mut()
                 && let Err(e) = pty.resize(pty_size(&grid))
             {
-                log::warn!(target: "session", "vtium's session process cannot set its pty's size: {e}");
+                words::session_process_cannot_set(&e, vtium::log_to::warn("session"));
             }
             #[cfg(feature = "images")]
             self.pictures
@@ -587,7 +586,7 @@ impl Serve {
         let written = screen.write(&mut session.term_mut().terminal);
         let mut frame = match written {
             Ok(frame) => frame,
-            Err(e) => return self.fail(format!("it cannot write its screen file: {e}")),
+            Err(e) => return self.fail(words::cannot_write_screen_file(&e)),
         };
         frame.answered = answered;
         frame.ended = ended;
@@ -872,3 +871,4 @@ mod pictures {
     reason = "a test fails by panicking"
 )]
 mod tests;
+mod words;

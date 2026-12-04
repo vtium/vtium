@@ -14,7 +14,7 @@
 use std::path::Path;
 
 use super::{Setting, files, read, vt};
-use crate::console::text::sddm as text;
+use crate::console::words::sddm as words;
 
 /// The last `[X11] MinimumVT=` SDDM's files set, with its file.
 fn minimum_vt(root: &Path) -> Option<(String, String)> {
@@ -51,8 +51,8 @@ pub fn config(root: &Path) -> Option<Setting> {
     let (value, file) = minimum_vt(root)?;
     let n = vt(value.parse().ok()?)?;
     Some(Setting {
-        source: format!("MinimumVT={n} in {file}"),
-        effect: text::minimum_vt(n),
+        source: words::setting(n, &file),
+        effect: words::minimum_vt(n),
         vt: n,
     })
 }

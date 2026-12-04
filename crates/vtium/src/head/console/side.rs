@@ -852,7 +852,7 @@ impl crate::head::Head {
                 let session = &mut self.console.session;
                 session.input(Input::Select(Select::Clear));
                 if picked {
-                    session.input(Input::Note(Some(crate::notice::link_copied(&text))));
+                    session.input(Input::Note(Some(crate::notice::words::link_copied(&text))));
                     self.note_shows = true;
                 }
             }
@@ -861,7 +861,7 @@ impl crate::head::Head {
         }
         if self.console.session.take_no_links() && self.hints.is_some() {
             self.end_link_hints();
-            let note = crate::notice::NO_LINKS.to_owned();
+            let note = crate::notice::words::NO_LINKS.to_owned();
             self.console.session.input(Input::Note(Some(note)));
             self.note_shows = true;
         }

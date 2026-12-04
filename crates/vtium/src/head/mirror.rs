@@ -63,6 +63,7 @@ use vtium_term::{
 use crate::term::Snapshot;
 use crate::term::wire::{FLAGS, SCRIPT_SHIFT, SCRIPTS, UNDERLINE_SHIFT, UNDERLINES};
 
+use super::words;
 pub use protocol::{Frame, Layout, ScreenFile};
 
 /// Why the mirror refused a frame. It took no part of the frame.
@@ -82,8 +83,8 @@ impl fmt::Display for Refused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Refused::Protocol(r) => write!(f, "{r}"),
-            Refused::Parts(e) => write!(f, "a row is not a line vtium keeps: {e}"),
-            Refused::Field(name) => write!(f, "the frame's {name} does not fit"),
+            Refused::Parts(e) => words::row_line_keeps(e, |a| f.write_fmt(a)),
+            Refused::Field(name) => words::frames_does_fit(name, |a| f.write_fmt(a)),
         }
     }
 }
@@ -285,7 +286,7 @@ impl Mirror {
     ) -> Result<(), Refused> {
         let layout = self.layout;
         if file.layout() != layout {
-            return Err(Refused::Field("screen file"));
+            return Err(Refused::Field(words::SCREEN_FILE));
         }
         if !frame.fits(&layout) {
             return Err(Refused::Field("rows"));
@@ -337,7 +338,7 @@ impl Mirror {
         )?;
         #[cfg(not(feature = "scroll-pan"))]
         if frame.above != 0 {
-            return Err(Refused::Field("rows above"));
+            return Err(Refused::Field(words::ROWS_ABOVE));
         }
         let link_hints: Vec<LinkHint> = file.hints(frame)?.iter().map(hint_from).collect();
         let mut labelled: Vec<LinkId> = link_hints.iter().map(|h| h.link).collect();
@@ -482,7 +483,9 @@ impl Mirror {
         }
         // the records take exactly the bytes the frame names
         if at != copy.len() {
-            return Err(Refused::Protocol(protocol::Refusal::Field("row bytes")));
+            return Err(Refused::Protocol(protocol::Refusal::Field(
+                words::ROW_BYTES,
+            )));
         }
         Ok(read)
     }
@@ -831,7 +834,7 @@ fn cell_from(c: &protocol::Cell) -> Result<vtium_term::Cell, Refused> {
         protocol::Content::Empty => Content::Empty,
         protocol::Content::Char(ch) => Content::Char(ch),
         protocol::Content::Cluster(o) => Content::Cluster(
-            vtium_term::ClusterOffset::new(o).ok_or(Refused::Field("cluster offset"))?,
+            vtium_term::ClusterOffset::new(o).ok_or(Refused::Field(words::CLUSTER_OFFSET))?,
         ),
     };
     let width = match c.width {
@@ -864,7 +867,7 @@ fn run_from(r: &protocol::SizedRun) -> Result<vtium_term::SizedRun, Refused> {
         usize::from(r.row),
         size,
     )
-    .ok_or(Refused::Field("sized run"))
+    .ok_or(Refused::Field(words::SIZED_RUN))
 }
 
 /// vtium-term's parts of the line `row` holds, before vtium-term checks

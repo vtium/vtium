@@ -5,6 +5,8 @@
 //! the drawing process's greeter session does not open under logind, and
 //! why a reload changed nothing or did not reach systemd.
 
+use std::fmt;
+
 /// The journal line of a vtium started as root on a machine without the
 /// system account `account`, which runs as one process.
 pub fn no_account(account: &str) -> String {
@@ -25,8 +27,8 @@ pub fn below_floor(abi: &std::io::Result<u32>) -> String {
         Err(e) => format!("no landlock ABI ({e})"),
     };
     format!(
-        "This kernel is below vtium's floor: it reports {found}, and vtium splits only from landlock ABI {}, of Linux 6.12, with landlock among the active security modules. So vtium runs as one process, as root.",
-        vtium_platform::landlock::FLOOR_ABI
+        "This kernel is below vtium's floor: it reports {found}, and vtium splits only from landlock ABI {floor_abi}, of Linux 6.12, with landlock among the active security modules. So vtium runs as one process, as root.",
+        floor_abi = vtium_platform::landlock::FLOOR_ABI
     )
 }
 
@@ -197,9 +199,9 @@ pub fn session_process_restarted(
     status: super::protocol::Status,
 ) -> String {
     format!(
-        "head {}: console {}: the session process ended ({status:?}), so vtium starts it again with a blank screen. The session runs on.",
-        console.head.as_str(),
-        console.console
+        "head {head}: console {console}: the session process ended ({status:?}), so vtium starts it again with a blank screen. The session runs on.",
+        head = console.head.as_str(),
+        console = console.console
     )
 }
 
@@ -208,10 +210,431 @@ pub fn session_process_restarted(
 #[cfg(feature = "session-processes")]
 pub fn session_process_too_quick(console: &super::protocol::ConsoleRef) -> String {
     format!(
-        "head {}: console {}: the session process ended within {} s of its start {} times running, so vtium does not start it again.",
-        console.head.as_str(),
-        console.console,
-        vtium::respawn::QUICK.as_secs(),
-        vtium::respawn::QUICK_RESTARTS.saturating_add(1)
+        "head {head}: console {console}: the session process ended within {quick} s of its start {times} times running, so vtium does not start it again.",
+        head = console.head.as_str(),
+        console = console.console,
+        quick = vtium::respawn::QUICK.as_secs(),
+        times = vtium::respawn::QUICK_RESTARTS.saturating_add(1)
     )
+}
+
+/// A warning that `Begun::read` logs.
+pub fn cannot_make_run_directory<R>(
+    vt: impl fmt::Display,
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium cannot make its run directory for tty{vt}: {e}"
+    ))
+}
+
+/// A warning that `Begun::processes` logs.
+#[cfg(feature = "images")]
+pub fn root_process_starts_image<R>(
+    why: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "{why}; vtium's root process starts no image helper"
+    ))
+}
+
+/// A warning that `Closer::close` logs.
+pub fn root_process_cannot_start<R>(
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium's root process cannot start the thread that closes the descriptors its drawing process sends, so it leaves them open: {e}"
+    ))
+}
+
+/// An error that `vt_path` gives.
+pub const VT_FOUND: &str = "no VT found";
+
+/// A warning that `Devices::turn` logs.
+pub fn root_process_cannot_tell<R>(
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium's root process cannot tell its drawing process about the VT: {e}"
+    ))
+}
+
+/// A warning that `worker` logs.
+pub fn greeter_worker_cannot_answer<R>(
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium's greeter worker cannot answer vtium's root process: {e}"
+    ))
+}
+
+/// A warning that `worker` logs.
+pub fn greeter_worker_cannot_close<R>(
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium's greeter worker cannot close the session: {e}"
+    ))
+}
+
+/// A warning that `Helpers::start_image` logs.
+#[cfg(feature = "images")]
+pub fn ptys_owner_uid_user<R>(
+    owner: impl fmt::Display,
+    logind: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "the pty's owner, uid {owner}, is not the user of the session's logind session, uid {logind}; vtium starts the image helper as uid {logind}"
+    ))
+}
+
+/// A warning that `Helpers::start_font` logs.
+pub fn root_process_cannot_start_2<R>(
+    what: impl fmt::Display,
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium's root process cannot start the font helper: {what}: {e}"
+    ))
+}
+
+/// An error that `Helpers::start_font` gives.
+pub const ITS_SOCKET: &str = "its socket";
+
+/// An error that `Helpers::start_font` gives.
+pub const ITS_DESCRIPTORS: &str = "its descriptors";
+
+/// An error that `drawers_vt` gives.
+pub const ROOT_PROCESS_GAVE_DRAWING: &str =
+    "vtium's root process gave its drawing process no VT number";
+
+/// An error that `drawers_vt` gives.
+pub const ROOT_PROCESS_GAVE_DRAWING_2: &str =
+    "vtium's root process gave its drawing process no mode it knows";
+
+/// An error that `broker` gives.
+pub fn is_not_a_vt(path: impl fmt::Display) -> String {
+    format!("{path} is not a VT")
+}
+
+/// A warning that `broker` logs.
+pub fn cannot_reach_systemds_notification<R>(
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium cannot reach systemd's notification socket, so systemd's watchdog may stop it: {e}"
+    ))
+}
+
+/// A warning that `broker` logs.
+pub fn cannot_tell_systemd_ready<R>(
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium cannot tell systemd that it is ready: {e}"
+    ))
+}
+
+/// A warning that `broker` logs.
+pub fn cannot_make_folder_gpu<R>(
+    cache: impl fmt::Display,
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium cannot make the folder {cache} for the GPU driver's shader cache: {e}. The drawing process runs with the driver's disk cache off, so the driver compiles its shaders again at each start."
+    ))
+}
+
+/// A warning that `broker` logs.
+pub fn cannot_pass_drawing_process<R>(
+    order: impl fmt::Debug,
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium cannot pass its drawing process {order:?}: {e}"
+    ))
+}
+
+/// An error that `Outbox::order` gives.
+pub const ORDER_GOES_DESCRIPTOR_EXACTLY: &str =
+    "an order goes with a descriptor exactly when it carries one";
+
+/// An error that `Outbox::order` gives.
+pub fn orders_already_wait_drawing(queue: impl fmt::Display) -> String {
+    format!("{queue} orders already wait for vtium's drawing process to read them")
+}
+
+/// A warning that `PowerKeys::run` logs.
+pub fn root_process_does_run<R>(
+    name: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium's root process does not run {name}, because vtium.conf binds no keys to it"
+    ))
+}
+
+/// An error line that `PowerKeys::run` logs.
+pub fn cannot_watch_suspend<R>(
+    name: impl fmt::Display,
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!("{name}: vtium cannot watch the suspend: {e}"))
+}
+
+/// How `Line::fmt` writes a `Line` as text.
+pub fn drawing_process_sent_message<R>(
+    why: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium's drawing process sent a message that vtium refuses, so vtium ignores the message: {why}"
+    ))
+}
+
+/// How `Line::fmt` writes a `Line` as text.
+pub fn drawing_process_sent_more<R>(
+    latest: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium's drawing process sent 1 more message that vtium refuses and ignores: {latest}"
+    ))
+}
+
+/// How `Line::fmt` writes a `Line` as text.
+pub fn drawing_process_sent_more_2<R>(
+    count: impl fmt::Display,
+    latest: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium's drawing process sent {count} more messages that vtium refuses and ignores; the latest: {latest}"
+    ))
+}
+
+/// A warning that `Processes::tick` logs.
+pub fn root_process_cannot_tell_2<R>(
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium's root process cannot tell its drawing process: {e}"
+    ))
+}
+
+/// A warning that `SessionProcesses::spawn` logs.
+#[cfg(feature = "session-processes")]
+pub fn root_process_cannot_start_3<R>(
+    what: impl fmt::Display,
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium's root process cannot start a session process: {what}: {e}"
+    ))
+}
+
+/// An error that `SessionProcesses::spawn` gives.
+#[cfg(feature = "session-processes")]
+pub const ITS_PROCESS: &str = "its process";
+
+/// An error that `SessionProcesses::spawn` gives.
+#[cfg(feature = "session-processes")]
+pub const ITS_PTY: &str = "its pty";
+
+/// A warning that `wake_at_exit` logs.
+pub fn root_process_cannot_watch<R>(
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium's root process cannot watch a process it started, so it learns of the exit only at its next event: {e}"
+    ))
+}
+
+/// A warning that `Sessions::open` logs.
+pub fn head_console_root_process<R>(
+    head: impl fmt::Display,
+    console: impl fmt::Display,
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "head {head}: console {console}: vtium's root process cannot start the session: {e}"
+    ))
+}
+
+/// An error that `Sessions::start` gives.
+pub const COMMAND_RUN: &str = "no command to run";
+
+/// A warning that `adopt` logs.
+pub fn head_console_cannot_size<R>(
+    head: impl fmt::Display,
+    console: impl fmt::Display,
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "head {head}: console {console}: cannot size the recovered session: {e}"
+    ))
+}
+
+/// An error line that `split` logs.
+pub fn cannot_start_drawing_process<R>(
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!("vtium cannot start its drawing process: {e}"))
+}
+
+/// An error that `gpu_cache` gives.
+pub fn symbolic_link_folder(root: impl fmt::Display) -> String {
+    format!("{root} is a symbolic link or not a folder")
+}
+
+/// An error that `gpu_cache` gives.
+pub fn belongs_user_id_uses(
+    root: impl fmt::Display,
+    st_uid: impl fmt::Display,
+    by: impl fmt::Display,
+) -> String {
+    format!("{root} belongs to user id {st_uid}, and vtium uses it only when user id {by} owns it")
+}
+
+/// An error that `gpu_cache` gives.
+pub fn other_accounts_can_write(root: impl fmt::Display, gpu_cache: impl fmt::Display) -> String {
+    format!(
+        "other accounts can write to {root}, so one of them could replace the folder {gpu_cache} inside it"
+    )
+}
+
+/// An error that `gpu_cache` gives.
+pub fn other_accounts_cannot_enter(
+    root: impl fmt::Display,
+    gpu_cache: impl fmt::Display,
+) -> String {
+    format!(
+        "other accounts cannot enter {root}, so the account that draws cannot reach the folder {gpu_cache} inside it"
+    )
+}
+
+/// An error that `gpu_cache` gives.
+pub fn symbolic_link_folder_2(gpu: impl fmt::Display) -> String {
+    format!("{gpu} is a symbolic link or not a folder")
+}
+
+/// An error that `gpu_cache` gives.
+pub fn belongs_user_id_which(gpu: impl fmt::Display, owner: impl fmt::Display) -> String {
+    format!(
+        "{gpu} belongs to user id {owner}, which is neither vtium's root process nor the account that draws"
+    )
+}
+
+/// An error that `begin` gives.
+pub const ROOT_PROCESS_PASSED_SOCKET: &str =
+    "vtium's root process passed no socket on descriptor 3";
+
+/// A warning that `Store::hang_up` logs.
+pub fn hangs_up_session_kept<R>(
+    describe: impl fmt::Display,
+    why: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "{describe}: vtium hangs up its session, kept from the last vtium, because {why}"
+    ))
+}
+
+/// A warning that `Store::hang_up` logs.
+pub const HANGS_UP_SESSION_KEPT: &str =
+    "vtium hangs up a session kept from the last vtium under a name it does not know";
+
+/// A warning that `Store::give_up` logs.
+pub fn root_process_can_longer<R>(
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium's root process can no longer keep the sessions' ptys, so the sessions end if vtium restarts: {e}"
+    ))
+}
+
+/// Text that `Store::waiting` shows or passes on.
+pub const ANOTHER_SESSION_KEPT_SAME: &str = "another session was kept for the same console";
+
+/// Text that `Store::waiting` shows or passes on.
+pub const HEAD_CONF: &str = "its head is not in vtium.conf";
+
+/// An error line that `turns` logs.
+pub fn cannot_watch_drawing_process<R>(
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium cannot watch its drawing process, so vtium stops it: {e}"
+    ))
+}
+
+/// An error line that `turns` logs.
+pub fn root_process_cannot_wait<R>(
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium's root process cannot wait for events, so vtium stops its drawing process: {e}"
+    ))
+}
+
+/// A warning that `turns` logs.
+pub fn root_process_cannot_send<R>(
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium's root process cannot send to its drawing process: {e}"
+    ))
+}
+
+/// A warning that `turns` logs.
+pub fn root_process_cannot_answer<R>(
+    e: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium's root process cannot answer its drawing process: {e}"
+    ))
+}
+
+/// An error line that `turns` logs.
+pub fn drawing_process_did_start<R>(
+    as_millis: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium's drawing process did not start within {as_millis} ms, so vtium stops it"
+    ))
+}
+
+/// A warning that `turns` logs.
+pub fn drawing_process_did_stop<R>(
+    as_millis: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "vtium's drawing process did not stop within {as_millis} ms, so vtium kills it"
+    ))
 }

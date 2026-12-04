@@ -286,6 +286,7 @@ fn scroll(screen: &mut vtium_term::Screen, up: bool, lines: usize) {
 /// - ADR-1400 D4, the later note of 2026-12-02 on the input: the message each input crosses in.
 #[cfg(feature = "session-processes")]
 mod fold {
+    use super::super::words;
     use vtium_session_protocol as protocol;
     use vtium_term::{Key, KeyEvent, Mods, MouseButton, MouseEvent};
 
@@ -618,7 +619,7 @@ mod fold {
                         0 => None,
                         _ => Some(
                             std::str::from_utf8(text)
-                                .map_err(|_| "a note that is not UTF-8")?
+                                .map_err(|_| words::NOTE_UTF)?
                                 .to_owned(),
                         ),
                     };

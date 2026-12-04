@@ -14,6 +14,7 @@ use crate::helper::{self, Answer, Helper};
 use crate::term::requests;
 
 use super::fonts::draw_height;
+use super::words;
 use super::{App, physical_memory};
 
 impl App {
@@ -152,9 +153,7 @@ impl App {
                     Ok(helper)
                 }
                 Err(why) => {
-                    log::warn!(
-                        "the font helper could not draw the font ({why}), so vtium uses its built-in font, one character at a time with no combined characters"
-                    );
+                    words::font_helper_could_draw(&why, crate::log_to::warn(module_path!()));
                     Err(())
                 }
             };
@@ -170,12 +169,11 @@ impl App {
     /// A wake-up into the loop for a helper's answers, which the helper's
     /// reader calls after each frame.
     pub(super) fn helper_wake(&self) -> Result<std::sync::Arc<dyn Fn() + Send + Sync>, String> {
-        let (ping, source) = vtium_platform::calloop::ping::make_ping().map_err(|e| {
-            format!("vtium cannot make a wake-up for the font helper's answers: {e}")
-        })?;
+        let (ping, source) = vtium_platform::calloop::ping::make_ping()
+            .map_err(|e| words::cannot_make_wake_up_2(&e))?;
         self.handle
             .insert_source(source, |(), (), _: &mut App| {})
-            .map_err(|e| format!("vtium cannot watch for the font helper's answers: {e}"))?;
+            .map_err(|e| words::cannot_watch_font_helpers(&e))?;
         let ping = std::sync::Mutex::new(ping);
         Ok(std::sync::Arc::new(move || {
             if let Ok(p) = ping.lock() {
@@ -580,19 +578,15 @@ impl App {
 /// answer at all, no font is to blame, and the line says nothing more.
 fn late_refusal_line(name: &str, no: &helper::NoCell, dropped: bool) -> String {
     let does = if dropped {
-        "From the next frame, the font set no longer draws in the cell it gave earlier."
+        words::NEXT_FRAME_FONT_SET
     } else {
-        "The font set keeps the character cell it draws in now."
+        words::FONT_SET_KEEPS_CHARACTER
     };
     let why = &no.why;
     if no.from_frit {
-        format!(
-            "The font set {name} has no character cell of its own. The font helper answered after vtium stopped waiting for it: {why}. {does} To see each font the font set lacks, and to activate a font that is not active, run vtium config fonts."
-        )
+        words::font_set_has_character(name, why, does)
     } else {
-        format!(
-            "The font set {name} has no character cell of its own. The font helper could not answer: {why}. {does}"
-        )
+        words::font_set_has_character_2(name, why, does)
     }
 }
 

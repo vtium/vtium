@@ -14,7 +14,7 @@
 use std::path::Path;
 
 use super::{Setting, read, vt};
-use crate::console::text::greetd as text;
+use crate::console::words::greetd as words;
 
 /// A setting's value without the quotes around it.
 fn unquote(value: &str) -> &str {
@@ -83,8 +83,8 @@ pub fn config(root: &Path, unit: &str, exec: Option<&str>) -> Option<Setting> {
         .iter()
         .find_map(|f| read(root, f).map(|text| (format!("/{f}"), text)))?;
     let (value, source) = match (option(&words, "--vt", None), terminal_vt(&text)) {
-        (Some(value), _) => (value.to_owned(), text::command_line(value, unit)),
-        (None, Some(value)) => (value.clone(), format!("vt = {value} in {file}")),
+        (Some(value), _) => (value.to_owned(), words::command_line(value, unit)),
+        (None, Some(value)) => (value.clone(), words::setting(&value, &file)),
         (None, None) => return None,
     };
     let n = match value.as_str() {
@@ -93,9 +93,9 @@ pub fn config(root: &Path, unit: &str, exec: Option<&str>) -> Option<Setting> {
     };
     Some(Setting {
         effect: if value == "current" {
-            text::current()
+            words::current()
         } else {
-            text::effect(n)
+            words::effect(n)
         },
         source,
         vt: n,

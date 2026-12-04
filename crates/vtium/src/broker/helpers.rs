@@ -39,6 +39,7 @@ use vtium::helper::Launcher;
 
 use super::protocol::{Errno, Helper, Status};
 use super::sessions::{Sessions, Wake, errno, status_of};
+use super::words;
 
 /// The most font helpers that run at once: the one the drawing process
 /// uses, and one it starts while the last one goes.
@@ -355,10 +356,7 @@ impl Helpers {
         let (account, disagree) =
             resolve(images.facts.as_ref(), &mut images.prelogin, &session, file);
         if let Some((owner, logind)) = disagree {
-            log::warn!(
-                target: "broker",
-                "the pty's owner, uid {owner}, is not the user of the session's logind session, uid {logind}; vtium starts the image helper as uid {logind}"
-            );
+            words::ptys_owner_uid_user(owner, logind, vtium::log_to::warn("broker"));
         }
         let account = account.map_err(|why| {
             log::debug!(target: "broker", "vtium's root process starts no image helper: {why:?}");
@@ -402,7 +400,7 @@ impl Helpers {
         }
         let launcher = self.font.as_ref().ok_or(errno(libc::ENOEXEC))?;
         let failed = |what: &str, e: &std::io::Error| {
-            log::warn!(target: "broker", "vtium's root process cannot start the font helper: {what}: {e}");
+            words::root_process_cannot_start_2(what, e, vtium::log_to::warn("broker"));
             errno(e.raw_os_error().unwrap_or(libc::EIO))
         };
         let (ours, theirs) = rustix::net::socketpair(
@@ -411,9 +409,11 @@ impl Helpers {
             SocketFlags::CLOEXEC,
             None,
         )
-        .map_err(|e| failed("its socket", &e.into()))?;
-        let input = theirs.try_clone().map_err(|e| failed("its socket", &e))?;
-        vtium_platform::cloexec_above_stdio().map_err(|e| failed("its descriptors", &e))?;
+        .map_err(|e| failed(words::ITS_SOCKET, &e.into()))?;
+        let input = theirs
+            .try_clone()
+            .map_err(|e| failed(words::ITS_SOCKET, &e))?;
+        vtium_platform::cloexec_above_stdio().map_err(|e| failed(words::ITS_DESCRIPTORS, &e))?;
         let mut child = launcher
             .process()
             .stdin(Stdio::from(input))

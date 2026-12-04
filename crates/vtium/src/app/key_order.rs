@@ -18,6 +18,7 @@ use crate::power;
 use crate::term::{Input, Select};
 
 use super::input::{KeyFrom, term_key};
+use super::words;
 use super::{App, after, held};
 
 impl App {
@@ -63,7 +64,7 @@ impl App {
             if let Some(child) = power::press(power_key, self.power.as_mut(), self.sleeping.get()) {
                 let sleeping = Rc::clone(&self.sleeping);
                 if let Err(e) = vtium_platform::power::watch(&self.handle, child, sleeping) {
-                    log::error!("key-suspend: cannot watch the write to /sys/power/state: {e}");
+                    words::key_suspend_cannot_watch(&e, crate::log_to::error(module_path!()));
                 }
             }
             return;

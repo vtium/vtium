@@ -30,6 +30,7 @@ use vtium_platform::account;
 pub use vtium_platform::drawer::Started;
 
 use super::protocol::{Link, Request};
+use super::words;
 
 /// The system account the drawer runs as.
 pub const ACCOUNT: &str = "vtium";
@@ -266,10 +267,7 @@ pub fn gpu_cache(root: &Path, by: u32, account: &Account) -> io::Result<PathBuf>
     let dir = match rustix::fs::open(root, folder_flags, Mode::empty()) {
         Ok(dir) => dir,
         Err(Errno::LOOP | Errno::NOTDIR) => {
-            return Err(refused(format!(
-                "{} is a symbolic link or not a folder",
-                root.display()
-            )));
+            return Err(refused(words::symbolic_link_folder(root.display())));
         }
         Err(e) => return Err(e.into()),
     };
@@ -280,22 +278,22 @@ pub fn gpu_cache(root: &Path, by: u32, account: &Account) -> io::Result<PathBuf>
     }
     let st = rustix::fs::fstat(&dir)?;
     if st.st_uid != by {
-        return Err(refused(format!(
-            "{} belongs to user id {}, and vtium uses it only when user id {by} owns it",
+        return Err(refused(words::belongs_user_id_uses(
             root.display(),
-            st.st_uid
+            st.st_uid,
+            by,
         )));
     }
     if st.st_mode & 0o022 != 0 {
-        return Err(refused(format!(
-            "other accounts can write to {}, so one of them could replace the folder {GPU_CACHE} inside it",
-            root.display()
+        return Err(refused(words::other_accounts_can_write(
+            root.display(),
+            GPU_CACHE,
         )));
     }
     if st.st_mode & 0o001 == 0 {
-        return Err(refused(format!(
-            "other accounts cannot enter {}, so the account that draws cannot reach the folder {GPU_CACHE} inside it",
-            root.display()
+        return Err(refused(words::other_accounts_cannot_enter(
+            root.display(),
+            GPU_CACHE,
         )));
     }
     let gpu = root.join(GPU_CACHE);
@@ -307,10 +305,9 @@ pub fn gpu_cache(root: &Path, by: u32, account: &Account) -> io::Result<PathBuf>
     // that vtium sets below go to this folder and to no other.
     let open = || match rustix::fs::openat(&dir, GPU_CACHE, folder_flags, Mode::empty()) {
         Ok(folder) => Ok(folder),
-        Err(Errno::LOOP | Errno::NOTDIR) => Err(refused(format!(
-            "{} is a symbolic link or not a folder",
-            gpu.display()
-        ))),
+        Err(Errno::LOOP | Errno::NOTDIR) => {
+            Err(refused(words::symbolic_link_folder_2(gpu.display())))
+        }
         Err(e) => Err(io::Error::from(e)),
     };
     let folder = match open() {
@@ -329,12 +326,8 @@ pub fn gpu_cache(root: &Path, by: u32, account: &Account) -> io::Result<PathBuf>
         }
         Ok(folder) => folder,
     };
-    taken(&folder, by, account).map_err(|owner| {
-        refused(format!(
-            "{} belongs to user id {owner}, which is neither vtium's root process nor the account that draws",
-            gpu.display()
-        ))
-    })?;
+    taken(&folder, by, account)
+        .map_err(|owner| refused(words::belongs_user_id_which(gpu.display(), owner)))?;
     rustix::fs::fchown(
         &folder,
         Some(Uid::from_raw(account.uid)),
@@ -537,7 +530,7 @@ pub fn begin() -> io::Result<Link> {
     let mut passed = vtium_platform::take_passed(1)?;
     let fd = passed
         .pop()
-        .ok_or_else(|| io::Error::other("vtium's root process passed no socket on descriptor 3"))?;
+        .ok_or_else(|| io::Error::other(words::ROOT_PROCESS_PASSED_SOCKET))?;
     let link = Link::passed(fd)?;
     link.request(&Request::Ready)?;
     Ok(link)

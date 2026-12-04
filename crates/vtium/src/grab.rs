@@ -13,6 +13,7 @@
 use crate::config::{Config, Key, keys};
 use crate::head::chord::HeadChord;
 use crate::power::PowerKey;
+use crate::words;
 
 /// What a terminal's grab does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,7 +195,7 @@ const PRESSED: [(u8, &str); 5] = [
     (ALT, "Alt"),
     (SHIFT, "Shift"),
     (LOGO, "Super"),
-    (LOCK, "Caps Lock"),
+    (LOCK, words::CAPS_LOCK),
 ];
 
 /// The xkb name of `keysym`.
@@ -286,11 +287,11 @@ pub fn parse(text: &str) -> Result<Vec<Chord>, &'static str> {
             let mut rest = part.trim_start_matches(' ');
             // Only the first part takes modifiers.
             while let Some(after) = rest.strip_prefix('<').filter(|_| i == 0) {
-                let (name, tail) = after.split_once('>').ok_or("a '<' with no '>'")?;
+                let (name, tail) = after.split_once('>').ok_or(words::A_WITH_NO)?;
                 let (_, bit) = MODIFIERS
                     .iter()
                     .find(|(m, _)| m.eq_ignore_ascii_case(name))
-                    .ok_or("a modifier other than Shift, Lock, Control, Ctrl, Alt or Logo")?;
+                    .ok_or(words::MODIFIER_OTHER_THAN_SHIFT)?;
                 chord.mods |= bit;
                 rest = tail.trim_start_matches(' ');
             }
@@ -310,16 +311,16 @@ pub fn parse(text: &str) -> Result<Vec<Chord>, &'static str> {
 fn keysym(name: &str) -> Result<u32, &'static str> {
     use xkbcommon::xkb;
     if name.contains('\0') {
-        return Err("a key name xkb does not know");
+        return Err(words::KEY_NAME_XKB_DOES);
     }
     let sym = xkb::keysym_from_name(name, xkb::KEYSYM_NO_FLAGS).raw();
     if sym != 0 {
         return Ok(sym);
     }
     if xkb::keysym_from_name(name, xkb::KEYSYM_CASE_INSENSITIVE).raw() != 0 {
-        Err("a key name in the wrong case; key names are case-sensitive")
+        Err(words::KEY_NAME_WRONG_CASE)
     } else {
-        Err("a key name xkb does not know")
+        Err(words::KEY_NAME_XKB_DOES)
     }
 }
 
@@ -627,23 +628,23 @@ mod tests {
     fn a_chord_that_does_not_read_is_refused() {
         assert_eq!(
             parse("<Ctrl>NoSuchKey"),
-            Err("a key name xkb does not know")
+            Err(crate::words::KEY_NAME_XKB_DOES)
         );
         assert_eq!(
             parse("<Ctrl>delete"),
-            Err("a key name in the wrong case; key names are case-sensitive")
+            Err(crate::words::KEY_NAME_WRONG_CASE)
         );
-        assert_eq!(parse("<Ctrl Delete"), Err("a '<' with no '>'"));
+        assert_eq!(parse("<Ctrl Delete"), Err(crate::words::A_WITH_NO));
         assert_eq!(
             parse("<Hyper>Delete"),
-            Err("a modifier other than Shift, Lock, Control, Ctrl, Alt or Logo")
+            Err(crate::words::MODIFIER_OTHER_THAN_SHIFT)
         );
         // Modifiers only before the first key.
         assert_eq!(
             parse("Delete+<Ctrl>End"),
-            Err("a key name xkb does not know")
+            Err(crate::words::KEY_NAME_XKB_DOES)
         );
-        assert_eq!(parse("<Ctrl>\0"), Err("a key name xkb does not know"));
+        assert_eq!(parse("<Ctrl>\0"), Err(crate::words::KEY_NAME_XKB_DOES));
     }
 
     #[test]

@@ -31,7 +31,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{DEV, GETTY, Run, SEAT, SEAT_SPLIT, Step, Stop, VTIUM, text};
+use super::{DEV, GETTY, Run, SEAT, SEAT_SPLIT, Step, Stop, VTIUM, words};
 use crate::ordered;
 
 /// A unit's state, from `systemctl show -p Id -p ActiveState -p
@@ -93,7 +93,7 @@ impl Run<'_, '_, '_> {
                 "--",
                 &getty,
             ])
-            .map_err(|Stop(why)| Stop(text::fallback_cannot_tell(n, &why)))?;
+            .map_err(|Stop(why)| Stop(words::fallback_cannot_tell(n, &why)))?;
         let mut others: Vec<String> = Vec::new();
         for fields in blocks(&show.stdout) {
             for key in ["Conflicts", "ConflictedBy"] {
@@ -126,7 +126,7 @@ impl Run<'_, '_, '_> {
             args.extend(others.iter().map(String::as_str));
             let show = self
                 .systemctl_quiet(&args)
-                .map_err(|Stop(why)| Stop(text::fallback_cannot_tell(n, &why)))?;
+                .map_err(|Stop(why)| Stop(words::fallback_cannot_tell(n, &why)))?;
             let get = |fields: &BTreeMap<&str, &str>, key: &str| {
                 fields.get(key).copied().unwrap_or_default().to_owned()
             };
@@ -142,18 +142,18 @@ impl Run<'_, '_, '_> {
             if states.len() != others.len() {
                 // systemctl gave a state for fewer units than it was asked
                 // for, so vtium cannot tell what the start would stop.
-                return Err(Stop(text::fallback_cannot_tell(
+                return Err(Stop(words::fallback_cannot_tell(
                     n,
-                    &text::fallback_short_answer(&others),
+                    &words::fallback_short_answer(&others),
                 )));
             }
             held_back = states.into_iter().filter(UnitState::holds_back).collect();
         }
         if !held_back.is_empty() {
-            self.say(&text::fallback_held_back(n, &held_back));
+            self.say(&words::fallback_held_back(n, &held_back));
             return Ok(0);
         }
-        self.say(&text::fallback_starting(n));
+        self.say(&words::fallback_starting(n));
         self.systemctl_quiet(&["--no-block", "start", &getty])?;
         Ok(0)
     }

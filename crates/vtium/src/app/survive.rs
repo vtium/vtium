@@ -22,6 +22,7 @@ use std::time::Duration;
 use vtium_platform::pty::Pty;
 
 use super::App;
+use super::words;
 use crate::head::session::AfterExit;
 use crate::respawn::Respawn;
 use crate::survive::{Keeper, Kept, Ledger, Name, describe};
@@ -91,14 +92,9 @@ impl App {
                 // dropping the name would drop the first too.
                 Some(n) if heads.contains(&n.head) => {
                     self.survival.rekeep.push(name.clone());
-                    self.hang_up_kept(
-                        &name,
-                        master,
-                        "another session was kept for the same console",
-                        false,
-                    );
+                    self.hang_up_kept(&name, master, words::ANOTHER_SESSION_KEPT_SAME, false);
                 }
-                Some(_) => self.hang_up_kept(&name, master, "its head is not in vtium.conf", true),
+                Some(_) => self.hang_up_kept(&name, master, words::HEAD_CONF, true),
                 None => self.hang_up_kept(&name, master, "", true),
             }
         }
@@ -124,7 +120,7 @@ impl App {
             if heads.contains(&name.head) {
                 self.survival.elsewhere.push(name);
             } else {
-                self.let_go_kept(&name, "its head is not in vtium.conf");
+                self.let_go_kept(&name, words::HEAD_CONF);
             }
         }
     }
@@ -134,15 +130,16 @@ impl App {
     /// which is logged as [`App::hang_up_kept`] logs it.
     #[cfg(feature = "split")]
     fn let_go_kept(&mut self, name: &Name, why: &str) {
-        log::warn!(
-            "{}: vtium hangs up its session, kept from the last vtium, because {why}",
-            describe(&name.encode())
+        words::hangs_up_session_kept(
+            describe(&name.encode()),
+            why,
+            crate::log_to::warn(module_path!()),
         );
         if let Some(console) = super::broker::console_ref(&name.head, name.console).ok()
             && let Some(courier) = &self.broker
             && let Err(e) = courier.send(&vtium_broker_protocol::Request::CloseSession { console })
         {
-            log::warn!(target: "broker", "vtium cannot ask its root process to hang up a kept session: {e}");
+            words::cannot_ask_root_process_6(&e, crate::log_to::warn("broker"));
         }
     }
 
@@ -167,14 +164,9 @@ impl App {
             return;
         };
         if Name::parse(name).is_some() {
-            log::warn!(
-                "{}: vtium hangs up its session, kept from the last vtium, because {why}",
-                describe(name)
-            );
+            words::hangs_up_session_kept(describe(name), why, crate::log_to::warn(module_path!()));
         } else {
-            log::warn!(
-                "vtium hangs up a session kept from the last vtium under a name it does not know"
-            );
+            log::warn!("{}", words::HANGS_UP_SESSION_KEPT);
         }
         drop(pty);
     }
@@ -252,13 +244,13 @@ impl App {
         for id in left {
             if let Some(master) = self.survival.kept.take(&name, id) {
                 let key = Name::new(&name, id).encode();
-                self.hang_up_kept(&key, master, "the console caps leave no room for it", true);
+                self.hang_up_kept(&key, master, words::CONSOLE_CAPS_LEAVE_ROOM, true);
             }
             #[cfg(feature = "split")]
             if theirs.contains(&id) {
                 let kept = Name::new(&name, id);
                 self.survival.from_root.retain(|n| *n != kept);
-                self.let_go_kept(&kept, "the console caps leave no room for it");
+                self.let_go_kept(&kept, words::CONSOLE_CAPS_LEAVE_ROOM);
             }
         }
         true
@@ -319,9 +311,11 @@ impl App {
         if let Some(pty) = head.console_mut(id).and_then(|c| c.session.pty_mut())
             && let Err(e) = pty.redraw(size)
         {
-            log::warn!(
-                "head {}: console {id}: cannot size the recovered session: {e}",
-                name.head
+            words::head_console_cannot_size(
+                &name.head,
+                id,
+                &e,
+                crate::log_to::warn(module_path!()),
             );
         }
     }
@@ -355,10 +349,20 @@ impl App {
         if let Some(size) = self.heads.get(h).and_then(|head| head.console_pty_size(id))
             && let Err(e) = pty.redraw(size)
         {
-            log::warn!("head {head_name}: console {id}: cannot size the recovered session: {e}");
+            words::head_console_cannot_size_2(
+                &head_name,
+                id,
+                &e,
+                crate::log_to::warn(module_path!()),
+            );
         }
         if let Err(e) = self.watch(h, id, &mut pty) {
-            log::warn!("head {head_name}: console {id}: cannot watch the recovered session: {e}");
+            words::head_console_cannot_watch(
+                &head_name,
+                id,
+                &e,
+                crate::log_to::warn(module_path!()),
+            );
             let Survival { keeper, ledger, .. } = &mut self.survival;
             ledger.forget(keeper, &name);
             return Taken::None;

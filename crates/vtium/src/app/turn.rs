@@ -13,6 +13,7 @@ use crate::head::Head;
 use crate::helper::Helper;
 
 use super::drawing::render_timer_line;
+use super::words;
 use super::{App, Exit, LEAVE_WAIT, Leaving, RELEASE_BOUND, after};
 
 impl App {
@@ -56,7 +57,7 @@ impl App {
         }
         self.let_go_of_gone_cards();
         if std::mem::take(&mut self.keyboard_check) && !self.routes.any_keyboard() {
-            let line = crate::notice::NO_KEYBOARD;
+            let line = crate::notice::words::NO_KEYBOARD;
             log::warn!("{line}");
             self.notice(line);
         }
@@ -76,10 +77,10 @@ impl App {
         {
             if !r.is_empty() {
                 let cards: Vec<String> = r.iter().map(|n| n.display().to_string()).collect();
-                log::warn!(
-                    "{} did not let go of its displays within {} s, so vtium lets the VT go anyway",
+                words::did_let_go_displays(
                     cards.join(", "),
-                    RELEASE_BOUND.as_secs()
+                    RELEASE_BOUND.as_secs(),
+                    crate::log_to::warn(module_path!()),
                 );
                 // Each card still asleep only in part lets go first, as a
                 // DRM card drops DRM master, so the program the VT goes to
@@ -93,7 +94,7 @@ impl App {
             self.releasing = None;
             self.release_by = None;
             if let Err(e) = self.vt.acknowledge_release() {
-                log::warn!("cannot let the VT go: {e}");
+                words::cannot_let_vt_go(&e, crate::log_to::warn(module_path!()));
             }
         }
         let inputs: Vec<DeviceInput> = match &mut self.input {
@@ -177,9 +178,9 @@ impl App {
             })
         });
         if let Some(wait) = self.wait.turn(now, self.presented, flipping) {
-            log::error!(
-                "no display appeared within {} s (display-wait), so vtium exits",
-                wait.as_secs()
+            words::display_appeared_within_display(
+                wait.as_secs(),
+                crate::log_to::error(module_path!()),
             );
             self.request_exit(Exit::NoDisplay);
         }
@@ -387,7 +388,7 @@ impl App {
                     Ok(Switch::Pending) => Leaving::Until(after(now, LEAVE_WAIT)),
                     Ok(Switch::Done) => Leaving::Done,
                     Err(e) => {
-                        log::warn!("cannot switch back: {e}");
+                        words::cannot_switch_back(&e, crate::log_to::warn(module_path!()));
                         Leaving::Done
                     }
                 });

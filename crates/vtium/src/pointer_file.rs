@@ -48,6 +48,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use crate::words;
 use vtium_render::{
     Arrow, POINTER_SIDE_MAX, POINTER_SVG_BYTES_MAX, POINTER_THEME_PIXELS_MAX, PictureSizes,
     PointerPictures, XCURSOR_FILE_MAX,
@@ -132,10 +133,7 @@ pub fn read_in_theme(
 /// it, or it or a folder above it fails the trust rule. Every file in the
 /// folder fails the same way, so vtium says it once for the folder.
 pub fn theme_refused_line(theme: &Path, check: &Check) -> String {
-    format!(
-        "{}: vtium treats this pointer theme as missing, because {check} So vtium draws its own pointer pictures.",
-        theme.display()
-    )
+    words::treats_pointer_theme_missing(theme.display(), check)
 }
 
 /// At most `limit` bytes of the file `opened`, the pointer file at `path`.
@@ -145,12 +143,7 @@ fn bytes(
     limit: usize,
 ) -> Result<Option<Vec<u8>>, String> {
     use std::io::Read as _;
-    let refused = |because: String| {
-        format!(
-            "vtium does not read the pointer file {}, because {because}",
-            path.display()
-        )
-    };
+    let refused = |because: String| words::does_read_pointer_file(path.display(), &because);
     let opened = match opened {
         Ok(opened) => opened,
         Err(r) if r.check == Check::Missing => return Ok(None),
@@ -159,12 +152,11 @@ fn bytes(
     let mut out = Vec::new();
     let most = u64::try_from(limit).unwrap_or(u64::MAX).saturating_add(1);
     if let Err(e) = opened.file.take(most).read_to_end(&mut out) {
-        return Err(refused(format!("reading it failed ({e}).")));
+        return Err(refused(words::reading_failed(&e)));
     }
     if out.len() > limit {
-        return Err(refused(format!(
-            "it is longer than {} MiB.",
-            (limit / (1024 * 1024)).max(1)
+        return Err(refused(words::longer_than_mib(
+            (limit / (1024 * 1024)).max(1),
         )));
     }
     Ok(Some(out))
@@ -304,9 +296,7 @@ impl Reply {
     pub fn frame(&mut self, kind: u32, payload: &[u8]) -> Result<(), String> {
         if kind == FRAME_NO_POINTER {
             if word(payload, 0) != Some(shape_code(self.ask.shape)) {
-                return Err(
-                    "the font helper answered a shape that vtium did not ask for".to_owned(),
-                );
+                return Err(words::FONT_HELPER_ANSWERED_SHAPE.to_owned());
             }
             let reason = || {
                 crate::helper::escaped(&String::from_utf8_lossy(
@@ -321,10 +311,7 @@ impl Reply {
         }
         self.frames = self.frames.saturating_add(1);
         if self.frames > self.frames_max() {
-            return Err(format!(
-                "the font helper sent more than {} pictures for one shape",
-                self.frames_max()
-            ));
+            return Err(words::font_helper_sent_more(self.frames_max()));
         }
         match self.picture(payload) {
             Ok((size, arrow)) => {
@@ -345,37 +332,31 @@ impl Reply {
     /// shows, and for a cursor theme the pixels of the shape's pictures
     /// within [`POINTER_THEME_PIXELS_MAX`].
     fn picture(&self, payload: &[u8]) -> Result<(u32, Arrow), String> {
-        let field = |i| word(payload, i).ok_or("the font helper sent a picture without its fields");
+        let field = |i| word(payload, i).ok_or(words::FONT_HELPER_SENT_PICTURE);
         let (shape, size, width, height) = (field(0)?, field(1)?, field(2)?, field(3)?);
         let hot = (field(4)?, field(5)?);
         if shape != shape_code(self.ask.shape) {
-            return Err(
-                "the font helper sent a picture of a shape that vtium did not ask for".to_owned(),
-            );
+            return Err(words::FONT_HELPER_SENT_PICTURE_2.to_owned());
         }
         if self.ask.svg && !self.ask.heights.contains(&size) {
-            return Err(format!(
-                "the font helper sent a picture for cells {size} pixels tall, which vtium did not ask for"
-            ));
+            return Err(words::font_helper_sent_picture(size));
         }
         if size == 0 {
-            return Err("the font helper sent a picture of size 0".to_owned());
+            return Err(words::FONT_HELPER_SENT_PICTURE_3.to_owned());
         }
         if self.pictures.iter().any(|(s, _)| *s == size) {
-            return Err(format!("the font helper sent two pictures of size {size}"));
+            return Err(words::font_helper_sent_two(size));
         }
         let rgba = payload.get(24..).unwrap_or_default();
         let arrow = Arrow::from_rgba(width, height, hot, rgba)
-            .map_err(|why| format!("the font helper sent {why}"))?;
+            .map_err(|why| words::font_helper_sent(&why))?;
         if !arrow.pixels().iter().any(|p| p >> 24 != 0) {
-            return Err("the font helper sent a picture in which no pixel shows".to_owned());
+            return Err(words::FONT_HELPER_SENT_PICTURE_4.to_owned());
         }
         if !self.ask.svg
             && self.pixels.saturating_add(arrow.pixels().len()) > POINTER_THEME_PIXELS_MAX
         {
-            return Err(format!(
-                "the font helper sent pictures of more than {POINTER_THEME_PIXELS_MAX} pixels in all"
-            ));
+            return Err(words::font_helper_sent_pictures(POINTER_THEME_PIXELS_MAX));
         }
         Ok((size, arrow))
     }
@@ -396,7 +377,7 @@ fn listed(items: &[&str]) -> String {
     match items {
         [] => String::new(),
         [one] => (*one).to_owned(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] => words::and_last(rest.join(", "), last),
     }
 }
 
@@ -407,11 +388,7 @@ fn lacks_line(path: &Path, lacking: &[&str]) -> String {
     } else {
         ("shapes", "them")
     };
-    format!(
-        "The pointer file {} has no picture for the {} {shapes}, so vtium draws its own pictures for {them}.",
-        path.display(),
-        listed(lacking)
-    )
+    words::pointer_file_has_picture(path.display(), listed(lacking), shapes, them)
 }
 
 /// The line vtium logs for a picture of `shape` from the file at `path`
@@ -420,12 +397,8 @@ fn lacks_line(path: &Path, lacking: &[&str]) -> String {
 fn unused_line(shape: PointerShape, path: &Path, answer: &Answer) -> Option<String> {
     let (shape, path) = (shape.name(), path.display());
     match answer {
-        Answer::Refused(why) => Some(format!(
-            "The font helper cannot draw the {shape} shape from {path}, because {why}. vtium draws its own picture for that shape."
-        )),
-        Answer::Bad(why) => Some(format!(
-            "vtium does not use the {shape} picture from {path}, because {why}. It draws its own picture for that shape."
-        )),
+        Answer::Refused(why) => Some(words::font_helper_cannot_draw(shape, &path, why)),
+        Answer::Bad(why) => Some(words::does_use_picture_because(shape, &path, why)),
         _ => None,
     }
 }
@@ -434,20 +407,13 @@ fn unused_line(shape: PointerShape, path: &Path, answer: &Answer) -> Option<Stri
 /// pointer file at `path`, or cannot be started for it, `why` being the
 /// reason the font helper's client gives.
 pub fn lost_line(path: &Path, why: &str) -> String {
-    format!(
-        "The font helper cannot draw the pointer file {}, so vtium draws its own pictures for the shapes it has no picture for yet. The reason: {}.",
-        path.display(),
-        why.trim_end_matches('.')
-    )
+    words::font_helper_cannot_draw_2(path.display(), why.trim_end_matches('.'))
 }
 
 /// The line vtium logs for a path that is neither an SVG file nor a cursor
 /// theme's folder.
 pub fn unusable_line(path: &Path) -> String {
-    format!(
-        "The pointer file {} is neither an SVG file nor a folder that holds a cursors folder, so vtium draws its own pointer pictures.",
-        path.display()
-    )
+    words::pointer_file_neither_svg(path.display())
 }
 
 /// What a load logs: each line at its level, in order.
@@ -557,9 +523,9 @@ impl Loader {
                 let bytes = match read(path, &gate, POINTER_SVG_BYTES_MAX) {
                     Ok(Some(bytes)) => bytes,
                     Ok(None) => {
-                        log::warn!(
-                            "vtium does not read the pointer file {}, because it is missing.",
-                            path.display()
+                        words::does_read_pointer_file_2(
+                            path.display(),
+                            crate::log_to::warn(module_path!()),
                         );
                         return None;
                     }

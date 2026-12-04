@@ -10,6 +10,7 @@ use vtium_platform::display::{DisplayId, Dpms};
 
 use crate::head::Head;
 
+use super::words;
 use super::{App, Unused, after};
 
 impl App {
@@ -144,7 +145,11 @@ impl App {
                 if let Some(video) = self.videos.get_mut(&k.0)
                     && let Err(e) = video.set_dpms(k.1, Dpms::On)
                 {
-                    log::warn!("cannot set display {} on: {e}", video.name(k.1));
+                    words::cannot_set_display(
+                        video.name(k.1),
+                        &e,
+                        crate::log_to::warn(module_path!()),
+                    );
                 }
                 self.add_display(&k.0, k.1);
                 continue;
@@ -155,7 +160,7 @@ impl App {
                 && video.release_dark(&key.1)
                 && let Err(e) = video.hotplug()
             {
-                log::warn!("{}: hotplug: {e}", key.0.display());
+                words::hotplug_e_2(key.0.display(), &e, crate::log_to::warn(module_path!()));
             }
         }
     }
@@ -178,14 +183,13 @@ impl App {
             if !self.silenced.insert(key.clone()) {
                 continue;
             }
-            let named =
-                owner
-                    .and_then(|h| self.rules.heads.get(h))
-                    .map(|head| crate::notice::Owner {
-                        head: &head.name,
-                        vts: &head.vts,
-                    });
-            let text = crate::notice::unused_display(vt, &key.1, named.as_ref());
+            let named = owner.and_then(|h| self.rules.heads.get(h)).map(|head| {
+                crate::notice::words::Owner {
+                    head: &head.name,
+                    vts: &head.vts,
+                }
+            });
+            let text = crate::notice::words::unused_display(vt, &key.1, named.as_ref());
             log::info!(
                 "display {}: {text} Because osd = silent, vtium shows no notice and leaves the display off.",
                 key.1
@@ -245,10 +249,14 @@ impl App {
             ),
             Err(e) => {
                 if e.kind() != io::ErrorKind::Unsupported {
-                    log::warn!("cannot park display {}: {e}", key.1);
+                    words::cannot_park_display(&key.1, &e, crate::log_to::warn(module_path!()));
                 }
                 if let Err(e) = video.set_dpms(view.1, Dpms::Off) {
-                    log::warn!("cannot set display {} off: {e}", key.1);
+                    words::cannot_set_display_off_2(
+                        &key.1,
+                        &e,
+                        crate::log_to::warn(module_path!()),
+                    );
                 }
                 let h = self.notices.get(key).map(|n| n.head);
                 if let Some(head) = h.and_then(|h| self.heads.get_mut(h)) {

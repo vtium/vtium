@@ -24,7 +24,8 @@ use std::process::Command;
 use std::path::Path;
 
 use crate::helper;
-use crate::notice::config_tool as text;
+use crate::notice::words::config_tool as text;
+use crate::words;
 
 /// The word that names the subcommand.
 pub const WORD: &str = "config";
@@ -44,7 +45,7 @@ pub fn run(
     err: &mut dyn Write,
 ) -> i32 {
     let me = rustix::process::geteuid().as_raw();
-    let file = match helper::open_trusted(program, me, "the configuration tool") {
+    let file = match helper::open_trusted(program, me, words::CONFIGURATION_TOOL) {
         Ok(file) => file,
         Err(why) => {
             let _ = writeln!(err, "{}", text::refused(&why));
@@ -179,7 +180,7 @@ mod tests {
         fs::create_dir_all(dir.join("dir")).unwrap();
         for (program, why) in [
             (dir.join("absent"), "cannot open the configuration tool"),
-            (dir.join("dir"), "is not a regular file"),
+            (dir.join("dir"), crate::helper::words::REGULAR_FILE),
             (PathBuf::from("bin/vtium-config"), "is not absolute"),
         ] {
             let (status, err, ran) = tried(&program, &["fonts"]);
