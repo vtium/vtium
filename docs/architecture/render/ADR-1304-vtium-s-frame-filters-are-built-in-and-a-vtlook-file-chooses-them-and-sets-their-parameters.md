@@ -362,6 +362,10 @@ considered:
     said: "A look states the cell its font needs (`min-cell`, beside the `[requires]` keys); a miss moves only the font on to the next in the look's chain and keeps the look's colors and filters."
     via: the steering session's record of the maintainer's decision of 2026-12-03 on built-in looks that always load, which ADR-1204 D16 records in full (its decision 261)
     paraphrase: true
+  - operator: aaronsb
+    said: "A look a person writes whose font misses `min-cell` falls to the default look's chain, Terminus and then the built-in font, with Unifont for CJK, and keeps the look's colors and filters; it does not fall straight to the built-in font."
+    via: the maintainer's answer through the question tool, 2026-12-03, on the built-in looks that ADR-1204 D16 records (the steering session's decision 280)
+    paraphrase: true
 status: accepted
 date: 2026-11-03
 deciders:
@@ -731,7 +735,9 @@ The key is `min-cell`, and its value is `any` or `WxH`, as `min-size` writes it.
 
 vtium judges `min-cell` against the cell the look's font takes at the head's size. Every display of a head shares that cell, so a miss moves the font of the whole head. vtium judges it whenever it chooses the head's font: at start, at each change of the head's size, such as a zoom or a display that joins, and when the font helper reports the cell of an outline font. On a miss, vtium draws the next font of the chain at the same size, and judges that font's `min-cell` in turn. The built-in font ends every chain and needs no cell. A zoom judges the chain again from its first font, so the first font comes back once the size meets its `min-cell`, with no reread. vtium logs one line each time a miss moves the font, for example: `look default: cullet-mono takes a 7x16 cell, under its min-cell 8x16; terminus draws`.
 
-For a look that a person writes, the chain is the font that its `font-name` names, then the built-in font, as ADR-1200 D9 has it for a font that cannot draw. A malformed `min-cell` is a value out of bounds in the look's section, so the section drops, as ADR-1403 D5 has it for any such value, and `vtium check-config` reports the key, the value and what it needs, which begins with `any`. vtium-config shows and edits `min-cell` on the look's card, with `any` among its choices.
+For a look that a person writes, a miss moves the text from the font that its `font-name` names to the end of the built-in look `default`'s chain: bitmap Terminus, then the built-in font, with `default`'s layers behind either (ADR-1204 D16). A malformed `min-cell` is a value out of bounds in the look's section, so the section drops, as ADR-1403 D5 has it for any such value, and `vtium check-config` reports the key, the value and what it needs, which begins with `any`. vtium-config shows and edits `min-cell` on the look's card, with `any` among its choices.
+
+> Edited 2026-12-03, after the maintainer's read: the paragraph above gave a look that a person writes the chain "the font that its `font-name` names, then the built-in font, as ADR-1200 D9 has it for a font that cannot draw." The maintainer chose the end of `default`'s chain instead (`considered`, 2026-12-03).
 
 ### D8: the first filters
 
