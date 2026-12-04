@@ -785,6 +785,18 @@ impl Session {
         }
     }
 
+    /// The root process gave up on the console's session process, which
+    /// ended with `status`, and starts it no more. The session ends as at
+    /// its program's exit, which [`Session::take_exit`] reports with
+    /// `status`, since the root process closes the session and reports no
+    /// status of the program's. The session's end hangs the program up
+    /// through the process that started it.
+    pub fn session_process_ended(&mut self, status: std::process::ExitStatus) {
+        if let Some(own) = &mut self.own {
+            own.exit = Some(status);
+        }
+    }
+
     /// The session's program ended, as [`Local::end_session`] says. Its
     /// session process ends with it, as the socket closes.
     pub fn end_session(&mut self, restart: bool) {

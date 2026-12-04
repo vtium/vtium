@@ -568,3 +568,47 @@ fn decsclm_in_a_session_process_reaches_the_screen_the_head_slides() {
         );
     }
 }
+
+/// The process that started a session, standing in for the root process:
+/// it counts each hang-up.
+struct Starter(Rc<std::cell::Cell<u32>>);
+
+impl vtium_platform::pty::Remote for Starter {
+    fn hang_up(&self) {
+        self.0.set(self.0.get() + 1);
+    }
+}
+
+// The root process gave up on a console's session process, which kept
+// ending: the console's session ends as at its program's exit. The head
+// reads the end as an exit, the session process's status standing in for
+// the program's, which the root process does not report once it closes
+// the session. The session's end hangs the program up through the process
+// that started it, the console's session no longer runs, and no key goes
+// to the session process that is gone.
+//
+// References:
+// - ADR-1400, open question 5: the console's session ends, with a notice, once the root process stops starting its session process again.
+#[test]
+fn a_session_whose_session_process_the_root_gave_up_on_ends() {
+    use std::os::unix::process::ExitStatusExt;
+    let (mut head, stand) = remote_head();
+    let hung = Rc::new(std::cell::Cell::new(0));
+    head.console
+        .session
+        .runs_elsewhere(Box::new(Starter(Rc::clone(&hung))));
+    drop(stand);
+    let read = head.console.session.read_remote().unwrap();
+    assert!(read.closed, "the session process is gone");
+    let status = std::process::ExitStatus::from_raw(11);
+    head.console.session.session_process_ended(status);
+    assert_eq!(head.console.session.take_exit(), Some(status));
+    let id = head.console.id;
+    head.exited(id, Duration::from_secs(60), false);
+    assert_eq!(hung.get(), 1, "the session was hung up");
+    assert!(!head.console.session.runs(), "the session still runs");
+    assert!(
+        head.console.session.remote().is_none(),
+        "keys still go to the session process that is gone"
+    );
+}

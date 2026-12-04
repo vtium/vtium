@@ -988,6 +988,35 @@ impl App {
         }
     }
 
+    /// The root process gave up on `console`'s session process, which
+    /// ended with `status` once too often, and starts it no more. Nothing
+    /// reads the console's session now, so the session ends as at its
+    /// program's exit, at the turn's exits: it is hung up through the root
+    /// process, and the console starts its login again or ends, as the
+    /// console's respawn decides. The head shows a notice that says why.
+    ///
+    /// References:
+    /// - ADR-1400, open question 5: the console's session ends, with a notice, once the root process stops starting its session process again.
+    #[cfg(feature = "session-processes")]
+    fn session_process_gave_up(&mut self, console: &ConsoleRef, status: Status) {
+        let Some(head) = self
+            .heads
+            .iter_mut()
+            .find(|h| h.name() == console.head.as_str())
+        else {
+            return;
+        };
+        let Some(session) = head
+            .console_mut(console.console)
+            .map(|c| &mut c.session)
+            .filter(|s| s.remote().is_some())
+        else {
+            return;
+        };
+        session.session_process_ended(exit_status(status));
+        head.add_notice(crate::notice::words::SESSION_PROCESS_GAVE_UP);
+    }
+
     /// The root process started `console`'s session process again, with
     /// `end`, this process's end of the new process's socket. A console
     /// whose session the compositor reads through its session process
@@ -1112,6 +1141,7 @@ impl App {
                     status,
                     crate::log_to::warn("broker"),
                 );
+                self.session_process_gave_up(&console, status);
                 if let Some(root) = &self.root_helpers {
                     root.session_process(console, None);
                 }
@@ -1871,6 +1901,63 @@ mod tests {
         assert!(
             seen.contains(&Request::CloseSession { console }),
             "the session was not hung up: {seen:?}"
+        );
+    }
+
+    /// When the root process gives up on a console's session process,
+    /// the console's session ends as at its program's exit: the drawing
+    /// process asks the root process to hang the session up, starts the
+    /// console's login again, and the head shows a notice that names the
+    /// cause.
+    ///
+    /// References:
+    /// - ADR-1400, open question 5: the console's session ends, with a notice, once the root process stops starting its session process again.
+    #[cfg(feature = "session-processes")]
+    #[test]
+    fn a_session_whose_session_process_the_root_gave_up_on_ends_with_a_notice() {
+        let (broker, theirs) = Link::pair().unwrap();
+        let seen = stand_in_processes(broker, true);
+        let (lp, mut app) = seat_with(&[], None, no_fonts());
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        app.add_video(
+            PathBuf::from("/dev/mem0"),
+            Box::new(Still::new(&[(1, "A")])),
+        );
+        app.start();
+        shown(&mut app);
+        let id = app.heads[0].console.id;
+        let console = console_ref("console", id).unwrap();
+        app.broker_order(
+            Order::SessionProcessEnd {
+                console: console.clone(),
+                status: Status::Signal(11),
+            },
+            None,
+        );
+        let now = (app.clock)();
+        app.session_turn(0, now);
+        assert_eq!(
+            app.heads[0].notice(),
+            Some(crate::notice::words::SESSION_PROCESS_GAVE_UP),
+        );
+        let session = &app.heads[0].console.session;
+        assert!(session.runs(), "the console's login started again");
+        assert!(session.remote().is_some(), "in a new session process");
+        app.release_sessions();
+        drop((app, lp));
+        let seen = seen.join().unwrap();
+        let closed = seen.iter().position(|r| {
+            *r == Request::CloseSession {
+                console: console.clone(),
+            }
+        });
+        let opened = seen
+            .iter()
+            .rposition(|r| matches!(r, Request::OpenSession { console: c, .. } if *c == console));
+        assert!(
+            closed.is_some_and(|c| opened.is_some_and(|o| c < o)),
+            "the session was not hung up and opened again: {seen:?}"
         );
     }
 
