@@ -1355,3 +1355,67 @@ fn a_slide_moves_the_window_by_the_lag_and_rests_where_it_rests_without_one() {
         );
     }
 }
+
+// While the window shown slides, the cells under a notice lie where the
+// window at rest shows them, so those are the cells drawn again at the
+// next frame: a view moved back a row slides under a notice at the top,
+// and once it rests, with the notice and after the notice goes, it shows
+// what a view that never slides shows.
+//
+// References:
+// - ADR-1310 D4: the notices stay at their places while the grid slides.
+// - ADR-1310 D6: the row slot on the CPU path, by the pan, and by the copy where the driver refuses the pan.
+#[cfg(feature = "smooth-scroll")]
+#[test]
+fn a_notice_over_a_slide_leaves_nothing_behind() {
+    let screen = (160, 96);
+    let notice = || {
+        Overlay::new(
+            Some("a notice over the slide"),
+            &[],
+            None,
+            OverlayColors::default(),
+        )
+    };
+    for refuses in [false, true] {
+        let at = format!("refuses {refuses}");
+        let mut shown = Vec::new();
+        for slides in [true, false] {
+            let (mut term, mut view) = view(screen, ScrollDraw::Auto, Orientation::Normal);
+            let mut video = Panning::new(screen, 2);
+            video.refuses = refuses;
+            term.terminal.screen_mut().set_scrollback_max(100);
+            for n in 0..20 {
+                feed(&mut term, format!("\r\nline {n}").as_bytes());
+            }
+            feed(&mut term, b"\x1b[?25l");
+            view.overlay = notice();
+            let frame =
+                |term: &mut Term, view: &mut View, video: &mut Panning, lag: i64| match slides {
+                    true => draw_lag(term, view, video, lag),
+                    false => draw(term, view, video),
+                };
+            for _ in 0..2 {
+                frame(&mut term, &mut view, &mut video, 0);
+            }
+            term.terminal.screen_mut().scroll_view_up(1);
+            for lag in [-16, -11, -6, 0, 0] {
+                frame(&mut term, &mut view, &mut video, lag);
+            }
+            let with = video.shown();
+            view.overlay = Overlay::default();
+            for _ in 0..2 {
+                frame(&mut term, &mut view, &mut video, 0);
+            }
+            shown.push((with, video.shown()));
+        }
+        assert!(
+            shown[0].0 == shown[1].0,
+            "{at}: at rest with the notice, the frame of a view that never slides"
+        );
+        assert!(
+            shown[0].1 == shown[1].1,
+            "{at}: after the notice, the frame of a view that never slides"
+        );
+    }
+}
