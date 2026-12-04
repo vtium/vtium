@@ -6822,8 +6822,8 @@ fn italic_and_bold_text_is_asked_for_in_its_style() {
 // was given
 #[test]
 fn a_path_is_generated_as_a_one_source_frit() {
-    let path = "/usr/share/kbd/consolefonts/ter-v12n.psf.gz";
     let (_dir, fonts) = recording("path");
+    let path = staged_psf(&fonts.frits);
     let mut h = with_fonts(
         &["--font-engine=psf", &format!("--font-name={path}")],
         fonts.clone(),
@@ -7516,10 +7516,14 @@ fn osc_50_switches_back_to_each_font_a_head_starts_in() {
 //   back on the head whose configuration gives it.
 #[test]
 fn osc_50_names_a_path_and_a_family_and_switches_back_to_each() {
-    let path = "/usr/share/kbd/consolefonts/ter-v12n.psf.gz";
+    let psf = Scratch::new("boot-osc50-unnamed-psf");
+    let path = staged_psf(&psf);
     let family = "DejaVu Sans Mono";
     for (n, (args, named)) in [
-        (["--font-engine=psf", &format!("--font-name={path}")], path),
+        (
+            ["--font-engine=psf", &format!("--font-name={path}")],
+            path.as_str(),
+        ),
         (
             ["--font-engine=pango", &format!("--font-name={family}")],
             family,
@@ -7607,6 +7611,15 @@ fn a_qualifying_font(
 /// A PSF2 console font of Terminus, 16×32, compressed with gzip.
 fn terminus_psf() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../vtium-font/tests/fixtures/ter-v32n.psf.gz")
+}
+
+/// A copy of [`terminus_psf`] in `dir`, staged by the test so that it
+/// depends on no console font of the host, and its path. A font a person
+/// names by its path draws only where its file is there.
+fn staged_psf(dir: &Path) -> String {
+    let file = dir.join("ter-v32n.psf.gz");
+    std::fs::copy(terminus_psf(), &file).expect("the console font");
+    file.display().to_string()
 }
 
 // A program switches the console to an outline font by the path of its

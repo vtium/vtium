@@ -32,7 +32,8 @@
 //! The test needs the staged font files. `make test-tools` stages
 //! Terminus's and Unifont's files, has Cullet Mono's faces built where
 //! neither its folder nor the specimens' cache holds them, and names the
-//! folders in `VTIUM_FONT_FILES` and `VTIUM_CULLET_MONO`. A run with
+//! folders in `VTIUM_FONT_FILES` and `VTIUM_CULLET_MONO`, a relative
+//! path from the workspace's root, where make runs. A run with
 //! neither variable set, such as `cargo test` in the workspace, prints
 //! that it skipped the test and names `make test-tools`.
 //!
@@ -630,8 +631,11 @@ mod tests {
             );
             return;
         };
-        let mut staged = vec![PathBuf::from(files)];
-        staged.extend(cullet.map(PathBuf::from));
+        // make runs in the workspace's root and names the folders from
+        // there, and cargo runs the test in this crate's folder
+        let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut staged = vec![workspace.join(files)];
+        staged.extend(cullet.map(|c| workspace.join(c)));
         staged.push(crate::fonts::cache_dir());
         let root =
             Scratch(std::env::temp_dir().join(format!("vtium-tiers-{}", std::process::id())));

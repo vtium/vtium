@@ -7292,6 +7292,18 @@ fn reset_fixture(test: &str, conf: &str) -> (Scratch, Sources) {
     (dir, fonts)
 }
 
+/// A copy of vtium-font's PSF2 console font of Terminus, 16×32 and
+/// compressed with gzip, in `dir`, staged by the test so that it depends on
+/// no console font of the host, and its path. A font a person names by its
+/// path draws only where its file is there.
+fn staged_psf(dir: &Path) -> String {
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vtium-font/tests/fixtures/ter-v32n.psf.gz");
+    let file = dir.join("ter-v32n.psf.gz");
+    std::fs::copy(fixture, &file).expect("the console font");
+    file.display().to_string()
+}
+
 /// The seat on the small display alone, its configuration read from
 /// `dir`'s vtium.conf with no `font-size` on its command line, running the
 /// head file `heads` with every console running [`switching`]. At a
@@ -7391,9 +7403,10 @@ fn shows_whole_font_reply(app: &App, name: &str) -> bool {
 // - ADR-1200 D5: the query reports a frit made from a path by that path.
 #[test]
 fn after_a_return_to_a_font_file_the_query_names_its_path() {
-    let path = "/usr/share/kbd/consolefonts/ter-v12n.psf.gz";
+    let (dir, fonts) = reset_fixture("reset-path", "");
+    let path = staged_psf(&dir);
     let conf = format!("font-engine=psf\nfont-name={path}\nfont-size=16\n");
-    let (dir, fonts) = reset_fixture("reset-path", &conf);
+    std::fs::write(dir.join("vtium.conf"), conf).expect("vtium.conf");
     // The first session switches to b, and the next asks which font is in
     // use; the tty echoes the reply.
     let script = format!(
