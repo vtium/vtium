@@ -37,9 +37,9 @@ pub const SESSIONS_END_MAX: u8 = 64;
 /// How many bytes a [`KeySet`] takes in a message.
 pub(crate) const KEY_SET_BYTES: usize = KEYS_MAX as usize / 8;
 
-/// vtium.conf as the broker read it for a reload, in a sealed memory file
-/// that comes with [`Order::Reload`]: `bytes` bytes, at most
-/// [`CONF_BYTES_MAX`].
+/// vtium.conf as the broker read it for a reload or a trial, in a sealed
+/// memory file that comes with [`Order::Reload`] or [`Order::Trial`]:
+/// `bytes` bytes, at most [`CONF_BYTES_MAX`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConfFile {
     pub bytes: u32,
@@ -47,8 +47,8 @@ pub struct ConfFile {
 
 impl ConfFile {
     /// `conf` in a sealed memory file the broker passes with
-    /// [`Order::Reload`], or `None` when it holds more than
-    /// [`CONF_BYTES_MAX`] bytes.
+    /// [`Order::Reload`] or [`Order::Trial`], or `None` when it holds more
+    /// than [`CONF_BYTES_MAX`] bytes.
     pub fn file(conf: &[u8]) -> io::Result<Option<(ConfFile, OwnedFd)>> {
         let Some(bytes) = u32::try_from(conf.len())
             .ok()
@@ -61,8 +61,9 @@ impl ConfFile {
     }
 
     /// The bytes in `file`, the memory file that came with
-    /// [`Order::Reload`]. The file must be sealed against writes and
-    /// against a change of size, and hold exactly `bytes` bytes.
+    /// [`Order::Reload`] or [`Order::Trial`]. The file must be sealed
+    /// against writes and against a change of size, and hold exactly
+    /// `bytes` bytes.
     pub fn read(&self, file: &OwnedFd) -> io::Result<Vec<u8>> {
         let size = usize::try_from(self.bytes).unwrap_or(usize::MAX);
         crate::sealed::read(file, size, words::CONF_FILE)

@@ -51,11 +51,12 @@ pub const REVERT: &str = "revert";
 /// written the kept candidate into `/etc/vtium`, which ends the trial.
 pub const INSTALLED: &str = "installed";
 
-/// A request on the control socket, as one line. A vtium that runs as one
-/// process serves each of them. Under the privilege split, where the root
-/// process owns the socket, vtium serves only `reload` so far, and answers
-/// each of the others `error unknown-request`, which vtium-config reads as
-/// an older vtium, and installs without a trial.
+/// A request on the control socket, as one line. vtium serves each of
+/// them, both as one process and under the privilege split, where the
+/// root process owns the socket and the drawing process runs the trial's
+/// notice and keys. An older vtium answers each but `reload` with `error
+/// unknown-request`, which vtium-config reads as a vtium with no trial,
+/// and installs without one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
     /// Read vtium.conf and the batch again and apply them.

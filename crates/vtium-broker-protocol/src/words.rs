@@ -132,3 +132,15 @@ pub const FONT_HEIGHT: &str = "font height";
 /// The field "conf bytes" of a message, which the log line of a refused one
 /// names.
 pub const CONF_BYTES: &str = "conf bytes";
+
+/// The field "trial" of a message, the trial's id, which the log line of a
+/// refused one names.
+pub const TRIAL: &str = "trial";
+
+/// The field "trial kind" of a message, which the log line of a refused
+/// one names.
+pub const TRIAL_KIND: &str = "trial kind";
+
+/// The field "trial answer" of a message, which the log line of a refused
+/// one names.
+pub const TRIAL_ANSWER: &str = "trial answer";

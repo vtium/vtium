@@ -14,6 +14,17 @@
 //! vtium in one process applies the file it reads, and answers with the
 //! keys that wait, or why the file did not apply.
 //!
+//! The root process owns the control socket too, so it takes a trial of a
+//! candidate configuration there, checks and reads the candidate, and
+//! orders the drawing process to try it, with the candidate's bytes in a
+//! sealed memory file. The drawing process serves the trial as vtium in
+//! one process serves it (`conf_trial.rs`): the notice, the count, the
+//! keys and the limits. It serves the trial over a socket pair of its
+//! own, whose far end stands for the trial's connection, and relays each
+//! line it says there to the root process as a typed answer, which the
+//! root process says on the real connection. The root process's orders to
+//! go back or to keep the candidate end the trial.
+//!
 //! The drawing process has one socket to the root process, so one reader
 //! takes every order from it: the protocol crate's [`Courier`], which the
 //! VT's backend shares. A request that waits for its answer blocks until
@@ -27,6 +38,8 @@
 //!   and descriptors passed with them.
 //! - ADR-1406 D8: the root process reads the file once, and the drawing
 //!   process applies the same bytes and answers.
+//! - ADR-1401 D12: the trial, its notice and keys, and its answers on the
+//!   control socket.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -38,8 +51,9 @@ use std::rc::Rc;
 use std::sync::mpsc;
 
 use vtium_broker_protocol::{
-    ConfFile, ConsoleRef, Courier, Display, Got, Grid, Head, Helper, KeySet, Link, NotApplied,
-    Order, PowerKey, Reloaded, Request, SESSIONS_END_MAX, Status,
+    Candidate, ConfFile, ConsoleRef, Courier, Display, Got, Grid, Head, Helper, KeySet, Link,
+    NotApplied, NotTried, Order, PowerKey, Reloaded, Request, SESSIONS_END_MAX, Status,
+    TrialAnswer, TrialKind,
 };
 use vtium_platform::calloop::generic::Generic;
 use vtium_platform::calloop::ping::make_ping;
@@ -565,16 +579,20 @@ fn head_ref(head: &str) -> io::Result<Head> {
     })
 }
 
+/// The longest line a trial's connection carries: `ok` and an item for
+/// each key of vtium's key table, with room to spare.
+const RELAY_MAX: usize = 16 * 1024;
+
 thread_local! {
-    /// vtium.conf's bytes that the root process passed with its reload
-    /// order, which the reader of [`from_root_or`] gives while the drawing
-    /// process applies that order.
+    /// vtium.conf's bytes that the root process passed with its reload or
+    /// trial order, which the reader of [`from_root_or`] gives while the
+    /// drawing process applies that order.
     static FROM_ROOT: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
 }
 
 /// A reader of vtium.conf for the drawing process, which gives the bytes
-/// its root process passed while it applies the root process's reload
-/// order, and reads through `read` otherwise, as at a session's end. The
+/// its root process passed while it applies the root process's reload or
+/// trial order, and reads through `read` otherwise, as at a session's end. The
 /// root process reads the file once for a reload, so both processes apply
 /// one version of it, whatever changes on disk meanwhile.
 ///
@@ -1052,6 +1070,13 @@ impl App {
             Order::Blank => self.order(blank::Order::Blank),
             Order::Wake => self.order(blank::Order::Wake),
             Order::Reload(conf) => self.reload_from_root(conf, fd),
+            Order::Trial(candidate) => self.trial_from_root(candidate, fd),
+            Order::GoBack => {
+                self.go_back();
+            }
+            Order::Keep => {
+                self.keep();
+            }
             Order::Stop => self.request_exit(Exit::Signal),
             Order::SessionExit { console, status } => self.session_exit(&console, status),
             Order::HelperExit { helper, status } => {
@@ -1133,6 +1158,160 @@ impl App {
             .try_for_each(|request| courier.send(&request));
         if let Err(e) = sent {
             log::warn!(target: "broker", "{}", words::reload_not_answered(&e));
+        }
+    }
+
+    /// Tries the candidate the root process ordered, from the bytes of its
+    /// vtium.conf in `file`, as vtium in one process tries the candidate a
+    /// request on its control socket asks for. This process checks the
+    /// staged files itself too, as it would read the batch file from its
+    /// place: it tries the candidate only where it finds the files as the
+    /// root process found them, with or without a batch. It serves the
+    /// trial over a socket pair, and [`App::relay_trial`] passes on each
+    /// line said there. A trial this process cannot serve changes nothing,
+    /// and its answer says why.
+    fn trial_from_root(&mut self, candidate: Candidate, file: Option<OwnedFd>) {
+        let trial = candidate.trial;
+        let read = file.map_or_else(
+            || Err(io::Error::from(io::ErrorKind::NotFound)),
+            |file| candidate.conf.read(&file),
+        );
+        let bytes = match read {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                log::warn!(target: "broker", "{}", words::trial_not_read(&e));
+                self.tell_trial(trial, TrialAnswer::NotTried(NotTried::NoCandidate));
+                return;
+            }
+        };
+        let staged = self.grants.candidate().map(|c| c.batch.is_some());
+        if staged != Some(candidate.batch) {
+            log::warn!(target: "broker", "{}", words::TRIAL_NOT_AS_STAGED);
+            self.tell_trial(trial, TrialAnswer::NotTried(NotTried::NoCandidate));
+            return;
+        }
+        let ours = match self.relay_trial(trial) {
+            Ok(ours) => ours,
+            Err(e) => {
+                log::warn!(target: "broker", "{}", words::trial_not_served(&e));
+                // nothing was tried, so the trial ends as one that went back
+                self.tell_trial(trial, TrialAnswer::Reverted);
+                return;
+            }
+        };
+        let request = match candidate.kind {
+            TrialKind::Trial => crate::control::Request::Trial,
+            TrialKind::Preview => crate::control::Request::Preview,
+        };
+        let now = (self.clock)();
+        FROM_ROOT.with(|slot| *slot.borrow_mut() = Some(bytes));
+        self.serve_trial(vec![(request, crate::control::Asked::on(ours))], now);
+        // a trial refused before its candidate was read leaves the bytes
+        FROM_ROOT.with(|slot| slot.borrow_mut().take());
+    }
+
+    /// Makes the socket pair over which this process serves trial `trial`,
+    /// and watches its far end in the loop, passing each line said there
+    /// on to the root process ([`App::relay_line`]) until the trial's end
+    /// closes it. Returns the near end, the trial's connection.
+    fn relay_trial(&mut self, trial: u32) -> Result<OwnedFd, String> {
+        use rustix::net::{AddressFamily, SocketFlags, SocketType};
+        let (ours, theirs) = rustix::net::socketpair(
+            AddressFamily::UNIX,
+            SocketType::SEQPACKET,
+            SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+        self.handle
+            .insert_source(
+                Generic::new(theirs, Interest::READ, Mode::Level),
+                move |_, end, app: &mut App| {
+                    let mut bytes = vec![0_u8; RELAY_MAX];
+                    loop {
+                        match rustix::net::recv(
+                            end.as_fd(),
+                            &mut bytes,
+                            rustix::net::RecvFlags::DONTWAIT,
+                        ) {
+                            Ok((0, _)) => return Ok(PostAction::Remove),
+                            Ok((got, _)) => {
+                                let line = String::from_utf8_lossy(bytes.get(..got).unwrap_or(&[]))
+                                    .into_owned();
+                                app.relay_line(trial, &line);
+                            }
+                            Err(rustix::io::Errno::INTR) => {}
+                            Err(rustix::io::Errno::AGAIN) => return Ok(PostAction::Continue),
+                            Err(_) => return Ok(PostAction::Remove),
+                        }
+                    }
+                },
+            )
+            .map_err(|e| e.error.to_string())?;
+        Ok(ours)
+    }
+
+    /// Passes `line`, which the trial `trial` said on its connection, on to
+    /// the root process as a typed answer: the first `ok`, with the keys
+    /// that wait and the heads kept for their sessions, each named before
+    /// it as for a reload; `kept`; `error reverted`; or the code of a trial
+    /// that was not tried. A line that says none of these goes nowhere.
+    fn relay_line(&mut self, trial: u32, line: &str) {
+        use vtium_settings::control::{Answer, Wait};
+        let answer = match Answer::parse(line) {
+            Answer::Ok(waits) => {
+                let waiting = waits
+                    .into_iter()
+                    .filter_map(|wait| match wait {
+                        Wait::NextSession(key) => Some((Waits::NextSession, key)),
+                        Wait::Restart(key) => Some((Waits::Restart, key)),
+                        Wait::SessionsEnd(head) => Some((Waits::SessionsEnd, head)),
+                        Wait::Other(_) => None,
+                    })
+                    .collect();
+                let (kept, applied) = answer(&Ok(waiting));
+                let Reloaded::Applied {
+                    next_session,
+                    restart,
+                    sessions_end,
+                } = applied
+                else {
+                    return;
+                };
+                for head in kept {
+                    self.tell_root(&Request::SessionsEnd { head });
+                }
+                TrialAnswer::Ok {
+                    next_session,
+                    restart,
+                    sessions_end,
+                }
+            }
+            Answer::Kept => TrialAnswer::Kept,
+            Answer::Reverted => TrialAnswer::Reverted,
+            Answer::NoCandidate => TrialAnswer::NotTried(NotTried::NoCandidate),
+            Answer::CandidateInvalid => TrialAnswer::NotTried(NotTried::CandidateInvalid),
+            Answer::TrialRunning => TrialAnswer::NotTried(NotTried::TrialRunning),
+            Answer::NoSupervisor => TrialAnswer::NotTried(NotTried::NoSupervisor),
+            other => {
+                log::debug!(target: "broker", "vtium's drawing process does not pass {other:?} on to its root process");
+                return;
+            }
+        };
+        self.tell_trial(trial, answer);
+    }
+
+    /// Tells the root process `answer` about trial `trial`.
+    fn tell_trial(&self, trial: u32, answer: TrialAnswer) {
+        self.tell_root(&Request::TrialAnswer { trial, answer });
+    }
+
+    /// Sends `request`, a step of a trial, to the root process.
+    fn tell_root(&self, request: &Request) {
+        if let Some(courier) = &self.broker
+            && let Err(e) = courier.send(request)
+        {
+            log::warn!(target: "broker", "{}", words::trial_not_answered(&e));
         }
     }
 
@@ -2571,5 +2750,169 @@ mod tests {
             ]
         );
         drop((app, lp));
+    }
+
+    /// A key event of keysym `sym` with no modifier held, as a keyboard
+    /// gives it.
+    fn press(sym: u32) -> vtium_platform::input::InputEvent {
+        vtium_platform::input::InputEvent::Key(vtium_platform::input::KeyEvent {
+            keycode: 30,
+            ascii: 0,
+            unshifted: 0,
+            shifted: 0,
+            base: None,
+            mods: vtium_platform::input::Mods::empty(),
+            keysyms: vec![sym],
+            codepoints: vec![char::from_u32(sym).filter(|_| sym < 0x100)],
+            repeat: false,
+        })
+    }
+
+    /// Turns the seat's loop, each turn's end at `now`, until the stand-in
+    /// root process at `root` has a trial's answer, and returns what came
+    /// about the trial: each head named, then the answer. Empty when no
+    /// answer came within a few turns.
+    fn trial_steps(
+        lp: &mut vtium_platform::event_loop::Loop<App>,
+        app: &mut App,
+        root: &Link,
+        now: std::time::Instant,
+    ) -> Vec<Request> {
+        let mut seen = Vec::new();
+        for _ in 0..20 {
+            lp.dispatch(Some(std::time::Duration::from_millis(10)), app)
+                .unwrap();
+            app.turn(now);
+            while let Got::Message(Ok(request)) = root.next_request().unwrap() {
+                if matches!(
+                    request,
+                    Request::TrialAnswer { .. } | Request::SessionsEnd { .. }
+                ) {
+                    seen.push(request);
+                }
+            }
+            if seen
+                .iter()
+                .any(|r| matches!(r, Request::TrialAnswer { .. }))
+            {
+                break;
+            }
+        }
+        seen
+    }
+
+    /// The root process's order to try `text`, trial `trial` of `kind`,
+    /// sent from `root` with the sealed file of its bytes, naming a batch
+    /// where `batch`.
+    fn order_trial(root: &Link, trial: u32, kind: TrialKind, text: &str, batch: bool) {
+        let (conf, file) = ConfFile::file(text.as_bytes()).unwrap().unwrap();
+        let order = Order::Trial(Candidate {
+            trial,
+            kind,
+            conf,
+            batch,
+        });
+        root.order(&order, Some(file.as_fd())).unwrap();
+    }
+
+    // Under the split, the root process's order to try a candidate applies
+    // the bytes that came with the order, not the file staged on disk, and
+    // the drawing process tells the root process each step of the trial:
+    // its notice drawn, with the keys that wait, then `k` from a keyboard.
+    // The order to keep the candidate ends the trial with it running. The
+    // order to go back restores what ran. A trial nothing ends goes back by
+    // itself 30 s after its notice and says so, and a candidate whose batch
+    // the drawing process does not find as the root process found it is
+    // not tried.
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test's seat reads the host's clock, as the seat tests' do"
+    )]
+    fn under_the_split_a_trial_order_applies_its_bytes_and_each_step_reaches_the_root_process() {
+        use crate::app::reload_tests::{TWO, seat_on};
+        use crate::config::keys::PALETTE;
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::{Duration, Instant};
+        let dir = crate::scratch::Scratch::new("split-conf-trial");
+        let (mut lp, mut app) = seat_on(&dir, &format!("palette = legacy\n{TWO}"), &[(1, "A")]);
+        let (root, theirs) = Link::pair().unwrap();
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        app.set_grants(dir.to_path_buf(), rustix::process::geteuid().as_raw());
+        let trial = dir.join("trial");
+        std::fs::create_dir_all(&trial).unwrap();
+        std::fs::set_permissions(&trial, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let staged = trial.join("vtium.conf");
+        std::fs::write(&staged, format!("palette = solarized\n{TWO}")).unwrap();
+        std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o644)).unwrap();
+        // the drawing process's reader of a directory, as `main` gives it
+        app.set_candidate_reader(Box::new(|d: &Path| {
+            let configdir = format!("--configdir={}", d.display());
+            let args: Vec<std::ffi::OsString> = [configdir.as_str(), "--login", "--", "/bin/true"]
+                .iter()
+                .map(std::ffi::OsString::from)
+                .collect();
+            crate::config::load(&args, &mut from_root_or(crate::config::read_bytes))
+        }));
+        let node = Path::new("/dev/input/event7");
+        let keyboard =
+            vtium_settings::Identity::input().with_class(vtium_settings::Class::Keyboard);
+        app.add_input(node, keyboard);
+        let nord = format!("palette = nord\n{TWO}");
+        let applied = |trial| Request::TrialAnswer {
+            trial,
+            answer: TrialAnswer::Ok {
+                next_session: KeySet::default(),
+                restart: KeySet::default(),
+                sessions_end: 0,
+            },
+        };
+        let start = Instant::now();
+        order_trial(&root, 7, TrialKind::Trial, &nord, false);
+        assert_eq!(trial_steps(&mut lp, &mut app, &root, start), [applied(7)]);
+        assert_eq!(app.config.text(&PALETTE), Some("nord"), "the order's bytes");
+        app.device_input(node, press(0x6b), start);
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, start),
+            [Request::TrialAnswer {
+                trial: 7,
+                answer: TrialAnswer::Kept
+            }]
+        );
+        root.order(&Order::Keep, None).unwrap();
+        assert_eq!(trial_steps(&mut lp, &mut app, &root, start), []);
+        assert!(!app.trial_runs(), "kept");
+        assert_eq!(app.config.text(&PALETTE), Some("nord"));
+        // the order to go back
+        let legacy = format!("palette = legacy\n{TWO}");
+        order_trial(&root, 8, TrialKind::Trial, &legacy, false);
+        assert_eq!(trial_steps(&mut lp, &mut app, &root, start), [applied(8)]);
+        assert_eq!(app.config.text(&PALETTE), Some("legacy"));
+        root.order(&Order::GoBack, None).unwrap();
+        assert_eq!(trial_steps(&mut lp, &mut app, &root, start), []);
+        assert!(!app.trial_runs(), "gone back");
+        assert_eq!(app.config.text(&PALETTE), Some("nord"));
+        // the limit, counted from the drawn notice
+        order_trial(&root, 9, TrialKind::Trial, &legacy, false);
+        assert_eq!(trial_steps(&mut lp, &mut app, &root, start), [applied(9)]);
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, start + Duration::from_secs(30)),
+            [Request::TrialAnswer {
+                trial: 9,
+                answer: TrialAnswer::Reverted
+            }]
+        );
+        assert_eq!(app.config.text(&PALETTE), Some("nord"));
+        // the root process found a batch, and this process finds none
+        order_trial(&root, 10, TrialKind::Preview, &legacy, true);
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, start),
+            [Request::TrialAnswer {
+                trial: 10,
+                answer: TrialAnswer::NotTried(NotTried::NoCandidate)
+            }]
+        );
+        assert!(!app.trial_runs());
     }
 }

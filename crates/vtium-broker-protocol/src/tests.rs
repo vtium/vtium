@@ -136,6 +136,46 @@ fn requests() -> Vec<Request> {
             console: long_console(),
         },
         Request::StartSessionProcess { console: console() },
+        Request::TrialAnswer {
+            trial: u32::MAX,
+            answer: TrialAnswer::Ok {
+                next_session: every_key(),
+                restart: every_key(),
+                sessions_end: SESSIONS_END_MAX,
+            },
+        },
+        Request::TrialAnswer {
+            trial: 1,
+            answer: TrialAnswer::Ok {
+                next_session: keys(&[3]),
+                restart: KeySet::default(),
+                sessions_end: 0,
+            },
+        },
+        Request::TrialAnswer {
+            trial: 2,
+            answer: TrialAnswer::Kept,
+        },
+        Request::TrialAnswer {
+            trial: 2,
+            answer: TrialAnswer::Reverted,
+        },
+        Request::TrialAnswer {
+            trial: 3,
+            answer: TrialAnswer::NotTried(NotTried::NoCandidate),
+        },
+        Request::TrialAnswer {
+            trial: 3,
+            answer: TrialAnswer::NotTried(NotTried::CandidateInvalid),
+        },
+        Request::TrialAnswer {
+            trial: 3,
+            answer: TrialAnswer::NotTried(NotTried::TrialRunning),
+        },
+        Request::TrialAnswer {
+            trial: 3,
+            answer: TrialAnswer::NotTried(NotTried::NoSupervisor),
+        },
     ]
 }
 
@@ -260,6 +300,22 @@ fn orders() -> Vec<Order> {
             console: console(),
             status: Status::Signal(SIGNAL_MAX),
         },
+        Order::Trial(Candidate {
+            trial: u32::MAX,
+            kind: TrialKind::Preview,
+            conf: ConfFile {
+                bytes: CONF_BYTES_MAX,
+            },
+            batch: true,
+        }),
+        Order::Trial(Candidate {
+            trial: 1,
+            kind: TrialKind::Trial,
+            conf: ConfFile { bytes: 0 },
+            batch: false,
+        }),
+        Order::GoBack,
+        Order::Keep,
     ]
 }
 
@@ -537,6 +593,38 @@ fn each_request_field_is_refused_out_of_range() {
         ),
         (with(sessions_end, AFTER_HEAD, &[1]), Refusal::Padding),
     ]);
+    let kept = Request::TrialAnswer {
+        trial: 1,
+        answer: TrialAnswer::Kept,
+    }
+    .encode();
+    let shown = Request::TrialAnswer {
+        trial: 1,
+        answer: TrialAnswer::Ok {
+            next_session: KeySet::default(),
+            restart: KeySet::default(),
+            sessions_end: 0,
+        },
+    }
+    .encode();
+    cases.extend([
+        (with(kept, BODY, &[0; 4]), Refusal::Field(words::TRIAL)),
+        (
+            with(kept, BODY + 4, &[7]),
+            Refusal::Field(words::TRIAL_ANSWER),
+        ),
+        (
+            with(kept, BODY + 4, &[u8::MAX]),
+            Refusal::Field(words::TRIAL_ANSWER),
+        ),
+        // a word with no keys carries none
+        (with(kept, BODY + 5, &[1]), Refusal::Padding),
+        (
+            with(shown, BODY + 5 + 64, &[SESSIONS_END_MAX + 1]),
+            Refusal::Field(words::HEADS_KEPT),
+        ),
+        (with(shown, BODY + 5 + 64 + 1, &[1]), Refusal::Padding),
+    ]);
     for (bytes, refusal) in cases {
         assert_eq!(Request::decode(&bytes), Err(refusal), "{bytes:?}");
     }
@@ -661,6 +749,32 @@ fn each_order_field_is_refused_out_of_range() {
         ),
         (with(reload, BODY + 4, &[1]), Refusal::Padding),
     ]);
+    let trial = Order::Trial(Candidate {
+        trial: 1,
+        kind: TrialKind::Trial,
+        conf: ConfFile { bytes: 1 },
+        batch: false,
+    })
+    .encode();
+    cases.extend([
+        (with(trial, BODY, &[0; 4]), Refusal::Field(words::TRIAL)),
+        (
+            with(trial, BODY + 4, &[0]),
+            Refusal::Field(words::TRIAL_KIND),
+        ),
+        (
+            with(trial, BODY + 4, &[3]),
+            Refusal::Field(words::TRIAL_KIND),
+        ),
+        (
+            with(trial, BODY + 5, &(CONF_BYTES_MAX + 1).to_le_bytes()),
+            Refusal::Field(words::CONF_BYTES),
+        ),
+        (with(trial, BODY + 9, &[2]), Refusal::Field("batch")),
+        (with(trial, BODY + 10, &[1]), Refusal::Padding),
+        (with(Order::GoBack.encode(), BODY, &[1]), Refusal::Padding),
+        (with(Order::Keep.encode(), BODY, &[1]), Refusal::Padding),
+    ]);
     for (bytes, refusal) in cases {
         assert_eq!(Order::decode(&bytes), Err(refusal), "{bytes:?}");
     }
@@ -684,12 +798,12 @@ fn the_frame_around_the_fields_is_checked() {
         Err(Refusal::Kind(0))
     );
     assert_eq!(
-        Request::decode(&with(ready, 0, &[18, 0])),
-        Err(Refusal::Kind(18))
+        Request::decode(&with(ready, 0, &[19, 0])),
+        Err(Refusal::Kind(19))
     );
     assert_eq!(
-        Order::decode(&with(ready, 0, &[0x13, 1])),
-        Err(Refusal::Kind(0x113))
+        Order::decode(&with(ready, 0, &[0x16, 1])),
+        Err(Refusal::Kind(0x116))
     );
     assert_eq!(
         Request::decode(&with(ready, 2, &[1])),
@@ -1011,8 +1125,9 @@ fn a_refused_request_that_waits_for_an_answer_gets_an_error() {
     }
 }
 
-/// The kernel's log, its font and a reload's vtium.conf each come with
-/// their descriptor, and the reader refuses each without one.
+/// The kernel's log, its font, and the vtium.conf of a reload and of a
+/// trial each come with their descriptor, and the reader refuses each
+/// without one.
 #[test]
 fn the_kernels_log_and_font_and_a_reloads_file_come_with_a_descriptor() {
     let (broker, theirs) = Link::pair().unwrap();
@@ -1027,7 +1142,18 @@ fn the_kernels_log_and_font_and_a_reloads_file_come_with_a_descriptor() {
     if let Order::Font(f) = &font {
         assert_eq!(f.bytes(), 16 * 256 + 3 * 4);
     }
-    for order in [Order::Kmsg, font, Order::Reload(ConfFile { bytes: 1 })] {
+    let trial = Order::Trial(Candidate {
+        trial: 4,
+        kind: TrialKind::Trial,
+        conf: ConfFile { bytes: 1 },
+        batch: true,
+    });
+    for order in [
+        Order::Kmsg,
+        font,
+        Order::Reload(ConfFile { bytes: 1 }),
+        trial,
+    ] {
         assert!(order.carries_descriptor(), "{order:?}");
         assert!(
             broker.order(&order, None).is_err(),
