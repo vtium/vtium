@@ -20,8 +20,9 @@ ask() {
 }
 
 # The row the page starts on, in top: ACCEPT_TOP, which accept.sh sets to the
-# row below its two header rows, else the cursor's row as the terminal
-# reports it, else 1.
+# row below its title card (row 4 below the bar, the facts row and the rule,
+# or row 3 where a tall page drops the facts row), else the cursor's row as
+# the terminal reports it, else 1.
 top_row() {
 	local r=${ACCEPT_TOP:-}
 	[[ $r =~ ^[1-9][0-9]*$ ]] || {
