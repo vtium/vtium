@@ -1477,9 +1477,10 @@ strings-review: ## Write a page of every words item, with its text, its file and
 
 # make picture-sheet writes the picture sheet that the maintainer judges at
 # V3: a card for every pixel golden of tier 2 and the specimens that moved
-# or was added between BASE and HEAD, with a moved golden's picture at BASE
-# beside its picture at HEAD, every picture at 1:1, and Accepted and Not
-# accepted radios and a note box under each. The page's Copy verdicts
+# or was added between BASE and HEAD. A moved golden shows its picture at
+# BASE, its picture at HEAD, and a picture of the pixels that changed, in
+# red on black, with their count in its heading. Every picture is at 1:1,
+# and each card has Accepted and Not accepted radios and a note box. The page's Copy verdicts
 # button puts the picks on the clipboard as text for the session. The text
 # under a card is the golden's row in NOTES, a TSV of a golden's path and
 # the text, or else the subject of the last commit that touched the golden.

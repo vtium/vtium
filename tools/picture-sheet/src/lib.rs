@@ -4,8 +4,9 @@
 //! specimens', under `docs/specimens/`, in PPM or PNG; the specimens'
 //! collages are left out, because each one only gathers its profile's
 //! screens. Each golden gets a card: a moved one shows its picture at the
-//! base commit beside its picture at the head commit, and a new one shows
-//! alone. Every picture shows at 1:1, and a wide one scrolls sideways in its
+//! base commit beside its picture at the head commit, then a third picture
+//! of the pixels that changed, in red on black, and its heading gives how
+//! many changed. A new one shows alone. Every picture shows at 1:1, and a wide one scrolls sideways in its
 //! frame. Each card has Accepted and Not accepted radios and a note box, and
 //! the page's script turns the picks into text that the maintainer pastes
 //! back into the session.
@@ -432,6 +433,109 @@ pub fn to_picture(path: &str, bytes: Vec<u8>) -> Result<Picture> {
     })
 }
 
+/// The colour of a changed pixel in the changed-pixels picture.
+pub const CHANGED: [u8; 3] = [255, 64, 64];
+
+/// A golden's pixels as 8-bit RGB, to compare its two sides: a PPM's or
+/// PGM's samples, or a PNG's after its palette is expanded, its 16-bit
+/// samples cut to 8 bits and its alpha dropped.
+pub fn decode_rgb(path: &str, bytes: &[u8]) -> Result<Pixels> {
+    let fail = |e: Error| Error(format!("{path}: {e}"));
+    let (width, height, channels, data) = if path.ends_with(".ppm") {
+        let p = decode_ppm(bytes).map_err(fail)?;
+        (p.width, p.height, p.channels, p.data)
+    } else {
+        let png_fail = |e: png::DecodingError| Error(format!("{path}: not a PNG: {e}"));
+        let mut decoder = png::Decoder::new(Cursor::new(bytes));
+        decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+        let mut reader = decoder.read_info().map_err(png_fail)?;
+        let size = reader
+            .output_buffer_size()
+            .ok_or_else(|| Error(format!("{path}: the PNG is too large")))?;
+        let mut data = vec![0; size];
+        let info = reader.next_frame(&mut data).map_err(png_fail)?;
+        data.truncate(info.buffer_size());
+        let channels = match info.color_type {
+            png::ColorType::Grayscale => 1,
+            png::ColorType::GrayscaleAlpha => 2,
+            png::ColorType::Rgb => 3,
+            png::ColorType::Rgba => 4,
+            png::ColorType::Indexed => {
+                return Err(Error(format!("{path}: the PNG's palette was not expanded")));
+            }
+        };
+        (info.width, info.height, channels, data)
+    };
+    let data = match channels {
+        3 => data,
+        _ => data
+            .chunks_exact(channels)
+            .flat_map(|p| {
+                if channels < 3 {
+                    [p[0], p[0], p[0]]
+                } else {
+                    [p[0], p[1], p[2]]
+                }
+            })
+            .collect(),
+    };
+    Ok(Pixels {
+        width,
+        height,
+        channels: 3,
+        data,
+    })
+}
+
+/// How a moved golden's two sides differ.
+#[derive(Debug)]
+pub enum Diff {
+    /// Both sides have the same size: how many pixels differ, and a black
+    /// picture of that size with each of them in [`CHANGED`].
+    Pixels { count: u64, picture: Picture },
+    /// The sides have different sizes, so no pixel lines up with another.
+    Sizes {
+        before: (u32, u32),
+        after: (u32, u32),
+    },
+}
+
+/// Compares the RGB pixels of a golden's two sides.
+pub fn diff(before: &Pixels, after: &Pixels) -> Result<Diff> {
+    if (before.width, before.height) != (after.width, after.height) {
+        return Ok(Diff::Sizes {
+            before: (before.width, before.height),
+            after: (after.width, after.height),
+        });
+    }
+    let mut count = 0;
+    let mut data = vec![0; after.data.len()];
+    let (before_rgb, _) = before.data.as_chunks::<3>();
+    let (after_rgb, _) = after.data.as_chunks::<3>();
+    let (out_rgb, _) = data.as_chunks_mut::<3>();
+    for ((a, b), out) in before_rgb.iter().zip(after_rgb).zip(out_rgb) {
+        if a != b {
+            count += 1;
+            *out = CHANGED;
+        }
+    }
+    let pixels = Pixels {
+        width: after.width,
+        height: after.height,
+        channels: 3,
+        data,
+    };
+    let png = encode_png(&pixels)?;
+    Ok(Diff::Pixels {
+        count,
+        picture: Picture {
+            width: pixels.width,
+            height: pixels.height,
+            png,
+        },
+    })
+}
+
 /// One card of the sheet.
 #[derive(Debug)]
 pub struct Card {
@@ -447,6 +551,8 @@ pub struct Card {
     pub before: Option<Picture>,
     /// The picture at the head commit.
     pub after: Picture,
+    /// How the two sides differ, for a moved golden.
+    pub diff: Option<Diff>,
 }
 
 /// The whole sheet.
@@ -508,11 +614,19 @@ pub fn gather(options: &Options) -> Result<Sheet> {
             Some(text) => text.clone(),
             None => git.subject(&base, &head, &golden.path)?,
         };
-        let before = match golden.change {
-            Change::Moved => Some(to_picture(&golden.path, git.blob(&base, &golden.path)?)?),
-            Change::Added => None,
+        let after = git.blob(&head, &golden.path)?;
+        let (before, diff) = match golden.change {
+            Change::Moved => {
+                let before = git.blob(&base, &golden.path)?;
+                let diff = diff(
+                    &decode_rgb(&golden.path, &before)?,
+                    &decode_rgb(&golden.path, &after)?,
+                )?;
+                (Some(to_picture(&golden.path, before)?), Some(diff))
+            }
+            Change::Added => (None, None),
         };
-        let after = to_picture(&golden.path, git.blob(&head, &golden.path)?)?;
+        let after = to_picture(&golden.path, after)?;
         cards.push(Card {
             name: card_name(&golden.path),
             group: group(&golden.path),
@@ -523,6 +637,7 @@ pub fn gather(options: &Options) -> Result<Sheet> {
             why,
             before,
             after,
+            diff,
         });
     }
     cards.sort_by_cached_key(|c| {
@@ -548,7 +663,8 @@ pub struct Written {
     pub files: Vec<(String, PathBuf)>,
 }
 
-/// Writes the sheet to `out`: `index.html`, the pictures under `img/`, and
+/// Writes the sheet to `out`: `index.html`, the pictures under `img/`
+/// (`before-ID.png`, `after-ID.png` and `diff-ID.png`), and
 /// `files.json`, the list of `{"as": ..., "path": ...}` that the steering
 /// session's publish step takes. The pictures of an earlier sheet in
 /// `out/img/` are removed first, so the folder holds this sheet's alone.
@@ -562,7 +678,10 @@ pub fn write(sheet: &Sheet, out: &Path) -> Result<Written> {
     for entry in fs::read_dir(&img).map_err(|e| io(&img, e))? {
         let entry = entry.map_err(|e| io(&img, e))?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if (name.starts_with("before-") || name.starts_with("after-")) && name.ends_with(".png") {
+        let ours = ["before-", "after-", "diff-"]
+            .iter()
+            .any(|p| name.starts_with(p));
+        if ours && name.ends_with(".png") {
             fs::remove_file(entry.path()).map_err(|e| io(&entry.path(), e))?;
         }
     }
@@ -572,6 +691,9 @@ pub fn write(sheet: &Sheet, out: &Path) -> Result<Written> {
             pictures.push((format!("img/before-{}.png", card.id), &before.png));
         }
         pictures.push((format!("img/after-{}.png", card.id), &card.after.png));
+        if let Some(Diff::Pixels { picture, .. }) = &card.diff {
+            pictures.push((format!("img/diff-{}.png", card.id), &picture.png));
+        }
     }
     pictures.sort();
     let index = out.join("index.html");
@@ -648,8 +770,9 @@ pub fn page(sheet: &Sheet) -> String {
     )
 }
 
-/// One card's HTML: its heading with its tags, the text under it, its
-/// pictures, and its verdict radios and note box.
+/// One card's HTML: its heading with its tags and, for a moved golden, how
+/// many pixels differ; the text under it; its pictures, a moved golden's
+/// changed pixels third; and its verdict radios and note box.
 fn card_html(card: &Card) -> String {
     let id = html(&card.id);
     let name = html(&card.name);
@@ -667,10 +790,26 @@ fn card_html(card: &Card) -> String {
     if card.provisional {
         tags.push_str("<span class=\"tag p\">provisional</span>");
     }
-    let pictures = match &card.before {
+    match &card.diff {
+        Some(Diff::Pixels { count, .. }) => {
+            let _ = write!(tags, "<span class=\"px\">{count} px differ</span>");
+        }
+        Some(Diff::Sizes { before, after }) => {
+            let _ = write!(
+                tags,
+                "<span class=\"px\">sizes differ: {}×{} before, {}×{} after</span>",
+                before.0, before.1, after.0, after.1
+            );
+        }
+        None => {}
+    }
+    let mut pictures = match &card.before {
         Some(before) => figure("before", "Before", before) + &figure("after", "After", &card.after),
         None => figure("after", "Drawn", &card.after),
     };
+    if let Some(Diff::Pixels { picture, .. }) = &card.diff {
+        pictures.push_str(&figure("diff", "Changed pixels", picture));
+    }
     format!(
         "<article class=\"c\" id=\"{id}\"><header><b title=\"{path}\">{name}</b>{tags}</header><p class=\"why\">{why}</p><div class=\"pair\">{pictures}</div>\n<div class=\"v\"><label><input type=\"radio\" name=\"{id}\" value=\"ok\"> Accepted</label><label><input type=\"radio\" name=\"{id}\" value=\"no\"> Not accepted</label><textarea data-n=\"{id}\" placeholder=\"What looks wrong (optional)\"></textarea></div></article>",
         path = html(&card.path),

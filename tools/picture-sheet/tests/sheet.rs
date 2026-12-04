@@ -14,8 +14,8 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use vtium_picture_sheet::{
-    Change, Git, Golden, Options, Pixels, card_name, decode_ppm, encode_png, gather, group,
-    image_name, json_string, page, write,
+    CHANGED, Change, Diff, Git, Golden, Options, Pixels, card_name, decode_ppm, decode_rgb,
+    encode_png, gather, group, image_name, json_string, page, write,
 };
 
 /// A git repository in a folder of its own under cargo's temporary folder.
@@ -403,6 +403,7 @@ fn write_puts_the_page_the_pictures_and_the_list_in_the_folder() {
     let out = f.repo.root.join("out");
     fs::create_dir_all(out.join("img")).unwrap();
     fs::write(out.join("img/after-stale.png"), b"from an earlier sheet").unwrap();
+    fs::write(out.join("img/diff-stale.png"), b"from an earlier sheet").unwrap();
     let sheet = gather(&options(&f)).unwrap();
     let written = write(&sheet, &out).unwrap();
     let served: Vec<_> = written
@@ -411,10 +412,14 @@ fn write_puts_the_page_the_pictures_and_the_list_in_the_folder() {
         .map(|(served, _)| served.as_str())
         .collect();
     assert_eq!(served[0], "index.html");
-    assert_eq!(served.len(), 1 + 6 + 3);
+    // The page, an after for each card, and a before and a changed-pixels
+    // picture for each of the three moved cards.
+    assert_eq!(served.len(), 1 + 6 + 3 + 3);
+    assert!(served.contains(&"img/diff-tier2-moved.png"));
     assert!(served.contains(&"img/before-tier2-moved.png"));
     assert!(served.contains(&"img/after-tier2-new.png"));
     assert!(!out.join("img/after-stale.png").exists());
+    assert!(!out.join("img/diff-stale.png").exists());
     for (_, path) in &written.files {
         assert!(path.is_absolute() && path.is_file(), "{}", path.display());
     }
@@ -445,4 +450,107 @@ fn an_unknown_commit_is_an_error() {
         err.to_string().contains("no-such-commit names no commit"),
         "{err}"
     );
+}
+
+#[test]
+fn a_moved_golden_shows_its_changed_pixels_and_their_count() {
+    let repo = Repo::new("diff");
+    // Black 4x3 pictures. At the head, (1, 0) differs in all three channels
+    // and (3, 2) in its blue alone; the PNG pair differs at (0, 1).
+    let black = |w: u32, h: u32| {
+        let mut bytes = format!("P6\n{w} {h}\n255\n").into_bytes();
+        bytes.extend(vec![0; (w * h * 3) as usize]);
+        bytes
+    };
+    let header = "P6\n4 3\n255\n".len();
+    let mut dots = black(4, 3);
+    dots[header + 3..header + 6].copy_from_slice(&[200, 100, 50]);
+    dots[header + 11 * 3 + 2] = 1;
+    let gray = |v: [u8; 4]| {
+        encode_png(&Pixels {
+            width: 2,
+            height: 2,
+            channels: 1,
+            data: v.to_vec(),
+        })
+        .unwrap()
+    };
+    repo.put("tools/tier2/goldens/dots.ppm", &black(4, 3));
+    repo.put("tools/tier2/goldens/resized.ppm", &black(2, 2));
+    repo.put(
+        "docs/specimens/640x480/screen-1.png",
+        &gray([10, 20, 30, 40]),
+    );
+    let base = repo.commit("the base");
+    repo.put("tools/tier2/goldens/dots.ppm", &dots);
+    repo.put("tools/tier2/goldens/resized.ppm", &black(3, 2));
+    repo.put(
+        "docs/specimens/640x480/screen-1.png",
+        &gray([10, 20, 99, 40]),
+    );
+    let head = repo.commit("two dots, a wider picture, a gray pixel");
+    let options = Options {
+        root: repo.root.clone(),
+        base,
+        head,
+        notes: None,
+        title: "Diff sheet".to_string(),
+    };
+    let sheet = gather(&options).unwrap();
+    let card = |name: &str| sheet.cards.iter().find(|c| c.name == name).unwrap();
+
+    let Some(Diff::Pixels { count, picture }) = &card("dots").diff else {
+        panic!("dots has no changed-pixels picture");
+    };
+    assert_eq!(*count, 2);
+    let mut expected = vec![0; 4 * 3 * 3];
+    expected[3..6].copy_from_slice(&CHANGED);
+    expected[11 * 3..12 * 3].copy_from_slice(&CHANGED);
+    assert_eq!(decode_png(&picture.png), (4, 3, expected));
+
+    let Some(Diff::Pixels { count, picture }) = &card("640x480-screen-1").diff else {
+        panic!("the gray specimen has no changed-pixels picture");
+    };
+    assert_eq!(*count, 1);
+    let mut expected = vec![0; 2 * 2 * 3];
+    expected[6..9].copy_from_slice(&CHANGED);
+    assert_eq!(decode_png(&picture.png), (2, 2, expected));
+
+    assert!(matches!(
+        card("resized").diff,
+        Some(Diff::Sizes {
+            before: (2, 2),
+            after: (3, 2)
+        })
+    ));
+
+    let html = page(&sheet);
+    assert!(html.contains("<span class=\"px\">2 px differ</span>"));
+    assert!(html.contains("<span class=\"px\">1 px differ</span>"));
+    assert!(html.contains("<span class=\"px\">sizes differ: 2×2 before, 3×2 after</span>"));
+    assert!(html.contains("<img src=\"img/diff-tier2-dots.png\" width=\"4\" height=\"3\""));
+    assert!(!html.contains("img/diff-tier2-resized.png"));
+
+    let out = repo.root.join("out");
+    let written = write(&sheet, &out).unwrap();
+    let served: Vec<_> = written.files.iter().map(|(s, _)| s.as_str()).collect();
+    assert!(served.contains(&"img/diff-tier2-dots.png"));
+    assert!(!served.contains(&"img/diff-tier2-resized.png"));
+}
+
+#[test]
+fn a_png_with_alpha_compares_by_its_colour_alone() {
+    let rgba = |a: u8| {
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, 1, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&[1, 2, 3, a]).unwrap();
+        writer.finish().unwrap();
+        out
+    };
+    let pixels = decode_rgb("x.png", &rgba(255)).unwrap();
+    assert_eq!((pixels.channels, pixels.data.clone()), (3, vec![1, 2, 3]));
+    assert_eq!(pixels, decode_rgb("x.png", &rgba(0)).unwrap());
 }
