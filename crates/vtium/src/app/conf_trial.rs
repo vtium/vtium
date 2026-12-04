@@ -504,7 +504,8 @@ impl App {
     }
 
     /// Takes what came on the trial's connection: `revert` goes back and
-    /// answers `ok`, `installed` after `kept` keeps the candidate, and a
+    /// answers `ok`, or `error reverted` for a preview, whose one line is
+    /// its answer; `installed` after `kept` keeps the candidate, and a
     /// close before `installed` goes back. Any other line gets `error
     /// unknown-request`, and the trial goes on.
     fn trial_heard(&mut self) {
@@ -513,7 +514,7 @@ impl App {
             None => return,
         };
         for line in heard {
-            let Some(kept) = self.serving().map(|s| s.kept) else {
+            let Some((kind, kept)) = self.serving().map(|s| (s.kind, s.kept)) else {
                 return;
             };
             match line {
@@ -523,7 +524,11 @@ impl App {
                 }
                 Heard::Line(Some(Request::Revert)) => {
                     log::info!("{}", words::REVERT_ASKED);
-                    self.go_back_and_say(Some(&Answer::Ok(Vec::new()).to_string()));
+                    let answer = match kind {
+                        Kind::Trial => Answer::Ok(Vec::new()),
+                        Kind::Preview => Answer::Reverted,
+                    };
+                    self.go_back_and_say(Some(&answer.to_string()));
                 }
                 // the connection closes once the trial has ended
                 Heard::Line(Some(Request::Installed)) if kept => {

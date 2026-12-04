@@ -221,8 +221,8 @@ impl App {
     /// has applied. Several requests before the turn's end share one
     /// reload and its answer. The control socket's other requests, and
     /// the trial they run, are served first (`conf_trial.rs`). While a
-    /// trial of a candidate runs, nothing reloads, and each request gets
-    /// `error trial-running`.
+    /// trial of a candidate runs, nothing reloads, each request gets
+    /// `error trial-running`, and systemd hears the reload begin and end.
     ///
     /// References:
     /// - ADR-1406 D2, D7: a reload during a trial answers `trial-running` and changes nothing.
@@ -244,12 +244,16 @@ impl App {
         if std::mem::take(&mut self.reload_due) {
             // A trial's candidate runs, and the configuration to go back to
             // waits in memory, so a reload would replace one or the other.
+            // systemd still hears the reload begin and end, as under the
+            // split (`Reloads::begin`), so its reload ends at once.
             if self.trial_runs() {
+                self.tell_systemd(&reloading());
                 log::warn!("{}", words::RELOAD_TRIAL_RUNNING);
                 let line = vtium_settings::control::Answer::TrialRunning.to_string();
                 for asked in std::mem::take(&mut self.asking) {
                     asked.answer(&line);
                 }
+                self.tell_systemd("READY=1\n");
                 return;
             }
             let reloaded = self.reload_at(now);

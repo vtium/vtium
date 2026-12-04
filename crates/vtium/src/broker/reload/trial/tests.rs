@@ -175,6 +175,64 @@ fn a_trial_orders_the_candidates_bytes_and_the_drawers_kept_reaches_the_socket()
     assert!(!reloads(&mut jobs).trial_runs());
 }
 
+// The drawing process went back at its 30 s limit after `k`, while
+// vtium-config wrote the candidate to the installed folder and sent
+// `installed`, which reached the root process first, so the root process
+// kept the candidate. The drawing process's `error reverted` for that
+// trial then comes too late to end it. The installed folder holds the
+// candidate now, so the root process reloads, and the order brings the
+// drawing process back onto what the installed folder holds. An answer
+// about another trial that ended starts nothing.
+//
+// References:
+// - ADR-1401 D12, "After `k`, the candidate runs until `/etc/vtium` holds it": vtium never runs a configuration that `/etc/vtium` does not hold.
+#[test]
+fn a_revert_after_the_kept_trial_ended_reloads_what_the_installed_folder_holds() {
+    let scratch = Scratch::new("trial-kept-late-revert");
+    let (mut jobs, broker, drawer) = started(&scratch, "palette = legacy\n", "sleep 1000");
+    let mut lp: Loop<Seen> = Loop::new().unwrap();
+    let mut out = Outbox::new(&broker);
+    let path = listen(&mut jobs, &scratch, &lp);
+    let candidate = "palette = nord\n";
+    stage(&scratch, candidate);
+    let conn = ask_for(&path, "trial");
+    turn(&mut jobs, &mut lp, &mut out);
+    let Some((Order::Trial(c), Some(_))) = next(&drawer) else {
+        panic!("no trial order");
+    };
+    tell(&mut jobs, &mut out, c.trial, shown(KeySet::default()));
+    assert_eq!(answer_on(&conn).as_deref(), Some("ok"));
+    tell(&mut jobs, &mut out, c.trial, TrialAnswer::Kept);
+    assert_eq!(answer_on(&conn).as_deref(), Some("kept"));
+    scratch.conf(candidate);
+    say(&conn, "installed");
+    assert_eq!(
+        heard(&mut jobs, &mut lp, &mut out, &conn).as_deref(),
+        Some(""),
+        "closed"
+    );
+    assert!(matches!(next(&drawer), Some((Order::Keep, None))));
+    // the drawing process's own end of an older trial starts nothing
+    tell(
+        &mut jobs,
+        &mut out,
+        c.trial.wrapping_sub(1),
+        TrialAnswer::Reverted,
+    );
+    turn(&mut jobs, &mut lp, &mut out);
+    assert!(next(&drawer).is_none(), "an older trial's answer");
+    tell(&mut jobs, &mut out, c.trial, TrialAnswer::Reverted);
+    turn(&mut jobs, &mut lp, &mut out);
+    let Some((Order::Reload(_), Some(bytes))) = next(&drawer) else {
+        panic!("no reload after the drawing process went back");
+    };
+    assert_eq!(bytes, candidate.as_bytes(), "the installed folder's bytes");
+    // a second answer for the same trial starts no second reload
+    tell(&mut jobs, &mut out, c.trial, TrialAnswer::Reverted);
+    turn(&mut jobs, &mut lp, &mut out);
+    assert!(next(&drawer).is_none(), "a second reload");
+}
+
 // A trial's connection that closes before `installed` makes the root
 // process order the drawing process to go back, and the root process
 // puts back what it runs itself: the candidate's closed policy wrote the
@@ -225,6 +283,91 @@ fn a_closed_connection_sends_the_go_back_order_and_puts_the_root_processs_own_st
     for id in [1, 2] {
         jobs.processes.sessions.close(&console("left", id));
     }
+}
+
+// The image budget the root process holds each image helper to follows
+// the trial: the candidate's `image-storage-limit = 0` runs no image
+// helper while the trial runs, and the budget that ran before comes back
+// when the trial goes back. A kept candidate keeps its budget.
+#[cfg(feature = "images")]
+#[test]
+fn the_image_budget_follows_a_trial_its_going_back_and_its_keep() {
+    use super::super::super::helpers::Helpers;
+    use super::super::super::helpers::tests::sleeping_images;
+    use super::super::super::protocol::{Errno, Helper};
+    use super::super::super::sessions::tests::watching;
+    let scratch = Scratch::new("trial-image-budget");
+    let (mut jobs, broker, drawer) = started(&scratch, "image-storage-limit = 64M\n", "sleep 1000");
+    let (_watched, wake) = watching();
+    jobs.processes.helpers = Helpers::new(None, Some(sleeping_images(64 << 20)), wake);
+    let mut lp: Loop<Seen> = Loop::new().unwrap();
+    let mut out = Outbox::new(&broker);
+    let path = listen(&mut jobs, &scratch, &lp);
+    let _master = jobs
+        .processes
+        .sessions
+        .open(&console("left", 1), &GRID, Display::Kms, true)
+        .unwrap();
+    let mut helper = 0;
+    // whether an image helper starts for the console now, which it stops
+    let starts = |jobs: &mut Jobs, out: &mut Outbox<'_>, helper: &mut u32| {
+        *helper += 1;
+        let start = Request::StartHelper {
+            helper: *helper,
+            kind: Helper::Image {
+                console: console("left", 1),
+                max_bytes: 1 << 20,
+                largest_file: 1 << 20,
+                file: false,
+            },
+        };
+        jobs.serve(start, out).unwrap();
+        let Got::Message(Ok((Order::Helper { started, .. }, _))) = drawer.next_order().unwrap()
+        else {
+            panic!("no answer to the helper's start");
+        };
+        if started.is_ok() {
+            jobs.serve(Request::StopHelper { helper: *helper }, out)
+                .unwrap();
+        }
+        started
+    };
+    // the next order but the exits of the helpers it stopped
+    let ordered = || {
+        std::iter::from_fn(|| next(&drawer)).find(|(o, _)| !matches!(o, Order::HelperExit { .. }))
+    };
+    let none = Err(Errno(u16::try_from(libc::ENOEXEC).unwrap()));
+    assert_eq!(starts(&mut jobs, &mut out, &mut helper), Ok(()));
+    stage(&scratch, "image-storage-limit = 0\n");
+    let conn = ask_for(&path, "trial");
+    turn(&mut jobs, &mut lp, &mut out);
+    assert!(matches!(ordered(), Some((Order::Trial(_), Some(_)))));
+    assert_eq!(
+        starts(&mut jobs, &mut out, &mut helper),
+        none,
+        "the candidate's"
+    );
+    drop(conn);
+    turn(&mut jobs, &mut lp, &mut out);
+    assert!(matches!(ordered(), Some((Order::GoBack, None))));
+    assert_eq!(
+        starts(&mut jobs, &mut out, &mut helper),
+        Ok(()),
+        "gone back"
+    );
+    // kept
+    let conn = ask_for(&path, "trial");
+    turn(&mut jobs, &mut lp, &mut out);
+    let Some((Order::Trial(c), Some(_))) = ordered() else {
+        panic!("no trial order");
+    };
+    tell(&mut jobs, &mut out, c.trial, shown(KeySet::default()));
+    tell(&mut jobs, &mut out, c.trial, TrialAnswer::Kept);
+    say(&conn, "installed");
+    turn(&mut jobs, &mut lp, &mut out);
+    assert!(matches!(ordered(), Some((Order::Keep, None))));
+    assert_eq!(starts(&mut jobs, &mut out, &mut helper), none, "kept");
+    jobs.processes.sessions.close(&console("left", 1));
 }
 
 // While a trial runs, a request to reload gets `error trial-running` and
@@ -280,6 +423,39 @@ fn a_reload_during_a_trial_gets_trial_running_and_revert_goes_back() {
     assert_eq!(answer_on(&reload), None);
 }
 
+// `revert` on a trial's own connection orders the drawing process to go
+// back and answers `ok`. On a preview's own connection it answers `error
+// reverted`, since a preview's one line is its answer, and `ok` there
+// would read as `k` keeping the path the preview showed.
+//
+// References:
+// - ADR-1401 D12, the control socket's table: `revert`, and a preview's one answer.
+#[test]
+fn revert_on_its_own_connection_answers_ok_for_a_trial_and_reverted_for_a_preview() {
+    for (request, line) in [("trial", "ok"), ("preview", "error reverted")] {
+        let scratch = Scratch::new(&format!("trial-own-revert-{request}"));
+        let (mut jobs, broker, drawer) = started(&scratch, "", "sleep 1000");
+        let mut lp: Loop<Seen> = Loop::new().unwrap();
+        let mut out = Outbox::new(&broker);
+        let path = listen(&mut jobs, &scratch, &lp);
+        stage(&scratch, "palette = nord\n");
+        let conn = ask_for(&path, request);
+        turn(&mut jobs, &mut lp, &mut out);
+        assert!(matches!(next(&drawer), Some((Order::Trial(_), Some(_)))));
+        say(&conn, "revert");
+        assert_eq!(
+            heard(&mut jobs, &mut lp, &mut out, &conn).as_deref(),
+            Some(line),
+            "{request}"
+        );
+        assert!(
+            matches!(next(&drawer), Some((Order::GoBack, None))),
+            "{request}"
+        );
+        assert!(!reloads(&mut jobs).trial_runs(), "{request}");
+    }
+}
+
 // The drawing process ends a trial by itself: another key goes back and
 // the trial's connection hears `error reverted`, a candidate it did not
 // try gets the drawing process's code, and a preview's `k` goes back and
@@ -296,6 +472,13 @@ fn the_drawers_own_ends_reach_the_socket_without_an_order() {
             "trial",
             TrialAnswer::NotTried(NotTried::NoSupervisor),
             "error no-supervisor",
+            false,
+        ),
+        // a trial the drawing process could not relay
+        (
+            "trial",
+            TrialAnswer::NotTried(NotTried::NoCandidate),
+            "error no-candidate",
             false,
         ),
         ("preview", shown(KeySet::default()), "ok", true),

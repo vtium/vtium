@@ -581,6 +581,13 @@ thread_local! {
     static FROM_ROOT: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The next socket pair a trial is relayed over fails, as one does
+    /// when the process has no file descriptor left: a test's seam.
+    static RELAY_FAILS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// A reader of vtium.conf for the drawing process, which gives the bytes
 /// its root process passed while it applies the root process's reload or
 /// trial order, and reads through `read` otherwise, as at a session's end. The
@@ -988,6 +995,35 @@ impl App {
         }
     }
 
+    /// The root process gave up on `console`'s session process, which
+    /// ended with `status` once too often, and starts it no more. Nothing
+    /// reads the console's session now, so the session ends as at its
+    /// program's exit, at the turn's exits: it is hung up through the root
+    /// process, and the console starts its login again or ends, as the
+    /// console's respawn decides. The head shows a notice that says why.
+    ///
+    /// References:
+    /// - ADR-1400, open question 5: the console's session ends, with a notice, once the root process stops starting its session process again.
+    #[cfg(feature = "session-processes")]
+    fn session_process_gave_up(&mut self, console: &ConsoleRef, status: Status) {
+        let Some(head) = self
+            .heads
+            .iter_mut()
+            .find(|h| h.name() == console.head.as_str())
+        else {
+            return;
+        };
+        let Some(session) = head
+            .console_mut(console.console)
+            .map(|c| &mut c.session)
+            .filter(|s| s.remote().is_some())
+        else {
+            return;
+        };
+        session.session_process_ended(exit_status(status));
+        head.add_notice(crate::notice::words::SESSION_PROCESS_GAVE_UP);
+    }
+
     /// The root process started `console`'s session process again, with
     /// `end`, this process's end of the new process's socket. A console
     /// whose session the compositor reads through its session process
@@ -1068,8 +1104,15 @@ impl App {
             Order::GoBack => {
                 self.go_back();
             }
+            // The trial went back at its limit before the order came; the
+            // root process, which kept the candidate, reloads at that answer.
             Order::Keep => {
-                self.keep();
+                if !self.keep() {
+                    log::info!(
+                        target: "broker",
+                        "vtium's drawing process went back from the trial before the order to keep it came, and waits for the root process's reload"
+                    );
+                }
             }
             Order::Stop => self.request_exit(Exit::Signal),
             Order::SessionExit { console, status } => self.session_exit(&console, status),
@@ -1112,6 +1155,7 @@ impl App {
                     status,
                     crate::log_to::warn("broker"),
                 );
+                self.session_process_gave_up(&console, status);
                 if let Some(root) = &self.root_helpers {
                     root.session_process(console, None);
                 }
@@ -1193,8 +1237,9 @@ impl App {
             Ok(ours) => ours,
             Err(e) => {
                 log::warn!(target: "broker", "{}", words::trial_not_served(&e));
-                // nothing was tried, so the trial ends as one that went back
-                self.tell_trial(trial, TrialAnswer::Reverted);
+                // the candidate never applied, so it was not tried, and the
+                // root process restarts for none
+                self.tell_trial(trial, TrialAnswer::NotTried(NotTried::NoCandidate));
                 return;
             }
         };
@@ -1215,6 +1260,10 @@ impl App {
     /// closes it. Returns the near end, the trial's connection.
     fn relay_trial(&mut self, trial: u32) -> Result<OwnedFd, String> {
         use rustix::net::{AddressFamily, SocketFlags, SocketType};
+        #[cfg(test)]
+        if RELAY_FAILS.with(std::cell::Cell::take) {
+            return Err(io::Error::from_raw_os_error(libc::EMFILE).to_string());
+        }
         let (ours, theirs) = rustix::net::socketpair(
             AddressFamily::UNIX,
             SocketType::SEQPACKET,
@@ -1871,6 +1920,63 @@ mod tests {
         assert!(
             seen.contains(&Request::CloseSession { console }),
             "the session was not hung up: {seen:?}"
+        );
+    }
+
+    /// When the root process gives up on a console's session process,
+    /// the console's session ends as at its program's exit: the drawing
+    /// process asks the root process to hang the session up, starts the
+    /// console's login again, and the head shows a notice that names the
+    /// cause.
+    ///
+    /// References:
+    /// - ADR-1400, open question 5: the console's session ends, with a notice, once the root process stops starting its session process again.
+    #[cfg(feature = "session-processes")]
+    #[test]
+    fn a_session_whose_session_process_the_root_gave_up_on_ends_with_a_notice() {
+        let (broker, theirs) = Link::pair().unwrap();
+        let seen = stand_in_processes(broker, true);
+        let (lp, mut app) = seat_with(&[], None, no_fonts());
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        app.add_video(
+            PathBuf::from("/dev/mem0"),
+            Box::new(Still::new(&[(1, "A")])),
+        );
+        app.start();
+        shown(&mut app);
+        let id = app.heads[0].console.id;
+        let console = console_ref("console", id).unwrap();
+        app.broker_order(
+            Order::SessionProcessEnd {
+                console: console.clone(),
+                status: Status::Signal(11),
+            },
+            None,
+        );
+        let now = (app.clock)();
+        app.session_turn(0, now);
+        assert_eq!(
+            app.heads[0].notice(),
+            Some(crate::notice::words::SESSION_PROCESS_GAVE_UP),
+        );
+        let session = &app.heads[0].console.session;
+        assert!(session.runs(), "the console's login started again");
+        assert!(session.remote().is_some(), "in a new session process");
+        app.release_sessions();
+        drop((app, lp));
+        let seen = seen.join().unwrap();
+        let closed = seen.iter().position(|r| {
+            *r == Request::CloseSession {
+                console: console.clone(),
+            }
+        });
+        let opened = seen
+            .iter()
+            .rposition(|r| matches!(r, Request::OpenSession { console: c, .. } if *c == console));
+        assert!(
+            closed.is_some_and(|c| opened.is_some_and(|o| c < o)),
+            "the session was not hung up and opened again: {seen:?}"
         );
     }
 
@@ -2933,6 +3039,110 @@ mod tests {
             }]
         );
         assert!(!app.trial_runs());
+    }
+
+    // Under the split, the drawing process counts the trial's 30 s from
+    // its drawn notice, and goes back at the limit though `k` kept the
+    // candidate, when vtium-config's `installed` has not reached the root
+    // process by then. The root process can still take `installed` first
+    // and order the keep, which comes too late: the candidate is gone. The
+    // root process then reloads at the drawing process's `error reverted`
+    // for the trial it kept, and the reload's order, with what the
+    // installed folder holds, the candidate, brings the drawing process
+    // back onto it.
+    //
+    // References:
+    // - ADR-1401 D12, "After `k`, the candidate runs until `/etc/vtium` holds it": vtium never runs a configuration that `/etc/vtium` does not hold.
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test's seat reads the host's clock, as the seat tests' do"
+    )]
+    fn under_the_split_a_keep_after_the_limit_ends_on_the_installed_candidate() {
+        use crate::app::reload_tests::TWO;
+        use crate::config::keys::PALETTE;
+        use std::time::{Duration, Instant};
+        let dir = crate::scratch::Scratch::new("split-conf-trial-late-keep");
+        let legacy = format!("palette = legacy\n{TWO}");
+        let nord = format!("palette = nord\n{TWO}");
+        let (mut lp, mut app, root) = split_trial_seat(&dir, &legacy, &nord);
+        let node = Path::new("/dev/input/event7");
+        let start = Instant::now();
+        order_trial(&root, 7, TrialKind::Trial, &nord, false);
+        trial_steps(&mut lp, &mut app, &root, start);
+        app.device_input(node, press(0x6b), start);
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, start),
+            [Request::TrialAnswer {
+                trial: 7,
+                answer: TrialAnswer::Kept
+            }]
+        );
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, start + Duration::from_secs(30)),
+            [Request::TrialAnswer {
+                trial: 7,
+                answer: TrialAnswer::Reverted
+            }],
+            "the limit, though kept"
+        );
+        assert_eq!(app.config.text(&PALETTE), Some("legacy"));
+        root.order(&Order::Keep, None).unwrap();
+        trial_steps(&mut lp, &mut app, &root, start);
+        assert!(!app.trial_runs());
+        assert_eq!(
+            app.config.text(&PALETTE),
+            Some("legacy"),
+            "the keep came late"
+        );
+        // the root process's reload, with the installed folder's bytes,
+        // which this seat's reader reads from its folder
+        crate::app::reload_tests::conf(&dir, &nord);
+        let (conf, file) = ConfFile::file(nord.as_bytes()).unwrap().unwrap();
+        root.order(&Order::Reload(conf), Some(file.as_fd()))
+            .unwrap();
+        for _ in 0..100 {
+            if app.config.text(&PALETTE) == Some("nord") {
+                break;
+            }
+            lp.dispatch(Some(Duration::from_millis(10)), &mut app)
+                .unwrap();
+            app.turn(start);
+        }
+        assert_eq!(
+            app.config.text(&PALETTE),
+            Some("nord"),
+            "the installed candidate"
+        );
+    }
+
+    // Under the split, a trial this process cannot relay to the root
+    // process, as when it has no file descriptor left for the socket pair,
+    // is not tried: the candidate never applies, and the answer says the
+    // candidate was not tried, so the root process restarts for none.
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test's seat reads the host's clock, as the seat tests' do"
+    )]
+    fn under_the_split_a_trial_that_cannot_be_relayed_is_not_tried() {
+        use crate::app::reload_tests::TWO;
+        use crate::config::keys::PALETTE;
+        let dir = crate::scratch::Scratch::new("split-conf-trial-unrelayed");
+        let legacy = format!("palette = legacy\n{TWO}");
+        let nord = format!("palette = nord\n{TWO}");
+        let (mut lp, mut app, root) = split_trial_seat(&dir, &legacy, &nord);
+        RELAY_FAILS.with(|f| f.set(true));
+        order_trial(&root, 7, TrialKind::Trial, &nord, false);
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, std::time::Instant::now()),
+            [Request::TrialAnswer {
+                trial: 7,
+                answer: TrialAnswer::NotTried(NotTried::NoCandidate)
+            }]
+        );
+        assert!(!app.trial_runs());
+        assert_eq!(app.config.text(&PALETTE), Some("legacy"));
     }
 
     // Under the split, the root process, which the supervisor starts and

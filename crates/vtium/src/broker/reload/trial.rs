@@ -14,10 +14,11 @@
 //! would not apply as a reload, `error candidate-invalid`.
 //!
 //! For a candidate that applies, the root process saves what it runs
-//! itself, the policy and the keys a session reads at its start, then
-//! takes the candidate's: it writes or removes the closed policy's marker
-//! and gives the sessions it starts from now on the candidate's keys, as
-//! a reload does. It then passes the candidate's bytes to the drawing
+//! itself, the policy, the keys a session reads at its start and the
+//! image budget, then takes the candidate's: it writes or removes the
+//! closed policy's marker, gives the sessions it starts from now on the
+//! candidate's keys, and holds the image helpers it starts to the
+//! candidate's budget, as a reload does. It then passes the candidate's bytes to the drawing
 //! process in a sealed memory file with [`Order::Trial`]. The drawing
 //! process applies them, shows the countdown's notice and reads the keys,
 //! and answers at each step with `Request::TrialAnswer`: once the
@@ -28,13 +29,14 @@
 //! 30 s limits count in the drawing process, from its drawn notice.
 //!
 //! The trial's connection decides the rest, as in one process: `revert`
-//! on it goes back and answers `ok`, `installed` after `kept` keeps the
+//! on it goes back and answers `ok`, or `error reverted` for a preview,
+//! whose one line is its answer, `installed` after `kept` keeps the
 //! candidate, and a close before `installed` goes back. `revert` on any
 //! other connection goes back too, answers `ok`, and the trial's
 //! connection hears `error reverted`. The root process then orders the
 //! drawing process to go back, with [`Order::GoBack`], or to keep the
 //! candidate, with [`Order::Keep`]. Going back puts the root process's own
-//! policy, marker and session keys back. Keeping the candidate keeps the
+//! policy, marker, session keys and image budget back. Keeping the candidate keeps the
 //! candidate's keys, with the installed configuration directory, since
 //! the installed directory now holds the candidate.
 //!
@@ -54,7 +56,12 @@
 //! `trial-running`.
 //!
 //! Each trial has an id, so an answer the drawing process sent for a trial
-//! that the root process has already ended reaches no later one. A trial
+//! that the root process has already ended reaches no later one. One such
+//! answer still counts: the drawing process can go back at its 30 s limit
+//! after `k`, while `installed` reaches the root process, which keeps the
+//! candidate. The root process then logs it and reloads, since the
+//! installed folder holds the candidate now, so the two processes run the
+//! same configuration again. A trial
 //! asked for while a reload waits for the drawing process's answer begins
 //! once that answer has come. The drawing process logs each step of the
 //! trial it runs, and the root process logs only what the drawing process
@@ -100,6 +107,7 @@ pub use super::super::protocol::TrialKind as Kind;
 struct Before {
     outcome: Outcome,
     keys: SessionKeys,
+    image_limit: Option<u64>,
 }
 
 /// The trial that runs.
@@ -136,6 +144,9 @@ pub(super) struct Trials {
     /// A trial went back by a restart, so the root process leaves with
     /// the status 100.
     restart: bool,
+    /// The id of the last trial that ended with its candidate kept, until
+    /// an answer for it comes.
+    kept: Option<u32>,
 }
 
 impl Trials {
@@ -150,6 +161,7 @@ impl Trials {
             next: 1,
             supervisor: Supervisor::Unwatched,
             restart: false,
+            kept: None,
         }
     }
 
@@ -320,8 +332,10 @@ impl Reloads {
         let before = Before {
             outcome: self.outcome,
             keys: sessions.keys(),
+            image_limit: self.image_limit,
         };
         self.outcome = outcome;
+        self.image_limit = super::image_limit(&loaded.config);
         if let Some(vt) = self.vt {
             vtium::getty::mark_vt(&self.dir, vt, self.outcome.policy);
         }
@@ -361,9 +375,20 @@ impl Reloads {
 
     /// Takes the drawing process's `answer` about trial `trial`, as the
     /// module's comment says. An answer about another trial, or one that
-    /// does not fit the trial's step, is ignored.
+    /// does not fit the trial's step, is ignored, but for one case: the
+    /// drawing process went back at its limit from the trial the root
+    /// process has just kept, as `installed` and the limit crossed. The
+    /// installed folder holds the candidate now, so the root process
+    /// reloads, and the drawing process runs what that folder holds again.
     pub fn trial_answered(&mut self, trial: u32, answer: TrialAnswer, sessions: &mut Sessions) {
         let Some(running) = self.trials.running.as_mut().filter(|r| r.trial == trial) else {
+            if answer == TrialAnswer::Reverted
+                && self.trials.kept.take_if(|k| *k == trial).is_some()
+            {
+                log::warn!(target: "broker", "{}", words::KEPT_TRIAL_REVERTED);
+                self.asked.set(true);
+                return;
+            }
             log::debug!(target: "broker", "vtium's root process ignores an answer about a trial that does not run");
             return;
         };
@@ -454,7 +479,8 @@ impl Reloads {
     }
 
     /// Takes what came on the trial's connection: `revert` goes back and
-    /// answers `ok`, `installed` after `kept` keeps the candidate, and a
+    /// answers `ok`, or `error reverted` for a preview, whose one line is
+    /// its answer; `installed` after `kept` keeps the candidate, and a
     /// close before `installed` goes back. Any other line gets `error
     /// unknown-request`, and the trial goes on.
     pub(super) fn trial_heard(&mut self, sessions: &mut Sessions) {
@@ -463,7 +489,7 @@ impl Reloads {
             None => return,
         };
         for line in heard {
-            let Some(kept) = self.trials.running.as_ref().map(|r| r.kept) else {
+            let Some((kind, kept)) = self.trials.running.as_ref().map(|r| (r.kind, r.kept)) else {
                 return;
             };
             match line {
@@ -480,12 +506,16 @@ impl Reloads {
                 }
                 Heard::Line(Some(Request::Revert)) => {
                     log::info!(target: "broker", "{}", words::REVERT_ASKED);
+                    let answer = match kind {
+                        Kind::Trial => Answer::Ok(Vec::new()),
+                        Kind::Preview => Answer::Reverted,
+                    };
                     self.end_trial(
                         End::Back {
                             order: true,
                             tried: true,
                         },
-                        Some(&Answer::Ok(Vec::new()).to_string()),
+                        Some(&answer.to_string()),
                         sessions,
                     );
                 }
@@ -513,6 +543,7 @@ impl Reloads {
         let Some(running) = self.trials.running.take() else {
             return;
         };
+        self.trials.kept = (end == End::Keep).then_some(running.trial);
         match end {
             End::Back { order, tried } => {
                 if order {
@@ -527,6 +558,7 @@ impl Reloads {
                     self.trials.restart = true;
                 }
                 self.outcome = running.before.outcome;
+                self.image_limit = running.before.image_limit;
                 if let Some(vt) = self.vt {
                     vtium::getty::mark_vt(&self.dir, vt, self.outcome.policy);
                 }

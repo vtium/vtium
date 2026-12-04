@@ -1292,7 +1292,35 @@ fn the_fuzz_seeds_are_accepted_messages() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 20);
+    assert_eq!(seen, 44);
+}
+
+/// Each kind of message that either reader takes has a fuzz seed of its
+/// own, so a run starts from every layout, and a kind added later fails
+/// here until it has a seed. A kind counts as taken when a message of
+/// that kind and zero fields is refused for anything but its kind.
+#[test]
+fn each_kind_of_message_has_a_fuzz_seed() {
+    use std::collections::BTreeSet;
+    let taken = |kind: u16| {
+        let mut bytes = [0_u8; SIZE];
+        bytes[..2].copy_from_slice(&kind.to_le_bytes());
+        !matches!(Request::decode(&bytes), Err(Refusal::Kind(_)))
+            || !matches!(Order::decode(&bytes), Err(Refusal::Kind(_)))
+    };
+    let kinds: BTreeSet<u16> = (0..=u16::MAX).filter(|k| taken(*k)).collect();
+    // the first request and the last order, which the readers know
+    assert!(kinds.contains(&1) && kinds.contains(&0x115), "{kinds:x?}");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fuzz/seeds/protocol");
+    let seeded: BTreeSet<u16> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| {
+            let bytes = std::fs::read(entry.unwrap().path()).unwrap();
+            u16::from_le_bytes([bytes[0], bytes[1]])
+        })
+        .collect();
+    let unseeded: Vec<_> = kinds.difference(&seeded).collect();
+    assert!(unseeded.is_empty(), "kinds with no seed: {unseeded:x?}");
 }
 
 /// The drawer takes descriptor 3 only when it is a Unix

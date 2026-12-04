@@ -309,6 +309,12 @@ pub const PICTURE_OVER_BUDGET: &str = "A picture was not shown: this console's p
 /// can still change, so the picture is not shown.
 pub const PICTURE_REFUSED: &str = "A picture was not shown: vtium's process for this console passed it in a form vtium does not accept.";
 
+/// The notice when vtium's root process stopped starting a console's
+/// session process again, as it kept ending, so the console's session
+/// ended as at its program's exit.
+pub const SESSION_PROCESS_GAVE_UP: &str =
+    "A session ended: vtium's process for its console kept stopping, so vtium ended the session.";
+
 /// The notice when the selected text a copy asked for holds more than
 /// 16 MiB, so nothing was copied.
 pub const COPY_TOO_LARGE: &str = "Nothing was copied: the selection holds more than 16 MiB of text, the most vtium copies at once.";
