@@ -523,25 +523,20 @@ pub fn font_path_private(dir: &str) -> String {
     )
 }
 
-/// The looks of a file with no head, which no head uses, or `None`
-/// when the file has no look.
-pub fn looks_unused(looks: &[vtium_settings::Look]) -> Option<String> {
-    let names: Vec<String> = looks
-        .iter()
-        .map(|l| {
-            let name = &l.name;
-            format!("`{name}`")
-        })
-        .collect();
-    let (first, listed) = match names.as_slice() {
-        [] => return None,
-        [one] => (looks.first()?, format!("the look {one}")),
-        [rest @ .., last] => (looks.first()?, {
+/// The looks `names` of a file with no head, which no head uses, or
+/// `None` when there are none. A `[look default]` section is not among
+/// them, since the head such a file runs draws `default`.
+pub fn looks_unused(names: &[&str]) -> Option<String> {
+    let quoted: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
+    let first = names.first()?;
+    let listed = match quoted.as_slice() {
+        [one] => format!("the look {one}"),
+        [rest @ .., last] => {
             let rest = rest.join(", ");
             format!("the looks {rest} and {last}")
-        }),
+        }
+        [] => return None,
     };
-    let first = &first.name;
     Some(format!(
         "No head uses {listed}, because this file has no head. A `[head NAME]` section uses a look by naming it, as in `look = {first}`."
     ))

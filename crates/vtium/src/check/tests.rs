@@ -1732,6 +1732,61 @@ fn a_file_with_no_head_or_rule_says_what_vtium_starts_and_what_goes_unused() {
     }
 }
 
+// A section named after a built-in look adjusts that look, and the head
+// that a file with no head runs draws `default`, so that file's
+// `[look default]` is used and only its other looks go unused. No head
+// of such a file names `vt-console` or `builtin`, so their sections stay
+// unused.
+//
+// References:
+// - ADR-1204 D16, "The built-in looks": a head that names no look draws
+//   `default`, and a `[look default]` section adjusts that look.
+// - ADR-1401 D7: a file with no head and no rule starts the built-in
+//   heads.
+#[test]
+fn a_file_with_no_head_uses_its_section_of_the_look_default() {
+    const BUILT_IN: &str = vtium_settings::messages::words::AT_START_NOTHING_TO_RUN;
+    let unused = |names: &[&str]| words::looks_unused(names);
+    let rows: [(&str, Vec<String>); 4] = [
+        (
+            "version = 1\n[look default]\nfont-size = 14\n",
+            vec![BUILT_IN.to_owned()],
+        ),
+        (
+            "version = 1\n[look default]\nfont-size = 14\n[look big]\nfont-size = 20\n",
+            unused(&["big"])
+                .into_iter()
+                .chain([BUILT_IN.to_owned()])
+                .collect(),
+        ),
+        (
+            "version = 1\n[look vt-console]\nfont-size = 14\n",
+            unused(&["vt-console"])
+                .into_iter()
+                .chain([BUILT_IN.to_owned()])
+                .collect(),
+        ),
+        (
+            "version = 1\n[look default]\n[look builtin]\nfont-size = 14\n",
+            unused(&["builtin"])
+                .into_iter()
+                .chain([BUILT_IN.to_owned()])
+                .collect(),
+        ),
+    ];
+    for (n, (text, want)) in rows.iter().enumerate() {
+        let (out, f) = checked(&format!("default-used-{n}"), text, true);
+        let notes: Vec<String> = want
+            .iter()
+            .map(String::as_str)
+            .chain([UNSET])
+            .map(|w| format!("{f}: {w}"))
+            .collect();
+        assert_eq!(out.notes, notes, "{text}");
+        assert!(out.counted.is_empty(), "{text}: {:?}", out.counted);
+    }
+}
+
 // ADR-1401 D7: a line that is not UTF-8 drops only its rule, and the
 // file runs what survives
 // covers: platform.heads.rules
