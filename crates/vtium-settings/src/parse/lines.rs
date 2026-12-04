@@ -11,7 +11,7 @@ use crate::keys::{self, Key, TEXT_MAX};
 use crate::looks::MinCell;
 use crate::matching::Match;
 use crate::outcome::PolicyLine;
-use crate::split::POLICY_KEY;
+use crate::split::{POLICY_KEY, VERSION_KEY};
 
 use super::{Parser, Section};
 
@@ -70,6 +70,19 @@ pub(super) fn blanks(s: &str) -> impl Iterator<Item = &str> {
 /// `key = value`, each trimmed, where the line has an `=`.
 pub(crate) fn key_value(line: &str) -> Option<(&str, &str)> {
     line.split_once('=').map(|(k, v)| (trim(k), trim(v)))
+}
+
+/// The value of a top-level `version` line, from its content: what
+/// follows `=`, or nothing for a bare `version`. `split` gives a bare
+/// `version` to the flow, as the line that sets the key `version`, and the
+/// writer counts it as the file's version line, so the reader reads it as
+/// that line with no value; `None` for any other line.
+pub(crate) fn version_value(line: &str) -> Option<&str> {
+    match key_value(line) {
+        Some((VERSION_KEY, value)) => Some(value),
+        Some(_) => None,
+        None => (line == VERSION_KEY).then_some(""),
+    }
 }
 
 /// A label as a `[labels]` line writes it: each `#` that follows a blank,
