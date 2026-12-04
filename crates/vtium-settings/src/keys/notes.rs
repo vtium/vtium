@@ -400,6 +400,11 @@ pub static NOTES: [Note; KEYS.len()] = [
         "[the configuration flow issue](https://github.com/vtium/vtium/issues/299)",
     ),
     note(
+        MIN_CELL,
+        "vtium",
+        "[the built-in looks issue](https://github.com/vtium/vtium/issues/485)",
+    ),
+    note(
         ALLOW_FONT_OPS,
         "vtium",
         "[the issue that loads the configured font set](https://github.com/vtium/vtium/issues/126)",

@@ -25,9 +25,8 @@
 ## absolute path of a font file, such as a PSF, BDF or TrueType font; vtium
 ## then uses that one font.
 ##
-## When unset, vtium uses the font set `cullet-mono` (outline), else
-## `terminus` (bitmap). If vtium cannot find the font, it uses its built-in
-## font and logs why.
+## When unset, the built-in look `default` decides. If vtium cannot use the
+## font, it draws Terminus, else its built-in font, and logs why.
 #
 ## font-frits: The directory that holds the font sets (the `NAME.vtfrit` files
 ## that `font-name` names).
@@ -1102,11 +1101,12 @@ version = 1
 # display: with open for the first head, with closed only to show a notice.
 # policy = open
 
-# A look is a font and its size, which a head uses. A [look NAME] section
-# takes font-name, which names its font set (frit); the font settings above;
-# vtlook; and cell, the character cell in pixels, written as in a font set's
-# cell= line. In one look, font-size overrides cell. The built-in
-# configuration has no look, so its head uses the settings above. For example:
+# A look is the font and size a head uses. default, vt-console (Terminus) and
+# builtin (vtium's own font) are built in, and a section of one of those names
+# adjusts the look. A [look NAME] section takes font-name, its font set
+# (frit); the font settings above; vtlook; cell, the cell in pixels, as in a
+# font set's cell= line, which font-size overrides; and min-cell, any or WxH,
+# the smallest cell its font draws in. For example:
 #   [look big]
 #   font-name = cullet-mono
 #   font-size = 14
@@ -1116,9 +1116,8 @@ version = 1
 # A-Z a-z 0-9 . _ + -, and roaming, ignore and off cannot be used. Each key
 # below is shown at its default.
 [head console]
-# The look the head uses, the name of a [look NAME] section. When unset, the
-# look is default: the [look default] section where there is one, else the
-# settings above the first section.
+# The look the head uses, a built-in look or the name of a [look NAME]
+# section. When unset, or when no section has the name, the look is default.
 # look = default
 #
 # How many consoles the head has, 1 to 50; it shows one at a time.

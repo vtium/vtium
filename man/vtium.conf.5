@@ -34,9 +34,11 @@ The console's font.
 .IP
 The value is the name of a font set (a frit file, \fBNAME.vtfrit\fR in \fB/etc/vtium/fonts\fR). It can also be the name of a kbd console font, or the absolute path of a font file, such as a PSF, BDF or TrueType font; vtium then uses that one font.
 .IP
-When unset, vtium uses the font set \fBcullet\-mono\fR (outline), else \fBterminus\fR (bitmap). If vtium cannot find the font, it uses its built-in font and logs why.
+When unset, the built-in look \fBdefault\fR decides. If vtium cannot use the font, it draws Terminus, else its built-in font, and logs why.
 .IP
-vtium does not read the console font that vconsole.conf names. To use that font, name it here. The minspec build, the smallest build, tries \fBterminus\fR first and \fBcullet\-mono\fR after it. Where vtium can use neither set and GNU Unifont is installed, Unifont draws the characters the built-in font lacks, and the font is named \fBvtium\-builtin+unifont\fR.
+\fBdefault\fR draws Cullet Mono where the character cell is at least 8x16 pixels, else bitmap Terminus, else vtium's built-in font, with icons, emoji and GNU Unifont behind them. A font named here that is missing, or whose cell is smaller than its look's \fBmin\-cell\fR, falls to Terminus in the same way, with the font set's own layers and then Unifont behind it. A look's own \fBfont\-name\fR wins over this one, and so do the built-in looks \fBvt\-console\fR and \fBbuiltin\fR, which name their own fonts. The built-in looks are compiled into vtium and read no font set file.
+.IP
+vtium does not read the console font that vconsole.conf names. To use that font, name it here. The minspec build, the smallest build, tries Terminus first and Cullet Mono after it.
 .IP
 It takes text: at most 4095 bytes, with no control character. Default: unset.
 .IP
@@ -109,6 +111,19 @@ The size of a look's character cell, written as in a font set's \fBcell=\fR line
 It overrides the \fBcell=\fR and \fBsize=\fR lines of the look's font set, and the top-level \fBfont\-size\fR. A \fBfont\-size\fR other than 0 in the same look overrides \fBcell\fR. When unset, the font set's \fBcell=\fR decides.
 .IP
 It takes a character cell in pixels, \fBWIDTHxHEIGHT\fR: each side 6 to 96, with no leading zero. Default: unset.
+.IP
+Set it in a \fB[look NAME]\fR section.
+.IP
+A reload applies a change at once, and the sessions keep running.
+.TP
+\fBmin-cell\fR
+The smallest character cell a look's font may draw in: \fBany\fR, or \fBWIDTHxHEIGHT\fR in pixels, such as \fB8x16\fR.
+.IP
+Where the font's cell on the head is narrower or lower, vtium draws the look's text in the next font: in the built-in look \fBdefault\fR, Terminus after Cullet Mono; in a look you write, bitmap Terminus, then the built-in font. The look keeps its colors, its vtlook and its other keys. When unset, it is \fBany\fR, which every cell meets.
+.IP
+vtium judges the cell at the head's size, and again at each zoom, so the look's own font comes back once the cell is large enough. It logs one line each time a font misses its \fBmin\-cell\fR. A value other than \fBany\fR or a size drops the look's section, as any bad value in a look does.
+.IP
+It takes text: at most 4095 bytes, with no control character. Default: unset.
 .IP
 Set it in a \fB[look NAME]\fR section.
 .IP
@@ -1697,7 +1712,7 @@ The policy decides what the rules leave unsaid. With open, an input device no ru
 .fi
 .RE
 .PP
-A look is a font and its size, which a head uses. A [look NAME] section takes font-name, which names its font set (frit); the font settings above; vtlook; and cell, the character cell in pixels, written as in a font set's cell= line. In one look, font-size overrides cell. The built-in configuration has no look, so its head uses the settings above. For example:
+A look is the font and size a head uses. default, vt-console (Terminus) and builtin (vtium's own font) are built in, and a section of one of those names adjusts the look. A [look NAME] section takes font-name, its font set (frit); the font settings above; vtlook; cell, the cell in pixels, as in a font set's cell= line, which font-size overrides; and min-cell, any or WxH, the smallest cell its font draws in. For example:
 .PP
 .RS 4
 .nf
@@ -1715,7 +1730,7 @@ A head is a screen: one or more displays that show the same consoles, with the i
 .fi
 .RE
 .PP
-The look the head uses, the name of a [look NAME] section. When unset, the look is default: the [look default] section where there is one, else the settings above the first section.
+The look the head uses, a built-in look or the name of a [look NAME] section. When unset, or when no section has the name, the look is default.
 .PP
 .RS 4
 .nf

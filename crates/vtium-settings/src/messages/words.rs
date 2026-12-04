@@ -334,6 +334,37 @@ pub fn takes_words(
     )
 }
 
+/// `Problem::BadValue` of a key that takes a character cell, each side
+/// from `min` to `max` pixels with no leading zero, as a look's `cell`
+/// does.
+pub fn takes_cell(
+    f: &mut fmt::Formatter<'_>,
+    key: impl fmt::Display,
+    value: impl fmt::Display,
+    min: impl fmt::Display,
+    max: impl fmt::Display,
+) -> fmt::Result {
+    write!(
+        f,
+        "`{key}` cannot be {value}. Change it to a character cell in pixels, WIDTHxHEIGHT, each side {min} to {max} with no leading zero, such as 8x16."
+    )
+}
+
+/// `Problem::BadValue` of a key that takes `any` or a character cell, each
+/// side from `min` to `max` pixels, as a look's `min-cell` does.
+pub fn takes_cell_or_any(
+    f: &mut fmt::Formatter<'_>,
+    key: impl fmt::Display,
+    value: impl fmt::Display,
+    min: impl fmt::Display,
+    max: impl fmt::Display,
+) -> fmt::Result {
+    write!(
+        f,
+        "`{key}` cannot be {value}. Change it to `any`, or to a character cell in pixels, WIDTHxHEIGHT, each side {min} to {max}, such as 8x16."
+    )
+}
+
 /// `Problem::BadValue` of a key that takes a whole number with no maximum,
 /// `min` or more, after the words it also takes, `words` and `or`.
 pub fn takes_number_from(

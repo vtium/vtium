@@ -199,6 +199,16 @@ impl fmt::Display for Problem {
                 Takes::Seconds { max } => words::takes_seconds(f, key, value, max),
                 Takes::Text => words::takes_text(f, key),
                 Takes::Name => words::takes_name(f, key, value, crate::NAME_MAX, NAME_PUNCTUATION),
+                Takes::Cell {
+                    min,
+                    max,
+                    any: true,
+                } => words::takes_cell_or_any(f, key, value, min, max),
+                Takes::Cell {
+                    min,
+                    max,
+                    any: false,
+                } => words::takes_cell(f, key, value, min, max),
             },
             Problem::OutOfRange { key, value } => match range(key) {
                 Takes::Number {
@@ -227,7 +237,9 @@ impl fmt::Display for Problem {
                     max,
                 ),
                 Takes::Seconds { max } => words::range_seconds(f, key, value, max),
-                Takes::Words(_) | Takes::Text | Takes::Name => words::out_of_range(f, key, value),
+                Takes::Words(_) | Takes::Text | Takes::Name | Takes::Cell { .. } => {
+                    words::out_of_range(f, key, value)
+                }
             },
             Problem::BadVt(v) if v.raw().is_empty() => {
                 words::problem_bad_vt_empty(f, crate::VT_MAX)

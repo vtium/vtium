@@ -8,6 +8,7 @@ use crate::config::WhenDisplayLost;
 use crate::error::{PolicyFault, Problem, Quoted, Rejected, Renamed, Syntax};
 use crate::identity::Kind;
 use crate::keys::{self, Key, TEXT_MAX};
+use crate::looks::MinCell;
 use crate::matching::Match;
 use crate::outcome::PolicyLine;
 use crate::split::POLICY_KEY;
@@ -163,6 +164,10 @@ pub(crate) enum Takes {
     Text,
     /// A name, by the name rule.
     Name,
+    /// A character cell in pixels, `WIDTHxHEIGHT`, each side from `min` to
+    /// `max`, or `any` in its place where `any` is true, as a look's
+    /// `min-cell` takes it.
+    Cell { min: u32, max: u32, any: bool },
 }
 
 /// What `key` takes, by the parser's tables: the values a bad value is
@@ -178,12 +183,22 @@ pub(crate) fn takes(key: &str) -> Takes {
             words: &[],
         },
         "look" | VTLOOK => Takes::Name,
+        min_cell if min_cell == keys::MIN_CELL.name => Takes::Cell {
+            min: 1,
+            max: u32::from(u16::MAX),
+            any: true,
+        },
         // a key of the key table a section sets takes the table's values
         _ => match keys::find(key).map(|k| k.kind) {
             Some(keys::Kind::Choice(words)) => Takes::Words(words),
             // every word a name key lists is itself a name by the rule, so
             // the rule alone says what the key takes
             Some(keys::Kind::Name(_)) => Takes::Name,
+            Some(keys::Kind::Cell) => Takes::Cell {
+                min: keys::FRIT_CELL_MIN,
+                max: keys::FRIT_CELL_MAX,
+                any: false,
+            },
             Some(keys::Kind::Number {
                 min, max, words, ..
             }) => Takes::Number {
@@ -210,6 +225,11 @@ pub(super) fn table_value(key: &'static Key, value: &str) -> Result<(), Problem>
         return Err(bad());
     }
     match key.kind {
+        // a look's `min-cell` is text the key table cannot type, `any` or a
+        // cell, and a malformed one drops the look (ADR-1304 D7)
+        keys::Kind::Text if key.name == keys::MIN_CELL.name && MinCell::parse(value).is_none() => {
+            Err(bad())
+        }
         keys::Kind::Text | keys::Kind::Command | keys::Kind::Path | keys::Kind::Paths
             if value.len() > TEXT_MAX =>
         {
