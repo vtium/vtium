@@ -150,6 +150,9 @@ vtium ended on \fBSIGTERM\fR or \fBSIGINT\fR, or a console's command exited whil
 .TP
 1
 vtium stopped on an error. Its command line was wrong, or \fBvtium.enable=0\fR turned it off. A console's command could not start, or exited too quickly too many times. The VT hung up, or no display appeared within the time that the \fBdisplay\-wait\fR setting gives.
+.TP
+100
+A trial of a vtium.conf that closed the open policy went back, and the supervisor starts vtium again.
 .PP
 \fBvtium check\-config\fR exits 0, 1 or 6, as its section above says.
 .SH FILES

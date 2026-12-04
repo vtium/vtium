@@ -74,6 +74,9 @@ vtium ended on `SIGTERM` or `SIGINT`, or a console's command exited while the `o
 = 1
 vtium stopped on an error. Its command line was wrong, or `vtium.enable=0` turned it off. A console's command could not start, or exited too quickly too many times. The VT hung up, or no display appeared within the time that the `display-wait` setting gives.
 
+= 100
+A trial of a vtium.conf that closed the open policy went back, and the supervisor starts vtium again.
+
 `vtium check-config` exits 0, 1 or 6, as its section above says.
 
 ## FILES
