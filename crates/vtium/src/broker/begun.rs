@@ -156,7 +156,7 @@ impl Begun {
             self.args,
             Box::new(vtium::config::read_file),
             (std::path::PathBuf::from(vtium::getty::DIR), self.vt),
-            self.outcome,
+            (self.outcome, reload::image_limit(config)),
             notifier,
         );
         // The root process is the unit's main process and the drawing

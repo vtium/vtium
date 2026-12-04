@@ -69,9 +69,9 @@ pub type Read = Box<dyn FnMut(&Path) -> io::Result<Option<Vec<u8>>>>;
 /// What the root process holds for its reloads: whether SIGHUP or a
 /// request asked for one, whether one waits for the drawing process's
 /// answer, the heads that answer names so far, how it reads vtium.conf,
-/// where the closed policy's marker goes, the policy that runs, the
-/// unit's notification socket, and the control socket with the requests
-/// that wait for an answer.
+/// where the closed policy's marker goes, the policy and the image limit
+/// that run, the unit's notification socket, and the control socket with
+/// the requests that wait for an answer.
 pub struct Reloads {
     asked: Rc<Cell<bool>>,
     waiting: bool,
@@ -94,6 +94,9 @@ pub struct Reloads {
     /// What runs of vtium.conf's sections, whose policy decides which
     /// file a reload accepts.
     outcome: Outcome,
+    /// `image-storage-limit` in the configuration that runs, `None` for
+    /// `auto`, which the root process holds its image helpers to.
+    image_limit: Option<u64>,
     notifier: Option<Notifier>,
     /// The trials of a candidate configuration that the control socket
     /// asks for.
@@ -112,13 +115,14 @@ pub enum Began {
 
 impl Reloads {
     /// The reloads of a root process started with `args`, which reads
-    /// vtium.conf through `read`, marks VT `vt` in `dir`, runs `outcome`,
-    /// and tells systemd through `notifier`.
+    /// vtium.conf through `read`, marks VT `vt` in `dir`, runs `outcome`
+    /// and the image limit `image_limit` of the file it started with, and
+    /// tells systemd through `notifier`.
     pub fn new(
         args: Vec<OsString>,
         read: Read,
         (dir, vt): (PathBuf, Option<u16>),
-        outcome: Outcome,
+        (outcome, image_limit): (Outcome, Option<u64>),
         notifier: Option<Notifier>,
     ) -> Reloads {
         let trials = trial::Trials::new(vt.map(|n| dir.join(format!("tty{n}"))));
@@ -134,6 +138,7 @@ impl Reloads {
             dir,
             vt,
             outcome,
+            image_limit,
             notifier,
             trials,
         }
@@ -195,6 +200,13 @@ impl Reloads {
     #[cfg(test)]
     pub fn ask(&self) {
         self.asked.set(true);
+    }
+
+    /// `image-storage-limit` in the configuration the root process runs
+    /// now, `None` for `auto`: the file of the last reload that applied,
+    /// or a trial's candidate while it runs and once it is kept.
+    pub fn image_limit(&self) -> Option<u64> {
+        self.image_limit
     }
 
     /// Whether a reload is asked for and none waits for the drawing
@@ -275,6 +287,7 @@ impl Reloads {
             vtium::getty::mark_vt(&self.dir, vt, self.outcome.policy);
         }
         sessions.reload(&loaded.config, &start.rules);
+        self.image_limit = image_limit(&loaded.config);
         let (conf, fd) = passed;
         Began::Ordered(Order::Reload(conf), fd)
     }
@@ -350,6 +363,11 @@ impl Reloads {
             log::warn!(target: "broker", "{}", words::systemd_not_told(&e));
         }
     }
+}
+
+/// `image-storage-limit` in `config`, `None` for `auto`.
+pub fn image_limit(config: &vtium::config::Config) -> Option<u64> {
+    config.number(&vtium::config::keys::IMAGE_STORAGE_LIMIT)
 }
 
 /// What tells systemd that a reload begins: `RELOADING=1`, with the
@@ -490,7 +508,7 @@ mod tests {
             scratch.args(),
             Box::new(vtium::config::read_bytes),
             (scratch.run(), Some(VT)),
-            outcome,
+            (outcome, image_limit(&loaded.config)),
             None,
         ));
         let (broker, theirs) = Link::pair().unwrap();
@@ -589,6 +607,95 @@ mod tests {
         assert_eq!(order(&drawer).as_deref(), Some(edited.as_bytes()));
     }
 
+    /// The next order the drawing process's end has, `None` when none
+    /// waits; a file that came with it is dropped.
+    #[cfg(feature = "images")]
+    fn next_order(drawer: &Link) -> Option<Order> {
+        match drawer.next_order().unwrap() {
+            Got::Message(Ok((order, _))) => Some(order),
+            Got::Nothing => None,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    // The budget the root process holds each image helper to follows the
+    // configuration it runs. Under the start's `image-storage-limit = 0`
+    // the root process starts no image helper, and says it runs none, so
+    // the drawing process tells the console's session process to stop
+    // asking. A reload that raises the limit lets the next helper start.
+    //
+    // References:
+    // - ADR-1406 D8: the root process owns the reload, and reads the file it passes.
+    #[cfg(feature = "images")]
+    #[test]
+    fn the_image_budget_follows_the_configuration_a_reload_runs() {
+        use super::super::helpers::Helpers;
+        use super::super::helpers::tests::sleeping_images;
+        use super::super::protocol::{ConsoleRef, Errno, Helper};
+        use super::super::sessions::tests::watching;
+        let scratch = Scratch::new("image-budget");
+        let (mut jobs, broker, drawer) =
+            started(&scratch, "image-storage-limit = 0\n", "sleep 1000");
+        let (_watched, wake) = watching();
+        jobs.processes.helpers = Helpers::new(None, Some(sleeping_images(0)), wake);
+        let mut out = Outbox::new(&broker);
+        let left: ConsoleRef = console("left", 1);
+        let open = Request::OpenSession {
+            console: left.clone(),
+            grid: GRID,
+            display: Display::Kms,
+            truecolor: true,
+        };
+        jobs.serve(open, &mut out).unwrap();
+        assert!(matches!(
+            next_order(&drawer),
+            Some(Order::Pty { opened: Ok(()), .. })
+        ));
+        let image = |helper| Request::StartHelper {
+            helper,
+            kind: Helper::Image {
+                console: left.clone(),
+                max_bytes: 1 << 20,
+                largest_file: 1 << 20,
+                file: false,
+            },
+        };
+        jobs.serve(image(1), &mut out).unwrap();
+        assert_eq!(
+            next_order(&drawer),
+            Some(Order::Helper {
+                helper: 1,
+                started: Err(Errno(u16::try_from(libc::ENOEXEC).unwrap())),
+            }),
+            "a zero budget runs no image helper"
+        );
+        scratch.conf("image-storage-limit = 64M\n");
+        reloads(&mut jobs).ask();
+        jobs.tick(&mut out);
+        assert!(order(&drawer).is_some(), "no reload order");
+        jobs.serve(
+            Request::Reloaded(Reloaded::Applied {
+                next_session: KeySet::default(),
+                restart: KeySet::default(),
+                sessions_end: 0,
+            }),
+            &mut out,
+        )
+        .unwrap();
+        jobs.serve(image(2), &mut out).unwrap();
+        assert_eq!(
+            next_order(&drawer),
+            Some(Order::Helper {
+                helper: 2,
+                started: Ok(()),
+            }),
+            "the reload's budget"
+        );
+        jobs.serve(Request::StopHelper { helper: 2 }, &mut out)
+            .unwrap();
+        jobs.processes.sessions.close(&left);
+    }
+
     /// The monotonic clock now, in microseconds, as systemd reads it when
     /// it sends the reload signal.
     fn monotonic_usec() -> u64 {
@@ -627,7 +734,7 @@ mod tests {
             scratch.args(),
             Box::new(vtium::config::read_bytes),
             (scratch.run(), Some(VT)),
-            outcome,
+            (outcome, image_limit(&loaded.config)),
             Some(Notifier::from_env(&env).unwrap().unwrap()),
         ));
         let heard = || -> Vec<String> {

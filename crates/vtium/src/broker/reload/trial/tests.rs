@@ -285,6 +285,91 @@ fn a_closed_connection_sends_the_go_back_order_and_puts_the_root_processs_own_st
     }
 }
 
+// The image budget the root process holds each image helper to follows
+// the trial: the candidate's `image-storage-limit = 0` runs no image
+// helper while the trial runs, and the budget that ran before comes back
+// when the trial goes back. A kept candidate keeps its budget.
+#[cfg(feature = "images")]
+#[test]
+fn the_image_budget_follows_a_trial_its_going_back_and_its_keep() {
+    use super::super::super::helpers::Helpers;
+    use super::super::super::helpers::tests::sleeping_images;
+    use super::super::super::protocol::{Errno, Helper};
+    use super::super::super::sessions::tests::watching;
+    let scratch = Scratch::new("trial-image-budget");
+    let (mut jobs, broker, drawer) = started(&scratch, "image-storage-limit = 64M\n", "sleep 1000");
+    let (_watched, wake) = watching();
+    jobs.processes.helpers = Helpers::new(None, Some(sleeping_images(64 << 20)), wake);
+    let mut lp: Loop<Seen> = Loop::new().unwrap();
+    let mut out = Outbox::new(&broker);
+    let path = listen(&mut jobs, &scratch, &lp);
+    let _master = jobs
+        .processes
+        .sessions
+        .open(&console("left", 1), &GRID, Display::Kms, true)
+        .unwrap();
+    let mut helper = 0;
+    // whether an image helper starts for the console now, which it stops
+    let starts = |jobs: &mut Jobs, out: &mut Outbox<'_>, helper: &mut u32| {
+        *helper += 1;
+        let start = Request::StartHelper {
+            helper: *helper,
+            kind: Helper::Image {
+                console: console("left", 1),
+                max_bytes: 1 << 20,
+                largest_file: 1 << 20,
+                file: false,
+            },
+        };
+        jobs.serve(start, out).unwrap();
+        let Got::Message(Ok((Order::Helper { started, .. }, _))) = drawer.next_order().unwrap()
+        else {
+            panic!("no answer to the helper's start");
+        };
+        if started.is_ok() {
+            jobs.serve(Request::StopHelper { helper: *helper }, out)
+                .unwrap();
+        }
+        started
+    };
+    // the next order but the exits of the helpers it stopped
+    let ordered = || {
+        std::iter::from_fn(|| next(&drawer)).find(|(o, _)| !matches!(o, Order::HelperExit { .. }))
+    };
+    let none = Err(Errno(u16::try_from(libc::ENOEXEC).unwrap()));
+    assert_eq!(starts(&mut jobs, &mut out, &mut helper), Ok(()));
+    stage(&scratch, "image-storage-limit = 0\n");
+    let conn = ask_for(&path, "trial");
+    turn(&mut jobs, &mut lp, &mut out);
+    assert!(matches!(ordered(), Some((Order::Trial(_), Some(_)))));
+    assert_eq!(
+        starts(&mut jobs, &mut out, &mut helper),
+        none,
+        "the candidate's"
+    );
+    drop(conn);
+    turn(&mut jobs, &mut lp, &mut out);
+    assert!(matches!(ordered(), Some((Order::GoBack, None))));
+    assert_eq!(
+        starts(&mut jobs, &mut out, &mut helper),
+        Ok(()),
+        "gone back"
+    );
+    // kept
+    let conn = ask_for(&path, "trial");
+    turn(&mut jobs, &mut lp, &mut out);
+    let Some((Order::Trial(c), Some(_))) = ordered() else {
+        panic!("no trial order");
+    };
+    tell(&mut jobs, &mut out, c.trial, shown(KeySet::default()));
+    tell(&mut jobs, &mut out, c.trial, TrialAnswer::Kept);
+    say(&conn, "installed");
+    turn(&mut jobs, &mut lp, &mut out);
+    assert!(matches!(ordered(), Some((Order::Keep, None))));
+    assert_eq!(starts(&mut jobs, &mut out, &mut helper), none, "kept");
+    jobs.processes.sessions.close(&console("left", 1));
+}
+
 // While a trial runs, a request to reload gets `error trial-running` and
 // the root process orders no reload, nor does SIGHUP, and a second trial
 // gets `error trial-running` too. `revert` from another connection then

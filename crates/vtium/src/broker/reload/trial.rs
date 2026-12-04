@@ -14,10 +14,11 @@
 //! would not apply as a reload, `error candidate-invalid`.
 //!
 //! For a candidate that applies, the root process saves what it runs
-//! itself, the policy and the keys a session reads at its start, then
-//! takes the candidate's: it writes or removes the closed policy's marker
-//! and gives the sessions it starts from now on the candidate's keys, as
-//! a reload does. It then passes the candidate's bytes to the drawing
+//! itself, the policy, the keys a session reads at its start and the
+//! image budget, then takes the candidate's: it writes or removes the
+//! closed policy's marker, gives the sessions it starts from now on the
+//! candidate's keys, and holds the image helpers it starts to the
+//! candidate's budget, as a reload does. It then passes the candidate's bytes to the drawing
 //! process in a sealed memory file with [`Order::Trial`]. The drawing
 //! process applies them, shows the countdown's notice and reads the keys,
 //! and answers at each step with `Request::TrialAnswer`: once the
@@ -34,7 +35,7 @@
 //! connection hears `error reverted`. The root process then orders the
 //! drawing process to go back, with [`Order::GoBack`], or to keep the
 //! candidate, with [`Order::Keep`]. Going back puts the root process's own
-//! policy, marker and session keys back. Keeping the candidate keeps the
+//! policy, marker, session keys and image budget back. Keeping the candidate keeps the
 //! candidate's keys, with the installed configuration directory, since
 //! the installed directory now holds the candidate.
 //!
@@ -105,6 +106,7 @@ pub use super::super::protocol::TrialKind as Kind;
 struct Before {
     outcome: Outcome,
     keys: SessionKeys,
+    image_limit: Option<u64>,
 }
 
 /// The trial that runs.
@@ -329,8 +331,10 @@ impl Reloads {
         let before = Before {
             outcome: self.outcome,
             keys: sessions.keys(),
+            image_limit: self.image_limit,
         };
         self.outcome = outcome;
+        self.image_limit = super::image_limit(&loaded.config);
         if let Some(vt) = self.vt {
             vtium::getty::mark_vt(&self.dir, vt, self.outcome.policy);
         }
@@ -548,6 +552,7 @@ impl Reloads {
                     self.trials.restart = true;
                 }
                 self.outcome = running.before.outcome;
+                self.image_limit = running.before.image_limit;
                 if let Some(vt) = self.vt {
                     vtium::getty::mark_vt(&self.dir, vt, self.outcome.policy);
                 }

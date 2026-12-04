@@ -440,7 +440,10 @@ impl Processes {
             }
             Request::TrialAnswer { trial, answer } => {
                 match &mut self.reloads {
-                    Some(reloads) => reloads.trial_answered(trial, answer, &mut self.sessions),
+                    Some(reloads) => {
+                        reloads.trial_answered(trial, answer, &mut self.sessions);
+                        self.helpers.set_image_limit(reloads.image_limit());
+                    }
                     None => {
                         log::debug!(target: "broker", "vtium's root process ignores an answer about a trial it did not order")
                     }
@@ -527,6 +530,12 @@ impl Processes {
         {
             words::root_process_cannot_tell_2(&e, vtium::log_to::warn("broker"));
             reloads.trial_not_sent(&mut self.sessions);
+        }
+        // The image helpers that start from now on are held to the budget
+        // of the configuration that runs now, which this turn's reload or
+        // trial may have changed.
+        if let Some(reloads) = &self.reloads {
+            self.helpers.set_image_limit(reloads.image_limit());
         }
     }
 }

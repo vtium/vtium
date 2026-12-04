@@ -84,15 +84,15 @@ struct Running {
 
 /// What the root process starts image helpers from: the program it opened
 /// once, the helpers' `TMPDIR`, the pre-login account it looked up, and
-/// the image budget it read from vtium.conf.
+/// the image budget of the configuration it runs.
 #[cfg(feature = "images")]
 pub struct Images {
     pub program: vtium_platform::image_helper::Program,
     pub tmpdir: Option<std::path::PathBuf>,
     prelogin: vtium_platform::image_helper::Prelogin,
-    /// The most bytes one console's pictures may take, from vtium.conf's
-    /// `image-storage-limit`. For `auto`, which depends on displays the
-    /// root process does not know, it is the most that `auto` gives.
+    /// The most bytes one console's pictures may take, from
+    /// `image-storage-limit` in the configuration the root process runs,
+    /// which [`budget`] reads.
     pub budget: u64,
     /// What the account rules read about the system: logind, the root
     /// process's own account and the accounts the system knows.
@@ -101,6 +101,14 @@ pub struct Images {
     /// test without root cannot switch to the pre-login account.
     #[cfg(test)]
     login_as: Option<vtium_platform::image_helper::Account>,
+}
+
+/// The image budget of `image-storage-limit` at `limit`, `None` for
+/// `auto`, which depends on displays the root process does not know, so
+/// it is the most that `auto` gives.
+#[cfg(feature = "images")]
+fn budget(limit: Option<u64>) -> u64 {
+    limit.unwrap_or(vtium_image::AUTO_CAP)
 }
 
 #[cfg(feature = "images")]
@@ -118,9 +126,7 @@ impl Images {
             program,
             tmpdir: vtium::head::images::tmpdir(env),
             prelogin: vtium_platform::image_helper::Prelogin::default(),
-            budget: config
-                .number(&vtium::config::keys::IMAGE_STORAGE_LIMIT)
-                .unwrap_or(vtium_image::AUTO_CAP),
+            budget: budget(config.number(&vtium::config::keys::IMAGE_STORAGE_LIMIT)),
             facts: Box::new(vtium_platform::image_helper::System),
             #[cfg(test)]
             login_as: None,
@@ -199,6 +205,20 @@ impl Helpers {
         }
     }
 
+    /// Holds the image helpers it starts from now on to
+    /// `image-storage-limit` at `limit`, `None` for `auto`, as the
+    /// configuration the root process runs now sets it: at a reload, and
+    /// at a trial's start, its going back and its keep. A helper that runs
+    /// keeps the budget it started with.
+    pub fn set_image_limit(&mut self, limit: Option<u64>) {
+        #[cfg(feature = "images")]
+        if let Some(images) = &mut self.images {
+            images.budget = budget(limit);
+        }
+        #[cfg(not(feature = "images"))]
+        let _ = limit;
+    }
+
     /// Starts helper `id` of kind `kind`, and gives the drawing process's
     /// end of its socket, or why it started none.
     ///
@@ -211,7 +231,9 @@ impl Helpers {
     /// - `EAGAIN`: [`FONT_HELPERS_MAX`] font helpers, [`IMAGE_HELPERS_MAX`]
     ///   image helpers of one console, or [`IMAGE_HELPERS_TOTAL_MAX`] image
     ///   helpers in all, run already.
-    /// - `ENOEXEC`: vtium.conf's font or image helper cannot start.
+    /// - `ENOEXEC`: vtium.conf's font or image helper cannot start, or
+    ///   the image budget is 0, which turns pictures off, so the drawing
+    ///   process tells the console's session process to stop asking.
     /// - any other error: the helper did not start.
     pub fn start(&mut self, id: u32, kind: &Helper, sessions: &Sessions) -> Result<OwnedFd, Errno> {
         if self.running.contains_key(&id) {
@@ -346,8 +368,9 @@ impl Helpers {
         let images = self.images.as_mut().ok_or(errno(libc::ENOEXEC))?;
         let (max_bytes, largest_file) = images.caps(max_bytes, largest_file);
         if max_bytes == 0 {
-            // `image-storage-limit=0` turns pictures off
-            return Err(errno(libc::EACCES));
+            // `image-storage-limit=0` turns pictures off: no helper runs,
+            // as for one that cannot start, so nobody asks again
+            return Err(errno(libc::ENOEXEC));
         }
         let session = Session {
             child,
@@ -581,7 +604,7 @@ fn ended(running: &Running) -> Option<Status> {
     clippy::indexing_slicing,
     reason = "a test fails by panicking"
 )]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     use vtium_broker_protocol::Got;
@@ -862,7 +885,7 @@ mod tests {
     /// Image helpers that run `/bin/sleep`, so they live until something
     /// stops them, under an image budget of `budget` bytes.
     #[cfg(feature = "images")]
-    fn sleeping_images(budget: u64) -> Images {
+    pub(in crate::broker) fn sleeping_images(budget: u64) -> Images {
         let program = vtium_platform::image_helper::Program::open_with(
             "/bin/sleep".as_ref(),
             vec!["1000".into()],
