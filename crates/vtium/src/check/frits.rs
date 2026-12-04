@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use vtium_settings::looks::BuiltinLook;
 use vtium_settings::{Parsed, Trust, at};
 
 use super::words;
@@ -347,6 +348,44 @@ pub(super) fn font_name_frit(
     }
 }
 
+/// The layers the frit text `text` names, in its order: the value of
+/// each `layer=` line, read as a set's lines are read, where `#` begins a
+/// comment and the key and the value are trimmed.
+fn named_layers(text: &str) -> Vec<&str> {
+    text.lines()
+        .filter_map(|line| {
+            let body = line.split('#').next().unwrap_or_default();
+            let (key, value) = body.split_once('=')?;
+            (key.trim() == "layer").then(|| value.trim())
+        })
+        .collect()
+}
+
+/// The note on the frit `name` at `file`, of `of`, read under `trust`,
+/// whose stack is partial: a CJK layer with no `unifont` layer after it
+/// among the frit's own layers and then `behind`, the layers a built-in
+/// look keeps behind the font its section names. `None` where the stack
+/// is complete, and where the frit cannot be read, which [`judge`]
+/// reports.
+///
+/// References:
+/// - ADR-1204 D16, "Complete layer stacks" and "Looks people write".
+pub(super) fn partial_note(
+    of: words::StackOf<'_>,
+    name: &str,
+    file: &Path,
+    behind: &[&str],
+    trust: &Trust,
+) -> Option<String> {
+    let text = font::frit_text(file, trust).ok()?;
+    let stack: Vec<&str> = named_layers(&text)
+        .into_iter()
+        .chain(behind.iter().copied())
+        .collect();
+    let partial = vtium_settings::looks::partial_stack(&stack);
+    (!partial.is_empty()).then(|| words::partial_stack(of, name, &partial))
+}
+
 /// Each look's frit in `settings`' directory as check-config judges it
 /// (ADR-1401 D10, ADR-1403 D5), on the look's `font-name` line: one the
 /// ownership check of the account the check runs as refuses, or that
@@ -356,7 +395,9 @@ pub(super) fn font_name_frit(
 /// ([`font_found`]) counts against the file with [`font_not_found`]'s
 /// warning, which takes the place of `vtium_settings::warnings`' warning
 /// on a look's missing frit; a built-in font or a kbd console font is no
-/// frit, so nothing more is judged of it.
+/// frit, so nothing more is judged of it. A frit the account reads whose
+/// stack is partial is a note ([`partial_note`]), with the layers a
+/// built-in look's section keeps behind it.
 pub(super) fn look_frits(out: &mut HeadCheck, path: &Path, parsed: &Parsed, settings: &Settings) {
     for look in &parsed.config.looks {
         let Some(named) = look
@@ -406,6 +447,15 @@ pub(super) fn look_frits(out: &mut HeadCheck, path: &Path, parsed: &Parsed, sett
             for said in needs.notes {
                 out.notes.push(at(path, line, said).to_string());
             }
+            // a built-in look's section keeps the look's layers behind its
+            // font set
+            let behind = BuiltinLook::named(&look.name)
+                .map(BuiltinLook::layers)
+                .unwrap_or_default();
+            let of = words::StackOf::Look(&look.name);
+            let said = partial_note(of, &named.value, &file, &behind, &settings.trust);
+            out.notes
+                .extend(said.map(|said| at(path, line, said).to_string()));
         }
         match judged {
             Judged::Read => {}
