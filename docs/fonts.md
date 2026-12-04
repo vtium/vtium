@@ -156,7 +156,13 @@ layer=noto-emoji
 
 A layer holds sources alone. A frit's own lines, such as `cell=` and `size=`, apply to the layer's sources too, and a layer cannot hold them. A frit holds one `symbols`, one `emoji` and one `fallback` layer at most, and as many `script` layers as you need. vtium reads a layer under the same ownership check as a frit. When a layer is missing or vtium does not read it, vtium draws the frit without that layer and logs why. `vtium check-config` reports it too.
 
-A layer for Chinese, Japanese or Korean, such as `cjk-jp`, renders only where its font is installed and its glyphs fit the cell. So add the `unifont` layer after it, which every build installs. Unifont then draws those characters wherever the first layer cannot, in cells from 16 pixels high. A font set that names such a layer without `unifont` after it is partial. `vtium check-config` notes each partial font set that vtium.conf uses, and vtium-config marks the look that uses it, for example with `cjk-jp without unifont`. The note is advice, not an error: the look still loads, and its Chinese, Japanese and Korean characters show as hollow boxes where the layer cannot draw them.
+A layer for Chinese, Japanese or Korean, such as `cjk-jp`, renders only where its font is installed and its glyphs fit the cell. So add the `unifont` layer after it, which every build installs. Unifont then draws those characters wherever the first layer cannot, in cells from 16 pixels high. A font set that names such a layer without `unifont` after it is partial. `vtium check-config` notes each partial font set that vtium.conf uses, with the file and line that use it. For a look `own` whose font set `jp` names the layer `cjk-jp`, the note reads:
+
+```
+/etc/vtium/vtium.conf:4: Look "own": its font set jp names the layer cjk-jp with no unifont layer after it, so Han, kana and Hangul draw as hollow boxes wherever cjk-jp cannot draw them. Adding the layer unifont after cjk-jp completes the font set. vtium still draws the look.
+```
+
+vtium-config marks the same look with `cjk-jp without unifont`. The note is advice, not an error, so it leaves check-config's exit status as it is. The look still loads, and its Chinese, Japanese and Korean characters show as hollow boxes where the layer cannot draw them.
 
 `vtium-config new-frit` adds layers with `--layer`. It writes them in the order of their roles, whatever order you give them in: scripts, then symbols, then emoji, then the fallback.
 

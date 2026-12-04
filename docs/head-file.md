@@ -8,7 +8,7 @@ This page is the reference for those sections. It describes the terms they use, 
 
 - **Head**: a terminal for one or more displays. Each head has its own grid of character cells, its own look and its own consoles. A head with several displays shows one grid on all of them. The grid is sized for the smallest display and drawn larger on the bigger ones.
 - **Console**: one session of a head, with its own login, screen and scrollback. A head shows one of its consoles at a time. A head's consoles live inside the one VT that vtium runs on. They are separate from the kernel's virtual consoles, the VTs.
-- **Look**: what a head draws with, declared in one `[look NAME]` section. A look holds a font set, its size and its other font settings, and it can set a color scheme and a vtlook. The font set is a [frit](concepts/fonts.md#the-frit), vtium's font set file `/etc/vtium/fonts/NAME.vtfrit`, and the look's `font-name` names it. A head names its look with `look = NAME`. When a head names no look, it uses the look `default`. That is the `[look default]` section if the file has one. Otherwise it is the settings above the first section.
+- **Look**: what a head draws with, declared in one `[look NAME]` section. A look holds a font set, its size and its other font settings, and it can set a color scheme and a vtlook. The font set is a [frit](concepts/fonts.md#the-frit), vtium's font set file `/etc/vtium/fonts/NAME.vtfrit`, and the look's `font-name` names it. A head names its look with `look = NAME`. vtium has three looks built in, `default`, `vt-console` and `builtin`, which need no section. When a head names no look, it uses the built-in look `default`. A section named after a built-in look, such as `[look default]`, adjusts that look and never replaces it. See [The built-in looks](fonts.md#the-built-in-looks) for details.
 - **Display**: a monitor or panel, on one connector of a graphics card. A head is lit when at least one of its displays is on. The **boot display** is the display that is lit at start. If no display is lit, it is the first connected display on the boot graphics card. If there is none there, it is the first connected display on any card.
 - **Builtin**: the configuration vtium runs when vtium.conf has no section, and in place of sections it cannot use. Builtin puts one head on every display, and makes every keyboard, pointer and key device roam. It is compiled into vtium, and [default.conf](heads/default.conf) writes it out. vtium itself never writes vtium.conf. vtium-config writes it only when you install a draft. See [Configure vtium](configure.md#change-it-with-vtium-config).
 - **Policy**, `open` or `closed`: what the sections give to anything they do not mention. Under the open policy, an input that no rule places roams, and a head is isolated only where it says so. Under the closed policy, vtium ignores such an input, and every head is isolated unless it says otherwise. Under both policies, a display that no rule names is off.
@@ -31,7 +31,7 @@ The sections need two keys among vtium's settings above the first section: `vers
 
 There are three kinds of section, and no other:
 
-- Each `[look NAME]` section declares a look. It takes the font keys of the top level, under the same names: `font-name`, which names the look's frit, `font-engine`, `font-size`, `font-hinting`, `font-line-spacing` and `font-ligatures`. It also takes `display-depth`, `display-dpi`, `palette` for its color scheme, `vtlook`, and `pointer-theme` for the mouse pointer's pictures. The login picture's keys work in a look too: `login-image`, `login-image-fit`, `login-image-rows`, `login-image-position` and `login-image-scale`. A look also takes `cell`, which the top level does not. `cell` is the character cell's size in pixels, as `WIDTHxHEIGHT`. Within one look, `font-size` wins over `cell`.
+- Each `[look NAME]` section declares a look. It takes the font keys of the top level, under the same names: `font-name`, which names the look's frit, `font-engine`, `font-size`, `font-hinting`, `font-line-spacing` and `font-ligatures`. It also takes `display-depth`, `display-dpi`, `palette` for its color scheme, `vtlook`, and `pointer-theme` for the mouse pointer's pictures. The login picture's keys work in a look too: `login-image`, `login-image-fit`, `login-image-rows`, `login-image-position` and `login-image-scale`. A look also takes `cell` and `min-cell`, which the top level does not. `cell` is the character cell's size in pixels, as `WIDTHxHEIGHT`. Within one look, `font-size` wins over `cell`. `min-cell` is the smallest cell the look's font may render in, also as `WIDTHxHEIGHT`, or `any`, the default. Where the font's cell is smaller, vtium renders the look's text in bitmap Terminus, or in the built-in font. See [When a font cannot render](fonts.md#when-a-font-cannot-render) for details.
 - Each `[head NAME]` section declares a head. A head's keys are `look`, `consoles`, `login`, `when-display-lost`, `isolated`, `vt` and `switch-on-enter`.
 - Under `[rules]`, each line is `display MATCH -> TARGET` or `input MATCH -> TARGET`. vtium checks each display and each input against the rules on its own, from the top. The first rule that matches places it in a head, makes it roam (`roaming`), ignores it (`ignore`) or turns it off (`off`).
 
@@ -104,7 +104,7 @@ check-config exits 1 on an error or a warning about the file itself. These are:
 - a rule naming no head,
 - a rule that an earlier rule shadows,
 - a look naming a missing frit,
-- a head naming a look that the file does not declare,
+- a head naming a look that the file does not declare, other than the built-in looks `default`, `vt-console` and `builtin`,
 - a `consoles` value past its cap, and
 - an installed file that fails the ownership check.
 
@@ -167,7 +167,7 @@ When every policy line is readable, a `policy = closed` line wins over any other
 
 - A key that vtium does not know, or one that the section does not take, drops only its line. vtium logs the key and reads the rest of the section. Such a key drops nothing else, so the file runs as written and vtium shows no notice, as with an unknown key at the top level. `vtium check-config` still reports the key.
 - Any other error inside a head's section, such as a value the key cannot take, drops that head.
-- Any other error inside a look's section drops that look. A head that names the dropped look draws with the default look.
+- Any other error inside a look's section drops that look. A head that names the dropped look draws with the default look. When the section is named after a built-in look, such as `[look vt-console]`, vtium drops only the section and draws that built-in look as compiled.
 - A bad rule drops that rule alone.
 - A missing or unknown `version` drops every section and keeps the policy. So does an error that leaves the structure of the sections untrustworthy.
 
