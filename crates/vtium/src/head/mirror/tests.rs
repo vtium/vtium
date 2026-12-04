@@ -467,12 +467,12 @@ fn an_order_that_is_not_a_permutation_is_refused() {
         paragraph: 0..1,
         ..protocol::RowOrder::default()
     });
-    // the field's name is vtium-session-protocol's own words, which its
-    // words module keeps to itself
-    assert!(matches!(
+    assert_eq!(
         read_row(&mut link, &row),
-        Err(Refused::Protocol(protocol::Refusal::Field(_)))
-    ));
+        Err(Refused::Protocol(protocol::Refusal::Field(
+            protocol::words::ROWS_ORDER
+        )))
+    );
     let (after, _) = link.mirror.snapshot();
     assert_draws_alike(&before, &after, "after a refused order");
     // the same row in a true permutation is taken, in a build that draws
