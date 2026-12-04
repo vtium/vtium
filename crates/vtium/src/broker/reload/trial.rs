@@ -38,6 +38,21 @@
 //! candidate's keys, with the installed configuration directory, since
 //! the installed directory now holds the candidate.
 //!
+//! A candidate that closes the open policy that runs cannot go back while
+//! vtium runs, since a closed policy stays closed for the rest of a run,
+//! so only a restart goes back from it. The root process is the one its
+//! supervisor starts and watches, since it is the unit's main process and
+//! the drawing process's parent, so the root process found the supervisor
+//! at its start, and decides. Where it found none, it refuses such a
+//! candidate with `error no-supervisor` before anything applies, and
+//! orders nothing. Once such a trial goes back, however it goes back, the
+//! root process logs the restart, puts its own state back, stops its
+//! drawing process as it does when systemd stops vtium, so each session
+//! the keeper of the pty masters holds runs on for the next vtium, and
+//! exits with the status 100, which asks the supervisor to start vtium
+//! again. Until it has left, a reload and another trial answer
+//! `trial-running`.
+//!
 //! Each trial has an id, so an answer the drawing process sent for a trial
 //! that the root process has already ended reaches no later one. A trial
 //! asked for while a reload waits for the drawing process's answer begins
@@ -53,6 +68,8 @@
 //! - ADR-1401 D12, "After `k`, the candidate runs until `/etc/vtium` holds it": `installed`, and the close before it.
 //! - ADR-1406 D8: the root process reads the file once and hands the drawing process the same bytes, and owns the marker and the next session's keys.
 //! - ADR-1401 D9: the closed policy's marker.
+//! - ADR-1401 D12, "A closed candidate tried under an open policy goes back by a restart": the supervisor, `no-supervisor` before anything applies, and the exit status 100.
+//! - ADR-1401 D13: the sessions the keeper holds run on when vtium leaves.
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -60,9 +77,11 @@ use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
 use vtium::app::App;
+use vtium::app::conf_trial::closes;
 use vtium::app::reload::Refused;
 use vtium::config::File;
 use vtium::control::{Asked, Heard, Held};
+use vtium::survive::supervisor::Supervisor;
 use vtium::trial_grant::Grants;
 use vtium_settings::Outcome;
 use vtium_settings::control::Answer;
@@ -111,6 +130,12 @@ pub(super) struct Trials {
     orders: Vec<Order>,
     /// The id the next trial takes, never 0.
     next: u32,
+    /// What starts vtium again after the root process exits, which the
+    /// root process found at its start.
+    supervisor: Supervisor,
+    /// A trial went back by a restart, so the root process leaves with
+    /// the status 100.
+    restart: bool,
 }
 
 impl Trials {
@@ -123,6 +148,8 @@ impl Trials {
             running: None,
             orders: Vec::new(),
             next: 1,
+            supervisor: Supervisor::Unwatched,
+            restart: false,
         }
     }
 
@@ -160,8 +187,11 @@ impl Trials {
 enum End {
     /// Going back. `order` when the root process ends the trial, so the
     /// drawing process must go back too; not when the drawing process
-    /// went back itself, or never tried the candidate.
-    Back { order: bool },
+    /// went back itself, or never tried the candidate. `tried` when the
+    /// drawing process tried the candidate, or will try it before the
+    /// order to go back reaches it; not when the order to try it never
+    /// left, or the drawing process did not try it.
+    Back { order: bool, tried: bool },
     /// The candidate is kept, now that vtium-config has installed it.
     Keep,
 }
@@ -191,9 +221,23 @@ fn refusal(why: Refused) -> Answer {
 }
 
 impl Reloads {
-    /// Whether a trial runs.
+    /// Whether a trial runs, or one went back by a restart and the root
+    /// process is leaving.
     pub(super) fn trial_runs(&self) -> bool {
-        self.trials.running.is_some()
+        self.trials.running.is_some() || self.trials.restart
+    }
+
+    /// The supervisor that starts vtium again after the root process
+    /// exits, which the root process found at its start. Until it is
+    /// given, the root process knows of none.
+    pub fn watched_by(&mut self, supervisor: Supervisor) {
+        self.trials.supervisor = supervisor;
+    }
+
+    /// Whether a trial went back by a restart, so the root process stops
+    /// its drawing process and exits with the status 100.
+    pub fn restarts(&self) -> bool {
+        self.trials.restart
     }
 
     /// The candidates are looked for in `run`, owned by `owner`, in place
@@ -216,7 +260,9 @@ impl Reloads {
     /// candidate to the drawing process. A trial asked for while another
     /// runs gets `error trial-running`, and a candidate that is not there,
     /// fails the check or would not apply gets its code at once, with no
-    /// order. `None` when no trial begins.
+    /// order. A candidate that closes the open policy that runs, where the
+    /// root process found no supervisor, gets `error no-supervisor` at
+    /// once too. `None` when no trial begins.
     pub fn begin_trial(&mut self, sessions: &mut Sessions) -> Option<(Order, OwnedFd)> {
         if self.waiting {
             return None;
@@ -252,6 +298,12 @@ impl Reloads {
                 return None;
             }
         };
+        let outcome = self.outcome.reload(&start.read());
+        if closes(self.outcome, outcome) && !self.trials.supervisor.restarts() {
+            log::warn!(target: "broker", "{}", words::no_supervisor(&loaded.path));
+            asked.answer(&Answer::NoSupervisor.to_string());
+            return None;
+        }
         let (conf, fd) = match ConfFile::file(bytes) {
             Ok(Some(passed)) => passed,
             Ok(None) => {
@@ -269,7 +321,7 @@ impl Reloads {
             outcome: self.outcome,
             keys: sessions.keys(),
         };
-        self.outcome = self.outcome.reload(&start.read());
+        self.outcome = outcome;
         if let Some(vt) = self.vt {
             vtium::getty::mark_vt(&self.dir, vt, self.outcome.policy);
         }
@@ -297,7 +349,14 @@ impl Reloads {
     /// drawing process never tries the candidate: the root process puts
     /// back what it ran, and the trial's connection closes with no answer.
     pub fn trial_not_sent(&mut self, sessions: &mut Sessions) {
-        self.end_trial(End::Back { order: false }, None, sessions);
+        self.end_trial(
+            End::Back {
+                order: false,
+                tried: false,
+            },
+            None,
+            sessions,
+        );
     }
 
     /// Takes the drawing process's `answer` about trial `trial`, as the
@@ -328,7 +387,10 @@ impl Reloads {
             }
             (TrialAnswer::Ok { .. }, Kind::Preview) => {
                 self.end_trial(
-                    End::Back { order: false },
+                    End::Back {
+                        order: false,
+                        tried: true,
+                    },
                     Some(&Answer::Ok(Vec::new()).to_string()),
                     sessions,
                 );
@@ -339,7 +401,10 @@ impl Reloads {
             }
             (TrialAnswer::Reverted, _) => {
                 self.end_trial(
-                    End::Back { order: false },
+                    End::Back {
+                        order: false,
+                        tried: true,
+                    },
                     Some(&Answer::Reverted.to_string()),
                     sessions,
                 );
@@ -353,7 +418,14 @@ impl Reloads {
                 };
                 let line = code.to_string();
                 log::warn!(target: "broker", "{}", words::drawer_not_tried(&line));
-                self.end_trial(End::Back { order: false }, Some(&line), sessions);
+                self.end_trial(
+                    End::Back {
+                        order: false,
+                        tried: false,
+                    },
+                    Some(&line),
+                    sessions,
+                );
             }
             (answer, _) => {
                 log::debug!(target: "broker", "vtium's root process ignores {answer:?} at this step of the trial");
@@ -365,13 +437,16 @@ impl Reloads {
     /// runs and answers `ok`, while the trial's connection hears `error
     /// reverted`. With no trial running, it answers `error no-trial`.
     pub(super) fn revert(&mut self, asked: Asked, sessions: &mut Sessions) {
-        if !self.trial_runs() {
+        if self.trials.running.is_none() {
             asked.answer(&Answer::NoTrial.to_string());
             return;
         }
         log::info!(target: "broker", "{}", words::REVERT_ASKED);
         self.end_trial(
-            End::Back { order: true },
+            End::Back {
+                order: true,
+                tried: true,
+            },
             Some(&Answer::Reverted.to_string()),
             sessions,
         );
@@ -394,12 +469,22 @@ impl Reloads {
             match line {
                 Heard::Closed => {
                     log::warn!(target: "broker", "{}", words::TRIAL_CLOSED);
-                    self.end_trial(End::Back { order: true }, None, sessions);
+                    self.end_trial(
+                        End::Back {
+                            order: true,
+                            tried: true,
+                        },
+                        None,
+                        sessions,
+                    );
                 }
                 Heard::Line(Some(Request::Revert)) => {
                     log::info!(target: "broker", "{}", words::REVERT_ASKED);
                     self.end_trial(
-                        End::Back { order: true },
+                        End::Back {
+                            order: true,
+                            tried: true,
+                        },
                         Some(&Answer::Ok(Vec::new()).to_string()),
                         sessions,
                     );
@@ -419,7 +504,9 @@ impl Reloads {
 
     /// Ends the trial that runs, as `end` says, then sends `line` on its
     /// connection, where one is given, and closes it. Going back puts the
-    /// root process's policy, marker and next-session keys back. Keeping
+    /// root process's policy, marker and next-session keys back, and from
+    /// a candidate the drawing process tried that closed the open policy,
+    /// it asks the root process to leave by a restart. Keeping
     /// the candidate keeps the candidate's keys, with the installed
     /// configuration directory.
     fn end_trial(&mut self, end: End, line: Option<&str>, sessions: &mut Sessions) {
@@ -427,9 +514,17 @@ impl Reloads {
             return;
         };
         match end {
-            End::Back { order } => {
+            End::Back { order, tried } => {
                 if order {
                     self.trials.orders.push(Order::GoBack);
+                }
+                if tried && closes(running.before.outcome, self.outcome) {
+                    log::warn!(
+                        target: "broker",
+                        "{}",
+                        words::back_by_restart(self.trials.supervisor.name())
+                    );
+                    self.trials.restart = true;
                 }
                 self.outcome = running.before.outcome;
                 if let Some(vt) = self.vt {

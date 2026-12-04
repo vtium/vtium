@@ -27,7 +27,11 @@
 //! again. The next vtium reads the installed vtium.conf afresh, which the
 //! trial never changed. Where vtium found no supervisor at its start,
 //! nothing would start it again, so it refuses such a trial before
-//! anything applies.
+//! anything applies. Under the privilege split, the root process is the
+//! one its supervisor starts and watches, so the root process makes that
+//! check before it orders the trial, logs the restart and exits with the
+//! status 100; the drawing process tries what its root process orders,
+//! and leaves when its root process stops it.
 //!
 //! The control socket serves the trial. `trial` and `preview`, which only
 //! root may send, read the candidate root staged in the VT's `trial/`
@@ -245,8 +249,9 @@ pub enum Back {
 }
 
 /// Whether going from `ran` to `tried` closes an open policy, which no
-/// reload opens again while vtium runs.
-fn closes(ran: Outcome, tried: Outcome) -> bool {
+/// reload opens again while vtium runs, so only a restart goes back. The
+/// root process under the privilege split decides by it too.
+pub fn closes(ran: Outcome, tried: Outcome) -> bool {
     ran.policy == vtium_settings::Policy::Open && tried.policy == vtium_settings::Policy::Closed
 }
 
@@ -287,6 +292,25 @@ impl App {
         self.supervisor = supervisor;
     }
 
+    /// Whether vtium's root process, under the privilege split, owns the
+    /// restart that goes back from a candidate that closed the open
+    /// policy. The supervisor starts and watches the root process, not
+    /// this one, whose parent is the root process: the root process
+    /// refuses such a trial where it found no supervisor, before it
+    /// orders the trial, and once the trial goes back it logs the
+    /// restart, stops this process and exits with the status 100.
+    ///
+    /// References:
+    /// - ADR-1401 D12, "A closed candidate tried under an open policy goes back by a restart": `no-supervisor` before anything applies, and the exit status 100.
+    /// - ADR-1406 D8: the root process owns the trial under the split.
+    fn root_restarts(&self) -> bool {
+        #[cfg(feature = "split")]
+        let root = self.broker.is_some();
+        #[cfg(not(feature = "split"))]
+        let root = false;
+        root
+    }
+
     /// Whether a trial of a candidate runs.
     pub fn trial_runs(&self) -> bool {
         self.ran.is_some()
@@ -317,7 +341,7 @@ impl App {
             }
         };
         let outcome = self.outcome.reload(&start.read());
-        if closes(self.outcome, outcome) && !self.supervisor.restarts() {
+        if closes(self.outcome, outcome) && !self.root_restarts() && !self.supervisor.restarts() {
             log::warn!("{}", words::no_supervisor(&loaded.path));
             return Err(NotTried::NoSupervisor);
         }
@@ -348,7 +372,9 @@ impl App {
     pub fn go_back(&mut self) -> Option<Back> {
         let ran = self.ran.as_ref()?;
         if closes(ran.outcome, self.outcome) {
-            log::warn!("{}", words::back_by_restart(self.supervisor.name()));
+            if !self.root_restarts() {
+                log::warn!("{}", words::back_by_restart(self.supervisor.name()));
+            }
             self.request_exit(Exit::Restart);
             return Some(Back::Restart);
         }

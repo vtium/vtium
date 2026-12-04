@@ -16,7 +16,7 @@ use super::protocol::{Got, Link, Request};
 use super::refusals::Refusals;
 use super::serve::Serve;
 use super::start::Started;
-use super::watch::{FAILURE, Seen};
+use super::watch::{FAILURE, RESTART, Seen};
 use super::words;
 use super::{Bounds, descriptors, watch};
 #[cfg(doc)]
@@ -40,11 +40,16 @@ use super::{outbox, protocol::Order, refusals};
 ///   [`Order::Stop`] and waits [`Bounds::stop`] for the drawer to exit.
 /// - When the drawer closes its socket, the broker puts the VT back at
 ///   once, and waits the same bound for the drawer to exit.
+/// - When [`Serve::restarts`] says that a trial went back by a restart,
+///   the broker stops the drawer the same way, and once the drawer has
+///   ended it exits with [`RESTART`], whatever the drawer's own status,
+///   so the supervisor starts vtium again.
 /// - A drawer still running at the end of the stop bound gets `SIGKILL`.
 ///
 /// `restore` puts the VT back. The broker calls it exactly once, after
 /// any end of the drawer, and then [`Serve::end`] once. Once the drawer
-/// has said it runs, the broker exits with the drawer's own status. It
+/// has said it runs, the broker exits with the drawer's own status, or
+/// with [`RESTART`] after a restart was asked for. It
 /// exits with a failure instead when a signal killed the drawer, or when
 /// the VT hung up, as vtium in one process does at a hangup.
 ///
@@ -52,6 +57,8 @@ use super::{outbox, protocol::Order, refusals};
 /// - ADR-1400 D4, "Start, stop and exit": the broker's exit status.
 /// - ADR-1401 D9: under the closed policy, systemd restarts vtium after a
 ///   failure, and no getty takes the VT.
+/// - ADR-1401 D12, "A closed candidate tried under an open policy goes back by a restart": the root process exits with the status 100.
+/// - ADR-1401 D13: the sessions the keeper holds run on when vtium leaves.
 pub fn run(
     lp: &mut Loop<Seen>,
     link: &Link,
@@ -119,14 +126,18 @@ fn turns(
     // so systemd restarts it under the closed policy, and the broker does
     // the same.
     let mut failed = false;
+    // Set once a trial went back by a restart: the broker leaves with
+    // RESTART, so the supervisor starts vtium again.
+    let mut restart = false;
     let mut stop_by: Option<Instant> = None;
     let stop_at = |now: Instant| Some(now.checked_add(bounds.stop).unwrap_or(now));
-    let status = |ended: watch::Ended, ready: bool, failed: bool| {
-        if ready && !failed {
-            ended.status()
-        } else {
-            FAILURE
-        }
+    let status = |ended: watch::Ended, ready: bool, failed: bool, restart: bool| match (
+        ready && !failed,
+        restart,
+    ) {
+        (true, true) => RESTART,
+        (true, false) => ended.status(),
+        (false, _) => FAILURE,
     };
     loop {
         // What the loop saw besides the drawer's requests, such as the VT's
@@ -214,11 +225,21 @@ fn turns(
         if socket.is_some() {
             serve.tick(&mut out);
         }
+        // A trial that went back by a restart stops the drawer as a stop
+        // does, after the orders the turn queued, such as the one to go
+        // back.
+        if !restart && serve.restarts() {
+            restart = true;
+            if stop_by.is_none() {
+                let _ = out.stop();
+                stop_by = stop_at(clock());
+            }
+        }
         if (seen.exited || socket.is_none())
             && let Ok(Some(ended)) = watch::ended(pidfd)
         {
             back.run();
-            return status(ended, ready, failed);
+            return status(ended, ready, failed, restart);
         }
         // A stop that finds the drawer's socket full waits in the queue,
         // and the stop bound ends a drawer that never reads it.
@@ -241,7 +262,7 @@ fn turns(
             words::drawing_process_did_stop(bounds.stop.as_millis(), vtium::log_to::warn("broker"));
             let ended = watch::kill(pidfd);
             back.run();
-            return status(ended, ready, failed);
+            return status(ended, ready, failed, restart);
         }
         if let Some(line) = refusals.tick(clock()) {
             log::warn!(target: "broker", "{line}");

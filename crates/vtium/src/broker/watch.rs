@@ -20,6 +20,13 @@ use vtium_platform::event_loop::Loop;
 /// The unit's exit status for a failure.
 pub const FAILURE: u8 = 1;
 
+/// The unit's exit status once a trial went back by a restart, which asks
+/// the supervisor to start vtium again, as vtium in one process exits.
+///
+/// References:
+/// - ADR-1401 D12, "A closed candidate tried under an open policy goes back by a restart": the exit status 100.
+pub const RESTART: u8 = 100;
+
 /// How the drawer ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ended {

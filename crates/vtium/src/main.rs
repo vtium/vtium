@@ -658,7 +658,8 @@ fn run(
         // The root process sends `vtium blank`, the kernel's messages and
         // its font as orders, so the drawing process listens for none of
         // them itself. Its parent is the root process, which a supervisor
-        // watches in its place.
+        // watches in its place, so the root process finds the supervisor
+        // and decides a trial that only a restart can end.
         #[cfg(feature = "split")]
         Role::Drawer { link, vt, mode } => {
             let (to_root, vt) = drawer_vt(&mut lp, link, vt, mode)?;
@@ -899,9 +900,12 @@ mod tests {
     /// `run` finds the supervisor of vtium in one process and gives it to
     /// the app before the loop starts, so a trial that only a restart can
     /// end is refused where nothing would start vtium again. The drawing
-    /// process finds none, since its parent is the root process. `run` is
-    /// the binary's wiring, which no test drives, so this reads its text;
-    /// `survive::supervisor`'s tests drive the search.
+    /// process finds none, since its parent is the root process; under the
+    /// split the root process finds it and gives it to its reloads, which
+    /// decide such a trial. `run` and the root process's start are the
+    /// binary's wiring, which no test drives, so this reads their text;
+    /// `survive::supervisor`'s tests drive the search, and the broker's
+    /// tests drive the root process's decision.
     #[test]
     fn run_gives_the_app_the_supervisor_it_finds_in_one_process() {
         let source = include_str!("main.rs");
@@ -924,6 +928,11 @@ mod tests {
         let given = body.find("app.set_supervisor(supervisor)").unwrap();
         let looped = body.find("let exit = loop {").unwrap();
         assert!(given < looped, "the supervisor is set before the loop");
+        let root = include_str!("broker/begun.rs");
+        assert!(
+            root.contains("reloads.watched_by(crate::supervisor_of(&self.env));"),
+            "the root process finds the supervisor"
+        );
     }
 
     /// The drawing process runs the seat on the VT its root process holds:
