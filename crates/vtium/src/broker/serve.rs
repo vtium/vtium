@@ -52,6 +52,14 @@ pub trait Serve {
     /// Runs once, after the drawer has ended and the VT is back, however
     /// the drawer ended.
     fn end(&mut self) {}
+
+    /// Whether the broker must leave so that its supervisor starts vtium
+    /// again: a trial of a candidate that closed the open policy went
+    /// back. The broker then stops the drawer as it does at systemd's
+    /// stop and exits with [`super::watch::RESTART`].
+    fn restarts(&self) -> bool {
+        false
+    }
 }
 
 /// The broker's requests as the broker serves them: the devices and the VT
@@ -112,6 +120,10 @@ impl Serve for Served {
         if let Some(greeter) = self.greeter.take() {
             greeter.close(STOP_BOUND);
         }
+    }
+
+    fn restarts(&self) -> bool {
+        self.jobs.restarts()
     }
 }
 
@@ -192,6 +204,13 @@ impl Serve for Jobs {
         if let Some(processes) = &mut self.processes.session_processes {
             processes.end();
         }
+    }
+
+    fn restarts(&self) -> bool {
+        self.processes
+            .reloads
+            .as_ref()
+            .is_some_and(reload::Reloads::restarts)
     }
 }
 

@@ -11,6 +11,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use vtium::control::Who;
+use vtium::survive::supervisor::Supervisor;
 use vtium_platform::event_loop::Loop;
 
 use super::super::super::outbox::Outbox;
@@ -66,7 +67,8 @@ fn stage(scratch: &Scratch, text: &str) -> PathBuf {
 /// The root process's reloads in `jobs` listen on a control socket in
 /// `scratch` through `lp`, taking every request from the test's user, who
 /// counts as root, and finding the candidates in the VT's run directory
-/// in `scratch`, which the test's user owns.
+/// in `scratch`, which the test's user owns. The root process runs under
+/// systemd, as the unit runs it.
 fn listen(jobs: &mut Jobs, scratch: &Scratch, lp: &Loop<Seen>) -> PathBuf {
     let path = scratch.0.join("control");
     let me = rustix::process::geteuid().as_raw();
@@ -74,6 +76,7 @@ fn listen(jobs: &mut Jobs, scratch: &Scratch, lp: &Loop<Seen>) -> PathBuf {
     let reloads = reloads(jobs);
     reloads.listen_control(vtium::control::bind_at(&path).unwrap(), who, lp);
     reloads.stage_trials_in(run_dir(scratch), me);
+    reloads.watched_by(Supervisor::Systemd);
     path
 }
 
@@ -210,7 +213,7 @@ fn a_closed_connection_sends_the_go_back_order_and_puts_the_root_processs_own_st
     drop(conn);
     turn(&mut jobs, &mut lp, &mut out);
     assert!(matches!(next(&drawer), Some((Order::GoBack, None))));
-    assert!(!reloads(&mut jobs).trial_runs());
+    assert!(reloads(&mut jobs).restarts(), "the closed policy went back");
     assert!(!scratch.marker().exists(), "the marker went back");
     let after = open(&mut jobs, 2);
     assert!(read_until(&after, "LOGIN").contains("FIRST-LOGIN"));
@@ -282,25 +285,28 @@ fn a_reload_during_a_trial_gets_trial_running_and_revert_goes_back() {
 // try gets the drawing process's code, and a preview's `k` goes back and
 // answers `ok`. The root process orders no going back for any of them,
 // since the drawing process went back already, and puts its own state
-// back.
+// back. The candidate closes the open policy, so a trial the drawing
+// process tried goes back by a restart, and one it did not try changes
+// nothing that needs one.
 #[test]
 fn the_drawers_own_ends_reach_the_socket_without_an_order() {
-    let scratch = Scratch::new("trial-drawer-ends");
-    let (mut jobs, broker, drawer) = started(&scratch, "", "sleep 1000");
-    let mut lp: Loop<Seen> = Loop::new().unwrap();
-    let mut out = Outbox::new(&broker);
-    let path = listen(&mut jobs, &scratch, &lp);
-    stage(&scratch, &heads("closed"));
     let cases = [
-        ("trial", TrialAnswer::Reverted, "error reverted"),
+        ("trial", TrialAnswer::Reverted, "error reverted", true),
         (
             "trial",
             TrialAnswer::NotTried(NotTried::NoSupervisor),
             "error no-supervisor",
+            false,
         ),
-        ("preview", shown(KeySet::default()), "ok"),
+        ("preview", shown(KeySet::default()), "ok", true),
     ];
-    for (request, answer, line) in cases {
+    for (n, (request, answer, line, restarts)) in cases.into_iter().enumerate() {
+        let scratch = Scratch::new(&format!("trial-drawer-ends-{n}"));
+        let (mut jobs, broker, drawer) = started(&scratch, "", "sleep 1000");
+        let mut lp: Loop<Seen> = Loop::new().unwrap();
+        let mut out = Outbox::new(&broker);
+        let path = listen(&mut jobs, &scratch, &lp);
+        stage(&scratch, &heads("closed"));
         let conn = ask_for(&path, request);
         turn(&mut jobs, &mut lp, &mut out);
         let Some((Order::Trial(c), _)) = next(&drawer) else {
@@ -312,8 +318,110 @@ fn the_drawers_own_ends_reach_the_socket_without_an_order() {
         turn(&mut jobs, &mut lp, &mut out);
         assert_eq!(next(&drawer).map(|(o, _)| o), None, "{request}: an order");
         assert!(!scratch.marker().exists(), "{request}: the marker stays");
-        assert!(!reloads(&mut jobs).trial_runs(), "{request}");
+        assert_eq!(reloads(&mut jobs).restarts(), restarts, "{request} {line}");
+        assert_eq!(jobs.restarts(), restarts, "{request} {line}");
+        assert_eq!(
+            reloads(&mut jobs).trial_runs(),
+            restarts,
+            "{request} {line}"
+        );
     }
+}
+
+// A trial or a preview of a candidate that closes the open policy, where
+// the root process found no supervisor at its start, gets `error
+// no-supervisor` before anything applies: the root process orders
+// nothing, writes no marker, and the next session runs the login command
+// that runs. An open candidate is still tried.
+#[test]
+fn with_no_supervisor_a_closed_candidate_under_open_is_refused_before_anything_applies() {
+    let scratch = Scratch::new("trial-no-supervisor");
+    let (mut jobs, broker, drawer) = started(&scratch, "", "echo FIRST-LOGIN; sleep 1000");
+    let mut lp: Loop<Seen> = Loop::new().unwrap();
+    let mut out = Outbox::new(&broker);
+    let path = listen(&mut jobs, &scratch, &lp);
+    reloads(&mut jobs).watched_by(Supervisor::Unwatched);
+    let script = scratch.0.join("new-login");
+    std::fs::write(&script, "#!/bin/sh\necho NEW-LOGIN\nexec sleep 1000\n").unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    stage(
+        &scratch,
+        &format!("login = {}\n{}", script.display(), heads("closed")),
+    );
+    for request in ["trial", "preview"] {
+        let conn = ask_for(&path, request);
+        assert_eq!(
+            heard(&mut jobs, &mut lp, &mut out, &conn).as_deref(),
+            Some("error no-supervisor"),
+            "{request}"
+        );
+        assert_eq!(next(&drawer).map(|(o, _)| o), None, "{request}: an order");
+        assert!(!scratch.marker().exists(), "{request}: the marker");
+        assert!(!reloads(&mut jobs).trial_runs(), "{request}");
+        assert!(!reloads(&mut jobs).restarts(), "{request}");
+    }
+    let session = jobs
+        .processes
+        .sessions
+        .open(&console("left", 1), &GRID, Display::Kms, true)
+        .unwrap();
+    assert!(read_until(&session, "LOGIN").contains("FIRST-LOGIN"));
+    jobs.processes.sessions.close(&console("left", 1));
+    stage(&scratch, &heads("open"));
+    let _conn = ask_for(&path, "trial");
+    turn(&mut jobs, &mut lp, &mut out);
+    assert!(
+        matches!(next(&drawer), Some((Order::Trial(_), Some(_)))),
+        "an open candidate"
+    );
+}
+
+// Where systemd starts vtium again, a candidate that closes the open
+// policy is tried: the root process orders it and writes the marker.
+// `revert` then orders the drawing process to go back, puts the root
+// process's own state back, and asks the root process to leave by a
+// restart, with the status 100. Until it has left, a reload and another
+// trial get `error trial-running`, and `revert` finds no trial.
+#[test]
+fn with_systemd_a_closed_candidate_under_open_is_tried_and_its_revert_asks_for_exit_100() {
+    let scratch = Scratch::new("trial-restart");
+    let (mut jobs, broker, drawer) = started(&scratch, "", "sleep 1000");
+    let mut lp: Loop<Seen> = Loop::new().unwrap();
+    let mut out = Outbox::new(&broker);
+    let path = listen(&mut jobs, &scratch, &lp);
+    stage(&scratch, &heads("closed"));
+    let trial = ask_for(&path, "trial");
+    turn(&mut jobs, &mut lp, &mut out);
+    let Some((Order::Trial(c), Some(_))) = next(&drawer) else {
+        panic!("no trial order");
+    };
+    assert!(scratch.marker().is_file(), "the candidate's closed policy");
+    assert!(!jobs.restarts(), "the trial runs");
+    tell(&mut jobs, &mut out, c.trial, shown(KeySet::default()));
+    assert_eq!(answer_on(&trial).as_deref(), Some("ok"));
+    let revert = ask_for(&path, "revert");
+    assert_eq!(
+        heard(&mut jobs, &mut lp, &mut out, &revert).as_deref(),
+        Some("ok")
+    );
+    assert_eq!(answer_on(&trial).as_deref(), Some("error reverted"));
+    assert!(matches!(next(&drawer), Some((Order::GoBack, None))));
+    assert!(!scratch.marker().exists(), "the marker went back");
+    assert!(jobs.restarts(), "the root process leaves by a restart");
+    for request in ["reload", "trial"] {
+        let conn = ask_for(&path, request);
+        assert_eq!(
+            heard(&mut jobs, &mut lp, &mut out, &conn).as_deref(),
+            Some("error trial-running"),
+            "{request}"
+        );
+    }
+    let revert = ask_for(&path, "revert");
+    assert_eq!(
+        heard(&mut jobs, &mut lp, &mut out, &revert).as_deref(),
+        Some("error no-trial")
+    );
+    assert_eq!(next(&drawer).map(|(o, _)| o), None, "no reload, no trial");
 }
 
 // A trial with no candidate staged gets `error no-candidate`, as does one

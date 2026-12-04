@@ -2,8 +2,9 @@
 //! start: why vtium runs as one process where it would split, why the root
 //! process refuses a request of the drawing process in seat mode, why the
 //! drawing process stops when its seat manager does not answer it, why
-//! the drawing process's greeter session does not open under logind, and
-//! why a reload changed nothing or did not reach systemd.
+//! the drawing process's greeter session does not open under logind, why
+//! a reload changed nothing or did not reach systemd, and why a trial of a
+//! new configuration was refused or goes back by a restart.
 
 use std::fmt;
 
@@ -172,6 +173,26 @@ pub fn trial_not_passed(why: &std::io::Error) -> String {
 pub fn drawer_not_tried(answer: &str) -> String {
     format!(
         "vtium's drawing process did not try the new configuration, so nothing changed. Its answer is: {answer}"
+    )
+}
+
+/// The journal line of a trial whose candidate, the vtium.conf at `path`,
+/// would close the open policy while no supervisor starts vtium again
+/// after it exits, so the root process refuses it and nothing changes.
+pub fn no_supervisor(path: &std::path::Path) -> String {
+    let path = path.display();
+    format!(
+        "vtium did not try the configuration in {path}, because it closes the open policy, and only a restart of vtium could go back from it. No supervisor that vtium knows starts vtium's root process again: systemd, runsv, s6-supervise, supervise-daemon or init."
+    )
+}
+
+/// The journal line of a trial that goes back by a restart, because the
+/// new configuration closed the policy that was open, with `supervisor`,
+/// the name of what starts vtium again. The root process then stops its
+/// drawing process and exits with the status 100.
+pub fn back_by_restart(supervisor: &str) -> String {
+    format!(
+        "vtium goes back to the configuration it ran before the trial by a restart, because the new configuration closed the policy, which stays closed while vtium runs. vtium's root process stops its drawing process and exits with status 100, the sessions keep running, and {supervisor} starts vtium again with the installed vtium.conf."
     )
 }
 

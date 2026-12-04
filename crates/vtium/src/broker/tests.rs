@@ -506,6 +506,65 @@ fn the_broker_ends_the_sessions_once_after_any_end_of_the_drawer() {
     }
 }
 
+/// Asks the broker to leave by a restart once the drawer sends a power
+/// key, as a trial that went back from a candidate that closed the open
+/// policy asks it, and counts the calls of [`Serve::end`].
+struct RestartOnPower {
+    restart: bool,
+    ended: Arc<std::sync::atomic::AtomicU32>,
+}
+
+impl Serve for RestartOnPower {
+    fn serve(&mut self, request: Request, out: &mut Outbox<'_>) -> io::Result<()> {
+        if matches!(request, Request::Power { .. }) {
+            self.restart = true;
+            return Ok(());
+        }
+        Unserved.serve(request, out)
+    }
+
+    fn end(&mut self) {
+        self.ended.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn restarts(&self) -> bool {
+        self.restart
+    }
+}
+
+/// A trial that went back by a restart makes the broker stop the drawer
+/// by itself, as systemd's stop does, so the sessions the keeper holds
+/// run on, and exit with the status 100, whatever the drawer's own
+/// status, so the supervisor starts vtium again. The stand-in exits only
+/// at the stop, with status 7. A drawer that the stop bound has to kill
+/// still leaves the broker with 100.
+#[test]
+fn a_restart_stops_the_drawer_and_the_broker_exits_with_100() {
+    let short = Bounds {
+        start: LONG.start,
+        stop: Duration::from_millis(50),
+    };
+    for (mode, bounds) in [("stop:7", LONG), ("stubborn", short)] {
+        let ended = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let counts = Arc::clone(&ended);
+        let ran = bounded(move || {
+            broker_serving(mode, &[], bounds, |_, _| {
+                Box::new(RestartOnPower {
+                    restart: false,
+                    ended: counts,
+                })
+            })
+        });
+        assert_eq!((ran.status, ran.restored), (watch::RESTART, 1), "{mode}");
+        assert_eq!(watch::RESTART, 100);
+        assert_eq!(
+            ended.load(Ordering::SeqCst),
+            1,
+            "{mode}: the sessions ended once"
+        );
+    }
+}
+
 /// A message that the protocol refuses is dropped, and the broker
 /// goes on serving the drawer. The stand-in follows the refused message
 /// with a request that waits for an answer, checks the answer, and

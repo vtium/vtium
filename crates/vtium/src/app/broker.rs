@@ -2814,6 +2814,45 @@ mod tests {
         root.order(&order, Some(file.as_fd())).unwrap();
     }
 
+    /// A drawing process's seat in `dir`, running `running` under the
+    /// privilege split: the root process's end of its link, which stands in
+    /// for the root process, the candidate staged in `dir`'s `trial/` as
+    /// `staged`, the drawing process's reader of a directory, as `main`
+    /// gives it, and a keyboard at `/dev/input/event7`.
+    fn split_trial_seat(
+        dir: &Path,
+        running: &str,
+        staged: &str,
+    ) -> (vtium_platform::event_loop::Loop<App>, App, Link) {
+        use crate::app::reload_tests::seat_on;
+        use std::os::unix::fs::PermissionsExt;
+        let (lp, mut app) = seat_on(dir, running, &[(1, "A")]);
+        let (root, theirs) = Link::pair().unwrap();
+        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+            .unwrap();
+        app.set_grants(dir.to_path_buf(), rustix::process::geteuid().as_raw());
+        let trial = dir.join("trial");
+        std::fs::create_dir_all(&trial).unwrap();
+        std::fs::set_permissions(&trial, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let staged_at = trial.join("vtium.conf");
+        std::fs::write(&staged_at, staged).unwrap();
+        std::fs::set_permissions(&staged_at, std::fs::Permissions::from_mode(0o644)).unwrap();
+        // the drawing process's reader of a directory, as `main` gives it
+        app.set_candidate_reader(Box::new(|d: &Path| {
+            let configdir = format!("--configdir={}", d.display());
+            let args: Vec<std::ffi::OsString> = [configdir.as_str(), "--login", "--", "/bin/true"]
+                .iter()
+                .map(std::ffi::OsString::from)
+                .collect();
+            crate::config::load(&args, &mut from_root_or(crate::config::read_bytes))
+        }));
+        let node = Path::new("/dev/input/event7");
+        let keyboard =
+            vtium_settings::Identity::input().with_class(vtium_settings::Class::Keyboard);
+        app.add_input(node, keyboard);
+        (lp, app, root)
+    }
+
     // Under the split, the root process's order to try a candidate applies
     // the bytes that came with the order, not the file staged on disk, and
     // the drawing process tells the root process each step of the trial:
@@ -2829,35 +2868,16 @@ mod tests {
         reason = "the test's seat reads the host's clock, as the seat tests' do"
     )]
     fn under_the_split_a_trial_order_applies_its_bytes_and_each_step_reaches_the_root_process() {
-        use crate::app::reload_tests::{TWO, seat_on};
+        use crate::app::reload_tests::TWO;
         use crate::config::keys::PALETTE;
-        use std::os::unix::fs::PermissionsExt;
         use std::time::{Duration, Instant};
         let dir = crate::scratch::Scratch::new("split-conf-trial");
-        let (mut lp, mut app) = seat_on(&dir, &format!("palette = legacy\n{TWO}"), &[(1, "A")]);
-        let (root, theirs) = Link::pair().unwrap();
-        app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
-            .unwrap();
-        app.set_grants(dir.to_path_buf(), rustix::process::geteuid().as_raw());
-        let trial = dir.join("trial");
-        std::fs::create_dir_all(&trial).unwrap();
-        std::fs::set_permissions(&trial, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let staged = trial.join("vtium.conf");
-        std::fs::write(&staged, format!("palette = solarized\n{TWO}")).unwrap();
-        std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o644)).unwrap();
-        // the drawing process's reader of a directory, as `main` gives it
-        app.set_candidate_reader(Box::new(|d: &Path| {
-            let configdir = format!("--configdir={}", d.display());
-            let args: Vec<std::ffi::OsString> = [configdir.as_str(), "--login", "--", "/bin/true"]
-                .iter()
-                .map(std::ffi::OsString::from)
-                .collect();
-            crate::config::load(&args, &mut from_root_or(crate::config::read_bytes))
-        }));
+        let (mut lp, mut app, root) = split_trial_seat(
+            &dir,
+            &format!("palette = legacy\n{TWO}"),
+            &format!("palette = solarized\n{TWO}"),
+        );
         let node = Path::new("/dev/input/event7");
-        let keyboard =
-            vtium_settings::Identity::input().with_class(vtium_settings::Class::Keyboard);
-        app.add_input(node, keyboard);
         let nord = format!("palette = nord\n{TWO}");
         let applied = |trial| Request::TrialAnswer {
             trial,
@@ -2913,5 +2933,52 @@ mod tests {
             }]
         );
         assert!(!app.trial_runs());
+    }
+
+    // Under the split, the root process, which the supervisor starts and
+    // watches, decides whether a candidate that closes the open policy may
+    // be tried, and refuses one where it found no supervisor. This
+    // process, whose parent is the root process, finds no supervisor of its
+    // own, so it tries what the root process orders: the trial that vtium
+    // in one process would refuse with `no-supervisor` applies. Going back
+    // from it is a restart, so the order to go back asks this process to
+    // exit with the status 100, and the trial stays until it has left.
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test's seat reads the host's clock, as the seat tests' do"
+    )]
+    fn under_the_split_a_closed_candidate_under_open_is_tried_as_the_root_process_orders() {
+        use crate::app::Exit;
+        use crate::app::reload_tests::TWO;
+        use vtium_settings::Policy;
+        let dir = crate::scratch::Scratch::new("split-conf-trial-closed");
+        let closed = format!(
+            "palette = nord\n{}",
+            TWO.replace("version = 1\n", "version = 1\npolicy = closed\n")
+        );
+        let (mut lp, mut app, root) =
+            split_trial_seat(&dir, &format!("palette = legacy\n{TWO}"), &closed);
+        assert_eq!(app.outcome.policy, Policy::Open);
+        let start = std::time::Instant::now();
+        order_trial(&root, 4, TrialKind::Trial, &closed, false);
+        assert_eq!(
+            trial_steps(&mut lp, &mut app, &root, start),
+            [Request::TrialAnswer {
+                trial: 4,
+                answer: TrialAnswer::Ok {
+                    next_session: KeySet::default(),
+                    restart: KeySet::default(),
+                    sessions_end: 0,
+                },
+            }],
+            "tried, not refused"
+        );
+        assert_eq!(app.outcome.policy, Policy::Closed);
+        assert_eq!(app.exit, None, "the trial runs");
+        root.order(&Order::GoBack, None).unwrap();
+        assert_eq!(trial_steps(&mut lp, &mut app, &root, start), []);
+        assert_eq!(app.exit, Some(Exit::Restart), "went back by a restart");
+        assert!(app.trial_runs(), "the trial stays until vtium has left");
     }
 }

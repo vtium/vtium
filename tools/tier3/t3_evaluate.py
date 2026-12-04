@@ -21,6 +21,7 @@ import t3_power
 import t3_seat
 import t3_sessions
 import t3_split
+import t3_trial
 import t3img
 from t3_common import GOLDEN, GUEST, HERE, ROOT, RUNDIR, rel
 
@@ -283,6 +284,7 @@ CHECKS = {
     **t3_sessions.CHECKS,
     **t3_clock.CHECKS,
     **t3_apply.CHECKS,
+    **t3_trial.CHECKS,
     **t3_keyecho.CHECKS,
     **t3_seat.CAPTIONS,
     **t3_builtin.CAPTIONS,
@@ -295,8 +297,8 @@ CHECKS = {
 # that the screen finished.
 NO_GOLDEN = {"vt-switch", "sync-clock", *t3_power.CHECKS, *t3_pointer.CHECKS, *t3_devices.CHECKS,
              *t3_images.CHECKS, *t3_seat.CHECKS, *t3_handover.CHECKS, *t3_keyecho.CHECKS,
-             *t3_heads.CHECKS, *t3_fonts.CHECKS, *t3_apply.CHECKS, *t3_split.CHECKS,
-             *t3_sessions.CHECKS, *(set(t3_clock.CHECKS) - {t3_clock.OFF})}
+             *t3_heads.CHECKS, *t3_fonts.CHECKS, *t3_apply.CHECKS, *t3_trial.CHECKS,
+             *t3_split.CHECKS, *t3_sessions.CHECKS, *(set(t3_clock.CHECKS) - {t3_clock.OFF})}
 
 PROVISIONAL_FILE = os.path.join(HERE, "provisional.tsv")
 

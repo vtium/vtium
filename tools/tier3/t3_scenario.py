@@ -27,6 +27,7 @@ import t3_seat
 import t3_sessions
 import t3_showcase
 import t3_split
+import t3_trial
 import t3img
 from t3_common import BASE, BASE_SYSVINIT, GUEST, GUEST_SYSVINIT, ROOT, RUNDIR, rel
 from t3_evaluate import (BENCHMARKS, CASES, DRAWS_PICTURES, IMAGE_SCREENS, KEYED, KEYS_AFTER,
@@ -789,6 +790,20 @@ VARIANTS["split-fallback"] = dict(VARIANTS["heads-partly-open"], tree_features=[
 VARIANTS["split-survive"] = dict(VARIANTS["heads-survive"], tree_features=["split"],
                                  heads="tools/tier3/guest/heads/survive-open.conf",
                                  policy="open", checks=["opened-survives"])
+# trial runs vtium as the packages build it, a console built with
+# session-processes, which builds split too, on heads-survive's machine with
+# the head file trial.conf, under an open policy. The scenario logs in on
+# its first console, and each of its five checks (t3_trial) runs one trial of
+# vtium-config apply as root on the running vtium, which the agent keeps
+# with k from a keyboard of its own, lets run out, kills, interrupts after a
+# reload, or lets go back by a restart. The variant runs only when named.
+#
+# References:
+# - ADR-1401 D12: the trial of an installed configuration, and its revert.
+# - ADR-1401 D13: the sessions that survive vtium's restart.
+VARIANTS["trial"] = dict(HEAD_VARIANT, tree_features=["split", "session-processes"],
+                         heads="tools/tier3/guest/heads/trial.conf", policy="open",
+                         vt_switch=False, checks=list(t3_trial.CASES))
 VARIANTS["seat-logind-two"] = dict(VARIANTS["seat-logind-survive"],
                                    checks=["seat", "login-session", "two-logins"])
 # seat-logind-survive's checks under the split in seat mode under logind, on
@@ -2076,6 +2091,7 @@ CHECK_RUNS = {"udev-examples": check_udev_examples,
               **t3_split.CHECK_RUNS,
               **t3_sessions.CHECK_RUNS,
               **t3_apply.CHECK_RUNS,
+              **t3_trial.CHECK_RUNS,
               **t3_keyecho.CHECK_RUNS,
               **t3_heads.CHECK_RUNS,
               **t3_images.CHECK_RUNS,

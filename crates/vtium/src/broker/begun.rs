@@ -28,6 +28,7 @@ use super::{helpers, kmsg, power, protocol, reload, sessions, store};
 ///   the VT.
 /// - ADR-1401 D10: the VT's run directory.
 /// - ADR-1401 D13: the keeper of the pty masters.
+/// - ADR-1401 D12, "A closed candidate tried under an open policy goes back by a restart": the root process finds the supervisor at its start.
 pub struct Begun {
     loaded: vtium::config::Loaded,
     vt: Option<u16>,
@@ -151,13 +152,17 @@ impl Begun {
             }
             None => None,
         };
-        let reloads = reload::Reloads::new(
+        let mut reloads = reload::Reloads::new(
             self.args,
             Box::new(vtium::config::read_file),
             (std::path::PathBuf::from(vtium::getty::DIR), self.vt),
             self.outcome,
             notifier,
         );
+        // The root process is the unit's main process and the drawing
+        // process's parent, so its supervisor is vtium's, and a trial that
+        // only a restart can end asks it.
+        reloads.watched_by(crate::supervisor_of(&self.env));
         let conf = sessions::Conf::read(&self.loaded, self.vt, self.env);
         let mut processes = Processes::new(
             sessions::Sessions::new(conf, Box::new(self.store), wake(lp)),
