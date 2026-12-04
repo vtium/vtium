@@ -1496,6 +1496,9 @@ class VtiumGoldenTest(unittest.TestCase):
         #   in it too, and the sets default8x16 and dejavu-mono draw Unifont
         #   from its layer, on their own baselines. Those goldens are
         #   provisional until the maintainer reviews them.
+        # - 2026-12-04: the two policy-panic goldens of heads-policy-typo,
+        #   redrawn after the panic text gained its "Did you mean" sentence,
+        #   are provisional until the maintainer reviews the redraw.
         moving = ("2d-1280x800", "2d-1366x768-potato", "2d-7680x2160",
                   "2d-7680x2160-font32", "2d-potato-min")
         new = ["gl-1280x800-clock/clock-off"]
@@ -1507,15 +1510,17 @@ class VtiumGoldenTest(unittest.TestCase):
                                                        "wide-margin", "cjk")]
                    + ["2d-640x480-frit/cjk", "2d-640x480-frit-held/small-console",
                       "2d-640x480-frit-held/cjk"])
+        redrawn = ["heads-policy-typo/policy-panic", "heads-policy-typo/policy-panic+images"]
         expected = sorted(
             ["%s/%s" % (v, os.path.splitext(n)[0]) for v in moving
              for n in os.listdir(os.path.join(t3_evaluate.GOLDEN, v))
-             if n.endswith(".png")] + new + builtin)
+             if n.endswith(".png")] + new + builtin + redrawn)
         prov = t3_evaluate.read_provisional()
         self.assertEqual(sorted(prov), expected)
         self.assertTrue(all("ADR-1310 D10" in prov[g] for g in prov
-                            if g not in new and g not in builtin))
+                            if g not in new and g not in builtin and g not in redrawn))
         self.assertTrue(all("card T3" in prov[g] for g in new))
+        self.assertTrue(all("Did you mean" in prov[g] for g in redrawn))
         self.assertTrue(all("card 5b of ADR-1204 D14" in prov[g] for g in builtin))
         self.assertEqual(t3_evaluate.check_goldens(t3_scenario.golden_cases(),
                                                    t3_evaluate.GOLDEN, prov), [])
