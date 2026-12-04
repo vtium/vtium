@@ -308,6 +308,49 @@ fn a_lag_older_than_the_maximum_delay_jumps_in_the_next_frame() {
         k += 1;
     }
     assert_eq!(k, 12, "the first frame past 200 ms");
+    // the fraction of a row that rule 3 left slides on under rule 1 and
+    // ends: rule 3 moves whole rows only, so it cannot close that fraction
+    let mut frames = 0;
+    while s.sliding() {
+        k += 1;
+        frames += 1;
+        assert!(frames <= 600, "the slide never ends: {s:?}");
+        let step = s.frame(at(t0, k * HZ60));
+        s.flipped();
+        assert_eq!(step.rule, Some(Rule::Speed), "frame {k}: {step:?}");
+    }
+    assert!(!s.asks(at(t0, (k + 1) * HZ60)));
+}
+
+// A short maximum delay meets a slide of four rows while it still has a
+// fraction of a row to go: rule 3 moves the whole rows, and the fraction
+// left slides under rule 1 to its end, so the display stops asking for
+// frames instead of redrawing at the refresh rate with the text off its
+// place.
+//
+// References:
+// - ADR-1310 D3, rule 3: the picture moves by all the whole rows of the lag.
+#[test]
+fn a_fraction_left_by_the_maximum_delay_slides_to_its_end() {
+    let t0 = Instant::now();
+    let pacing = Pacing {
+        max_delay: Duration::from_millis(50),
+        ..Pacing::default()
+    };
+    let mut s = slide(pacing);
+    s.moved(4, Source::Output, t0);
+    let mut rules = Vec::new();
+    let mut k = 0;
+    while s.sliding() {
+        assert!(k < 60, "the slide never ends: {rules:?}");
+        let step = s.frame(at(t0, k * HZ60));
+        s.flipped();
+        rules.push(step.rule);
+        k += 1;
+    }
+    assert!(rules.contains(&Some(Rule::Delay)), "{rules:?}");
+    assert_eq!(rules.last(), Some(&Some(Rule::Speed)), "{rules:?}");
+    assert!(!s.asks(at(t0, k * HZ60)));
 }
 
 // More rows than the screen holds between two frames skip the slide: the

@@ -220,9 +220,11 @@ impl<F: Face> Renderer<F> {
         pipeline.set_color_table(gl, self.gpu.table.as_ref().map(|(id, t)| (*id, t)))?;
         let border = pixel(mono::border(self.config.depth, state.background));
         // the row slot needs the upright frame in one tile, as the move pass
-        // does
+        // does, and a ring the GPU can make; else the display does not slide
         #[cfg(feature = "smooth-scroll")]
-        let slot = self.slot(frame, turn).filter(|_| pipeline.moves_rows());
+        let slot = self
+            .slot(frame, turn)
+            .filter(|s| pipeline.moves_rows() && s.fits(&gl.limits()));
         #[cfg(feature = "smooth-scroll")]
         pipeline.ready_slot(slot.as_ref());
         let begun = pipeline.begin(gl, &self.gpu_spec(), border, overlays)?;

@@ -202,6 +202,26 @@ impl Geometry {
         u32::try_from(w).unwrap_or(0)
     }
 
+    /// The lines of the window that the display's `area` lies over,
+    /// counted in the rows' direction from the window's start, cut to the
+    /// window.
+    #[cfg(feature = "smooth-scroll")]
+    fn along(&self, area: Area) -> (i64, i64) {
+        let (at, len) = match self.turned {
+            true => (area.x, area.w),
+            false => (area.y, area.h),
+        };
+        let screen = i64::from(self.screen);
+        let (a, b) = match self.forward {
+            true => (at, at.saturating_add(len)),
+            false => (
+                screen.saturating_sub(at.saturating_add(len)),
+                screen.saturating_sub(at),
+            ),
+        };
+        (a.clamp(0, screen), b.clamp(0, screen))
+    }
+
     /// The slot that line `l` of the ring belongs to, `l` counted in the
     /// rows' direction from the ring's start.
     fn slot_of(&self, l: u32) -> u32 {
@@ -533,9 +553,13 @@ fn slide_slots(_: &Layout) -> u32 {
 /// can show beyond the screen. Lines leave the window on one side as a
 /// scroll moves it, and keep their pixels until the ring draws over them.
 ///
-/// A line that left the window under the arrow or a notice keeps their
-/// pixels, which are drawn into the picture as the rows are, so it is held
-/// as any other line is: the slide moves it with the rows.
+/// A line that left the window under a notice keeps its pixels, which
+/// are drawn over the same place of the display at every frame, so it is
+/// held as any other line is: the slide moves it with the rows. A line
+/// that left the window under the arrow drawn in software keeps the
+/// arrow's pixels, which no frame draws over, since the arrow stays where
+/// it is: the buffer keeps a fence there, and a slide shows the lines up
+/// to the fence and no further.
 #[cfg(feature = "smooth-scroll")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Held {
@@ -546,6 +570,13 @@ pub(super) struct Held {
     /// The renderer's travel ([`Ring::travel`]) when the lines were
     /// counted.
     pub(super) at: i64,
+    /// The lines the buffer's last frame drew the arrow over, counted as
+    /// the travel counts the window's start.
+    pub(super) arrow: Option<(i64, i64)>,
+    /// The fences, counted as the travel is: the line past the last line
+    /// before the window that holds an earlier arrow's pixels, and the
+    /// first such line after the window.
+    pub(super) fences: (Option<i64>, Option<i64>),
 }
 
 #[cfg(feature = "smooth-scroll")]
@@ -579,6 +610,54 @@ impl Held {
             before,
             after,
             at: travel,
+            ..self
+        }
+    }
+
+    /// The lines held once the frame drawn last into the buffer, with the
+    /// arrow over [`Held::arrow`], is followed by a frame whose window at
+    /// rest starts at [`Held::at`] and is `screen` lines long. The lines
+    /// that came into the window since are drawn again, and the lines of
+    /// that arrow that now lie beyond the window keep its pixels, so a
+    /// fence goes before the nearest of them on each side.
+    ///
+    /// References:
+    /// - ADR-1310 D4: the arrow stays where it is, and no earlier arrow shows while the rows slide.
+    pub(super) fn fenced(self, screen: u32) -> Held {
+        let start = self.at;
+        let end = start.saturating_add(i64::from(screen));
+        let (mut before, mut after) = self.fences;
+        before = before.map(|f| f.min(start));
+        after = after.map(|f| f.max(end));
+        if let Some((a, b)) = self.arrow {
+            if a < start {
+                let f = b.min(start);
+                before = Some(before.map_or(f, |g| g.max(f)));
+            }
+            if b > end {
+                let f = a.max(end);
+                after = Some(after.map_or(f, |g| g.min(f)));
+            }
+        }
+        let room = |v: i64| u32::try_from(v.max(0)).unwrap_or(u32::MAX);
+        Held {
+            before: before.map_or(self.before, |f| {
+                self.before.min(room(start.saturating_sub(f)))
+            }),
+            after: after.map_or(self.after, |f| self.after.min(room(f.saturating_sub(end)))),
+            arrow: None,
+            fences: (before, after),
+            ..self
+        }
+    }
+
+    /// The lines held once the frame drew the arrow over `lines`, counted
+    /// from the window's start at rest along the rows, or drew none.
+    pub(super) fn drew_arrow(self, lines: Option<(i64, i64)>) -> Held {
+        let at = self.at;
+        Held {
+            arrow: lines.map(|(a, b)| (at.saturating_add(a), at.saturating_add(b))),
+            ..self
         }
     }
 
@@ -1019,7 +1098,9 @@ impl<F: Face> Renderer<F> {
     /// arrow drawn in software goes where that window shows its place, so
     /// it stays still while the rows slide. An arrow whose place lies
     /// beyond the screen's rows in that window, over the lines that left
-    /// the screen, hides for the frame, since its cells are not drawn.
+    /// the screen, hides, since its cells are not drawn. The lag a frame
+    /// shows keeps the place on the rows ([`Renderer::arrow_room`]), so
+    /// only the lag asked, before the frame knows what it shows, hides it.
     ///
     /// References:
     /// - ADR-1310 D4: the mouse arrow stays where it is while the text slides.
@@ -1034,6 +1115,38 @@ impl<F: Face> Renderer<F> {
             Some((x, u32::try_from(y).ok()?))
         });
         DrawState { pointer, ..*state }
+    }
+
+    /// The lags, least and most, that a frame may show with the arrow
+    /// drawn in software that `state` places on `grid` still whole at its
+    /// place: its place in the window moved by the lag lies on the lines
+    /// of the window at rest, which the frame draws, and its tip on the
+    /// screen's rows. Any lag with no arrow. A frame that shows less of
+    /// the lag keeps the arrow whole rather than hide it.
+    ///
+    /// References:
+    /// - ADR-1310 D4: the mouse arrow stays where it is while the text slides.
+    #[cfg(feature = "smooth-scroll")]
+    fn arrow_room(&self, grid: &Grid, state: &DrawState, g: &Geometry) -> (i64, i64) {
+        let Some((x, y)) = state.pointer else {
+            return (i64::MIN, i64::MAX);
+        };
+        let Some(p) = self.place_pointer(grid, (x, y)) else {
+            return (i64::MIN, i64::MAX);
+        };
+        let rows = self.layout.screen_of(grid).rows;
+        let end = int(rows).saturating_mul(self.layout.ch);
+        let tip = i64::from(y);
+        if tip >= end {
+            return (0, 0);
+        }
+        let (a, b) = g.along(p.at);
+        let screen = i64::from(g.screen);
+        (
+            b.saturating_sub(screen)
+                .max(tip.saturating_sub(end).saturating_add(1)),
+            a.min(tip),
+        )
     }
 
     /// The lag a frame asks to show before it knows how much the lines
@@ -1165,8 +1278,9 @@ impl<F: Face> Renderer<F> {
         #[cfg(feature = "smooth-scroll")]
         let (lines, shown) = {
             let beyond = g.period().saturating_sub(g.screen);
-            let lines = self.ring.take_held(held, beyond);
-            let shown = lines.shows(self.ring.lag);
+            let lines = self.ring.take_held(held, beyond).fenced(g.screen);
+            let (least, most) = self.arrow_room(&plan.grid, given, &g);
+            let shown = lines.shows(self.ring.lag).clamp(least, most);
             let w = g.window_shown(base, shown);
             match shown != 0 && self.beyond_stale(&g, &plan.grid, &stale, w) {
                 true => (lines, 0),
@@ -1177,6 +1291,8 @@ impl<F: Face> Renderer<F> {
         let shown = 0i64;
         #[cfg(feature = "smooth-scroll")]
         let placed = self.arrow_at_shown(&mut plan, given, shown);
+        #[cfg(feature = "smooth-scroll")]
+        let lines = lines.drew_arrow(plan.pointer.map(|p| g.along(p.at)));
         #[cfg(feature = "smooth-scroll")]
         let state = &placed;
         let w = g.window_shown(base, shown);
@@ -1458,8 +1574,10 @@ impl<F: Face> Renderer<F> {
                     ..Held::default()
                 },
                 false => core::mem::take(&mut self.ring.copy_held).moved(self.ring.travel, beyond),
-            };
-            let shown = lines.shows(self.ring.lag);
+            }
+            .fenced(g.screen);
+            let (least, most) = self.arrow_room(&plan.grid, given, &g);
+            let shown = lines.shows(self.ring.lag).clamp(least, most);
             self.ring.copy_held = lines;
             shown
         };
@@ -1467,6 +1585,13 @@ impl<F: Face> Renderer<F> {
         let shown = 0i64;
         #[cfg(feature = "smooth-scroll")]
         let placed = self.arrow_at_shown(&mut plan, given, shown);
+        #[cfg(feature = "smooth-scroll")]
+        {
+            self.ring.copy_held = self
+                .ring
+                .copy_held
+                .drew_arrow(plan.pointer.map(|p| g.along(p.at)));
+        }
         #[cfg(feature = "smooth-scroll")]
         let state = &placed;
         let w = g.window_shown(base, shown);

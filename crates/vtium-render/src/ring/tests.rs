@@ -2479,10 +2479,23 @@ mod slide {
         }
     }
 
+    /// The pixels where `a` and `b` differ.
+    fn differing(a: &Canvas, b: &Canvas) -> Vec<(u32, u32)> {
+        (0..a.height())
+            .flat_map(|y| (0..a.width()).map(move |x| (x, y)))
+            .filter(|&(x, y)| a.pixel(x, y) != b.pixel(x, y))
+            .collect()
+    }
+
     /// Runs [`STEPS`] through a pan and a copy that slide, and a pan that
     /// never does, as before slides existed, on `buffers` buffers taken in
     /// turn, with the arrow at `pointer`, and gives the frames the pan and
-    /// the copy show. With no arrow, it checks every frame each shows.
+    /// the copy show. With no arrow, it checks that every frame each shows
+    /// shows the whole lag asked. With the arrow, a frame may show less of
+    /// the lag, toward 0, and it checks that every frame differs from the
+    /// frame without the arrow at the lag it shows in exactly the pixels
+    /// the arrow covers at rest: the arrow stays whole at its place, and
+    /// no pixel of an earlier arrow shows.
     fn run(
         o: Orientation,
         s: Shape,
@@ -2504,6 +2517,9 @@ mod slide {
         let mut first = true;
         let mut before = None;
         let mut rest = None;
+        // the same pictures without the arrow
+        let mut before_bare = None;
+        let mut rest_bare = None;
         let mut last = 0;
         for (k, &(step, lag)) in [(Step::Whole, 0)].iter().chain(steps).enumerate() {
             let mut d = Damage::new(COLS, ROWS);
@@ -2515,11 +2531,34 @@ mod slide {
             let frame = term.frame(&d, since);
             let state = term.state();
             let at_rest = redrawn(o, s, &frame, &state);
+            let bare = DrawState {
+                pointer: None,
+                ..state
+            };
+            let at_rest_bare = redrawn(o, s, &frame, &bare);
             if scrolled != 0 {
                 before = rest.clone();
+                before_bare = rest_bare.clone();
                 last = scrolled;
             }
             rest = Some(at_rest.clone());
+            rest_bare = Some(at_rest_bare.clone());
+            // the arrow's pixels at rest, and the frame without the arrow at
+            // the lag a frame shows
+            let arrow = differing(&at_rest, &at_rest_bare);
+            let bare_at = |shows: i64| match shows {
+                0 => at_rest_bare.clone(),
+                _ => {
+                    let b = before_bare
+                        .as_ref()
+                        .expect("a slide with a picture before it");
+                    slid(o, (b, &at_rest_bare), last, shows)
+                }
+            };
+            let fits = |shown: i64| match lag >= 0 {
+                true => (0..=lag).contains(&shown),
+                false => (lag..=0).contains(&shown),
+            };
             let shows = shown(step, lag);
             let want = match (shows, &before) {
                 (0, _) => at_rest.clone(),
@@ -2549,11 +2588,18 @@ mod slide {
                 pan.draw_pan(&frame, &mut pans.canvases[i], age, &state, scrolled, whole);
             let moved = shown_before.is_some_and(|w| w != src);
             pans.drawn(i, !drawn.damage.is_empty() || moved);
-            assert_eq!(pan.ring_lag_shown(), shows, "{at}: the lag the pan shows");
+            let pan_shows = pan.ring_lag_shown();
+            match check {
+                true => assert_eq!(pan_shows, shows, "{at}: the lag the pan shows"),
+                false => assert!(
+                    fits(pan_shows) && (shows != 0 || pan_shows == 0),
+                    "{at}: the pan shows a lag of {pan_shows}"
+                ),
+            }
             // the window moves by the lag, toward the ring's start along
             // the rows, which runs against the buffer on a display turned
             // upside down or to the right
-            let by = if forward { -shows } else { shows };
+            let by = if forward { -pan_shows } else { pan_shows };
             assert_eq!(
                 (i64::from(at_src) + by).rem_euclid(period),
                 i64::from(src).rem_euclid(period),
@@ -2565,7 +2611,18 @@ mod slide {
                 "{at}: the pan at {src} differs: {:?}",
                 first_difference(&seen, &want)
             );
-            if shows == 0 {
+            if !check {
+                let got = differing(&seen, &bare_at(pan_shows));
+                assert!(
+                    got == arrow,
+                    "{at}: the pan at a lag of {pan_shows} differs from the frame without the arrow in {} pixels, the arrow at rest in {}; {} outside its place, {} of its pixels missing",
+                    got.len(),
+                    arrow.len(),
+                    got.iter().filter(|p| !arrow.contains(p)).count(),
+                    arrow.iter().filter(|p| !got.contains(p)).count()
+                );
+            }
+            if pan_shows == 0 {
                 // a frame at rest is the frame of a pan that never slides
                 assert_eq!(src, at_src, "{at}: the window at rest");
                 assert!(
@@ -2585,9 +2642,16 @@ mod slide {
                 whole,
             );
             copies.drawn(i, !drawn.damage.is_empty());
-            assert_eq!(copy.ring_lag_shown(), shows, "{at}: the lag the copy shows");
+            let copy_shows = copy.ring_lag_shown();
+            match check {
+                true => assert_eq!(copy_shows, shows, "{at}: the lag the copy shows"),
+                false => assert!(
+                    fits(copy_shows) && (shows != 0 || copy_shows == 0),
+                    "{at}: the copy shows a lag of {copy_shows}"
+                ),
+            }
             assert!(
-                shows != 0 || copies.canvases[i] == theirs,
+                copy_shows != 0 || copies.canvases[i] == theirs,
                 "{at}: the copy's frame at rest differs from today's"
             );
             assert!(
@@ -2595,6 +2659,17 @@ mod slide {
                 "{at}: the copy differs: {:?}",
                 first_difference(&copies.canvases[i], &want)
             );
+            if !check {
+                let got = differing(&copies.canvases[i], &bare_at(copy_shows));
+                assert!(
+                    got == arrow,
+                    "{at}: the copy at a lag of {copy_shows} differs from the frame without the arrow in {} pixels, the arrow at rest in {}; {} outside its place, {} of its pixels missing",
+                    got.len(),
+                    arrow.len(),
+                    got.iter().filter(|p| !arrow.contains(p)).count(),
+                    arrow.iter().filter(|p| !got.contains(p)).count()
+                );
+            }
             out.push((seen, copies.canvases[i].clone()));
         }
         out
@@ -2618,6 +2693,16 @@ mod slide {
     /// [`TIGHT`] display turned to `o`, with the arrow at `pointer`.
     pub(super) fn run_for(o: Orientation, pointer: Option<(u32, u32)>) -> Vec<(Canvas, Canvas)> {
         run(o, TIGHT, 2, (pointer, ONE_ROW))
+    }
+
+    /// The frames [`run`] gives for [`ONE_ROW`] on `buffers` buffers of a
+    /// [`TIGHT`] display turned to `o`, with the arrow at `pointer`.
+    pub(super) fn run_on(
+        o: Orientation,
+        buffers: usize,
+        pointer: Option<(u32, u32)>,
+    ) -> Vec<(Canvas, Canvas)> {
+        run(o, TIGHT, buffers, (pointer, ONE_ROW))
     }
 
     // ADR-1310 D4: the arrow stays where the window shown puts its place.
@@ -2823,6 +2908,7 @@ mod slide {
             before,
             after,
             at: 0,
+            ..Held::default()
         };
         let held = |h: Held| (h.before, h.after, h.at);
         assert_eq!(held(at(0, 0).moved(16, beyond)), (16, 0, 16));
@@ -3078,36 +3164,20 @@ fn the_arrow_stays_while_the_rows_slide() {
 
 // ADR-1310 D4 and D6: an arrow over the rows at the edge a slide moves
 // them away from, at the top for new output and at the bottom for the
-// view moved back, does not hold the slide back: the lines under it slide
-// as any other, so each frame shows the whole lag it asks for ([`run`]
-// checks it), and away from the columns the whole arrow covers each frame
-// is the frame without the arrow.
+// view moved back, stays whole at its place, and no pixel of the arrow
+// drawn over a line that left the screen shows: a frame shows less of
+// the lag rather than reach such a line or move the arrow's place off the
+// rows drawn. [`run`] checks every frame of the pan and the copy against
+// the frame without the arrow at the lag it shows.
 #[cfg(feature = "smooth-scroll")]
 #[test]
-fn an_arrow_at_the_edge_slides_with_the_rest() {
+fn an_arrow_at_the_edge_stays_whole_and_leaves_no_trace() {
     for o in TURNS {
-        let without = slide::run_for(o, None);
-        let whole = slide::run_for(o, Some((13, 30)));
-        let (x0, y0, x1, y1) =
-            differs(&whole[0].0, &without[0].0).expect("the arrow shows at rest");
-        for tip in [(13, 2), (13, 60)] {
-            let with = slide::run_for(o, Some(tip));
-            for (k, ((p, c), (q, d))) in with.iter().zip(&without).enumerate() {
-                for (a, b) in [(p, q), (c, d)] {
-                    for y in 0..a.height() {
-                        for x in 0..a.width() {
-                            let beside = match o.turned() {
-                                true => (y0..y1).contains(&y),
-                                false => (x0..x1).contains(&x),
-                            };
-                            assert!(
-                                beside || a.pixel(x, y) == b.pixel(x, y),
-                                "{o:?}, the tip at {tip:?}, step {k}: ({x}, {y}) away from the arrow"
-                            );
-                        }
-                    }
-                }
-            }
+        for (tip, buffers) in [(13, 2), (13, 60)]
+            .into_iter()
+            .flat_map(|tip| (1..=3).map(move |b| (tip, b)))
+        {
+            slide::run_on(o, buffers, Some(tip));
         }
     }
 }

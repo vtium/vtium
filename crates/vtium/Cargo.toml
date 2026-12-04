@@ -64,13 +64,16 @@ scroll-pan = ["vtium-term/rows-beyond", "vtium-render/scroll-pan", "vtium-platfo
 # Smooth scrolling. A console whose `smooth-scroll` is on keeps its grid's
 # last row against the screen's bottom edge, and the spare pixel lines above
 # the grid show what `partial-row` says. A build without the feature centres
-# the grid on every console. On such a console, with `gpu`, each display on
-# the GPU path slides its text by pixels over a few frames when the screen
-# scrolls: the pacing in the binary sets how far the picture lags the text,
-# and vtium-render's row slot draws the grid's rows moved by that lag. The
-# CPU path's row slot comes later. A program switches the slide with
-# DECSCLM, mode 4, which vtium-term keeps: `smooth-scroll` sets the state a
-# console starts in, and the layout follows the key whatever DECSCLM says.
+# the grid on every console. On such a console each display slides its
+# text by pixels over a few frames when the screen scrolls: the pacing in
+# the binary sets how far the picture lags the text, and vtium-render's row
+# slot draws the grid's rows moved by that lag. A display on the GPU path
+# slides with `gpu`. A display on the CPU path slides with `scroll-pan`,
+# where it draws a scroll by the pan or the copy, and jumps by whole rows
+# where it draws a scroll the `redraw` way. A program switches the slide
+# with DECSCLM, mode 4, which vtium-term keeps: `smooth-scroll` sets the
+# state a console starts in, and the layout follows the key whatever
+# DECSCLM says.
 #
 # References:
 # - ADR-1310 D7: the feature, and the rows beyond the screen it shares with
@@ -78,6 +81,7 @@ scroll-pan = ["vtium-term/rows-beyond", "vtium-render/scroll-pan", "vtium-platfo
 # - ADR-1310 D8: DECSCLM switches whether a scroll slides, from the key's
 #   start.
 # - ADR-1310 D3 and D5: the pacing, and the row slot on the GPU path.
+# - ADR-1310 D6: the row slot on the CPU path, by the pan and the copy.
 # - ADR-1310 D10 and D12: where the grid sits with smooth scrolling on and
 #   off.
 smooth-scroll = ["vtium-term/rows-beyond", "vtium-term/smooth-scroll", "vtium-render/smooth-scroll"]

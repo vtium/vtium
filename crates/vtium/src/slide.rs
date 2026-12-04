@@ -31,15 +31,22 @@
 //!    over slides under rule 1 once the output slows.
 //! 3. The bounded delay. When the picture shows a state of the terminal
 //!    older than the maximum delay, or the lag passes the overscan's rows,
-//!    the picture moves by all the whole rows of the lag at once.
+//!    the picture moves by all the whole rows of the lag at once. Rule 3
+//!    moves whole rows only, so it does not apply to a lag of less than a
+//!    row: that fraction slides to its end under rule 1.
 //!
 //! More rows than the screen holds arriving between two frames skip the
 //! slide: the display shows the newest frame with the lag at zero. So do
 //! the changes that are not a move of the whole screen, as a clear, a
-//! resize or a switch of screens, which [`Slide::jump`] takes. While a
-//! program holds updates (mode 2026), output starts no slide until the
-//! hold ends, a slide in progress goes on toward the frame the hold kept,
-//! and the person's scroll through the scrollback slides as ever.
+//! resize or a switch of screens, which [`Slide::jump`] takes.
+//!
+//! While a program holds updates (mode 2026), the loop takes no frame of a
+//! display that has its picture, so a slide in progress pauses until the
+//! hold ends, and the rows the hold kept arrive at the first frame after
+//! it as one move, which slides as any other or skips the slide past a
+//! screen. [`Slide::hold`] keeps output from starting a slide during a
+//! hold, for a caller that takes frames during one; the loop takes none,
+//! so the rows it would keep back are already counted at the hold's end.
 //!
 //! A display that slides asks for its next frame once its last frame's
 //! flip completes, and never has two frames on their way. A display whose
@@ -305,7 +312,7 @@ impl Slide {
         let rule = if self.outruns(t) {
             self.whole_rows();
             Rule::Rows
-        } else if self.too_far(now) {
+        } else if self.too_far(now) && self.lag.saturating_abs() >= self.row {
             self.whole_rows();
             Rule::Delay
         } else {

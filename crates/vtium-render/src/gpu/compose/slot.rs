@@ -31,7 +31,7 @@
 //! - ADR-1310 D10, "Every build": the rows move through the spare lines during a slide, which show the border's color again at rest.
 
 use crate::bounds::OVERSCAN_ROWS;
-use crate::gpu::gl::{DrawTarget, Error, Gl, Size};
+use crate::gpu::gl::{DrawTarget, Error, Gl, Limits, Size};
 use crate::gpu::tile::meet;
 use crate::target::Rect;
 
@@ -66,6 +66,23 @@ impl Slot {
     /// row's height. A ring made for other ones is made anew.
     pub(crate) fn key(&self) -> (u32, usize, u32) {
         (self.band.width, self.rows, self.height)
+    }
+
+    /// The size of the ring's frame for this slot: the band's width, and
+    /// a slot for each of the screen's rows and the K rows on each side.
+    pub(crate) fn ring_size(&self) -> Size {
+        let slots = self.rows.saturating_add(OVERSCAN_ROWS.saturating_mul(2));
+        let tall = u32::try_from(slots)
+            .unwrap_or(u32::MAX)
+            .saturating_mul(self.height);
+        Size::new(self.band.width, tall)
+    }
+
+    /// Whether the GPU of `limits` can make the ring's frame: within the
+    /// largest texture and the largest viewport.
+    pub(crate) fn fits(&self, limits: &Limits) -> bool {
+        let size = self.ring_size();
+        limits.fits_texture(size) && limits.fits_viewport(size)
     }
 }
 
@@ -153,10 +170,7 @@ impl Ring {
     /// A ring for `slot`, holding no row yet: one frame of GL.
     pub(crate) fn make<G: Gl>(gl: &mut G, slot: &Slot) -> Result<Ring, Error> {
         let slots = slot.rows.saturating_add(OVERSCAN_ROWS.saturating_mul(2));
-        let tall = u32::try_from(slots)
-            .unwrap_or(u32::MAX)
-            .saturating_mul(slot.height);
-        let target = gl.create_frame(Size::new(slot.band.width, tall))?;
+        let target = gl.create_frame(slot.ring_size())?;
         Ok(Ring {
             target,
             key: slot.key(),

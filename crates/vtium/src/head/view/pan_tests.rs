@@ -863,6 +863,37 @@ fn a_font_change_asks_for_no_new_buffers() {
     }
 }
 
+// Every cell height a zoom reaches, up to the largest zoom in, gives the
+// same tall buffer on a 1080-line screen, so no zoom step asks the
+// display for new buffers, built with smooth scrolling too, whose ring
+// keeps the overscan's rows beyond the screen as well.
+//
+// References:
+// - ADR-1310 D6, "The ring inside the buffer": the margin holds the ring of every cell up to 256 pixels.
+#[test]
+fn every_zoomed_cell_asks_for_the_same_buffers() {
+    let screen = (1920, 1080);
+    let config = RenderConfig {
+        placement: PLACED,
+        ..RenderConfig::default()
+    };
+    let tall = |height: u32| {
+        let face: DisplayFace = Box::new(Unifont::new(height));
+        let r = vtium_render::Renderer::new(Font::new(face), screen.0, screen.1, config);
+        tall_for(
+            ScrollDraw::Pan,
+            &r,
+            (screen, super::scroll::RING_MARGIN),
+            Orientation::Normal,
+        )
+    };
+    let first = tall(8);
+    assert!(first.is_some());
+    for height in 9..=crate::font::ZOOM_IN_MAX {
+        assert_eq!(tall(height), first, "a cell {height} pixels high");
+    }
+}
+
 // The GPU path is offered only frames drawn the `redraw` way: a frame over
 // the pan or from the copy is drawn on the CPU path, and the GPU path
 // neither sets the display up nor draws.

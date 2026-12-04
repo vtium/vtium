@@ -17,7 +17,9 @@ mod common;
 
 use common::unifont;
 use vtium_font::Unifont;
-use vtium_render::gpu::{Call, Config as GpuConfig, DrawTarget, Gl, Pipeline, Size, StandIn};
+use vtium_render::gpu::{
+    Call, Config as GpuConfig, DrawTarget, Gl, Limits, Pipeline, Size, StandIn,
+};
 use vtium_render::{Config, DrawState, PartialRow, Placement, Renderer};
 use vtium_term::{Age, Terminal};
 
@@ -49,7 +51,12 @@ struct Gpu {
 
 impl Gpu {
     fn new() -> Gpu {
-        let mut gl = StandIn::with_limits(StandIn::LIMITS);
+        Gpu::with_limits(StandIn::LIMITS)
+    }
+
+    /// A display on a stand-in GL that reports `limits`.
+    fn with_limits(limits: Limits) -> Gpu {
+        let mut gl = StandIn::with_limits(limits);
         let pipeline = Pipeline::new(&mut gl, DISPLAY, GpuConfig::default()).unwrap();
         let buffer = gl.import_buffer(&DISPLAY).unwrap();
         let config = Config {
@@ -290,4 +297,67 @@ fn the_rows_beyond_the_screen_reach_the_slot() {
         want,
         "the newest screen, where it was"
     );
+}
+
+// Smooth scrolling turns off for the display in the middle of a slide, as
+// a program's reset of DECSCLM does: the next frame shows the grid at
+// rest, with no band left where the slide put it, whether or not a cell
+// changed with it.
+//
+// References:
+// - ADR-1310 D5, "Memory": the ring is freed when smooth scrolling turns off for the display.
+#[test]
+fn a_slide_turned_off_midway_shows_the_grid_at_rest() {
+    for input in ["", "\x1b[3;4H\x1b[41mXYZ"] {
+        let mut today = Gpu::new();
+        let mut slid = Gpu::new();
+        today.frame(None);
+        slid.frame(Some(0));
+        for gpu in [&mut today, &mut slid] {
+            gpu.lines(1);
+        }
+        today.frame(None);
+        slid.frame(Some(5));
+        assert!(
+            today.upright() != slid.upright(),
+            "{input:?}: the frame slides"
+        );
+        for gpu in [&mut today, &mut slid] {
+            gpu.term.input(input.as_bytes());
+        }
+        today.frame(None);
+        slid.frame(None);
+        assert!(
+            today.upright() == slid.upright(),
+            "{input:?}: the frame after the slide turned off is at rest"
+        );
+    }
+}
+
+// A GPU whose largest texture holds the upright frame and not the ring,
+// whose slots keep the K rows on each side of the screen: the display
+// does not slide, and draws each frame as a display with smooth scrolling
+// off does, where making the ring would fail every frame.
+//
+// References:
+// - ADR-1310 D5, "Memory": the ring is a frame of GL, which the GPU's limits bound.
+#[test]
+fn a_ring_past_the_largest_texture_leaves_the_display_unslid() {
+    // the ring holds 6 rows and 4 on each side, 16 lines each: 224 lines
+    let limits = Limits {
+        texture: 223,
+        ..StandIn::LIMITS
+    };
+    let mut today = Gpu::with_limits(limits);
+    let mut slid = Gpu::with_limits(limits);
+    today.frame(None);
+    slid.frame(Some(0));
+    for (n, lag) in [(1, 11), (0, 0)] {
+        for gpu in [&mut today, &mut slid] {
+            gpu.lines(n);
+        }
+        today.frame(None);
+        slid.frame(Some(lag));
+        assert!(today.upright() == slid.upright(), "lag {lag}");
+    }
 }

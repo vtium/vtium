@@ -1262,7 +1262,7 @@ It takes a build with the \fBsmooth\-scroll\fR feature. When off, the default, v
 .IP
 A head's value wins over its look's, and both win over the top level's. The key also sets whether a console's scrolls slide when it starts. A program can then switch the slide with DECSCLM (mode 4): \fBCSI ? 4 h\fR asks for smooth scroll and \fBCSI ? 4 l\fR for jump scroll, and a reset of the terminal returns to the key's value. DECSCLM never moves the text: where it sits follows the key alone.
 .IP
-On the GPU path the text slides by pixels when it scrolls. The CPU path still scrolls by whole rows.
+On the GPU path the text slides by pixels when it scrolls. On the CPU path it slides where \fBscroll\-draw\fR pans or copies the lines. It scrolls by whole rows when \fBscroll\-draw\fR is \fBredraw\fR, in a build without the \fBscroll\-pan\fR feature, and while a display's buffers are too short to pan, as for a moment after a change of font.
 .IP
 It takes one of \fBoff\fR, \fBon\fR. Default: \fBoff\fR.
 .IP
@@ -1275,7 +1275,7 @@ How long a smooth scroll takes to catch up.
 .IP
 While \fBsmooth\-scroll\fR is on, the text slides to where the program put it in about this time. At each frame the text moves by the distance it still has to go, times the time since the last frame, over this time. A shorter time makes the text follow the program more closely, and a longer one makes it glide.
 .IP
-The CPU path does not slide the text yet, so there it scrolls by whole rows whatever this key says.
+Where the text scrolls by whole rows instead of sliding, this key has no effect. \fBsmooth\-scroll\fR says where that happens on the CPU path.
 .IP
 It takes a number in ms: 20 to 500; vtium clamps a number outside that range. Default: 80.
 .IP
@@ -1288,7 +1288,7 @@ A smooth scroll's slowest speed.
 .IP
 While \fBsmooth\-scroll\fR is on, the text slides at least this many rows a second. The last pixels of a scroll move at least this fast, so the text does not crawl into place. At the default, one new line slides into place in three frames of a 60 Hz display.
 .IP
-The CPU path does not slide the text yet, so there it scrolls by whole rows whatever this key says.
+Where the text scrolls by whole rows instead of sliding, this key has no effect. \fBsmooth\-scroll\fR says where that happens on the CPU path.
 .IP
 It takes a number in rows/s: 1 to 200; vtium clamps a number outside that range. Default: 20.
 .IP
@@ -1301,7 +1301,7 @@ How far a smooth scroll may fall behind.
 .IP
 While \fBsmooth\-scroll\fR is on, the text never falls further behind the program than this time. When the screen would show the program's output later than this, the text jumps by whole rows to catch up, and only the last part of a row slides. Text also jumps when it falls 4 rows behind, and when a program prints a row a frame or faster, so a fast program never waits for the scroll.
 .IP
-The CPU path does not slide the text yet, so there it scrolls by whole rows whatever this key says.
+Where the text scrolls by whole rows instead of sliding, this key has no effect. \fBsmooth\-scroll\fR says where that happens on the CPU path.
 .IP
 It takes a number in ms: 50 to 1000; vtium clamps a number outside that range. Default: 200.
 .IP
